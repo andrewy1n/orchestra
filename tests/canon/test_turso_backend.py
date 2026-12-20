@@ -53,9 +53,6 @@ class FakeReplica:
     def close(self) -> None:
         self._inner.close()
 
-    def backup(self, target: sqlite3.Connection, /) -> None:
-        self._inner.backup(target)
-
     def sync(self) -> None:
         self._world.statements.append("sync")
         self._world.syncs += 1
@@ -143,9 +140,27 @@ def test_turso_configured_without_libsql_raises_store_error(
 ) -> None:
     monkeypatch.setitem(sys.modules, "libsql", None)
     monkeypatch.setenv(TOKEN_ENV, "secret-token")
-    backend = open_backend(store)
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
     with pytest.raises(StoreError, match=r"orchestra\[turso\]"):
-        backend.init(new_config({"contract": "0.1.0"}), {})
+        open_backend(store)
+    assert {path.name for path in store.iterdir()} == {"remote.json"}
+
+
+def test_turso_initial_sync_retries_before_ddl(store: Path, world: FakeWorld) -> None:
+    config = new_config({"contract": "0.1.0"})
+    backend = _opened(store)
+    world.sync_error = OSError("net down")
+
+    with pytest.raises(StoreError, match="sync failed"):
+        backend.init(config)
+    assert (store / "canon.db").exists()
+    assert not backend.has_config()
+    assert world.statements == ["sync"]
+
+    world.sync_error = None
+    assert _opened(store).init(config) == "initialized"
+    assert world.statements[:2] == ["sync", "sync"]
+    assert "SCRIPT" in world.statements
 
 
 def test_turso_backend_embedded_replica_contract(
@@ -255,8 +270,9 @@ def test_turso_backend_wraps_remote_sync_and_write_errors(store: Path, world: Fa
         backend.sync()
 
 
+@pytest.mark.parametrize("token_file", [False, True])
 def test_turso_backend_read_only_and_job_read_offline_without_token(
-    store: Path, world: FakeWorld, monkeypatch: pytest.MonkeyPatch
+    store: Path, world: FakeWorld, monkeypatch: pytest.MonkeyPatch, token_file: bool
 ) -> None:
     backend = _initialized(store)
     created = backend.create_record(_record("alpha"))
@@ -264,6 +280,17 @@ def test_turso_backend_read_only_and_job_read_offline_without_token(
 
     monkeypatch.setitem(sys.modules, "libsql", None)
     monkeypatch.delenv(TOKEN_ENV, raising=False)
+    if token_file:
+        (store / "remote.json").write_text(
+            json.dumps(
+                {
+                    "backend": "turso",
+                    "sync_url": "libsql://example.turso.io",
+                    "auth_token_file": str(store / "missing-token"),
+                }
+            ),
+            encoding="utf-8",
+        )
 
     reader = _opened(store, read_only=True)
     assert reader.read_record("contract:setting", created["id"]) == created

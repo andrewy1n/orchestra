@@ -45,9 +45,6 @@ class FakeReplica:
     def close(self) -> None:
         self._inner.close()
 
-    def backup(self, target: sqlite3.Connection, /) -> None:
-        self._inner.backup(target)
-
     def sync(self) -> None:
         self._world.syncs += 1
         if self._world.sync_error is not None:

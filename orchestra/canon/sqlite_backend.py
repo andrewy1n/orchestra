@@ -37,6 +37,10 @@ class DbConnection(Protocol):
     def commit(self) -> None: ...
     def rollback(self) -> None: ...
     def close(self) -> None: ...
+
+
+@runtime_checkable
+class BackupConnection(Protocol):
     def backup(self, target: sqlite3.Connection, /) -> None: ...
 
 
@@ -375,6 +379,9 @@ class SqliteBackend:
     def _prepare_new_database(self, connection: DbConnection) -> None:
         return None
 
+    def _needs_initialization(self) -> bool:
+        return not self.db_path.is_file()
+
     def _reads_only(self) -> bool:
         return self.read_only or inside_job()
 
@@ -599,7 +606,7 @@ class SqliteBackend:
             finally:
                 connection.execute(f"RELEASE {name}")
             return
-        if not self.db_path.is_file():
+        if self._needs_initialization():
             self._initialize_database()
         connection = self._connect()
         try:
@@ -646,7 +653,7 @@ class SqliteBackend:
         for namespace, text in (snapshots or {}).items():
             self.write_snapshot(namespace, text)
         self.write_config(config)
-        if not self.db_path.is_file():
+        if self._needs_initialization():
             self._initialize_database()
         return "initialized"
 
@@ -1312,6 +1319,8 @@ class SqliteBackend:
                 self._reader() as source,
                 contextlib.closing(sqlite3.connect(destination)) as target,
             ):
+                if not isinstance(source, BackupConnection):
+                    raise StoreError("connection has no backup support")
                 source.backup(target)
         except (sqlite3.Error, OSError, StoreError) as exc:
             destination.unlink(missing_ok=True)

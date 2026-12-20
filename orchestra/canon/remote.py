@@ -75,7 +75,11 @@ def _reject_unknown_keys(data: JsonObject, config_path: Path) -> None:
 def _require_sync_url(value: JsonValue | None, config_path: Path) -> str:
     if not isinstance(value, str) or not value:
         raise StoreError(f"{config_path} sync_url must be a non-empty string")
-    parsed = urlparse(value)
+    try:
+        parsed = urlparse(value)
+        _ = parsed.port
+    except ValueError as exc:
+        raise StoreError(f"{config_path} has an invalid sync_url: {exc}") from exc
     if parsed.scheme not in _ALLOWED_SCHEMES or not parsed.hostname:
         raise StoreError(
             f"{config_path} sync_url must use libsql://, https://, or http:// with a non-empty host"
@@ -91,30 +95,28 @@ def _resolve_auth_token(
     require_token: bool,
 ) -> str:
     if token_file is not None:
-        return _token_from_file(config_path, token_file, require_token=require_token)
+        if not isinstance(token_file, str) or not token_file:
+            raise StoreError(f"{config_path} auth_token_file must be a non-empty string")
+        if not require_token:
+            return ""
+        return _token_from_file(token_file)
     env_name = DEFAULT_AUTH_TOKEN_ENV if token_env is None else token_env
     if not isinstance(env_name, str) or not env_name:
         raise StoreError(f"{config_path} auth_token_env must be a non-empty string")
-    value = os.environ.get(env_name)
-    if value is None or value == "":
-        if require_token:
-            raise StoreError(f"missing Turso auth token from environment variable {env_name}")
+    if not require_token:
         return ""
+    value = os.environ.get(env_name)
+    if not value:
+        raise StoreError(f"missing Turso auth token from environment variable {env_name}")
     return value
 
 
-def _token_from_file(config_path: Path, token_file: JsonValue, *, require_token: bool) -> str:
-    if not isinstance(token_file, str) or not token_file:
-        raise StoreError(f"{config_path} auth_token_file must be a non-empty string")
-    path = Path(token_file).expanduser()
+def _token_from_file(token_file: str) -> str:
     try:
+        path = Path(token_file).expanduser()
         token = path.read_text(encoding="utf-8").rstrip()
-    except OSError as exc:
-        raise StoreError(f"cannot read auth_token_file {path}: {exc}") from exc
-    except UnicodeDecodeError as exc:
-        raise StoreError(f"cannot read auth_token_file {path}: {exc}") from exc
-    if token == "":
-        if require_token:
-            raise StoreError(f"empty Turso auth token in {path}")
-        return ""
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise StoreError(f"cannot read auth_token_file {token_file}: {exc}") from exc
+    if not token:
+        raise StoreError(f"empty Turso auth token in {path}")
     return token

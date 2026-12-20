@@ -16,6 +16,8 @@ build/
 
 # Machine-local store binding override (committed default is store-binding.json).
 .canon/store-binding.local.json
+.canon/remote.json
+.canon/.turso-sync-pending
 
 # Phase Landing worktrees (repo-local checkouts).
 .worktrees/

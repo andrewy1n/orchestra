@@ -6,16 +6,23 @@ import importlib
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
+from orchestra.canon.job import inside_job
 from orchestra.canon.remote import TursoRemoteConfig
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
+from orchestra.canon.types import JsonObject
 
 
 @runtime_checkable
-class ReplicaConnection(DbConnection, Protocol):
+class SyncConnection(Protocol):
     def sync(self) -> object: ...
+
+
+class ReplicaConnection(DbConnection, SyncConnection, Protocol):
+    pass
 
 
 TursoConnector = Callable[[Path, str, str], ReplicaConnection]
@@ -34,10 +41,12 @@ class TursoBackend(SqliteBackend):
         self._remote = remote
         self._connector: TursoConnector = connector or self._libsql_connect
         self._db_errors = (sqlite3.Error, OSError, ValueError)
-        self._fresh_replica = False
+        self._pending_sync = data_root / ".turso-sync-pending"
+        if connector is None and not (read_only or inside_job()):
+            self._load_libsql()
         super().__init__(config_root, data_root, read_only=read_only)
 
-    def _libsql_connect(self, db_path: Path, sync_url: str, auth_token: str) -> ReplicaConnection:
+    def _load_libsql(self) -> ModuleType:
         try:
             libsql = importlib.import_module("libsql")
         except ModuleNotFoundError as exc:
@@ -51,6 +60,10 @@ class TursoBackend(SqliteBackend):
             and error_type not in self._db_errors
         ):
             self._db_errors = (*self._db_errors, error_type)
+        return libsql
+
+    def _libsql_connect(self, db_path: Path, sync_url: str, auth_token: str) -> ReplicaConnection:
+        libsql = self._load_libsql()
         return libsql.connect(
             str(db_path), sync_url=sync_url, auth_token=auth_token, isolation_level=None
         )
@@ -61,25 +74,36 @@ class TursoBackend(SqliteBackend):
         except (*self._db_errors, OSError, ValueError) as exc:
             raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
 
+    def _needs_initialization(self) -> bool:
+        return self._pending_sync.is_file() or super()._needs_initialization()
+
     def _initialize_database(self) -> None:
-        self._fresh_replica = not self.db_path.is_file()
-        super()._initialize_database()
+        with self._opening():
+            if self._needs_initialization():
+                self.data_root.mkdir(parents=True, exist_ok=True)
+                # The connector can leave a database file behind even when sync fails.
+                self._pending_sync.touch()
+            super()._initialize_database()
+            self._pending_sync.unlink(missing_ok=True)
 
     def _prepare_new_database(self, connection: DbConnection) -> None:
-        if self._fresh_replica:
+        if self._pending_sync.is_file():
             self._sync_connection(connection)
-            self._fresh_replica = False
+
+    def init(self, config: JsonObject, snapshots: dict[str, str] | None = None) -> str:
+        self._require_writable()
+        if self._needs_initialization():
+            self._initialize_database()
+        return super().init(config, snapshots)
 
     def _connect_reader(self) -> DbConnection:
-        if self.db_path.is_file():
-            return self._connect_read_only()
-        return self._connect()
+        return self._connect_read_only()
 
     def _before_write_transaction(self, connection: DbConnection) -> None:
         self._sync_connection(connection)
 
     def _sync_connection(self, connection: DbConnection) -> None:
-        if not isinstance(connection, ReplicaConnection):
+        if not isinstance(connection, SyncConnection):
             raise StoreError(f"cannot sync {self.db_path}: connection has no sync support")
         try:
             connection.sync()
@@ -90,7 +114,7 @@ class TursoBackend(SqliteBackend):
         self._require_writable()
         if self._active is not None or self._read_connection.get() is not None:
             raise StoreError("cannot sync during a transaction or read snapshot")
-        if not self.db_path.is_file():
+        if self._needs_initialization():
             self._initialize_database()
         connection = self._connect()
         try:

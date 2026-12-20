@@ -77,7 +77,9 @@ def test_load_remote_config_valid_sources(tmp_path: Path, monkeypatch: pytest.Mo
     assert custom.auth_token == "custom-token"
     assert custom.sync_url == "https://example.turso.io"
 
-    home = Path.home()
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
     home_token = home / "turso-token"
     home_token.write_text("home-token  \n", encoding="utf-8")
     _write_remote(
@@ -132,6 +134,7 @@ def test_load_remote_config_rejects_invalid_and_missing_token(
         ({"backend": "turso", "sync_url": "ftp://example.turso.io"}, "sync_url"),
         ({"backend": "turso", "sync_url": "libsql://"}, "sync_url"),
         ({"backend": "turso", "sync_url": "https://"}, "sync_url"),
+        ({"backend": "turso", "sync_url": "https://["}, "sync_url"),
     ]
     path = tmp_path / "remote.json"
     for payload, match in invalid_payloads:
