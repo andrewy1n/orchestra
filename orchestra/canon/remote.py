@@ -27,9 +27,9 @@ class TursoRemoteConfig:
 def load_remote_config(data_root: Path, *, require_token: bool = True) -> TursoRemoteConfig | None:
     """Load and validate Turso remote settings, or return ``None`` when absent."""
     config_path = data_root / REMOTE_CONFIG_NAME
-    if not config_path.exists():
-        return None
     data = _read_json_object(config_path)
+    if data is None:
+        return None
     _reject_unknown_keys(data, config_path)
     backend = data.get("backend")
     if backend != "turso":
@@ -37,22 +37,17 @@ def load_remote_config(data_root: Path, *, require_token: bool = True) -> TursoR
             f"unknown remote backend in {config_path}: expected 'turso', got {backend!r}"
         )
     sync_url = _require_sync_url(data.get("sync_url"), config_path)
-    token_env = data.get("auth_token_env")
-    token_file = data.get("auth_token_file")
-    if token_env is not None and token_file is not None:
+    if "auth_token_env" in data and "auth_token_file" in data:
         raise StoreError(f"{config_path} cannot set both auth_token_env and auth_token_file")
-    auth_token = _resolve_auth_token(
-        config_path,
-        token_env=token_env,
-        token_file=token_file,
-        require_token=require_token,
-    )
+    auth_token = _resolve_auth_token(data, config_path, require_token=require_token)
     return TursoRemoteConfig(sync_url=sync_url, auth_token=auth_token, config_path=config_path)
 
 
-def _read_json_object(config_path: Path) -> JsonObject:
+def _read_json_object(config_path: Path) -> JsonObject | None:
     try:
         text = config_path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except OSError as exc:
         raise StoreError(f"cannot read remote config at {config_path}: {exc}") from exc
     except UnicodeDecodeError as exc:
@@ -87,20 +82,15 @@ def _require_sync_url(value: JsonValue | None, config_path: Path) -> str:
     return value
 
 
-def _resolve_auth_token(
-    config_path: Path,
-    *,
-    token_env: JsonValue | None,
-    token_file: JsonValue | None,
-    require_token: bool,
-) -> str:
-    if token_file is not None:
+def _resolve_auth_token(data: JsonObject, config_path: Path, *, require_token: bool) -> str:
+    if "auth_token_file" in data:
+        token_file = data["auth_token_file"]
         if not isinstance(token_file, str) or not token_file:
             raise StoreError(f"{config_path} auth_token_file must be a non-empty string")
         if not require_token:
             return ""
         return _token_from_file(token_file)
-    env_name = DEFAULT_AUTH_TOKEN_ENV if token_env is None else token_env
+    env_name = data.get("auth_token_env", DEFAULT_AUTH_TOKEN_ENV)
     if not isinstance(env_name, str) or not env_name:
         raise StoreError(f"{config_path} auth_token_env must be a non-empty string")
     if not require_token:

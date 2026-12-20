@@ -128,6 +128,19 @@ def test_load_remote_config_rejects_invalid_and_missing_token(
             },
             "both auth_token_env and auth_token_file",
         ),
+        (
+            {
+                "backend": "turso",
+                "sync_url": "libsql://example.turso.io",
+                "auth_token_env": "CANON_TURSO_AUTH_TOKEN",
+                "auth_token_file": None,
+            },
+            "both auth_token_env and auth_token_file",
+        ),
+        (
+            {"backend": "turso", "sync_url": "libsql://example.turso.io", "auth_token_env": None},
+            "auth_token_env must be a non-empty string",
+        ),
         ({"backend": "sqlite", "sync_url": "libsql://example.turso.io"}, "unknown remote backend"),
         ({"sync_url": "libsql://example.turso.io"}, "unknown remote backend"),
         ({"backend": "turso"}, "sync_url"),
@@ -189,4 +202,11 @@ def test_load_remote_config_rejects_invalid_and_missing_token(
         },
     )
     with pytest.raises(StoreError, match="empty Turso auth token"):
+        load_remote_config(tmp_path)
+
+
+def test_load_remote_config_reports_symlink_loop(tmp_path: Path) -> None:
+    path = tmp_path / "remote.json"
+    path.symlink_to(path.name)
+    with pytest.raises(StoreError, match="cannot read remote config"):
         load_remote_config(tmp_path)

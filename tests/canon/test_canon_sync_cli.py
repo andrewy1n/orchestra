@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from conftest import Cli
 
+from orchestra.canon import cli as canon_cli
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
@@ -174,3 +175,24 @@ def test_canon_sync_refuses_read_only_job_and_store_errors(
     assert failed.code == 1
     assert failed.json["error"] == "store"
     assert failed.json["message"] == "sync failed"
+
+
+def test_canon_sync_discovers_store_without_replica(
+    project: Project,
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data_root = _enable_turso(project)
+    replica = data_root / "canon.db"
+    replica.rename(data_root / "original.db")
+    monkeypatch.chdir(project.project_root)
+
+    assert canon_cli.main(["sync"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "ok": True,
+        "synced": True,
+        "store": str(project.store_path),
+    }
+    assert world.syncs >= 1
+    assert replica.is_file()

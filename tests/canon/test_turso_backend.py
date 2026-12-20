@@ -26,6 +26,20 @@ class FakeLibsqlError(Exception):
     pass
 
 
+class FakeCursor:
+    """The native libsql cursor supports fetching rows without cursor iteration."""
+
+    def __init__(self, cursor: sqlite3.Cursor) -> None:
+        self._cursor = cursor
+        self.rowcount = cursor.rowcount
+
+    def fetchone(self) -> tuple[object, ...] | None:
+        return self._cursor.fetchone()
+
+    def fetchall(self) -> list[tuple[object, ...]]:
+        return self._cursor.fetchall()
+
+
 class FakeReplica:
     """A libsql-like connection over SQLite that has no ``create_function``."""
 
@@ -33,9 +47,9 @@ class FakeReplica:
         self._inner = sqlite3.connect(path, timeout=10, isolation_level=None)
         self._world = world
 
-    def execute(self, sql: str, parameters: tuple[object, ...] = (), /) -> sqlite3.Cursor:
+    def execute(self, sql: str, parameters: tuple[object, ...] = (), /) -> FakeCursor:
         self._world.statements.append(sql.strip().split("\n", 1)[0][:40])
-        return self._inner.execute(sql, parameters)
+        return FakeCursor(self._inner.execute(sql, parameters))
 
     def executescript(self, sql: str, /) -> object:
         self._world.statements.append("SCRIPT")
@@ -209,12 +223,16 @@ def test_turso_backend_embedded_replica_contract(
         assert _matching(backend, "delta") != []
         assert _matching(backend, "alpha") == [created["id"]]
         assert _matching(backend, "missing") == []
+        errors: list[str] = []
+        chain = backend.read_chain(created["id"])
+        backend.check_record_integrity(created["id"], chain, errors)
+        backend.check_integrity(errors)
+        assert errors == []
         with pytest.raises(StoreError, match="transaction or read snapshot"):
             backend.sync()
     with backend.read_transaction(), pytest.raises(StoreError, match="read snapshot"):
         backend.sync()
 
-    errors: list[str] = []
     backend.check_integrity(errors)
     assert errors == []
 

@@ -671,7 +671,7 @@ class SqliteBackend:
             for row in connection.execute(
                 "SELECT seq, op_json FROM ops WHERE record_id=? ORDER BY seq",
                 (record_id,),
-            )
+            ).fetchall()
         ]
 
     def _materialize(self, connection: DbConnection, record: Record) -> None:
@@ -1091,7 +1091,7 @@ class SqliteBackend:
             return errors if record_bucket is None else record_bucket(record_id)
 
         with self.read_transaction(), self._reader() as connection:
-            for row in connection.execute("PRAGMA integrity_check"):
+            for row in connection.execute("PRAGMA integrity_check").fetchall():
                 if row[0] != "ok":
                     errors.append(f"SQLite integrity: {row[0]}")
             rows = connection.execute("SELECT * FROM records").fetchall()
@@ -1115,7 +1115,7 @@ class SqliteBackend:
                 bucket(record_id).append(f"{record_id}: materialized record has no op chain")
             for record_id, revision, text, archived in connection.execute(
                 "SELECT * FROM revisions"
-            ):
+            ).fetchall():
                 self._check_history_row(
                     record_id,
                     revision,
@@ -1190,7 +1190,7 @@ class SqliteBackend:
                 (field, subject)
                 for field, subject in connection.execute(
                     "SELECT field, subject FROM record_refs WHERE record_id=?", (record_id,)
-                )
+                ).fetchall()
             }
             history = connection.execute(
                 "SELECT * FROM revisions WHERE record_id=?", (record_id,)
@@ -1237,7 +1237,7 @@ class SqliteBackend:
         stored: dict[str, set[tuple[str, str]]] = {}
         for record_id, field, subject in connection.execute(
             "SELECT record_id, field, subject FROM record_refs"
-        ):
+        ).fetchall():
             stored.setdefault(record_id, set()).add((field, subject))
         for record_id, record in records.items():
             expected = _reference_rows(record.get("payload"), record.get("relationships"))

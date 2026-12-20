@@ -53,7 +53,12 @@ class Workspace:
 
     @classmethod
     def resolve(
-        cls, start: Path, store: Path | None = None, access: Access = Access.WRITE
+        cls,
+        start: Path,
+        store: Path | None = None,
+        access: Access = Access.WRITE,
+        *,
+        allow_missing_replica: bool = False,
     ) -> Workspace:
         if store is not None:
             return cls._pinned(Path(store).expanduser(), access)
@@ -65,7 +70,9 @@ class Workspace:
         for candidate in [current, *current.parents]:
             searched.append(candidate)
             try:
-                found = open_store(candidate, read_only=True)
+                found = open_store(
+                    candidate, read_only=True, allow_missing_replica=allow_missing_replica
+                )
             except UnmigratedStoreError:
                 if access is not Access.WRITE:
                     raise

@@ -527,24 +527,31 @@ def _baseline_counter(token: str, current: str) -> int | None:
 
 
 def open_store(
-    directory: str | Path, *, store: str | Path | None = None, read_only: bool = False
+    directory: str | Path,
+    *,
+    store: str | Path | None = None,
+    read_only: bool = False,
+    allow_missing_replica: bool = False,
 ) -> Project:
     """Open one store for `directory`. The first match wins; nothing after it is read.
 
     With `read_only`, the connection cannot write, every write method raises
     `ReadOnlyStoreError`, and a missing database raises `StoreNotInitializedError`
-    instead of being created.
+    instead of being created. Sync discovery can opt in to locating a Turso
+    store whose replica has not been created yet.
     """
     root = _project_root(directory)
     if store is not None:
         chosen = Path(store)
-        return _open(root, chosen, Binding(_location(root, chosen), "argument"), read_only)
+        binding = Binding(_location(root, chosen), "argument")
+        return _open(root, chosen, binding, read_only, allow_missing_replica=allow_missing_replica)
 
     if CANON_STORE_ENV in os.environ:
         chosen = Path(os.environ[CANON_STORE_ENV])
-        return _open(root, chosen, Binding(_location(root, chosen), CANON_STORE_ENV), read_only)
+        binding = Binding(_location(root, chosen), CANON_STORE_ENV)
+        return _open(root, chosen, binding, read_only, allow_missing_replica=allow_missing_replica)
 
-    return _open_bound(root, read_only)
+    return _open_bound(root, read_only, allow_missing_replica=allow_missing_replica)
 
 
 def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
@@ -556,7 +563,10 @@ def bound_store_path(directory: str | Path, *, read_only: bool = False) -> Path:
     return _open_bound(_project_root(directory), read_only).store_path
 
 
-def _open_bound(root: Path, read_only: bool) -> Project:
+def _open_bound(root: Path, read_only: bool, *, allow_missing_replica: bool = False) -> Project:
+    def selected(store: Path, binding: Binding) -> Project:
+        return _open(root, store, binding, read_only, allow_missing_replica=allow_missing_replica)
+
     bound = _binding_file(root)
     if bound is not None:
         path, kind = bound
@@ -564,16 +574,16 @@ def _open_bound(root: Path, read_only: bool) -> Project:
         if kind == "global" and _has_config(metadata, read_only):
             config = open_backend(metadata, {}, read_only=read_only).load_config()
             if config.get("backend") == "sqlite":
-                return _open(root, metadata, Binding(kind, str(path)), read_only)
-        return _open(root, _place(root, kind), Binding(kind, str(path)), read_only)
+                return selected(metadata, Binding(kind, str(path)))
+        return selected(_place(root, kind), Binding(kind, str(path)))
 
     local = root / ".canon"
     if _has_config(local, read_only):
-        return _open(root, local, Binding("local", "default"), read_only)
+        return selected(local, Binding("local", "default"))
 
     home = _global_store(root)
     if _has_config(home, read_only):
-        return _open(root, home, Binding("global", "default"), read_only)
+        return selected(home, Binding("global", "default"))
 
     raise NoArtifactStoreError(
         f"No artifact store for {root}: neither {local} nor {home} has config.json"
@@ -641,12 +651,18 @@ def _read_binding(path: Path) -> Location:
     return "local" if value == "local" else "global"
 
 
-def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project:
+def _open(
+    root: Path, store: Path, binding: Binding, read_only: bool, *, allow_missing_replica: bool
+) -> Project:
     if not _has_config(store, read_only):
         raise StoreBindingError(f"Store selected by {binding.source} at {store} has no config.json")
     if read_only:
+        from orchestra.canon.turso_backend import TursoBackend
+
         reader = open_backend(store, read_only=True)
-        if not reader.has_record_collection():
+        if not reader.has_record_collection() and not (
+            allow_missing_replica and isinstance(reader, TursoBackend)
+        ):
             raise StoreNotInitializedError(
                 f"Store at {store} has no database file, and a read-only open does not create one"
             )

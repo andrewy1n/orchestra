@@ -300,7 +300,7 @@ def _binding_file_present(root: Path) -> bool:
     ).exists()
 
 
-def _command_project(args: CanonArgs) -> Project:
+def _command_project(args: CanonArgs, *, allow_missing_replica: bool = False) -> Project:
     from orchestra.canon.project import open_store
     from orchestra.canon.workspace import Workspace
 
@@ -309,7 +309,7 @@ def _command_project(args: CanonArgs) -> Project:
         return open_store(root, store=args.store)
     if args.root_given:
         return Workspace(root=Path(root)).open()
-    return Workspace.resolve(Path(root)).open()
+    return Workspace.resolve(Path(root), allow_missing_replica=allow_missing_replica).open()
 
 
 class _MissingTarget(Exception):
@@ -593,8 +593,8 @@ def cmd_sync(args: CanonArgs) -> int:
     from orchestra.canon.backend import open_backend
     from orchestra.canon.job import refuse_job_write
 
-    project = _command_project(args)
-    refuse_job_write(project.store_path)
+    refuse_job_write(Path(args.store or _required(args.root)))
+    project = _command_project(args, allow_missing_replica=True)
     synced = open_backend(project.store_path).sync()
     _emit_json({"ok": True, "synced": synced, "store": str(project.store_path)})
     return EXIT_OK
