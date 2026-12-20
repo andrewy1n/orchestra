@@ -119,6 +119,11 @@ FIXABLE_FINDING_KINDS = frozenset(
 )
 REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 BASIS_FIELDS = ("requirement", "trigger", "consequence")
+_LOCATIONS_LINE = re.compile(r"(?im)^[ \t]*locations:")
+_FINDINGS_BLOCK = re.compile(
+    r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
+    re.MULTILINE,
+)
 
 
 def _short_kind(record_type: str) -> str:
@@ -269,6 +274,8 @@ def _is_blocking(finding: ReviewerFinding) -> bool:
 
 def classify_findings(
     findings: Sequence[ReviewerFinding],
+    *,
+    require_locations: bool = True,
 ) -> tuple[list[ReviewerFinding], list[str]]:
     """Demote each blocking finding that lacks its basis; return the findings and the demotions.
 
@@ -287,7 +294,8 @@ def classify_findings(
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            if missing_basis or not finding.get("locations"):
+            missing_locations = require_locations and not finding.get("locations")
+            if missing_basis or missing_locations:
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -319,6 +327,17 @@ def _parse_locations(rest: str) -> list[str]:
     return [part.strip() for part in raw.split(",")]
 
 
+def _findings_block(text: str) -> str:
+    raw = _strip_fence(text)
+    findings_m = _FINDINGS_BLOCK.search(raw)
+    return findings_m.group(1) if findings_m else ""
+
+
+def _recorded_review_requires_locations(text: str) -> bool:
+    """A failed review recorded after locations were required names them on each remaining blocker."""
+    return _LOCATIONS_LINE.search(_findings_block(text)) is not None
+
+
 def _is_repo_relative_path(path: str) -> bool:
     if not path or path.startswith(("/", "\\")):
         return False
@@ -338,7 +357,7 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
+def parse_reviewer_output(text: str, *, require_locations: bool = True) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
@@ -350,12 +369,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
         verdict = "NEEDS_WORK"
 
     findings: list[ReviewerFinding] = []
-    findings_m = re.search(
-        r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
-        raw,
-        re.MULTILINE,
-    )
-    findings_block = findings_m.group(1) if findings_m else ""
+    findings_block = _findings_block(raw)
     if findings_block.strip() and findings_block.strip() not in {"[]", "-", "[]\n"}:
         chunks = re.split(r"(?m)^\s*-\s+task:\s*", findings_block)
         for chunk in chunks:
@@ -402,7 +416,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             if km:
                 integration[key] = km.group(1).strip()
 
-    classified, demoted = classify_findings(findings)
+    classified, demoted = classify_findings(findings, require_locations=require_locations)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {
@@ -413,13 +427,23 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
     }
 
 
+def parse_recorded_review(text: str) -> ParsedReviewerOutput:
+    """Parse a stored review body without rewriting blockers recorded before locations.
+
+    Round-1 reviews store the raw response. A current failed review still names
+    locations on each remaining blocker, so a missing locations field stays
+    advisory. A body with no locations line was recorded before that requirement.
+    """
+    return parse_reviewer_output(text, require_locations=_recorded_review_requires_locations(text))
+
+
 def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response."""
     raw = _strip_fence(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:
             raise ValueError(f"reviewer output must contain exactly one {section}: section")
-    findings_match = re.search(r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*", raw, re.MULTILINE)
+    findings_match = _FINDINGS_BLOCK.search(raw)
     if findings_match is None:
         raise ValueError("reviewer output has a malformed findings section")
     findings_block = findings_match.group(1).strip()

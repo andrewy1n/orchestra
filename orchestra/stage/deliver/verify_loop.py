@@ -31,7 +31,7 @@ from orchestra.conductor.verification.levels.record_input import record_input_ch
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
+from orchestra.conductor.verification.review.reviewer import parse_recorded_review
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
@@ -240,7 +240,7 @@ def _blocked(run: Run, head: str) -> bool:
 def _judgments(text: str) -> str:
     return "; ".join(
         f"{finding.get('requirement') or finding['task']}: {finding['observed']}"
-        for finding in parse_reviewer_output(text)["findings"]
+        for finding in parse_recorded_review(text)["findings"]
         if finding["severity"] == "judgment" and finding.get("blocking")
     )
 

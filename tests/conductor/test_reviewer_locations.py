@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from orchestra.conductor.verification.review.reviewer import (
+    parse_recorded_review,
     parse_reviewer_output,
     render_reviewer_output,
     validate_reviewer_output,
@@ -149,3 +150,20 @@ def test_a_stored_review_body_demotes_a_blocker_without_locations() -> None:
     text = review("NEEDS_WORK", finding_block(locations=None))
     parsed = parse_reviewer_output(text)
     assert parsed["findings"][0].get("blocking") is False
+
+
+def test_a_recorded_review_without_locations_keeps_its_blocker() -> None:
+    parsed = parse_recorded_review(review("NEEDS_WORK", finding_block(locations=None)))
+    assert parsed["findings"][0].get("blocking") is True
+    assert parsed["verdict"] == "NEEDS_WORK"
+
+
+def test_a_recorded_review_with_locations_demotes_a_blocker_that_omits_them() -> None:
+    text = review(
+        "NEEDS_WORK",
+        finding_block(),
+        finding_block(locations=None).replace("task: task-a", "task: task-b"),
+    )
+    parsed = parse_recorded_review(text)
+    blocking = {finding["task"]: finding.get("blocking") for finding in parsed["findings"]}
+    assert blocking == {"task-a": True, "task-b": False}

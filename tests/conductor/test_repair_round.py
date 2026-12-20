@@ -973,12 +973,19 @@ def test_collect_store_failures_ignores_phase_prefix_and_unphased_effort_finding
     assert findings == ["finding:phase-scoped"]
 
 
-def _finding(task: str, requirement: str, observed: str, blocking: str = "true") -> str:
+def _finding(
+    task: str,
+    requirement: str,
+    observed: str,
+    blocking: str = "true",
+    locations: str | None = "a.py:1",
+) -> str:
+    location_line = f"    locations: {locations}\n" if locations is not None else ""
     return (
         f"  - task: {task}\n    kind: behavior-bug\n    expected: it works\n"
         f"    observed: {observed}\n    severity: major\n    blocking: {blocking}\n"
         f"    requirement: {requirement}\n    trigger: any run\n    consequence: broken\n"
-        "    locations: a.py:1\n"
+        f"{location_line}"
     )
 
 
@@ -1068,6 +1075,41 @@ def test_a_review_finding_keeps_its_fingerprint_when_its_wording_changes(tmp_pat
     (again,) = collect_store_failures(project.records(), PHASE, head="c" * 40, config=config)
 
     assert again.fingerprint == first.fingerprint
+
+
+def test_a_recorded_review_without_locations_keeps_its_finding_fingerprint(
+    tmp_path: Path,
+) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(project, head, _review(_finding("a", "R1", "a is silent", locations=None)))
+
+    (failure,) = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert failure.fingerprint.startswith("check:review:")
+    assert failure.fingerprint != "check:review"
+    assert failure.summary == "a: a is silent"
+
+
+def test_a_recorded_finding_without_locations_stays_out_of_repair_when_another_names_them(
+    tmp_path: Path,
+) -> None:
+    project, root, _tree, head = _seed_phase_repo(tmp_path)
+    _record_review(
+        project,
+        head,
+        _review(
+            _finding("a", "R1", "a is silent"),
+            _finding("b", "R2", "b is silent", locations=None),
+        ),
+    )
+
+    failures = collect_store_failures(
+        project.records(), PHASE, head=head, config=load_project_config(root)
+    )
+
+    assert [item.summary for item in failures] == ["a: a is silent"]
 
 
 def test_an_outside_the_diff_check_failure_does_not_enter_repair(tmp_path: Path) -> None:

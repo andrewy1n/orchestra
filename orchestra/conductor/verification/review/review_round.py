@@ -12,7 +12,7 @@ from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
     derive_verdict,
     finding_fingerprint,
-    parse_reviewer_output,
+    parse_recorded_review,
     render_reviewer_output,
     validate_reviewer_output,
 )
@@ -67,7 +67,7 @@ def judge_review(
     lines = _repair_lines(work, read_check_run(prior).revision, head)
     prior_fingerprints = {
         finding_fingerprint(finding)
-        for finding in parse_reviewer_output(prior.get("body") or "")["findings"]
+        for finding in parse_recorded_review(prior.get("body") or "")["findings"]
         if finding.get("blocking")
     }
     follow_ups: dict[str, ReviewerFinding] = {}

@@ -42,7 +42,7 @@ from orchestra.conductor.verification.review.repair_brief import (
 )
 from orchestra.conductor.verification.review.reviewer import (
     finding_fingerprint,
-    parse_reviewer_output,
+    parse_recorded_review,
 )
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
@@ -289,7 +289,7 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
     name = run.check_name
     observed: dict[str, list[str]] = {}
     if run.method == "review":
-        for finding in parse_reviewer_output(run.record.get("body") or "")["findings"]:
+        for finding in parse_recorded_review(run.record.get("body") or "")["findings"]:
             if not finding.get("blocking"):
                 continue
             digest = finding_fingerprint(finding)
