@@ -230,6 +230,65 @@ def test_diff_without_changed_source_lines_passes(tmp_path: Path) -> None:
     assert output["summary"] == "no changed executable source lines"
 
 
+_FRONTEND_VITEST = "dashboard/frontend/src/theme.test.ts"
+_FRONTEND_PLAYWRIGHT = "dashboard/frontend/e2e/app.spec.ts"
+_FRONTEND_SOURCE = "dashboard/frontend/src/theme.ts"
+_VITEST_BODY = (
+    'import { expect, it } from "vitest";\n\nit("loads", () => {\n  expect(1).toBe(1);\n});\n'
+)
+_PLAYWRIGHT_BODY = (
+    'import { expect, test } from "@playwright/test";\n\n'
+    'test("opens", async ({ page }) => {\n  await expect(page).toHaveURL("/");\n});\n'
+)
+
+
+def _write_frontend(root: Path, files: dict[str, str]) -> None:
+    for name, body in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {_FRONTEND_VITEST: _VITEST_BODY},
+        {_FRONTEND_PLAYWRIGHT: _PLAYWRIGHT_BODY},
+        {_FRONTEND_SOURCE: "export const theme = 'dark';\n"},
+        {
+            _FRONTEND_SOURCE: "export const theme = 'dark';\n",
+            _FRONTEND_VITEST: _VITEST_BODY,
+        },
+    ],
+)
+def test_frontend_only_diff_skips_as_unsupported(tmp_path: Path, files: dict[str, str]) -> None:
+    root = _make_repo(tmp_path, _config_text(_pytest_runner()))
+    _write_frontend(root, files)
+    _commit(root, "frontend only")
+    verdict, output = _run(root)
+    assert verdict == "skip"
+    assert output["summary"] == "not supported for this surface"
+    assert output["uncovered"] == []
+
+
+def test_mixed_python_and_frontend_diff_still_measures_python(tmp_path: Path) -> None:
+    root = _make_repo(tmp_path, _config_text(_pytest_runner()))
+    _feature(root, SIGN_APP, SIGN_TESTS)
+    _write_frontend(
+        root,
+        {
+            _FRONTEND_SOURCE: "export const theme = 'dark';\n",
+            _FRONTEND_VITEST: _VITEST_BODY,
+        },
+    )
+    _commit(root, "frontend too")
+    verdict, output = _run(root)
+    assert verdict == "pass"
+    assert output["executed_branches"] == 2
+    assert output["total_changed_branches"] == 2
+    assert output["uncovered"] == []
+
+
 def test_missing_coverage_tool_skips_with_a_reason(tmp_path: Path) -> None:
     runner = [str(_fake_interpreter(tmp_path)), "-m", "pytest", "{tests}", "--junitxml={report}"]
     root = _make_repo(tmp_path, _config_text(runner))
