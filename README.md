@@ -395,6 +395,12 @@ backup file over `.canon/canon.db`. Keep the historical files until
 every consumer verifies the mappings. A damaged migrated pin fails
 even when a local copy remains.
 
+A superseded blueprint whose original bytes no longer exist anywhere in git
+history stays unresolved. Pass `--accept-unrecoverable <blueprint-id>`
+(repeatable) to leave it unpinned. Acceptance applies to that run only and is
+listed as `accepted_unrecoverable` in the report. It is refused for an active
+blueprint, one whose bytes resolve, or one that another record references.
+
 After this repository's artifact-pinning phase merges, the authorized
 parent runs that backup and migration on the bound project store and
 confirms the reported `planning-system-decisions` ID before phase 69.
