@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import copy
+from contextlib import suppress
+from pathlib import Path
+
 from orchestra.canon.backend import Backend
 from orchestra.canon.config import new_config
 from orchestra.canon.errors import StoreError
@@ -10,6 +14,27 @@ from orchestra.canon.modules import InstalledModule, discover
 from orchestra.canon.schema import SchemaError, SchemaSet, major, parse_module
 from orchestra.canon.types import JsonObject, JsonValue, get_object, get_string
 from orchestra.canon.validation import validate_store
+
+_CONTENT_MARKERS = ("missing content", "content digest mismatch")
+
+
+class _RollbackSync(Exception):
+    pass
+
+
+def _restore_schema_files(
+    store: Backend, config: JsonObject, snapshots: dict[str, str | None]
+) -> None:
+    for namespace, text in snapshots.items():
+        if text is not None:
+            store.write_snapshot(namespace, text)
+            continue
+        root = getattr(store, "config_root", None)
+        if isinstance(root, Path):
+            target = root / "schemas" / f"{namespace}.json"
+            if target.is_file():
+                target.unlink()
+    store.write_config(config)
 
 
 def _need(installed: dict[str, InstalledModule], namespace: str) -> InstalledModule:
@@ -48,41 +73,59 @@ def init_store(
 
 
 def sync_store(store: Backend, installed: dict[str, InstalledModule] | None = None) -> JsonObject:
-    installed = discover() if installed is None else installed
-    with store.transaction():
-        return _sync_locked(store, installed)
+    return _run_sync(store, discover() if installed is None else installed)
 
 
 def add_namespace(
     store: Backend, namespace: str, installed: dict[str, InstalledModule] | None = None
 ) -> JsonObject:
-    installed = discover() if installed is None else installed
-    module = _need(installed, namespace)
-    with store.transaction():
-        config = store.load_config()
-        schemas = get_object(config, "schemas")
-        if schemas is None:
-            raise StoreError("store config schemas must be an object")
-        if namespace not in schemas:
-            schemas[namespace] = module.version
-            store.write_config(config)
-        return _sync_locked(store, installed)
+    return _run_sync(store, discover() if installed is None else installed, namespace)
 
 
-def _sync_locked(store: Backend, installed: dict[str, InstalledModule]) -> JsonObject:
-    config = store.load_config()
+def _run_sync(
+    store: Backend, installed: dict[str, InstalledModule], namespace: str | None = None
+) -> JsonObject:
+    result: JsonObject | None = None
+    with suppress(_RollbackSync), store.transaction():
+        result = _sync_locked(store, installed, namespace)
+        if result["status"] == "invalid":
+            raise _RollbackSync
+    assert result is not None
+    return result
+
+
+def _invalid_sync(errors: list[str]) -> JsonObject:
+    return {
+        "status": "invalid",
+        "schemas": {},
+        "migrated_records": 0,
+        "errors": list[JsonValue](errors),
+    }
+
+
+def _sync_locked(
+    store: Backend, installed: dict[str, InstalledModule], added_namespace: str | None
+) -> JsonObject:
+    original_config = store.load_config()
+    config = copy.deepcopy(original_config)
     schemas = get_object(config, "schemas")
     if schemas is None:
         raise StoreError("store config schemas must be an object")
+    if added_namespace is not None and added_namespace not in schemas:
+        schemas[added_namespace] = _need(installed, added_namespace).version
+    old_modules: dict[str, JsonObject] = {}
+    saved_snapshots: dict[str, str | None] = {}
     plan: list[tuple[str, InstalledModule, JsonObject | None, list[JsonObject]]] = []
     for namespace in schemas:
         module = _need(installed, namespace)
         text = store.read_snapshot(namespace)
+        saved_snapshots[namespace] = text
         snapshot = (
             parse_module(text, f"schema snapshot {namespace!r}") if text is not None else None
         )
         steps: list[JsonObject] = []
         if snapshot is not None:
+            old_modules[namespace] = snapshot
             snapshot_version = get_string(snapshot, "version")
             if snapshot_version is None:
                 raise SchemaError(f"{namespace}: snapshot version must be a string")
@@ -103,19 +146,24 @@ def _sync_locked(store: Backend, installed: dict[str, InstalledModule]) -> JsonO
                     module.module, major(snapshot_version), major(module.version)
                 )
         plan.append((namespace, module, snapshot, steps))
+    content_errors = [
+        error
+        for error in validate_store(SchemaSet(old_modules), backend=store)
+        if any(marker in error for marker in _CONTENT_MARKERS)
+    ]
+    if content_errors:
+        return _invalid_sync(content_errors)
+
     report: JsonObject = {}
     migrated = 0
     for namespace, module, snapshot, steps in plan:
         if steps:
             migrated += apply_steps(store, steps, module.module)
-        old_text = store.read_snapshot(namespace) if snapshot else None
-        if old_text != module.text:
-            store.write_snapshot(namespace, module.text)
         if snapshot is None:
             action = "copied"
         elif steps:
             action = "migrated"
-        elif old_text != module.text:
+        elif saved_snapshots[namespace] != module.text:
             action = "updated"
         else:
             action = "unchanged"
@@ -125,14 +173,17 @@ def _sync_locked(store: Backend, installed: dict[str, InstalledModule]) -> JsonO
             "action": action,
         }
         schemas[namespace] = module.version
-    store.write_config(config)
-    schemas = SchemaSet.load(store, config)
-    errors = validate_store(schemas, backend=store, immutability=not migrated)
-    json_errors: list[JsonValue] = []
-    json_errors.extend(errors)
-    return {
-        "status": "synced" if not errors else "invalid",
-        "schemas": report,
-        "migrated_records": migrated,
-        "errors": json_errors,
-    }
+
+    proposed = SchemaSet({namespace: module.module for namespace, module, _, _ in plan})
+    errors = validate_store(proposed, backend=store, immutability=not migrated)
+    if errors:
+        return _invalid_sync(errors)
+    try:
+        for namespace, module, _, _ in plan:
+            if saved_snapshots[namespace] != module.text:
+                store.write_snapshot(namespace, module.text)
+        store.write_config(config)
+    except BaseException:
+        _restore_schema_files(store, original_config, saved_snapshots)
+        raise
+    return {"status": "synced", "schemas": report, "migrated_records": migrated, "errors": []}

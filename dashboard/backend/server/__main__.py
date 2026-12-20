@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["fastapi", "uvicorn"]
+# dependencies = ["fastapi", "uvicorn", "pillow>=11", "simplejpeg>=1.7"]
 # ///
 """Loopback FastAPI server for the project's artifact store.
 

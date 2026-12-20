@@ -549,6 +549,30 @@ LIGHT_COMPONENTS = [
     orchestra(
         "metrics_repairs_missing_since", "shared", 2, "metrics", "repairs", err=ARGS_REQUIRED
     ),
+    orchestra("artifact_list", "fresh", 0, "artifact", "list", out="["),
+    orchestra(
+        "artifact_history",
+        "fresh",
+        0,
+        "artifact",
+        "history",
+        "sketch",
+        out="[",
+        files=(("sketch.md", "# Sketch"),),
+        before=(("artifact", "publish", "sketch", "sketch.md"),),
+    ),
+    orchestra(
+        "artifact_export",
+        "fresh",
+        0,
+        "artifact",
+        "export",
+        "layout",
+        "-o",
+        "output.md",
+        files=(("layout.md", "# Layout"),),
+        before=(("artifact", "publish", "layout", "layout.md"),),
+    ),
     orchestra(
         "effort_autonomy_success",
         "fresh",

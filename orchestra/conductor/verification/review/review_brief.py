@@ -94,7 +94,16 @@ def build_review_brief(
             )
     records = load_review_records(project)
     diff_base = since or base
-    phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
+    prior = (
+        repeat_review.scoped_prior_review(project, work, phase, since, head=phase_head)
+        if phase is not None
+        else None
+    )
+    phase_diff = (
+        None
+        if prior is not None
+        else reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
+    )
     brief = reviewer.build_reviewer_brief(
         records=records,
         phase_diff=phase_diff,
@@ -112,9 +121,6 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{owned_rules}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
-    if phase is None:
-        return brief
-    prior = _prior_review(project, work, phase, since)
     if prior is None:
         return brief
     repeat = _repeat_sections(work, prior, phase_head=phase_head)
@@ -150,7 +156,7 @@ def _blueprint_review_brief(
             ]
         ),
     ]
-    verified_artifacts = load_verified_blueprint_artifacts(work, blueprint)
+    verified_artifacts = load_verified_blueprint_artifacts(work, blueprint, project=project)
     rendered_artifacts = render_pinned_artifacts(verified_artifacts)
     if rendered_artifacts:
         blocks.append(f"## Pinned Artifacts\n\n{rendered_artifacts}")
@@ -175,25 +181,8 @@ def _blueprint_review_brief(
         )
     )
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
-    prior = _prior_review(project, work, phase, since)
-    if (
-        since is None
-        and not requested
-        and prior is not None
-        and _is_delta_review(work, prior, phase_head=phase_head)
-    ):
-        blocks.append(
-            "\n".join(
-                [
-                    "## Full phase diff",
-                    "",
-                    "This is a repeat review. The brief omits the full phase diff and holds "
-                    "the repair diff. Read the full diff with "
-                    f"`git diff {diff_label}`.",
-                ]
-            )
-        )
-    else:
+    prior = repeat_review.scoped_prior_review(project, work, phase, since, head=phase_head)
+    if prior is None:
         phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
         narrowed = ["A review passed at the start of this diff. Review the later changes.", ""]
         blocks.append(
@@ -266,33 +255,6 @@ def _requested_section(requested: Sequence[JsonValue]) -> str:
             "```",
         ]
     )
-
-
-def _prior_review(project: Project, work: Path, phase: str, since: str | None) -> Record | None:
-    prior = repeat_review.prior_failed_review(project, phase)
-    if prior is None or since is None:
-        return prior
-    git = Git(work)
-    start, reviewed = git.resolve(since), git.resolve(read_check_run(prior).revision)
-    if start is None:
-        raise RuntimeError(f"{since} does not resolve in {work}")
-    if reviewed is None or reviewed == start or not git.is_ancestor(start, reviewed):
-        return None
-    return prior
-
-
-def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
-    reviewed = read_check_run(prior).revision
-    git = Git(work)
-    if not git.is_ancestor(reviewed, phase_head):
-        return False
-    names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
-    if names.returncode != 0:
-        raise RuntimeError(
-            f"cannot read the repair diff {reviewed}..{phase_head}: {names.stderr.strip()}"
-        )
-    changed = [line for line in names.stdout.splitlines() if line]
-    return not repeat_review.needs_expansion(work, changed)
 
 
 def _plan_summary(
@@ -370,18 +332,20 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
     reviewed = read_check_run(prior).revision
     git = Git(work)
     repair = git.run("diff", f"{reviewed}..{phase_head}")
-    names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
-    for result in (repair, names):
-        if result.returncode != 0:
-            raise RuntimeError(
-                f"cannot read the repair diff {reviewed}..{phase_head}: {result.stderr.strip()}"
-            )
+    if repair.returncode != 0:
+        raise RuntimeError(
+            f"cannot read the repair diff {reviewed}..{phase_head}: {repair.stderr.strip()}"
+        )
     repair_diff = repair.stdout
-    changed = [line for line in names.stdout.splitlines() if line]
-    findings = str(prior.get("body") or "").strip()
-    callers = repeat_review.affected_callers(work, changed)
+    callers = repeat_review.repair_callers(work, reviewed, phase_head)
     lines = ["## Prior review", "", f"Reviewed revision: `{reviewed}`", ""]
-    lines += [findings, ""] if findings else []
+    lines += _prior_findings_lines(prior)
+    lines += [
+        "Check that each prior finding is fixed. Look for defects in the repair diff and in "
+        "the affected callers. "
+        "Restate an unfixed prior finding with the same task, kind and requirement.",
+        "",
+    ]
     lines += ["## Repair diff", "", f"`git diff {reviewed}..{phase_head}`", ""]
     lines += ["```diff", repair_diff.rstrip() or "(empty)", "```", ""]
     lines += ["## Affected callers", ""]
@@ -392,13 +356,20 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
         lines += ["## Unscanned files", "", "These Python files could not be read or parsed:", ""]
         lines += [f"- {path}" for path in unscanned]
         lines.append("")
-    if repeat_review.needs_expansion(work, changed):
-        lines += [
-            "## Expanded review",
-            "",
-            "The repair touches a shared contract, a permission boundary, or integration "
-            "behavior. Review the affected callers and the changed contract beyond the "
-            "prior findings.",
-            "",
-        ]
     return "\n".join(lines)
+
+
+def _prior_findings_lines(prior: Record) -> list[str]:
+    parsed = reviewer.parse_recorded_review(str(prior.get("body") or ""))
+    lines: list[str] = []
+    for finding in parsed["findings"]:
+        if not finding.get("blocking"):
+            continue
+        lines += [
+            f"- task: {finding['task']}",
+            f"  kind: {finding['kind']}",
+            f"  requirement: {finding.get('requirement', '')}",
+            f"  observed: {finding['observed']}",
+            f"  locations: {', '.join(finding.get('locations') or [])}",
+        ]
+    return [*lines, ""] if lines else ["(no blocking findings recorded)", ""]

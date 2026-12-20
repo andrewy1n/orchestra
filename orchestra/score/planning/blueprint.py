@@ -49,6 +49,7 @@ class Blueprint:
     contract_sha256: str
     contract: str
     implementation_plan: str
+    artifact_pins: tuple[str, ...] = ()
 
 
 def _domain(record: Record) -> str:
@@ -115,6 +116,11 @@ def read_blueprint(record: Record) -> Blueprint:
     domain = _domain(record)
     requirements = record_required_text_list(record, "requirements")
     artifacts = record_optional_text_list(record, "artifacts")
+    artifact_pins = record_optional_text_list(record, "artifact_pins")
+    if artifacts and artifact_pins:
+        raise RecordShapeError(record["id"], "artifact_pins", "cannot mix paths and revision pins")
+    if len(set(artifact_pins)) != len(artifact_pins):
+        raise RecordShapeError(record["id"], "artifact_pins", "contains duplicate artifact pins")
     standing_constraints = record_optional_text_list(record, "standing_constraints")
     protected_paths = _protected_paths(record)
     contract_sha256 = record_required_text(record, "contract_sha256")
@@ -128,6 +134,7 @@ def read_blueprint(record: Record) -> Blueprint:
         domain=domain,
         requirements=requirements,
         artifacts=artifacts,
+        artifact_pins=artifact_pins,
         standing_constraints=standing_constraints,
         protected_paths=protected_paths,
         contract_sha256=contract_sha256,
@@ -182,13 +189,21 @@ def _frame(part: bytes) -> bytes:
 
 
 def compute_contract_sha256(
-    contract_body: str, artifact_contents: Mapping[str, bytes] | None = None
+    contract_body: str,
+    artifact_contents: Mapping[str, bytes] | None = None,
+    *,
+    pinned_contents: Mapping[str, bytes] | None = None,
 ) -> str:
     frames = [b"contract", _normalize_contract(contract_body).encode()]
-    if artifact_contents:
-        for path in sorted(artifact_contents):
-            frames.append(path.encode())
-            frames.append(artifact_contents[path])
+    if pinned_contents:
+        if artifact_contents:
+            raise ValueError("cannot mix paths and revision pins")
+        frames[0] = b"contract-with-artifact-pins-v1"
+    contents = pinned_contents or artifact_contents
+    if contents:
+        for identity in sorted(contents):
+            frames.append(identity.encode())
+            frames.append(contents[identity])
     digest = hashlib.sha256(b"".join(_frame(part) for part in frames)).hexdigest()
     return f"sha256:{digest}"
 

@@ -502,9 +502,9 @@ class Reader:
             )
 
     def artifact(self, effort: str, phase: str, path: str) -> ServedArtifact:
-        with self.cache.request():
-            pull_requests = self.cache.sync_pull_requests()
-            return load_artifact(self.read_target, effort, phase, path, pull_requests)
+        target = self.read_target
+        with store.pinned(store.load_catalog(target, store.current_token(target))):
+            return load_artifact(target, effort, phase, path, self.cache.sync_pull_requests)
 
     def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
         with self.cache.request():

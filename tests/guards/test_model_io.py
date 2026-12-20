@@ -14,6 +14,7 @@ DECLARATIONS = {
     "score/cli.py": OPERATION,
     "score/facts": MODEL,
     "score/planning": MODEL,
+    "score/planning/artifact_migration.py": OPERATION,
     "score/schemas": MODEL,
     "score/workflow": MODEL,
     "composer": MODEL,
@@ -45,6 +46,7 @@ DECLARATIONS = {
     "conductor/verification/evidence": OPERATION,
     "conductor/verification/review": MODEL,
     "conductor/verification/review/repeat_review.py": OPERATION,
+    "conductor/verification/review/review_round.py": OPERATION,
     "conductor/verification/review/review_brief.py": OPERATION,
     "conductor/verification/levels": OPERATION,
 }

@@ -81,6 +81,7 @@ findings:
     severity: judgment
     blocking: true
     requirement: Single writer remains the parent
+    locations: orchestra/conductor/verification/review/reviewer.py:1
 integration:
   interfaces: partial tab wiring
   assumptions: labels match design

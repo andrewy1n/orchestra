@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from canon_support import PROJECT_CONFIG, create, make_project
 
+from orchestra.canon.content import content_digest
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
@@ -15,6 +18,8 @@ from orchestra.conductor.phases.progress.blueprint_check import (
     blueprint_notices,
     blueprint_problems,
 )
+from orchestra.score.planning.artifact_records import publish
+from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
 from tests.interfaces.interfaces_support import Result, invoke
@@ -80,6 +85,7 @@ def _blueprint(
     version: int | None = 1,
     requirements: tuple[str, ...] = ("R1", "R2"),
     artifacts: tuple[str, ...] = (),
+    artifact_pins: tuple[str, ...] = (),
 ) -> None:
     contract = body_sections(body)["Contract"]
     payload: JsonObject = {
@@ -94,6 +100,8 @@ def _blueprint(
         payload["template_version"] = version
     if artifacts:
         payload["artifacts"] = list(artifacts)
+    if artifact_pins:
+        payload["artifact_pins"] = list(artifact_pins)
     create(project, "score:blueprint", PHASE, payload, body)
 
 
@@ -124,7 +132,7 @@ def _item(
 
 
 def _problems(project: Project) -> tuple[str, ...]:
-    return blueprint_problems(project.records(), PHASE, project.project_root)
+    return blueprint_problems(project.records(), PHASE, project.project_root, project=project)
 
 
 def _check(project: Project, *options: str) -> Result:
@@ -924,3 +932,40 @@ def test_an_invalid_touches_declaration_is_named(repo: Project) -> None:
 
     [problem] = _problems(repo)
     assert problem.startswith("work item build: invalid touches '/abs.py': ")
+
+
+def test_native_pins_survive_a_newer_publication_and_ignore_the_checkout(
+    project: Project,
+) -> None:
+    root = project.project_root
+    path = root / "design.md"
+    pin = publish(project, "design", path, b"# Approved\n")["id"]
+    digest = compute_blueprint_contract_sha256(
+        root, body_sections(BODY)["Contract"], artifact_pins=[pin], project=project
+    )
+    _blueprint(project, digest=digest, artifact_pins=(pin,))
+    _item(project)
+    (root / pin).write_text("# Checkout decoy\n", encoding="utf-8")
+    publish(project, "design", path, b"# Newer\n", supersedes=pin)
+
+    assert _problems(project) == ()
+
+
+def test_unreadable_native_pin_stops_blueprint_check(project: Project) -> None:
+    root = project.project_root
+    data = b"# Approved\n"
+    pin = publish(project, "design", root / "design.md", data)["id"]
+    digest = compute_blueprint_contract_sha256(
+        root, body_sections(BODY)["Contract"], artifact_pins=[pin], project=project
+    )
+    _blueprint(project, digest=digest, artifact_pins=(pin,))
+    _item(project)
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(data),))
+
+    with pytest.raises(ArtifactError, match=f"artifact revision {pin}"):
+        _problems(project)
+    checked = _check(project)
+    assert checked.code != 0
+    assert pin in checked.err
+    assert "missing content" in checked.err or "artifact revision" in checked.err

@@ -33,6 +33,7 @@ def capture(
     *,
     area: str | None = None,
     effort: str | None = None,
+    phase: str | None = None,
     source: str | None = None,
     kind: str,
     labels: Sequence[str] = (),
@@ -52,6 +53,8 @@ def capture(
         payload["area"] = area
     if effort is not None:
         payload["effort"] = effort
+    if phase is not None:
+        payload["phase"] = phase
     if source is not None:
         payload["source"] = source
     if labels:

@@ -56,7 +56,7 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     found: dict[str, prompts.TaskPrompt] = {}
     for item in items:
         root = Path(item.write_root) if item.write_root else run.ready.place.worktree
-        brief = run.render_brief(item.subject, records, root=root)
+        brief = run.render_brief(item.subject, records, root=root, project=run.project)
         found[item.subject] = prompts.TaskPrompt(item.subject, brief, root)
     return found
 

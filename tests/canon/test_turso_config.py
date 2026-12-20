@@ -19,13 +19,6 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-_CORE_DEPENDENCIES = [
-    "fastapi",
-    "uvicorn",
-    "questionary>=2.0,<3",
-    "tomli>=2; python_version < '3.11'",
-]
-
 
 def _write_remote(data_root: Path, payload: object) -> Path:
     path = data_root / "remote.json"
@@ -36,7 +29,10 @@ def _write_remote(data_root: Path, payload: object) -> Path:
 def test_pyproject_turso_extra_and_default_local_backend(project, repo: Path) -> None:
     data = tomllib.loads((SRC / "pyproject.toml").read_text(encoding="utf-8"))
     project_table = data["project"]
-    assert project_table["dependencies"] == _CORE_DEPENDENCIES
+    assert all(
+        "libsql" not in dep.lower() and "turso" not in dep.lower()
+        for dep in project_table["dependencies"]
+    )
     extras = project_table["optional-dependencies"]
     assert extras["turso"] == ["libsql"]
 

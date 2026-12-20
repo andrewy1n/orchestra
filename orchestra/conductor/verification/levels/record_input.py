@@ -66,6 +66,9 @@ def record_input_check(
         ),
     )
     passed = technique.verdict == "pass"
+    body = technique.output.get("reviewer_output")
+    if not isinstance(body, str):
+        raise ValueError(f"plugin {check.plugin} returned no reviewer_output to record")
     record = write_check_run(
         open_project(),
         phase=phase,
@@ -75,6 +78,6 @@ def record_input_check(
         levels=levels,
         revision=revision,
         result="pass" if passed else "fail",
-        body=text,
+        body=body,
     )
     return RecordedInput(record, passed)

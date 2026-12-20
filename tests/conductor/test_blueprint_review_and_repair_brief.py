@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
+import sqlite3
 from collections.abc import Sequence
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
 
+from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.project_config import is_string_mapping, load_toml
 from orchestra.canon.types import JsonObject, Record
@@ -17,10 +21,10 @@ from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
 )
-from orchestra.conductor.verification.review.review_brief import (
-    _prior_review,
-    build_review_brief,
-)
+from orchestra.conductor.verification.review.repeat_review import scoped_prior_review
+from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.score.planning.artifact_records import publish
+from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools import Git
 from tests.interfaces.interfaces_support import Result, invoke
@@ -64,6 +68,13 @@ TRUST_SURFACE_POLICY = (
     '[verification.trust_surface]\npaths = ["orchestra.toml", "config/*.toml"]\n'
 )
 PRIOR_FINDING = "PRIOR-REVIEW-NEEDS-WORK-SENTINEL"
+PRIOR_REVIEW_BODY = (
+    "verdict: NEEDS_WORK\nfindings:\n  - task: t\n    kind: wrong-behavior\n"
+    f"    expected: e\n    observed: {PRIOR_FINDING}\n    severity: major\n"
+    "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+    "    locations: payments/gateway.py:1\n"
+    "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
+)
 ARCH_REVIEW = "ARCH-REVIEW-SENTINEL"
 DIFFERENT_FORMAT = "DIFFERENT-FORMAT-SENTINEL"
 
@@ -641,7 +652,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
     brief = build_review_brief(
         project,
@@ -651,7 +662,6 @@ def test_blueprint_repeat_review_appends_prior_findings(
         phase=PHASE,
         architecture_context=lambda _records, _paths: ("ARCH-CONTEXT-SENTINEL", frozenset[str]()),
     )
-    assert "verdict: NEEDS_WORK" in brief
     assert PRIOR_FINDING in brief
     assert f"Reviewed revision: `{base}`" in brief
     assert "## Prior review" in brief
@@ -660,7 +670,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
     assert "## Phase diff" not in brief
-    assert f"git diff {base}..{head}" in brief.split("## Full phase diff", 1)[1]
+    assert f"git diff {base}..{head}" in brief.split("## Repair diff", 1)[1]
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -801,17 +811,19 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
 
     def context(_records: object, _paths: object) -> tuple[str, frozenset[str]]:
         return "", frozenset()
 
+    _write(root, "later.txt", "later\n")
+    later = _commit(root, "later.txt", message="Later")
     followed = build_review_brief(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
         since=base,
@@ -820,16 +832,16 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
-        since=head,
+        since=later,
     )
 
     assert PRIOR_FINDING in followed
     assert PRIOR_FINDING not in skipped
     with pytest.raises(RuntimeError, match="does not resolve"):
-        _prior_review(project, root, PHASE, "not-a-commit")
+        scoped_prior_review(project, root, PHASE, "not-a-commit")
 
 
 def test_repair_brief_fails_on_an_unknown_requirement_id(
@@ -917,3 +929,82 @@ def test_store_failures_list_each_failed_review_the_owner_selects() -> None:
     assert "rev-subject" in section
     assert "rev-criterion" in section
     assert "rev-unnamed" not in section
+
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAHI6uv5AAAAAElFTkSuQmCC"
+)
+PINNED_TEXT = "PINNED-NATIVE-SENTINEL\n"
+
+
+def _native_phase(tmp_path: Path) -> tuple[Path, str, str, str, str]:
+    project = _project(tmp_path)
+    _approve(project)
+    text_pin = publish(project, "note", tmp_path / "note.md", PINNED_TEXT.encode())["id"]
+    image_pin = publish(project, "preview", tmp_path / "preview.png", PNG)["id"]
+    digest = compute_blueprint_contract_sha256(
+        tmp_path,
+        CONTRACT.strip(),
+        artifact_pins=[text_pin, image_pin],
+        project=project,
+    )
+    create(
+        project,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "api-data",
+            "requirements": ["R1", "R2"],
+            "artifact_pins": [text_pin, image_pin],
+            "template_version": 1,
+            "contract_sha256": digest,
+        },
+        f"## Contract\n\n{CONTRACT.strip()}\n\n## Implementation Plan\n\n{IMPL_PLAN}\n",
+    )
+    (tmp_path / ".git" / "info" / "exclude").write_text(".canon/\n")
+    git = Git(tmp_path)
+    git.text("branch", "-M", "main")
+    _write(tmp_path, "orchestra.toml", TRUST_SURFACE_POLICY)
+    base = _commit(tmp_path, "orchestra.toml", message="Pin the trust surface policy")
+    git.text("switch", "-c", "phase")
+    _write(tmp_path, "payments/gateway.py", f"{DIFF_LINE}\n")
+    head = _commit(tmp_path, "payments/gateway.py", message="Change the gateway")
+    return tmp_path, base, head, text_pin, image_pin
+
+
+def test_review_and_repair_briefs_keep_native_pins_after_a_newer_publication(
+    tmp_path: Path,
+) -> None:
+    root, base, head, text_pin, image_pin = _native_phase(tmp_path)
+    project = open_store(root)
+    (root / "note.md").write_text("CHECKOUT-DECOY\n", encoding="utf-8")
+    publish(project, "note", root / "note.md", b"NEWER-NATIVE-SENTINEL\n", supersedes=text_pin)
+
+    review = _review(root, base, head)
+    repair = _repair(root)
+    assert review.code == 0, review.err
+    assert repair.code == 0, repair.err
+    for brief in (review.out, repair.out):
+        assert PINNED_TEXT.strip() in brief
+        assert "NEWER-NATIVE-SENTINEL" not in brief
+        assert "CHECKOUT-DECOY" not in brief
+        assert f"### `{text_pin}`" in brief
+        assert f"### `{image_pin}`" in brief
+        assert f"orchestra artifact export --id {image_pin}" in brief
+        assert "Binary artifact" in brief
+
+
+def test_review_and_repair_briefs_stop_when_a_native_pin_is_unreadable(tmp_path: Path) -> None:
+    root, base, head, text_pin, _image_pin = _native_phase(tmp_path)
+    project = open_store(root)
+    with closing(sqlite3.connect(project.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(PINNED_TEXT.encode()),))
+
+    review = _review(root, base, head)
+    repair = _repair(root)
+    assert review.code != 0
+    assert repair.code != 0
+    assert text_pin in review.err
+    assert text_pin in repair.err

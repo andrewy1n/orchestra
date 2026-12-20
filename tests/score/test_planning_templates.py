@@ -140,7 +140,8 @@ def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
     assert "Phase `## Outcome`" in init
     for heading in PHASE_ARTIFACT.headings:
         assert f"## {heading.name}" in align
-    assert "docs/plans/<milestone>/<phase-slug>.md" in align
+    assert "orchestra artifact publish" in align
+    assert "score:artifact" in align
 
 
 def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
@@ -153,6 +154,8 @@ def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     assert "`template_version` to the latest supported version (2)" in brief
     assert f"```markdown\n{blueprint_scaffold()}```" in brief
     assert "orchestra plan scaffold" in brief
+    assert "orchestra artifact publish" in brief
+    assert "orchestra artifact export --id <revision-id>" in brief
     assert "under `tests/` (optionally with `::node`) or a backticked command" in brief
 
 

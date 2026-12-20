@@ -136,3 +136,9 @@ The client prints that `stderr` and exits with that code. A client that cannot r
 A missing delivery telemetry file has zero rows. A missing delivery runs directory
 has zero phases. Other read errors surface to the caller. The stops view names
 the unreadable path and exits 1.
+
+## Migration inventory lists each failed item
+
+`orchestra score migrate-artifacts` collects an artifact, mapping or store error from one historical blueprint or from the planning-system milestone as an unresolved or conflicting item in the report.
+The other items are still inventoried, and the report is not `ok`, so apply refuses and prints the items.
+An unreadable or corrupt backup file fails the command with its path.

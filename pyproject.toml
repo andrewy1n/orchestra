@@ -13,6 +13,8 @@ dependencies = [
     "uvicorn",
     "questionary>=2.0,<3",
     "tomli>=2; python_version < '3.11'",
+    "pillow>=11",
+    "simplejpeg>=1.7",
 ]
 
 [project.optional-dependencies]

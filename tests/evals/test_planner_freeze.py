@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,10 +15,15 @@ import orchestra.canon.record
 from evals.planner.__main__ import main
 from evals.planner.fixture import call_fixture
 from orchestra.canon.backend import open_backend
+from orchestra.canon.content import content_digest
 from orchestra.canon.modules import discover
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.sections import body_sections
 from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.score.planning.artifact_migration import mapping_subject
+from orchestra.score.planning.artifact_records import publish
+from orchestra.score.planning.artifacts import MAPPING_TYPE, compute_blueprint_contract_sha256
 from orchestra.tools import run_subprocess
 from orchestra.tools.git import Git
 
@@ -260,3 +268,140 @@ def test_main_with_no_commit_before_plan_time_exits_1(
     assert freeze(seeded) == 1
     assert "no commit at or before" in capsys.readouterr().err
     assert not (seeded.cases / "one").exists()
+
+
+def _pinned_freeze_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, data: bytes, *, legacy: bool = False
+) -> tuple[Seeded, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    base = commit(repo, "early.txt", PLAN_TIME)
+    clock = Clock()
+    monkeypatch.setattr(orchestra.canon.project, "now", clock)
+    monkeypatch.setattr(orchestra.canon.record, "now", clock)
+    path = tmp_path / "store"
+    backend = open_backend(path)
+    installed = discover()
+    init_store(backend, sorted(installed), installed)
+    monkeypatch.setenv("CANON_STORE", str(path))
+    store = open_store(repo)
+    create(store, "score:effort", "effort", {"goal": "Ship"})
+    create(
+        store,
+        "score:phase",
+        "target",
+        phase_payload("Plan", None),
+        outline("Use the pinned design."),
+    )
+    clock.time = PLAN_TIME
+    body = "## Contract\n\n### Requirements\n\n- **R1:** First.\n\n## Implementation Plan\nBuild.\n"
+    path = repo / "design.md"
+    pins: JsonObject
+    if legacy:
+        path.write_bytes(data)
+        paths = [path.name]
+        revisions: list[str] = []
+        pins = {"artifacts": [path.name]}
+    else:
+        paths = []
+        revisions = [publish(store, "design", path, data)["id"]]
+        pins = {"artifact_pins": [revisions[0]]}
+    digest = compute_blueprint_contract_sha256(
+        repo, body_sections(body)["Contract"], paths, artifact_pins=revisions, project=store
+    )
+    create(
+        store,
+        "score:blueprint",
+        "target-blueprint",
+        {
+            "phase": "target",
+            "effort": "effort",
+            "domain": "general",
+            "requirements": ["R1"],
+            "template_version": 1,
+            "contract_sha256": digest,
+            **pins,
+        },
+        body,
+    )
+    if legacy:
+        clock.time = AFTER
+        pin = publish(store, "design", path, data)["id"]
+        create(
+            store,
+            MAPPING_TYPE,
+            mapping_subject(digest, path.name),
+            {"contract_sha256": digest, "path": path.name, "artifact": pin},
+        )
+        path.unlink()
+    else:
+        pin = revisions[0]
+    return Seeded(repo, tmp_path / "cases", base, store, clock), pin
+
+
+def test_freeze_carries_migrated_mapping_and_approved_bytes_after_retirement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    approved = b"# Approved legacy design\n"
+    world, pin = _pinned_freeze_world(tmp_path, monkeypatch, approved, legacy=True)
+    assert freeze(world, case_id="migrated") == 0
+    records = frozen_records(world.cases / "migrated")
+    mapping = next(record for record in records if record["record_type"] == MAPPING_TYPE)
+    assert mapping["recorded_at"] == PLAN_TIME
+    payload = mapping["payload"]
+    assert isinstance(payload, dict)
+    assert payload["path"] == "design.md"
+    assert payload["artifact"] == pin
+    frozen_pin = next(record for record in records if record["id"] == pin)
+    assert frozen_pin["recorded_at"] == PLAN_TIME
+    encoded = frozen_pin["content"]
+    assert isinstance(encoded, str)
+    assert base64.b64decode(encoded) == approved
+
+    with closing(sqlite3.connect(world.store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(approved),))
+    assert freeze(world, case_id="missing-migrated") == 1
+    assert f"mapped artifact design.md ({pin})" in capsys.readouterr().err
+    assert not (world.cases / "missing-migrated").exists()
+
+
+def test_freeze_snapshots_exact_historical_pins_after_a_newer_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    approved = b"# Approved design\n"
+    world, pin = _pinned_freeze_world(tmp_path, monkeypatch, approved)
+    assert freeze(world, case_id="before") == 0
+    world.clock.time = AFTER
+    publish(world.store, "design", world.repo / "design.md", b"# Newer design\n", supersedes=pin)
+
+    assert freeze(world, case_id="pins") == 0
+    records = frozen_records(world.cases / "pins")
+    assert records == frozen_records(world.cases / "before")
+    frozen_pin = next(record for record in records if record["id"] == pin)
+    assert frozen_pin["record_type"] == "score:artifact"
+    encoded = frozen_pin["content"]
+    assert isinstance(encoded, str)
+    assert base64.b64decode(encoded) == approved
+    with call_fixture(world.repo, world.base, records, plan_time=PLAN_TIME) as (_, env):
+        copy = open_store(world.repo, store=env["CANON_STORE"], read_only=True)
+        payload = frozen_pin["payload"]
+        assert isinstance(payload, dict)
+        stored = payload["digest"]
+        assert isinstance(stored, str)
+        assert copy.read_content(stored) == approved
+
+
+def test_freeze_stops_when_a_required_pin_is_unreadable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    approved = b"# Approved design\n"
+    world, pin = _pinned_freeze_world(tmp_path, monkeypatch, approved)
+    with closing(sqlite3.connect(world.store.store_path / "canon.db", isolation_level=None)) as db:
+        db.execute("DELETE FROM content WHERE digest=?", (content_digest(approved),))
+
+    assert freeze(world, case_id="missing-pin") == 1
+    assert pin in capsys.readouterr().err
+    assert not (world.cases / "missing-pin").exists()
