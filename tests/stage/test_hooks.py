@@ -1130,6 +1130,9 @@ def test_session_start_survives_a_failed_close_sweep(tmp_path, monkeypatch):
 
 
 class _NoBackup:
+    def sync(self) -> bool:
+        return False
+
     def backup_due(self, _age: object) -> bool:
         return False
 

@@ -68,6 +68,13 @@ index = 0
 reason = "returns the raw text when the value is not JSON"
 
 [[handler]]
+path = "orchestra/canon/remote.py"
+function = "_read_json_object"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns None when remote.json is absent so the store opens local SQLite"
+
+[[handler]]
 path = "orchestra/canon/sqlite_backend.py"
 function = "SqliteBackend._select_rows"
 catches = ["StoreError", "ValueError"]

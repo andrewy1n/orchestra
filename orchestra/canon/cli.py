@@ -89,7 +89,7 @@ def _required(value: _T | None) -> _T:
 
 _CURRENT_REVISION = "@current"
 MUTATING_COMMANDS = frozenset(
-    {"create", "update", "supersede", "correct", "apply", "init", "merge", "import"}
+    {"create", "update", "supersede", "correct", "apply", "init", "merge", "import", "sync"}
 )
 MUTATING_SCHEMA_COMMANDS = frozenset({"sync", "add"})
 _TRANSITION_CODES = frozenset({"invalid_transition", "use_supersede", "append_only"})
@@ -303,17 +303,26 @@ def _binding_file_present(root: Path) -> bool:
     ).exists()
 
 
-def _command_project(args: CanonArgs, *, read_only: bool = False) -> Project:
+def _command_project(
+    args: CanonArgs, *, read_only: bool = False, allow_missing_replica: bool = False
+) -> Project:
     from orchestra.canon.project import open_store
     from orchestra.canon.workspace import Access, Workspace
 
     root = _required(args.root)
     if args.store:
-        return open_store(root, store=args.store, read_only=read_only)
+        return open_store(
+            root,
+            store=args.store,
+            read_only=read_only,
+            allow_missing_replica=allow_missing_replica,
+        )
     access = Access.READ if read_only else Access.WRITE
     if args.root_given:
         return Workspace(root=Path(root), access=access).open()
-    return Workspace.resolve(Path(root), access=access).open()
+    return Workspace.resolve(
+        Path(root), access=access, allow_missing_replica=allow_missing_replica
+    ).open()
 
 
 class _MissingTarget(Exception):
@@ -614,6 +623,17 @@ def cmd_backup(args: CanonArgs) -> int:
     backend = open_backend(project.store_path)
     path = backend.backup(args.keep)
     _emit_json({"backup": str(path)})
+    return EXIT_OK
+
+
+def cmd_sync(args: CanonArgs) -> int:
+    from orchestra.canon.backend import open_backend
+    from orchestra.canon.job import refuse_job_write
+
+    refuse_job_write(Path(args.store or _required(args.root)))
+    project = _command_project(args, allow_missing_replica=True)
+    synced = open_backend(project.store_path).sync()
+    _emit_json({"ok": True, "synced": synced, "store": str(project.store_path)})
     return EXIT_OK
 
 
@@ -995,6 +1015,10 @@ def _configure_backup(p_backup: argparse.ArgumentParser) -> None:
     p_backup.set_defaults(func=cmd_backup)
 
 
+def _configure_sync(p_sync: argparse.ArgumentParser) -> None:
+    p_sync.set_defaults(func=cmd_sync)
+
+
 def _configure_export(p_export: argparse.ArgumentParser) -> None:
     p_export.add_argument("--out", required=True, help="Destination JSONL file")
     p_export.add_argument("--store", default=argparse.SUPPRESS, help="Store root path")
@@ -1059,6 +1083,7 @@ _COMMANDS: dict[str, tuple[str, Callable[[argparse.ArgumentParser], None]]] = {
     "list": ("List records", _configure_list),
     "validate": ("Validate every record and reference in the store", _configure_validate),
     "backup": ("Back up a SQLite store", _configure_backup),
+    "sync": ("Sync a remote-backed store", _configure_sync),
     "export": ("Export deterministic operation JSONL", _configure_export),
     "import": ("Import operation JSONL into an empty SQLite store", _configure_import),
     "schemas": ("Manage the schema modules of a store", _configure_schemas),

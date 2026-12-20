@@ -114,6 +114,7 @@ def test_validate_uses_one_snapshot_during_concurrent_write(
 
     def connect(self: SqliteBackend) -> sqlite3.Connection:
         connection = original_connect(self)
+        assert isinstance(connection, sqlite3.Connection)
         if self is not writer:
             connection.set_trace_callback(write_before_reading_ops)
         return connection
@@ -155,6 +156,7 @@ def test_validate_uses_matching_event_audit_snapshot_during_concurrent_rewrite(
 
     def connect(self: SqliteBackend) -> sqlite3.Connection:
         connection = original_connect(self)
+        assert isinstance(connection, sqlite3.Connection)
         if self is not writer:
             connection.set_trace_callback(rewrite_before_integrity_check)
         return connection

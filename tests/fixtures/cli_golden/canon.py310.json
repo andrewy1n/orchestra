@@ -5,7 +5,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n             ...\n\nGit-backed typed record store\n\npositional arguments:\n  {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n    init                Initialize a store (requires git context)\n    create              Create a new record\n    update              Transition or patch an existing record\n    supersede           Supersede with a new record id\n    correct             Append a correcting successor to an event record; the\n                        original stays\n    apply               Run many create/update/supersede/correct ops from\n                        NDJSON\n    get                 Fetch one record\n    list                List records\n    validate            Validate every record and reference in the store\n    backup              Back up a SQLite store\n    export              Export deterministic operation JSONL\n    import              Import operation JSONL into an empty SQLite store\n    schemas             Manage the schema modules of a store\n    merge               Merge every record of another store into this one\n\noptions:\n  -h, --help            show this help message and exit\n  --root ROOT           Project root (default: cwd)\n  --store STORE         Store root path\n  --read-only           Refuse every mutating command\n                        (init/create/update/supersede/correct/apply/schemas\n                        sync/schemas add); reads still work (default:\n                        $CANON_READONLY=1)\n"
+  "stdout": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,sync,export,import,schemas,merge}\n             ...\n\nGit-backed typed record store\n\npositional arguments:\n  {init,create,update,supersede,correct,apply,get,list,validate,backup,sync,export,import,schemas,merge}\n    init                Initialize a store (requires git context)\n    create              Create a new record\n    update              Transition or patch an existing record\n    supersede           Supersede with a new record id\n    correct             Append a correcting successor to an event record; the\n                        original stays\n    apply               Run many create/update/supersede/correct ops from\n                        NDJSON\n    get                 Fetch one record\n    list                List records\n    validate            Validate every record and reference in the store\n    backup              Back up a SQLite store\n    sync                Sync a remote-backed store\n    export              Export deterministic operation JSONL\n    import              Import operation JSONL into an empty SQLite store\n    schemas             Manage the schema modules of a store\n    merge               Merge every record of another store into this one\n\noptions:\n  -h, --help            show this help message and exit\n  --root ROOT           Project root (default: cwd)\n  --store STORE         Store root path\n  --read-only           Refuse every mutating command\n                        (init/create/update/supersede/correct/apply/schemas\n                        sync/schemas add); reads still work (default:\n                        $CANON_READONLY=1)\n"
  },
  "help apply": {
   "argv": [
@@ -136,6 +136,15 @@
   "stderr": "",
   "stdout": "usage: canon supersede [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                       [--expected-revision EXPECTED_REVISION]\n                       [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                       [-p key=value] [--body BODY] [--body-file BODY_FILE]\n                       [--content-file CONTENT_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload for the successor object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload for the successor from file ('-' for\n                        stdin)\n  -p key=value, --set key=value\n                        Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body for the successor (default: the\n                        predecessor's body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n  --content-file CONTENT_FILE\n                        File matching a payload content digest\n"
  },
+ "help sync": {
+  "argv": [
+   "sync",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: canon sync [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
  "help update": {
   "argv": [
    "update",
@@ -157,7 +166,7 @@
  "no-argument": {
   "argv": [],
   "exit_code": 2,
-  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n             ...\ncanon: error: the following arguments are required: command\n",
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,sync,export,import,schemas,merge}\n             ...\ncanon: error: the following arguments are required: command\n",
   "stdout": ""
  },
  "unknown-command": {
@@ -165,7 +174,7 @@
    "no-such-command"
   ],
   "exit_code": 2,
-  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n             ...\ncanon: error: argument command: invalid choice: 'no-such-command' (choose from 'init', 'create', 'update', 'supersede', 'correct', 'apply', 'get', 'list', 'validate', 'backup', 'export', 'import', 'schemas', 'merge')\n",
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,sync,export,import,schemas,merge}\n             ...\ncanon: error: argument command: invalid choice: 'no-such-command' (choose from 'init', 'create', 'update', 'supersede', 'correct', 'apply', 'get', 'list', 'validate', 'backup', 'sync', 'export', 'import', 'schemas', 'merge')\n",
   "stdout": ""
  },
  "unknown-option": {
@@ -173,7 +182,7 @@
    "--no-such-option"
   ],
   "exit_code": 2,
-  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,export,import,schemas,merge}\n             ...\ncanon: error: the following arguments are required: command\n",
+  "stderr": "usage: canon [-h] [--root ROOT] [--store STORE] [--read-only]\n             {init,create,update,supersede,correct,apply,get,list,validate,backup,sync,export,import,schemas,merge}\n             ...\ncanon: error: the following arguments are required: command\n",
   "stdout": ""
  }
 }

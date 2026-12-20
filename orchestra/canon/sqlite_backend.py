@@ -10,6 +10,7 @@ from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Protocol, runtime_checkable
 
 from orchestra.canon.backend import Backend
 from orchestra.canon.content import checked_content, is_content_digest
@@ -29,6 +30,31 @@ from orchestra.canon.record import prepare_record
 from orchestra.canon.revision import compute_revision, stored_revision, with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.tools.git import Git
+
+
+class DbConnection(Protocol):
+    def execute(self, sql: str, parameters: Sequence[object] = (), /) -> sqlite3.Cursor: ...
+    def executescript(self, sql: str, /) -> object: ...
+    def commit(self) -> None: ...
+    def rollback(self) -> None: ...
+    def close(self) -> None: ...
+
+
+@runtime_checkable
+class BackupConnection(Protocol):
+    def backup(self, target: sqlite3.Connection, /) -> None: ...
+
+
+@runtime_checkable
+class FunctionConnection(DbConnection, Protocol):
+    def create_function(
+        self,
+        name: str,
+        narg: int,
+        func: Callable[[str, str, str], bool],
+        *,
+        deterministic: bool = False,
+    ) -> None: ...
 
 
 def _decide_create(current: Record | None, record: Record) -> tuple[str, Record, JsonObject]:
@@ -86,7 +112,7 @@ CREATE TABLE IF NOT EXISTS content (
 """
 
 
-def _has_content(connection: sqlite3.Connection) -> bool:
+def _has_content(connection: DbConnection) -> bool:
     return (
         connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='content'"
@@ -95,7 +121,7 @@ def _has_content(connection: sqlite3.Connection) -> bool:
     )
 
 
-def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
+def _lookup_content(connection: DbConnection, digest: str) -> bytes | str:
     row = None
     if _has_content(connection):
         row = connection.execute("SELECT data FROM content WHERE digest=?", (digest,)).fetchone()
@@ -362,16 +388,30 @@ class SqliteBackend:
         self.read_only = read_only
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
-        self._active: sqlite3.Connection | None = None
+        self._active: DbConnection | None = None
         self._refs_version: str | None = None
-        self._read_connection = ContextVar[sqlite3.Connection | None](
+        self._read_connection = ContextVar[DbConnection | None](
             "canon_sqlite_read_connection", default=None
         )
         if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
-        elif self._reads_only() and self.db_path.is_file():
+        elif self._reads_only() and self.has_record_collection():
             connection = self._connect_read_only()
             connection.close()
+
+    _db_errors: tuple[type[Exception], ...] = (sqlite3.Error,)
+
+    def sync(self) -> bool:
+        return False
+
+    def _open_connection(self) -> DbConnection:
+        return sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+
+    def _prepare_new_database(self, connection: DbConnection) -> None:
+        return None
+
+    def _needs_initialization(self) -> bool:
+        return not self.db_path.is_file()
 
     def _reads_only(self) -> bool:
         return self.read_only or inside_job()
@@ -385,14 +425,15 @@ class SqliteBackend:
     def _opening(self, mode: str = "") -> Generator[None, None, None]:
         try:
             yield
-        except (sqlite3.Error, OSError) as exc:
+        except (*self._db_errors, OSError) as exc:
             raise StoreError(f"cannot open {self.db_path}{mode}: {exc}") from exc
 
     def _initialize_database(self) -> None:
         with self._opening():
             self.data_root.mkdir(parents=True, exist_ok=True)
-            connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+            connection = self._open_connection()
             try:
+                self._prepare_new_database(connection)
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute("PRAGMA synchronous=NORMAL")
@@ -401,7 +442,7 @@ class SqliteBackend:
             finally:
                 connection.close()
 
-    def _migrate_record_refs(self, connection: sqlite3.Connection) -> None:
+    def _migrate_record_refs(self, connection: DbConnection) -> None:
         """Install the current reference and change-tracking schema.
 
         The DDL, backfill, epoch, and counter commit in one transaction. A migration
@@ -503,7 +544,7 @@ class SqliteBackend:
             connection.rollback()
             raise
 
-    def _connect_read_only(self) -> sqlite3.Connection:
+    def _connect_read_only(self) -> DbConnection:
         if not self.db_path.is_file():
             raise StoreNotInitializedError(f"store database missing: {self.db_path}")
         with self._opening(" read-only"):
@@ -529,12 +570,12 @@ class SqliteBackend:
                 raise
         return connection
 
-    def _connect(self) -> sqlite3.Connection:
+    def _connect(self) -> DbConnection:
         if self._reads_only():
             return self._connect_read_only()
         with self._opening():
             self.data_root.mkdir(parents=True, exist_ok=True)
-            connection = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
+            connection = self._open_connection()
             try:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA journal_mode=WAL")
@@ -544,8 +585,14 @@ class SqliteBackend:
                 raise
         return connection
 
+    def _connect_reader(self) -> DbConnection:
+        return self._connect()
+
+    def _before_write_transaction(self, connection: DbConnection) -> None:
+        return None
+
     @contextlib.contextmanager
-    def _reader(self) -> Generator[sqlite3.Connection, None, None]:
+    def _reader(self) -> Generator[DbConnection, None, None]:
         if self._active is not None:
             yield self._active
             return
@@ -554,9 +601,9 @@ class SqliteBackend:
             if connection is not None:
                 yield connection
             else:
-                with contextlib.closing(self._connect()) as connection:
+                with contextlib.closing(self._connect_reader()) as connection:
                     yield connection
-        except sqlite3.Error as exc:
+        except self._db_errors as exc:
             raise StoreError(f"cannot read {self.db_path}: {exc}") from exc
 
     @contextlib.contextmanager
@@ -565,7 +612,7 @@ class SqliteBackend:
         if self._active is not None or self._read_connection.get() is not None:
             yield
             return
-        with contextlib.closing(self._connect()) as connection:
+        with contextlib.closing(self._connect_reader()) as connection:
             connection.execute("BEGIN")
             token = self._read_connection.set(connection)
             try:
@@ -590,10 +637,11 @@ class SqliteBackend:
             finally:
                 connection.execute(f"RELEASE {name}")
             return
-        if not self.db_path.is_file():
+        if self._needs_initialization():
             self._initialize_database()
         connection = self._connect()
         try:
+            self._before_write_transaction(connection)
             connection.execute("BEGIN IMMEDIATE")
             self._active = connection
             try:
@@ -602,7 +650,7 @@ class SqliteBackend:
             except BaseException:
                 connection.rollback()
                 raise
-        except sqlite3.Error as exc:
+        except self._db_errors as exc:
             raise StoreError(f"SQLite transaction failed: {exc}") from exc
         finally:
             self._active = None
@@ -636,7 +684,7 @@ class SqliteBackend:
         for namespace, text in (snapshots or {}).items():
             self.write_snapshot(namespace, text)
         self.write_config(config)
-        if not self.db_path.is_file():
+        if self._needs_initialization():
             self._initialize_database()
         return "initialized"
 
@@ -648,16 +696,16 @@ class SqliteBackend:
         except ValueError as exc:
             raise StoreError(str(exc)) from exc
 
-    def _chain(self, connection: sqlite3.Connection, record_id: str) -> list[StoredOp]:
+    def _chain(self, connection: DbConnection, record_id: str) -> list[StoredOp]:
         return [
             _decode_op(row[1], row[0])
             for row in connection.execute(
                 "SELECT seq, op_json FROM ops WHERE record_id=? ORDER BY seq",
                 (record_id,),
-            )
+            ).fetchall()
         ]
 
-    def _materialize(self, connection: sqlite3.Connection, record: Record) -> None:
+    def _materialize(self, connection: DbConnection, record: Record) -> None:
         connection.execute(
             "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(record_id) DO UPDATE SET "
@@ -976,16 +1024,19 @@ class SqliteBackend:
                 f"WHERE subject = ? AND field IN ({marks}))"
             )
             params.extend((query.references_subject, *_PAYLOAD_REFERENCE_FIELDS))
-        for field, value in payload_equalities:
-            predicates.append("payload_value_matches(records.payload_json, ?, ?)")
-            params.extend((field, json.dumps(value)))
         if type_predicate >= 0 and any("record_refs" in predicate for predicate in predicates):
             predicates[type_predicate] = "+" + predicates[type_predicate]
         with self._reader() as connection:
-            if payload_equalities:
+            python_filter = bool(payload_equalities) and not isinstance(
+                connection, FunctionConnection
+            )
+            if isinstance(connection, FunctionConnection) and payload_equalities:
                 connection.create_function(
                     "payload_value_matches", 3, payload_value_matches, deterministic=True
                 )
+                for field, value in payload_equalities:
+                    predicates.append("payload_value_matches(records.payload_json, ?, ?)")
+                    params.extend((field, json.dumps(value)))
             rows = connection.execute(
                 "SELECT records.record_json, "
                 "COALESCE((SELECT MIN(rowid) FROM ops WHERE ops.record_id = records.record_id), 0), "
@@ -1002,6 +1053,13 @@ class SqliteBackend:
                     raise StoreError(str(exc)) from exc
                 bucket = errors if isinstance(errors, list) else errors.setdefault(row[2], [])
                 bucket.append(str(exc))
+                continue
+            if python_filter and not all(
+                payload_value_matches(
+                    json.dumps(record.get("payload", {})), field, json.dumps(value)
+                )
+                for field, value in payload_equalities
+            ):
                 continue
             yield row[2], record, row[1]
 
@@ -1149,7 +1207,7 @@ class SqliteBackend:
             return errors if record_bucket is None else record_bucket(record_id)
 
         with self.read_transaction(), self._reader() as connection:
-            for row in connection.execute("PRAGMA integrity_check"):
+            for row in connection.execute("PRAGMA integrity_check").fetchall():
                 if row[0] != "ok":
                     errors.append(f"SQLite integrity: {row[0]}")
             if _has_content(connection):
@@ -1182,7 +1240,7 @@ class SqliteBackend:
                 bucket(record_id).append(f"{record_id}: materialized record has no op chain")
             for record_id, revision, text, archived in connection.execute(
                 "SELECT * FROM revisions"
-            ):
+            ).fetchall():
                 self._check_history_row(
                     record_id,
                     revision,
@@ -1261,7 +1319,7 @@ class SqliteBackend:
                 (field, subject)
                 for field, subject in connection.execute(
                     "SELECT field, subject FROM record_refs WHERE record_id=?", (record_id,)
-                )
+                ).fetchall()
             }
             history = connection.execute(
                 "SELECT * FROM revisions WHERE record_id=?", (record_id,)
@@ -1301,14 +1359,14 @@ class SqliteBackend:
 
     def _append_record_ref_errors(
         self,
-        connection: sqlite3.Connection,
+        connection: DbConnection,
         records: dict[str, Record],
         bucket: Callable[[str], list[str]],
     ) -> None:
         stored: dict[str, set[tuple[str, str]]] = {}
         for record_id, field, subject in connection.execute(
             "SELECT record_id, field, subject FROM record_refs"
-        ):
+        ).fetchall():
             stored.setdefault(record_id, set()).add((field, subject))
         for record_id, record in records.items():
             expected = _reference_rows(record.get("payload"), record.get("relationships"))
@@ -1399,6 +1457,8 @@ class SqliteBackend:
                 self._reader() as source,
                 contextlib.closing(sqlite3.connect(destination)) as target,
             ):
+                if not isinstance(source, BackupConnection):
+                    raise StoreError("connection has no backup support")
                 source.backup(target)
         except (sqlite3.Error, OSError, StoreError) as exc:
             destination.unlink(missing_ok=True)

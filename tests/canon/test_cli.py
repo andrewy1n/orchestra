@@ -409,6 +409,7 @@ def test_mutating_commands_are_refused_in_read_only_mode(cli, repo, project, mon
         ("schemas", "add", "alpha"),
         ("merge", "somewhere"),
         ("import", "somewhere"),
+        ("sync",),
     ]
     for command in commands:
         flagged = cli("--read-only", *command, stdin="")
@@ -443,6 +444,7 @@ def test_the_declared_mutating_commands_cover_every_writing_subcommand():
         "backup",
         "import",
         "export",
+        "sync",
     }
     assert {
         "init",
@@ -453,6 +455,7 @@ def test_the_declared_mutating_commands_cover_every_writing_subcommand():
         "apply",
         "merge",
         "import",
+        "sync",
     } == canon_cli.MUTATING_COMMANDS
 
 

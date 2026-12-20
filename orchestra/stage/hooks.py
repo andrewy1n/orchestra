@@ -67,7 +67,9 @@ def _root_from_hook(data: JsonObject, fmt: str) -> Path:
 
 def _open_project(root: Path, access: Access) -> Project | None:
     try:
-        return Workspace.resolve(root, access=access).open()
+        return Workspace.resolve(
+            root, access=access, allow_missing_replica=access is Access.WRITE
+        ).open()
     except StoreNotReady:
         return None
 
@@ -321,6 +323,7 @@ def _close_sweep(project: Project, root: Path) -> list[str]:
 
 def _upkeep(project: Project, root: Path) -> list[str]:
     backend = open_backend(project.store_path)
+    backend.sync()
     if backend.backup_due(timedelta(hours=24)):
         backend.backup()
     return _close_sweep(project, root)

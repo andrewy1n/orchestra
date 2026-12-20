@@ -17,6 +17,9 @@ dependencies = [
     "simplejpeg>=1.7",
 ]
 
+[project.optional-dependencies]
+turso = ["libsql"]
+
 [project.scripts]
 orchestra = "orchestra.cli:main"
 canon = "orchestra.canon.cli:main"

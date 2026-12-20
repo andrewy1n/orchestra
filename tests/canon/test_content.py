@@ -284,6 +284,7 @@ def test_metadata_queries_do_not_select_blob_data(
 
     def connect_without_blobs(backend: SqliteBackend) -> sqlite3.Connection:
         connection = connect(backend)
+        assert isinstance(connection, sqlite3.Connection)
         connection.set_authorizer(authorize)
         return connection
 
