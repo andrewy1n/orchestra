@@ -616,6 +616,14 @@ sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 ```
 
+### Stop events
+
+Deliver records the reason for a BLOCKED event in `fields.reason`.
+`environment` and `base-failure` give the event owner `environment`. All other
+reasons give the owner `contract`, including `unspecified` for a job blocker
+without a recognized kind. A check that also fails at the merge base keeps its
+check-run owner `outside-the-diff`.
+
 ## Deliver respond
 
 `orchestra deliver respond <phase>` handles review comments on the pull request

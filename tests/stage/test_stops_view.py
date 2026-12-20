@@ -13,6 +13,7 @@ from orchestra.conductor.agents.telemetry import (
     events_path,
 )
 from orchestra.tools import Git
+from orchestra.views.read.stops import OwnerStops, owner_stops
 from tests.interfaces.interfaces_support import invoke
 
 
@@ -153,3 +154,20 @@ def test_stops_view_reports_directory_at_event_file_path(tmp_path: Path) -> None
 
     assert result.code == 1
     assert str(path) in result.err
+
+
+def test_stops_view_reads_environment_and_legacy_owners(tmp_path: Path) -> None:
+    Git(tmp_path).text("init")
+    _write(
+        tmp_path,
+        "alpha",
+        [
+            _event("2026-12-20T10:00:00Z", "BLOCKED", owner="environment"),
+            _event("2026-12-20T11:00:00Z", "BLOCKED", owner="outside-the-diff"),
+        ],
+    )
+
+    assert owner_stops(tmp_path, phase="alpha") == (
+        OwnerStops(owner="environment", count=1, hours=1.0),
+        OwnerStops(owner="outside-the-diff", count=1, hours=0.0),
+    )

@@ -4,13 +4,40 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Literal, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 
 from orchestra.canon.types import JsonObject
-from orchestra.stage.deliver.routing import RoutedResult
+from orchestra.conductor.agents.telemetry import EventOwner
+
+if TYPE_CHECKING:
+    from orchestra.stage.deliver.routing import RoutedResult
 
 BlockerKind = Literal["contract-gate", "contract-repo", "environment"]
 BLOCKER_KINDS: tuple[BlockerKind, ...] = get_args(BlockerKind)
+
+StopReason = Literal[
+    "base-failure",
+    "environment",
+    "contract-repo",
+    "contract-gate",
+    "unspecified",
+    "repair-stalled",
+    "repair-no-input",
+    "review-blocking",
+    "task-refused",
+    "needs-human",
+    "merge-refused",
+    "unmerged",
+    "gate",
+    "land-checks",
+    "contract-contradiction",
+]
+STOP_REASON_PRIORITY: tuple[StopReason, ...] = get_args(StopReason)
+
+
+def stop_owner(reason: StopReason) -> EventOwner:
+    return "environment" if reason in ("environment", "base-failure") else "contract"
+
 
 _REPORT_LIMIT = 4000
 _BLOCKED = re.compile(r"^[ \t`*]*BLOCKED(?:[ \t]+([\w.-]+))?:[ \t]*(.+?)[ \t`*]*$", re.MULTILINE)

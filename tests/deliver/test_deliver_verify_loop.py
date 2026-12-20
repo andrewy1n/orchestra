@@ -138,9 +138,11 @@ def test_a_failure_that_stays_trips_the_breaker(tmp_path: Path) -> None:
 
     assert blocker is not None
     assert blocker.startswith("repair stopped (stalled):")
-    assert [event.owner for event in read_events(repo, PHASE) if event.kind == "BLOCKED"] == [
-        "code"
-    ]
+    assert [
+        (event.owner, event.fields["reason"])
+        for event in read_events(repo, PHASE)
+        if event.kind == "BLOCKED"
+    ] == [("contract", "repair-stalled")]
     assert len(phase_repair_passes(project.records(), PHASE)) == 1
 
 
@@ -194,9 +196,11 @@ def test_a_review_finding_that_stays_trips_the_breaker(tmp_path: Path) -> None:
 
 def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) -> None:
     runner = FakeRunner(_behaviour(reviews=[needs_work("judgment")]))
-    project, _, run = _built(tmp_path, runner)
+    project, repo, run = _built(tmp_path, runner)
 
     assert verify(run) == "the review needs a human decision: R1: a is silent"
+    (event,) = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("contract", "review-blocking")
 
     assert runner.roles() == ["build", "review"]
     assert phase_repair_passes(project.records(), PHASE) == []
@@ -259,6 +263,25 @@ def test_parallel_repair_lanes_run_directly_in_real_worktrees_when_sandboxed(
     assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
 
 
+def test_parallel_repair_blockers_keep_the_highest_priority_kind(tmp_path: Path) -> None:
+    def block_lane(call: Call) -> str:
+        lane = next(iter(call.tasks))
+        if lane == "lane-1":
+            return "BLOCKED lane-1: contract-repo: incompatible scope"
+        return "BLOCKED lane-2: environment: missing tool"
+
+    _, repo, run = _built(tmp_path, FakeRunner(_behaviour(repair=block_lane)))
+    failures = [
+        RepairFailure(f"finding:{name}", "finding", name, (f"{name}.py",)) for name in ("x", "y")
+    ]
+
+    assert verify_loop.repair(run, None, failures=failures) == (
+        "repair lane-1: contract-repo: incompatible scope; repair lane-2: environment: missing tool"
+    )
+    (event,) = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("environment", "environment")
+
+
 def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:
     def repair(call: Call) -> str:
         (call.cwd / "BROKEN").unlink()
@@ -280,7 +303,9 @@ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: P
 
     blocked = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
     assert [event.excerpt for event in blocked] == [expected]
-    assert [event.owner for event in blocked] == ["contract"]
+    assert [(event.owner, event.fields["reason"]) for event in blocked] == [
+        ("contract", "contract-repo")
+    ]
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert done.outcome == "contract-contradiction"
 
@@ -298,6 +323,9 @@ def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path)
         verify(start_run(project, repo, runner)) == "repair lane-1: unspecified: R1 forbids the fix"
     )
     assert runner.calls == []
+    first, resumed = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert (first.owner, first.fields["reason"]) == ("contract", "unspecified")
+    assert (resumed.owner, resumed.fields["reason"]) == ("contract", "contract-contradiction")
 
     planned = project.resolve("score:blueprint", PHASE)
     project.supersede(

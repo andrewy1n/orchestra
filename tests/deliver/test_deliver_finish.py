@@ -15,6 +15,7 @@ from dashboard.backend.server.app import create_app
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import AgentResult, JobRole
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.landing.github_pr import GitHubClient, github_client
 from orchestra.stage.deliver import Delivered, deliver
 from orchestra.stage.deliver.context import JobFailed
@@ -225,6 +226,8 @@ def test_a_gate_that_does_not_hold_lands_a_draft(tmp_path: Path) -> None:
 
     assert delivered.draft
     assert "missing reviewer-pass-at-head" in delivered.blocker
+    (event,) = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("contract", "gate")
 
 
 def test_failing_land_checks_land_a_draft(tmp_path: Path) -> None:
@@ -237,6 +240,8 @@ def test_failing_land_checks_land_a_draft(tmp_path: Path) -> None:
     delivered = _deliver(repo, FakeRunner(_behave))
 
     assert (delivered.draft, delivered.blocker) == (True, "land checks failed: ship")
+    (event,) = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("contract", "land-checks")
 
 
 def _fail_once(role: JobRole) -> Callable[[Call], str | AgentResult | None]:

@@ -125,6 +125,8 @@ def test_a_task_that_stays_refused_blocks_after_the_fix_retries(tmp_path: Path) 
     assert blocker is not None
     assert blocker.startswith("task a: ")
     assert "task check clean: fail" in blocker
+    (event,) = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("contract", "task-refused")
     assert runner.roles() == ["build", "fix", "fix"]
     assert _states(project) == {"a": "in_progress"}
 
@@ -428,6 +430,24 @@ def test_a_refused_resolve_blocks_and_leaves_no_merge_behind(tmp_path: Path) -> 
 
     assert blocker is not None
     assert "conflict marker remains in: base.txt" in blocker
+    (event,) = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("contract", "merge-refused")
+    assert git(run.ready.place.worktree, "status", "--porcelain") == ""
+
+
+def test_a_merge_resolve_job_keeps_its_blocker_kind(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "subagent", "b": "subagent"})
+
+    def behave(call: Call) -> str | None:
+        if call.role == "resolve":
+            return "BLOCKED b: environment: missing tool"
+        _conflicting(call)
+        return None
+
+    run = start_run(project, repo, FakeRunner(behave))
+    assert build(run) == "merge of b: environment: missing tool"
+    (event,) = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert (event.owner, event.fields["reason"]) == ("environment", "environment")
     assert git(run.ready.place.worktree, "status", "--porcelain") == ""
 
 
