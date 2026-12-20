@@ -2,15 +2,26 @@ import type { DeliverEvent, DeliverResponse } from "../../../api-types";
 import type { GraphNode } from "../../../taskGraph";
 import { isLive, nodeTone } from "./buildStatus";
 
-interface ActivityRow {
+export interface ActivityDetail {
+	label: string;
+	value: string;
+}
+
+export interface ActivityRow {
 	key: string;
 	event: DeliverEvent;
+	kindLabel: string;
+	scopeLabel: string;
+	displaySummary: string;
+	summaryClipped: boolean;
+	details: ActivityDetail[];
+	meta: ActivityDetail[];
 	nodes: ReadonlySet<string>;
 	search: string;
 	issue: boolean;
 }
 
-interface ActivityGroup {
+export interface ActivityGroup {
 	key: string;
 	label: string;
 	rows: ActivityRow[];
@@ -18,10 +29,78 @@ interface ActivityGroup {
 	issues: number;
 }
 
+const MAX_SUMMARY_LENGTH = 160;
+const INTERNAL_FIELDS = new Set([
+	"job_id",
+	"prompt_file",
+	"transcript_file",
+	"point",
+]);
+
+const KIND_LABELS: Record<string, string> = {
+	JOB: "Job",
+	ROUTING: "Routing",
+	VERIFY: "Verify",
+	WAVE: "Wave",
+	MERGE: "Merge",
+	REPAIR: "Repair",
+	WAIT: "Wait",
+	FAULT: "Fault",
+	REFUSED: "Refused",
+};
+
 function strings(value: unknown): string[] {
 	return Array.isArray(value)
 		? value.filter((item): item is string => typeof item === "string")
 		: [];
+}
+
+function formatKindLabel(kind: string): string {
+	return (
+		KIND_LABELS[kind] ??
+		(kind ? kind[0].toUpperCase() + kind.slice(1).toLowerCase() : kind)
+	);
+}
+
+function formatFieldValue(value: unknown): string {
+	if (value === null || value === undefined || value === "") return "";
+	if (Array.isArray(value)) {
+		if (!value.length) return "";
+		return value
+			.map((item) => formatFieldValue(item))
+			.filter(Boolean)
+			.join(", ");
+	}
+	if (typeof value === "object") return JSON.stringify(value);
+	return String(value);
+}
+
+function clipSummary(summary: string): { text: string; clipped: boolean } {
+	const singleLine = summary.replace(/\s+/g, " ").trim();
+	if (singleLine.length <= MAX_SUMMARY_LENGTH) {
+		return { text: singleLine, clipped: false };
+	}
+	return {
+		text: `${singleLine.slice(0, MAX_SUMMARY_LENGTH - 1).trimEnd()}…`,
+		clipped: true,
+	};
+}
+
+function buildDetails(event: DeliverEvent): {
+	details: ActivityDetail[];
+	meta: ActivityDetail[];
+} {
+	const details: ActivityDetail[] = [];
+	const meta: ActivityDetail[] = [];
+	const combined = { ...event.fields, ...event.stats };
+	for (const [name, raw] of Object.entries(combined)) {
+		const value = formatFieldValue(raw);
+		if (!value) continue;
+		const item = { label: name.replaceAll("_", " "), value };
+		if (INTERNAL_FIELDS.has(name)) meta.push(item);
+		else details.push(item);
+	}
+	return { details, meta };
 }
 
 export function activityGroups(
@@ -164,9 +243,20 @@ export function activityGroups(
 		]);
 		const count = occurrences.get(identity) ?? 0;
 		occurrences.set(identity, count + 1);
+		const scopeNode = bySubject.get(event.scope);
+		const scopeLabel =
+			event.scope === data.phase ? "" : (scopeNode?.label ?? event.scope);
+		const clipped = clipSummary(event.summary);
+		const { details, meta } = buildDetails(event);
 		group.rows.push({
 			key: `${identity}:${count}`,
 			event,
+			kindLabel: formatKindLabel(event.kind),
+			scopeLabel,
+			displaySummary: clipped.text,
+			summaryClipped: clipped.clipped,
+			details,
+			meta,
 			nodes: related,
 			search: [
 				label,

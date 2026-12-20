@@ -786,4 +786,57 @@ describe("node inspector", () => {
 		expect(drawer()).toBeNull();
 		expect(document.activeElement).toBe(lane());
 	});
+
+	it("renders structured NDJSON transcripts as a readable timeline with a raw toggle", async () => {
+		runningFixture();
+		const ndjson = [
+			'{"type":"thread.started","thread_id":"t1"}',
+			'{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Checking **tests**."}}',
+			'{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"/usr/bin/zsh -lc \\"uv run pytest\\"","aggregated_output":"FAILED test_x","exit_code":1}}',
+		].join("\n");
+		transcript = () => ok(ndjson);
+		await start(BUILD);
+		await pick("a");
+		await openTab("transcript");
+		expect(q("[data-transcript-timeline]")).not.toBeNull();
+		expect(q('[data-tx-entry="message"]')?.textContent).toContain(
+			"Checking tests.",
+		);
+		const cmd = q('[data-tx-step="command"]');
+		expect(cmd?.hasAttribute("open")).toBe(true);
+		expect(cmd?.textContent).toContain("uv run pytest");
+		expect(cmd?.textContent).toContain("exit 1");
+		q("[data-transcript-raw-toggle]")?.click();
+		await settle();
+		expect(q("[data-transcript-timeline]")).toBeNull();
+		expect(q("pre.node-inspector-transcript")?.textContent).toContain(
+			'"thread.started"',
+		);
+	});
+
+	it("formats Touches as a file list and collapses when more than 3 files", async () => {
+		tasks = [
+			taskRow("a", {
+				wave: 1,
+				size: "M",
+				touches: [
+					"orchestra/a/one.py",
+					"orchestra/a/two.py",
+					"tests/a/test_one.py",
+					"tests/b/test_two.py",
+				],
+			}),
+		];
+		await start(BUILD);
+		await pick("a");
+		await openTab("attributes");
+		const touches = q("[data-inspector-touches]");
+		expect(touches).not.toBeNull();
+		expect(touches?.hasAttribute("open")).toBe(false);
+		expect(touches?.querySelector("summary")?.textContent).toContain(
+			"4 files in orchestra/a, tests/a +1 more",
+		);
+		expect(touches?.textContent).toContain("one.py");
+		expect(q("[data-inspector-unrecorded]")).not.toBeNull();
+	});
 });

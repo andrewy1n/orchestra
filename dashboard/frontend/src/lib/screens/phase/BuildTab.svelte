@@ -138,5 +138,5 @@
       {/if}
     </div>
   {/if}
-  <ObservabilityDock data={build.data} {nodes} {selected} />
+  <ObservabilityDock data={build.data} loading={build.loading} error={build.error} {nodes} {selected} />
 </div>
