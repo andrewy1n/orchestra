@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterable, Sequence
@@ -16,7 +17,7 @@ from typing import TypeVar
 from orchestra.canon.backend import open_backend
 from orchestra.canon.content import content_digest
 from orchestra.canon.errors import ReadOnlyStoreError, StoreError
-from orchestra.canon.lifecycle import is_inactive
+from orchestra.canon.lifecycle import is_inactive, is_superseded
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.sync import sync_store
@@ -81,6 +82,7 @@ class MigrationReport:
     applied: bool
     mappings: list[MappingPlan] = field(default_factory=list)
     unresolved: list[str] = field(default_factory=list)
+    accepted_unrecoverable: list[str] = field(default_factory=list)
     conflicts: list[str] = field(default_factory=list)
     mismatches: list[str] = field(default_factory=list)
     missing_bytes: list[str] = field(default_factory=list)
@@ -109,6 +111,7 @@ class MigrationReport:
                 for item in self.mappings
             ],
             "unresolved": list(self.unresolved),
+            "accepted_unrecoverable": list(self.accepted_unrecoverable),
             "conflicts": list(self.conflicts),
             "mismatches": list(self.mismatches),
             "missing_bytes": list(self.missing_bytes),
@@ -403,7 +406,46 @@ def _locked_decisions(project: Project) -> bytes:
     return extract_locked_input(milestone.get("body") or "").encode()
 
 
-def inventory(project: Project, root: Path | None = None) -> MigrationReport:
+def _acceptance_refusals(project: Project, accepted: frozenset[str]) -> dict[str, str]:
+    """Why each accepted blueprint cannot be left unpinned; an empty reason means it can."""
+    refusals: dict[str, str] = {}
+    hashes: dict[str, str] = {}
+    for record_id in sorted(accepted):
+        found = _attempt(partial(project.get, record_id, BLUEPRINT_TYPE))
+        if isinstance(found, _Failure):
+            refusals[record_id] = found.message
+            continue
+        if not is_superseded(found["lifecycle_state"]):
+            refusals[record_id] = f"is {found['lifecycle_state']}, not superseded"
+            continue
+        read = _attempt(partial(read_blueprint, found))
+        if isinstance(read, _Failure):
+            refusals[record_id] = read.message
+            continue
+        refusals[record_id] = ""
+        hashes[record_id] = read.contract_sha256
+    if not hashes:
+        return refusals
+    referrers: dict[str, set[str]] = {record_id: set() for record_id in hashes}
+    for record in project.records():
+        relationships = dict(record["relationships"])
+        if record["record_type"] == BLUEPRINT_TYPE:
+            relationships.pop("supersedes", None)
+        text = json.dumps(
+            {**record, "relationships": relationships, "derived": None}, sort_keys=True, default=str
+        )
+        for record_id, digest in hashes.items():
+            if record["id"] != record_id and (record_id in text or digest in text):
+                referrers[record_id].add(record["id"])
+    for record_id, found_in in referrers.items():
+        if found_in:
+            refusals[record_id] = "is referenced by " + ", ".join(sorted(found_in))
+    return refusals
+
+
+def inventory(
+    project: Project, root: Path | None = None, accepted: frozenset[str] = frozenset()
+) -> MigrationReport:
     project = replace(project, read_only=True)
     root = project.project_root if root is None else root
     report = MigrationReport(applied=False, backup=_retained_backup(project))
@@ -419,6 +461,8 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
     for mapping in records:
         by_contract.setdefault(mapping["contract_sha256"], []).append(mapping)
     history: dict[str, list[bytes]] = {}
+    refusals = _acceptance_refusals(project, accepted) if accepted else {}
+    unrecoverable: set[str] = set()
 
     for record in _historical_blueprints(project):
         read = _attempt(partial(_read_historical_blueprint, record))
@@ -440,6 +484,14 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
             continue
         if isinstance(resolved, str):
             kind, _, detail = resolved.partition(":")
+            if kind in {"missing", "mismatch"} and record["id"] in accepted:
+                unrecoverable.add(record["id"])
+                reason = refusals[record["id"]]
+                if reason:
+                    report.unresolved.append(f"{label}: cannot accept as unrecoverable: {reason}")
+                else:
+                    report.accepted_unrecoverable.append(label)
+                continue
             if kind == "missing":
                 report.missing_bytes.append(f"{label}: {detail}")
             elif kind == "ambiguous":
@@ -468,6 +520,10 @@ def inventory(project: Project, root: Path | None = None) -> MigrationReport:
                 existing_artifact=mapping["artifact"] if mapping else None,
                 existing_mapping=mapping["id"] if mapping else None,
             )
+
+    for record_id in sorted(accepted - unrecoverable):
+        reason = refusals.get(record_id) or "its bytes resolve or it lists no artifacts"
+        report.unresolved.append(f"{record_id}: cannot accept as unrecoverable: {reason}")
 
     decisions = _attempt(partial(_locked_decisions, project))
     if isinstance(decisions, _Failure):
@@ -517,13 +573,15 @@ def _publish_bytes(
     return publish(project, subject, path, data, phase=phase)
 
 
-def apply_migration(project: Project, root: Path | None = None) -> MigrationReport:
+def apply_migration(
+    project: Project, root: Path | None = None, accepted: frozenset[str] = frozenset()
+) -> MigrationReport:
     if project.read_only:
         raise ReadOnlyStoreError(f"store opened read-only: {project.store_path}")
     root = project.project_root if root is None else root
     reader = replace(project, read_only=True)
     token = reader.change_token()
-    report = inventory(reader, root)
+    report = inventory(reader, root, accepted)
     if not report.ok:
         return report
     if token != reader.change_token():
@@ -566,7 +624,7 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
             Path("planning-system-decisions.md"),
             report.decisions_bytes,
         )["id"]
-    verified = inventory(project, root)
+    verified = inventory(project, root, accepted)
     verified.applied = True
     verified.backup = backup
     if verified.planning_system_decisions != decisions_id:
@@ -575,8 +633,12 @@ def apply_migration(project: Project, root: Path | None = None) -> MigrationRepo
 
 
 def migrate_artifacts(
-    project: Project, *, apply: bool, root: Path | None = None
+    project: Project,
+    *,
+    apply: bool,
+    root: Path | None = None,
+    accepted: frozenset[str] = frozenset(),
 ) -> MigrationReport:
     if apply:
-        return apply_migration(project, root)
-    return inventory(project, root)
+        return apply_migration(project, root, accepted)
+    return inventory(project, root, accepted)

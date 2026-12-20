@@ -14,7 +14,7 @@ from canon_support import create, make_project, seed_effort
 from orchestra.canon.backend import open_backend
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import get_object
+from orchestra.canon.types import JsonObject, get_object
 from orchestra.cli import main
 from orchestra.conductor.landing.land import detect_contract_deviations
 from orchestra.score.planning.artifact_migration import (
@@ -300,6 +300,107 @@ def test_missing_bytes_and_mismatch_write_nothing(project: Project) -> None:
     assert mismatch.mismatches
     assert project.change_token() == before
     assert project.list("score:artifact-mapping") == []
+
+
+def _blueprint_payload(digest: str) -> JsonObject:
+    return {
+        "phase": "p1",
+        "effort": "alpha",
+        "domain": "general",
+        "requirements": ["R1"],
+        "artifacts": [PATH],
+        "contract_sha256": digest,
+        "template_version": 1,
+    }
+
+
+def _superseded_draft(project: Project) -> tuple[str, str]:
+    """A draft whose bytes were edited before they were committed, then replaced."""
+    draft = create(
+        project,
+        "score:blueprint",
+        "p1",
+        _blueprint_payload("sha256:" + "a" * 64),
+        body=_blueprint_body(),
+    )
+    _commit(project.project_root, PATH, V1, "final bytes")
+    digest = compute_blueprint_contract_sha256(project.project_root, CONTRACT, [PATH])
+    successor = project.supersede(
+        draft["id"], payload=_blueprint_payload(digest), body=_blueprint_body()
+    )
+    return draft["id"], successor["record"]["id"]
+
+
+def test_unrecoverable_superseded_draft_blocks_until_explicitly_accepted(
+    project: Project,
+) -> None:
+    draft, _successor = _superseded_draft(project)
+    open_backend(project.store_path).backup()
+
+    blocked = migrate_artifacts(project, apply=True)
+    assert not blocked.ok
+    assert [row.split()[0] for row in blocked.mismatches] == [draft]
+    assert project.list("score:artifact-mapping") == []
+
+    accepted = migrate_artifacts(project, apply=True, accepted=frozenset({draft}))
+    assert accepted.ok and accepted.applied
+    assert [row.split()[0] for row in accepted.accepted_unrecoverable] == [draft]
+    assert accepted.as_json()["accepted_unrecoverable"] == accepted.accepted_unrecoverable
+    mappings = project.list("score:artifact-mapping")
+    assert len(mappings) == 1
+    assert mappings[0]["subject"] == mapping_subject(
+        compute_blueprint_contract_sha256(project.project_root, CONTRACT, [PATH]), PATH
+    )
+
+
+def test_acceptance_is_refused_for_a_draft_that_other_records_reference(
+    project: Project,
+) -> None:
+    draft, _successor = _superseded_draft(project)
+    create(
+        project,
+        "score:phase",
+        "p2",
+        {"title": "p2", "ordinal": 2, "effort": "alpha"},
+        body=f"## Problem\n\nBuilt on {draft}.\n\n## Approach\n\nReuse it.\n\n## Exit criteria\n\nDone.\n",
+    )
+
+    report = migrate_artifacts(project, apply=False, accepted=frozenset({draft}))
+
+    assert not report.ok
+    assert report.accepted_unrecoverable == []
+    assert any(
+        "cannot accept as unrecoverable: is referenced by" in row for row in report.unresolved
+    )
+
+
+def test_acceptance_is_refused_for_an_active_blueprint(project: Project) -> None:
+    active = create(
+        project,
+        "score:blueprint",
+        "p1",
+        _blueprint_payload("sha256:" + "a" * 64),
+        body=_blueprint_body(),
+    )
+
+    report = migrate_artifacts(project, apply=False, accepted=frozenset({active["id"]}))
+
+    assert not report.ok
+    assert any("is active, not superseded" in row for row in report.unresolved)
+
+
+def test_acceptance_is_refused_when_the_bytes_resolve_or_the_id_is_unknown(
+    project: Project,
+) -> None:
+    draft, successor = _superseded_draft(project)
+
+    report = migrate_artifacts(
+        project, apply=False, accepted=frozenset({draft, successor, "rec-unknown"})
+    )
+
+    refused = [row.split(":")[0] for row in report.unresolved]
+    assert sorted(refused) == sorted([successor, "rec-unknown"])
+    assert [row.split()[0] for row in report.accepted_unrecoverable] == [draft]
 
 
 def test_recovers_approved_bytes_only_in_git_index(project: Project) -> None:

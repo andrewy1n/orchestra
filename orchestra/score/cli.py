@@ -167,6 +167,16 @@ def _configure_artifact_migration(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--apply", action="store_true", help="Write verified mappings after a backup"
     )
+    parser.add_argument(
+        "--accept-unrecoverable",
+        action="append",
+        default=[],
+        metavar="BLUEPRINT-ID",
+        help=(
+            "Leave this superseded, unreferenced blueprint unpinned when its original "
+            "artifact bytes cannot be recovered; repeat for more"
+        ),
+    )
     parser.add_argument("--json", action="store_true", help="Print one JSON object")
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
@@ -193,6 +203,7 @@ def _print_artifact_migration(report: object, *, as_json: bool) -> None:
     if report.backup:
         print(f"backup: {report.backup}")
     for label, rows in (
+        ("accepted unrecoverable", report.accepted_unrecoverable),
         ("unresolved", report.unresolved),
         ("conflict", report.conflicts),
         ("mismatch", report.mismatches),
@@ -217,7 +228,11 @@ def _migrate_artifacts(args: argparse.Namespace) -> int:
     writes = bool(args.apply)
     project = open_for_command(start, Access.READ, store=pinned)
     try:
-        report = migrate_artifacts(replace(project, read_only=not writes), apply=writes)
+        report = migrate_artifacts(
+            replace(project, read_only=not writes),
+            apply=writes,
+            accepted=frozenset(args.accept_unrecoverable),
+        )
     except (ArtifactError, MigrationError, OSError, StoreError, ToolError, ValidationError) as exc:
         raise CommandError(str(exc)) from exc
     _print_artifact_migration(report, as_json=bool(args.json))
