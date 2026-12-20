@@ -12,9 +12,11 @@ from pathlib import Path
 from typing import NamedTuple, Protocol
 
 from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.content import CONTENT_TYPE, is_content_digest
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import scope_registrations
 from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.payload_view import payload_field
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.revision import memoize_stored_revisions
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
@@ -61,6 +63,8 @@ SUBJECT = re.compile(r"^\S+$")
 
 
 def _scalar_ok(kind: JsonValue, value: JsonValue) -> bool:
+    if kind == CONTENT_TYPE:
+        return is_content_digest(value)
     if kind == "string":
         return isinstance(value, str)
     if kind == "integer":
@@ -211,6 +215,14 @@ def payload_errors(
             )
         )
     return errors
+
+
+def content_references(type_def: TypeDef, record: Record) -> dict[str, str]:
+    return {
+        field: value
+        for field in type_def.content_fields
+        if isinstance(value := payload_field(record, field), str) and is_content_digest(value)
+    }
 
 
 def section_errors(type_def: TypeDef, record: Record | JsonObject) -> list[str]:
@@ -624,8 +636,17 @@ def _validate_store(
 
         records = records or []
         index = RecordIndex(records)
+        content_checks: dict[str, str | None] = {}
         for record in records:
             messages = record_errors(schemas, record, index, allow_retired=True)
+            type_def = schemas.types.get(record.get("record_type", ""))
+            if backend is not None and type_def is not None:
+                for field, digest in content_references(type_def, record).items():
+                    if digest not in content_checks:
+                        content_checks[digest] = backend.content_issue(digest)
+                    if (problem := content_checks[digest]) is not None:
+                        label = record.get("id", "<record>")
+                        messages.append(f"{label}: payload field {field!r}: {problem}")
             if messages:
                 record_bucket(record.get("id", "<record>")).extend(messages)
         current_errors(records, schemas, bucket)

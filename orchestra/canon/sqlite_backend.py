@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestra.canon.backend import Backend
+from orchestra.canon.content import checked_content, is_content_digest
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -77,6 +78,31 @@ CREATE TABLE IF NOT EXISTS revisions (
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta VALUES ('format', 'canon-sqlite/1');
 """
+
+_CONTENT_TABLE = """
+CREATE TABLE IF NOT EXISTS content (
+    digest TEXT NOT NULL PRIMARY KEY, data BLOB NOT NULL
+) WITHOUT ROWID
+"""
+
+
+def _has_content(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='content'"
+        ).fetchone()
+        is not None
+    )
+
+
+def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
+    row = None
+    if _has_content(connection):
+        row = connection.execute("SELECT data FROM content WHERE digest=?", (digest,)).fetchone()
+    if row is None:
+        return f"missing content {digest}"
+    return checked_content(digest, row[0])
+
 
 _REFS_GATE = "record_refs_schema"
 _REFS_VERSION = "4"
@@ -713,6 +739,38 @@ class SqliteBackend:
             archive_prior=archive_prior,
         )
 
+    def _content_result(self, digest: str) -> bytes | str:
+        if not is_content_digest(digest):
+            return f"invalid content digest {digest!r}"
+        with self.read_transaction(), self._reader() as connection:
+            return _lookup_content(connection, digest)
+
+    def read_content(self, digest: str) -> bytes:
+        result = self._content_result(digest)
+        if isinstance(result, str):
+            raise StoreError(result)
+        return result
+
+    def content_issue(self, digest: str) -> str | None:
+        result = self._content_result(digest)
+        return result if isinstance(result, str) else None
+
+    def write_content(self, digest: str, data: bytes) -> None:
+        self._require_writable()
+        result = checked_content(digest, data)
+        if isinstance(result, str):
+            raise StoreError(result)
+        connection = self._active
+        if connection is None:
+            raise StoreError("content publication requires a write transaction")
+        connection.execute(_CONTENT_TABLE)
+        cursor = connection.execute(
+            "INSERT INTO content(digest, data) VALUES (?, ?) ON CONFLICT(digest) DO NOTHING",
+            (digest, data),
+        )
+        if cursor.rowcount == 0:
+            self.read_content(digest)
+
     def read_record(self, record_type: str, record_id: str) -> Record:
         self._validate_key(record_type, record_id)
         with self._reader() as connection:
@@ -1036,6 +1094,11 @@ class SqliteBackend:
             for row in connection.execute("PRAGMA integrity_check"):
                 if row[0] != "ok":
                     errors.append(f"SQLite integrity: {row[0]}")
+            if _has_content(connection):
+                for digest, data in connection.execute("SELECT digest, data FROM content"):
+                    result = checked_content(digest, data)
+                    if isinstance(result, str):
+                        errors.append(result)
             rows = connection.execute("SELECT * FROM records").fetchall()
             records: dict[str, Record] = {}
             live_keys: set[tuple[str, str]] = set()
