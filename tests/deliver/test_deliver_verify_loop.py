@@ -132,12 +132,15 @@ def test_a_failure_that_stays_trips_the_breaker(tmp_path: Path) -> None:
         (call.cwd / "attempt.txt").write_text("again\n")
 
     runner = FakeRunner(_behaviour(broken=True, repair=repair))
-    project, _, run = _built(tmp_path, runner)
+    project, repo, run = _built(tmp_path, runner)
 
     blocker = verify(run)
 
     assert blocker is not None
     assert blocker.startswith("repair stopped (stalled):")
+    assert [event.owner for event in read_events(repo, PHASE) if event.kind == "BLOCKED"] == [
+        "code"
+    ]
     assert len(phase_repair_passes(project.records(), PHASE)) == 1
 
 
@@ -261,10 +264,13 @@ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: P
     )
     project, repo, run = _built(tmp_path, runner)
 
-    assert verify(run) == "repair lane-1: R1 forbids the fix"
+    assert verify(run) == "repair lane-1: unspecified: R1 forbids the fix"
 
     blocked = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
-    assert [event.excerpt for event in blocked] == ["repair lane-1: R1 forbids the fix"]
+    assert [event.excerpt for event in blocked] == [
+        "repair lane-1: unspecified: R1 forbids the fix"
+    ]
+    assert [event.owner for event in blocked] == ["contract"]
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert done.outcome == "contract-contradiction"
 
@@ -275,10 +281,12 @@ def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path)
         return "BLOCKED lane-1: R1 forbids the fix"
 
     project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=repair)))
-    assert verify(run) == "repair lane-1: R1 forbids the fix"
+    assert verify(run) == "repair lane-1: unspecified: R1 forbids the fix"
     runner = FakeRunner(_behaviour())
 
-    assert verify(start_run(project, repo, runner)) == "repair lane-1: R1 forbids the fix"
+    assert (
+        verify(start_run(project, repo, runner)) == "repair lane-1: unspecified: R1 forbids the fix"
+    )
     assert runner.calls == []
 
     planned = project.resolve("score:blueprint", PHASE)

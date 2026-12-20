@@ -18,6 +18,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     EventKind,
+    EventOwner,
     JobEndEntry,
     JobLogEntry,
     JobStartEntry,
@@ -168,6 +169,7 @@ class Progress:
         stats: JsonObject | None = None,
         fields: JsonObject | None = None,
         excerpt: str | None = None,
+        owner: EventOwner | None = None,
     ) -> None:
         event = DeliverEvent(
             at=now_text(),
@@ -179,17 +181,19 @@ class Progress:
             stats={} if stats is None else stats,
             fields={} if fields is None else fields,
             excerpt=excerpt,
+            owner=owner,
         )
         with self._lock:
             append_event(self.repo, self.phase, event)
 
-    def record_blocked(self, group: str, scope: str, text: str) -> None:
+    def record_blocked(self, group: str, scope: str, text: str, *, owner: EventOwner) -> None:
         self.structured_event(
             "BLOCKED",
             summary_text(text),
             group=group,
             scope=scope,
             issue="blocked",
+            owner=owner,
             excerpt=excerpt_text(text),
         )
 

@@ -6,12 +6,13 @@ import json
 import re
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
 from orchestra.conductor.agents.base import is_array, is_object
+from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -26,7 +27,12 @@ from orchestra.stage.deliver.context import (
     failure_text,
     require,
 )
-from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
+from orchestra.stage.deliver.evidence import (
+    blocker_in,
+    has_unnamed_blocker,
+    parse_blocker,
+    task_evidence,
+)
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute, RoutedResult
@@ -37,6 +43,12 @@ _INLINE = "inline"
 _REFUSALS_BEFORE_MOVE = 2
 _REFUSALS_LOG = "refusals.jsonl"
 _REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class _Stop:
+    text: str
+    owner: EventOwner
 
 
 def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.TaskPrompt]:
@@ -177,7 +189,7 @@ def _try_route(run: Run, item: WorkItem) -> JobRoute:
     return run.moved_up(route, f"task land refused {item.subject} {_REFUSALS_BEFORE_MOVE} times")
 
 
-def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResult) -> str | None:
+def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResult) -> _Stop | None:
     """Land one task, with fix jobs for refusals; return the blocker when it stays open."""
     retries = run.settings.fix_retries
     for attempt in range(retries + 1):
@@ -189,8 +201,12 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
         outside = OUTSIDE_THE_DIFF in reasons
         if code == task_close.CODE_FAILED and not stopped and not outside:
             _record_refusal(run, item, result)
-        if stopped or outside or code == task_close.CODE_PENDING_HUMAN or attempt == retries:
-            return f"task {item.subject}: {stopped or reasons}"
+        if outside:
+            return _Stop(f"task {item.subject}: {reasons}", "outside-the-diff")
+        if stopped:
+            return _Stop(f"task {item.subject}: {stopped}", "contract")
+        if code == task_close.CODE_PENDING_HUMAN or attempt == retries:
+            return _Stop(f"task {item.subject}: {reasons}", "code")
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         run.progress.structured_event(
             "REFUSED",
@@ -198,6 +214,7 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
             group="land",
             scope=item.subject,
             issue="refused",
+            owner="code",
             excerpt=excerpt_text(reasons),
             fields=json_object(attempt=attempt + 1, retries=retries, reasons=reasons),
         )
@@ -209,10 +226,10 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
     return None
 
 
-def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
+def _run_wave(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
     tasks = _task_prompts(run, items)
     results, raised = _build(run, items, tasks)
-    blockers: list[str] = []
+    blockers: list[_Stop] = []
     failed: list[str] = []
     landed = 0
     for item in items:
@@ -232,7 +249,12 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> str | None:
         raise error
     if failed:
         raise JobFailed(f"build jobs failed: {'; '.join(failed)}")
-    return "; ".join(blockers) or None
+    if not blockers:
+        return None
+    owner = min(
+        blockers, key=lambda stop: ("outside-the-diff", "contract", "code").index(stop.owner)
+    ).owner
+    return _Stop("; ".join(stop.text for stop in blockers), owner)
 
 
 def _merging_task(run: Run) -> str | None:
@@ -265,7 +287,7 @@ def _side(run: Run, item: WorkItem) -> prompts.TaskPrompt:
     return prompts.TaskPrompt(item.subject, brief, run.ready.place.worktree)
 
 
-def _resolve(run: Run, task: str) -> str | None:
+def _resolve(run: Run, task: str) -> _Stop | None:
     tree = run.ready.place.worktree
     git = Git(tree)
     files = git.text("diff", "--name-only", "--diff-filter=U").splitlines()
@@ -290,7 +312,7 @@ def _resolve(run: Run, task: str) -> str | None:
         require("resolve", task, result)
         if stopped := blocker_in(result.final_text, task):
             git.text("merge", "--abort")
-            return f"merge of {task}: {stopped}"
+            return _Stop(f"merge of {task}: {stopped}", "contract")
         git.text("add", "-A", "--", *files)
     outcome = wave.resolve(run.project, run.ready.place.repo, run.phase, task)
     if outcome.ready:
@@ -304,10 +326,10 @@ def _resolve(run: Run, task: str) -> str | None:
         )
         return None
     git.text("merge", "--abort")
-    return f"merge of {task}: {'; '.join(outcome.refusals)}"
+    return _Stop(f"merge of {task}: {'; '.join(outcome.refusals)}", "code")
 
 
-def _merge(run: Run) -> str | None:
+def _merge(run: Run) -> _Stop | None:
     conflict = _merging_task(run)
     while True:
         if conflict is not None and (blocker := _resolve(run, conflict)):
@@ -327,10 +349,10 @@ def _merge(run: Run) -> str | None:
             continue
         done = {item.subject for item in run.items() if item.lifecycle_state == "done"}
         stuck = [f"{task} ({why})" for task, why in end.skipped if task in done]
-        return f"done tasks did not merge: {', '.join(stuck)}" if stuck else None
+        return _Stop(f"done tasks did not merge: {', '.join(stuck)}", "code") if stuck else None
 
 
-def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
+def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
     """A task a job gave up on stays blocked until `plan` writes a newer blueprint."""
     open_tasks = {item.subject for item in items if item.lifecycle_state == "in_progress"}
     reports = {
@@ -339,17 +361,17 @@ def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> str | None:
         if record["record_type"] == "conductor:execution-report" and record["subject"] in open_tasks
     }
     blockers = [
-        f"task {task}: {found.group(1)}"
+        f"task {task}: {parse_blocker(found.group(1), stored=True)}"
         for task, record in sorted(reports.items())
         if record_required_text(record, "result") == "blocked"
         and (found := _REPORTED_BLOCKER.search(record.get("body") or ""))
     ]
-    return "; ".join(blockers) or None
+    return _Stop("; ".join(blockers), "contract") if blockers else None
 
 
-def _stop(run: Run, blocker: str) -> str:
-    run.progress.record_blocked("build", run.phase, blocker)
-    return blocker
+def _stop(run: Run, blocker: _Stop) -> str:
+    run.progress.record_blocked("build", run.phase, blocker.text, owner=blocker.owner)
+    return blocker.text
 
 
 def build(run: Run) -> str | None:

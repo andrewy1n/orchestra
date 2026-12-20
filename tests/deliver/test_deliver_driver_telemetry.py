@@ -169,6 +169,7 @@ def test_a_runner_fault_emits_a_fault_and_retries_on_the_next_runner(tmp_path: P
     assert [(event.issue, event.excerpt, event.fields["runner"]) for event in faults] == [
         ("crash", "fault", "one")
     ]
+    assert [event.owner for event in faults] == ["runner"]
     assert "fault crash" in (run.progress.directory / "run.log").read_text()
     jobs = read_jobs(repo, PHASE)
     assert [type(job) for job in jobs] == [JobStartEntry, JobEndEntry, JobStartEntry, JobEndEntry]
@@ -198,6 +199,7 @@ def test_a_land_refusal_records_the_refusal_and_the_tier_move(tmp_path: Path) ->
     events = read_events(repo, PHASE)
     refused = [event for event in events if event.kind == "REFUSED"]
     assert refused
+    assert all(event.owner == "code" for event in refused)
     assert refused[0].issue == "refused"
     assert refused[0].excerpt
     assert any(
@@ -408,7 +410,7 @@ def test_a_blocker_finishes_blocked_and_a_gate_blocker_is_an_event(tmp_path: Pat
     delivered = _run(repo, FakeRunner(blocked))
 
     assert delivered.draft
-    assert delivered.blocker == "task a: R1 is impossible"
+    assert delivered.blocker == "task a: unspecified: R1 is impossible"
     state = read_run_state(repo, PHASE)
     assert state is not None
     assert state.status == "blocked"
@@ -416,7 +418,7 @@ def test_a_blocker_finishes_blocked_and_a_gate_blocker_is_an_event(tmp_path: Pat
     assert state.stage == "finish"
     blocked_events = [event for event in read_events(repo, PHASE) if event.kind == "BLOCKED"]
     assert len(blocked_events) == 1
-    assert blocked_events[0].excerpt == "task a: R1 is impossible"
+    assert blocked_events[0].excerpt == "task a: unspecified: R1 is impossible"
     assert (
         "landing a Draft pull request"
         in (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()

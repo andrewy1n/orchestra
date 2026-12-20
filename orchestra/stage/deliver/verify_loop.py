@@ -14,6 +14,7 @@ from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue
+from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
     StartedLane,
@@ -396,7 +397,8 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
         name = f"r{current.number}-{lane.name}"
         done = run.job("repair", name, prompt, root, route=run.role_route("repair"))
         result = require("repair", name, done)
-        return blocker_in(result.final_text, lane.name) or None
+        blocker = blocker_in(result.final_text, lane.name)
+        return str(blocker) if blocker else None
 
     first = [prompt_of(lane) for lane in current.lanes]
     group = f"repair r{current.number}"
@@ -438,10 +440,11 @@ def _finish_round(run: Run, current: _Round) -> str | None:
     changed = [
         lane for lane in current.lanes if Git(Path(lane.write_root)).head() != current.base_revision
     ]
+    owner: EventOwner = "contract" if blocker else "code"
     outcome = "contract-contradiction" if blocker else "repaired"
     if comment_round:
         if blocker:
-            blocker = "the repair job reported BLOCKED"
+            blocker = f"the repair job reported BLOCKED: {blocker}"
         elif not changed:
             blocker = "the repair job made no changes"
         if blocker:
@@ -476,8 +479,11 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         fields=json_object(round=current.number, outcome=ended.outcome),
     )
     if ended.conflict_lane:
-        return f"repair round {current.number}: lane {ended.conflict_lane} did not merge"
-    return blocker
+        conflict = f"repair round {current.number}: lane {ended.conflict_lane} did not merge"
+        if blocker:
+            conflict = f"{conflict}; {blocker}"
+        return _stop(run, conflict, owner)
+    return _stop(run, blocker, owner) if blocker else None
 
 
 def repair(
@@ -498,9 +504,11 @@ def repair(
         **options,
     )
     if started.breaker.tripped:
-        return f"repair stopped ({started.breaker.outcome}): {started.breaker.reason}"
+        blocker = f"repair stopped ({started.breaker.outcome}): {started.breaker.reason}"
+        return _stop(run, blocker, "code")
     if not started.lanes:
-        return "a check or the review did not pass, and the store records no failure to repair"
+        blocker = "a check or the review did not pass, and the store records no failure to repair"
+        return _stop(run, blocker, "code")
     current = _Round(started.round_number, started.base_revision, started.lanes)
     (run.progress.directory / _REPAIR_STATE).write_text(
         json.dumps(
@@ -544,8 +552,8 @@ def resume_repair(run: Run) -> str | None:
     return _finish_round(run, pending) if pending else None
 
 
-def _stop(run: Run, blocker: str) -> str:
-    run.progress.record_blocked("verify", run.phase, blocker)
+def _stop(run: Run, blocker: str, owner: EventOwner) -> str:
+    run.progress.record_blocked("verify", run.phase, blocker, owner=owner)
     return blocker
 
 
@@ -561,9 +569,9 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     """Return None when phase-verify and the review pass at HEAD, else the blocker."""
     run.progress.update_run(stage="verify")
     if blocker := resume_repair(run):
-        return _stop(run, blocker)
+        return blocker
     if blocker := contradiction(run):
-        return _stop(run, blocker)
+        return _stop(run, blocker, "contract")
     while True:
         run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
@@ -574,8 +582,8 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
                 _record_surface(run, head)
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return _stop(run, judged)
+                return _stop(run, judged, "code")
         if blocker := _outside_diff_blocker(run, head):
-            return _stop(run, blocker)
+            return _stop(run, blocker, "outside-the-diff")
         if blocker := repair(run, response):
-            return _stop(run, blocker)
+            return blocker

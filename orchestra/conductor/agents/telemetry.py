@@ -35,6 +35,8 @@ EventKind = Literal[
     "WAIT",
     "BLOCKED",
 ]
+EventOwner = Literal["runner", "contract", "outside-the-diff", "code"]
+_EVENT_OWNERS: tuple[EventOwner, ...] = get_args(EventOwner)
 _STORED_STATUSES: tuple[StoredRunStatus, ...] = get_args(StoredRunStatus)
 _EVENT_KINDS: tuple[EventKind, ...] = get_args(EventKind)
 _JOB_STATUSES: tuple[Status, ...] = get_args(Status)
@@ -86,6 +88,7 @@ class DeliverEvent:
     stats: JsonObject = field(default_factory=dict)
     fields: JsonObject = field(default_factory=dict)
     excerpt: str | None = None
+    owner: EventOwner | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -322,6 +325,7 @@ def event_to_json(event: DeliverEvent) -> JsonObject:
     }
     _put(entry, "issue", event.issue)
     _put(entry, "excerpt", event.excerpt)
+    _put(entry, "owner", event.owner)
     return entry
 
 
@@ -336,6 +340,7 @@ def parse_event(entry: JsonObject) -> DeliverEvent:
         stats=_optional_object(entry, "stats"),
         fields=_optional_object(entry, "fields"),
         excerpt=_optional_text(entry, "excerpt"),
+        owner=_event_owner(entry["owner"]) if "owner" in entry else None,
     )
 
 
@@ -581,6 +586,13 @@ def _event_kind(value: JsonValue | None) -> EventKind:
     raise TelemetryError(
         "kind must be WAVE, ROUTING, FAULT, REFUSED, JOB, MERGE, VERIFY, REPAIR, WAIT, or BLOCKED"
     )
+
+
+def _event_owner(value: JsonValue) -> EventOwner:
+    for owner in _EVENT_OWNERS:
+        if value == owner:
+            return owner
+    raise TelemetryError("owner must be runner, contract, outside-the-diff, or code")
 
 
 def _job_status(value: JsonValue | None) -> Status:

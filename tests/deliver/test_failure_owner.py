@@ -10,8 +10,11 @@ from deliver_run_support import Call, FakeRunner, start_run, write_tasks
 from deliver_support import git, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.evidence import blocker_in
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.git import Git
 
@@ -100,6 +103,54 @@ checks = ["clean", "preexisting", "review"]
 """
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (
+            "BLOCKED a: contract-gate: gate evidence is impossible",
+            "contract-gate: gate evidence is impossible",
+        ),
+        (
+            "BLOCKED a: contract-repo: repository rule conflicts",
+            "contract-repo: repository rule conflicts",
+        ),
+        ("BLOCKED a: environment: missing tool", "environment: missing tool"),
+        ("BLOCKED a: missing tool", "unspecified: missing tool"),
+        ("BLOCKED a: unknown: missing tool", "unspecified: unknown: missing tool"),
+    ],
+)
+def test_job_blocker_names_its_kind(reply: str, expected: str) -> None:
+    blocker = blocker_in(reply, "a")
+    assert blocker is not None
+    assert (blocker.kind, blocker.reason) == tuple(expected.split(": ", 1))
+
+
+def test_build_fix_and_repair_prompts_list_the_blocker_kinds(tmp_path: Path) -> None:
+    task = prompts.TaskPrompt("a", "Build a.", tmp_path)
+    job_prompts = (
+        prompts.build_prompt(task),
+        prompts.batch_prompt((task,)),
+        prompts.fix_prompt(task, ("refused",)),
+        prompts.repair_prompt("lane-1", "Repair lane.", tmp_path),
+    )
+    for prompt in job_prompts:
+        assert ": <kind>: <reason>" in prompt
+        for kind in ("contract-gate", "contract-repo", "environment"):
+            assert f"`{kind}`" in prompt
+
+
+def test_a_typed_build_blocker_records_its_owner_and_kind_on_resume(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, items={"a": ()})
+    runner = FakeRunner(lambda call: "BLOCKED a: environment: missing tool")
+
+    expected = "task a: environment: missing tool"
+    assert build(start_run(project, repo, runner)) == expected
+    assert build(start_run(project, repo, FakeRunner())) == expected
+
+    blocked = [event for event in read_events(repo, "ph") if event.kind == "BLOCKED"]
+    assert [(event.owner, event.excerpt) for event in blocked] == [("contract", expected)] * 2
+
+
 def _stub_uv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     uv = tmp_path / "uv"
     uv.write_text(
@@ -144,6 +195,9 @@ def test_an_outside_the_diff_task_close_stops_without_a_fix_job(
     blocker = build(start_run(project, repo, runner))
 
     _assert_stopped(blocker, merge_base)
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "BLOCKED"] == [
+        "outside-the-diff"
+    ]
     assert runner.roles() == ["build"]
     assert project.resolve("score:work-item", "a")["lifecycle_state"] == "in_progress"
 
@@ -163,6 +217,9 @@ def test_an_outside_the_diff_task_close_stops_even_with_a_code_failure(
     blocker = build(start_run(project, repo, runner))
 
     _assert_stopped(blocker, merge_base)
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "BLOCKED"] == [
+        "outside-the-diff"
+    ]
     assert runner.roles() == ["build"]
 
 
@@ -180,6 +237,9 @@ def test_an_outside_the_diff_phase_verify_stops_without_a_repair_job(
     blocker = verify(run)
 
     _assert_stopped(blocker, merge_base)
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "BLOCKED"] == [
+        "outside-the-diff"
+    ]
     assert "repair" not in runner.roles()
     assert phase_repair_passes(project.records(), "ph") == []
 
@@ -204,5 +264,8 @@ def test_an_outside_the_diff_phase_verify_stops_even_with_a_code_failure(
     blocker = verify(run)
 
     _assert_stopped(blocker, merge_base)
+    assert [event.owner for event in read_events(repo, "ph") if event.kind == "BLOCKED"] == [
+        "outside-the-diff"
+    ]
     assert "repair" not in runner.roles()
     assert phase_repair_passes(project.records(), "ph") == []
