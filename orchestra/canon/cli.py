@@ -632,7 +632,7 @@ def cmd_import(args: CanonArgs) -> int:
     from orchestra.canon.transfer import import_ops
 
     backend = open_backend(_command_project(args).store_path)
-    with Path(_required(args.source)).open(encoding="utf-8") as src:
+    with Path(_required(args.source)).open(encoding="utf-8", newline="\n") as src:
         count = import_ops(backend, src)
     _emit_json({"ops": count})
     return EXIT_OK
