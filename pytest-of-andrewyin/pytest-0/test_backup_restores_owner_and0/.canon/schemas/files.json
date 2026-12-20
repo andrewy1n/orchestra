@@ -1,1 +1,0 @@
-{"namespace": "files", "version": "1.0.0", "types": {"file": {"purpose": "One file and its metadata", "lifecycle": "current", "supersede_only": true, "fields": {"digest": {"type": "content"}}}}}

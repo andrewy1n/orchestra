@@ -43,6 +43,16 @@ def _replace_idat(data: bytes) -> bytes:
     )
 
 
+def _jpeg_with_invalid_scan(data: bytes) -> bytes:
+    start = data.find(b"\xff\xda")
+    scan = start + 2 + int.from_bytes(data[start + 2 : start + 4], "big")
+    return data[:scan] + b"\x55" * (len(data) - scan - 2) + b"\xff\xd9"
+
+
+def _webp_with_invalid_payload(data: bytes) -> bytes:
+    return data[:30] + b"\x55" * (len(data) - 30)
+
+
 @pytest.fixture
 def project(tmp_path: Path) -> Project:
     store = tmp_path / ".canon"
@@ -209,8 +219,10 @@ def test_supported_formats_round_trip_exactly(
         ("png", _replace_idat(zlib.compress(b"\x00\x00")), "malformed png"),
         ("jpg", b"\xff\xd8\xff\xd9", "malformed jpeg"),
         ("jpg", _JPEG[:-4] + _JPEG[-2:], "malformed jpeg"),
+        ("jpg", _jpeg_with_invalid_scan(_JPEG), "malformed jpeg"),
         ("webp", b"RIFF\0\0\0\0WEBP", "malformed webp"),
         ("webp", _WEBP[:30] + bytes([_WEBP[30] ^ 0xFF]) + _WEBP[31:], "malformed webp"),
+        ("webp", _webp_with_invalid_payload(_WEBP), "malformed webp"),
     ],
 )
 def test_invalid_input_does_not_publish(

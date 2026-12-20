@@ -24,10 +24,13 @@ B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
             prompts.build_prompt(A),
             ("/w/a", "Build a.", "BLOCKED a:", "Never run `canon`", "orchestra artifact export"),
         ),
-        (prompts.batch_prompt((A, B)), ("/w/a", "/w/b", "Build a.", "Build b.")),
+        (
+            prompts.batch_prompt((A, B)),
+            ("/w/a", "/w/b", "Build a.", "Build b.", "orchestra artifact export"),
+        ),
         (
             prompts.fix_prompt(A, ("types failed", "ruff failed")),
-            ("/w/a", "- types failed", "- ruff failed", "Build a."),
+            ("/w/a", "- types failed", "- ruff failed", "Build a.", "orchestra artifact export"),
         ),
         (
             prompts.fix_prompt(
