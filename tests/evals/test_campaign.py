@@ -24,6 +24,7 @@ REVIEW_TEXT = (
     "    requirement: r\n"
     "    trigger: x\n"
     "    consequence: y\n"
+    "    locations: a.txt:1\n"
     "integration:\n"
     "  interfaces: i\n"
     "  assumptions: a\n"

@@ -1452,8 +1452,15 @@ After a failed review, the next brief keeps Locked Contract, Pinned Artifacts,
 Standing Constraints, Architecture Context, and the trust-surface section. It
 replaces `## Phase diff` with the repair diff (`## Repair diff`) and the earlier
 findings (`## Prior review`), and names `git diff <base>..<phase-head>` for the
-full phase range. A repair that touches a shared contract, a permission
-boundary, or integration behavior keeps the full phase diff in the brief as well.
+full phase range. The brief lists each earlier blocking finding with its task, kind,
+requirement, observed text and locations, and the callers of the Python modules the
+repair changed (`## Affected callers`). No repair widens the brief back to the full
+phase diff. On that review, a new blocking finding blocks only when it restates an
+earlier finding (same task, kind and requirement), or names a location on a line the
+repair diff added or changed, or in an affected caller. Any other new finding is
+recorded non-blocking with a `follow_up:` subject and an open `composer:idea`.
+Recorded review bodies are canonical; a body with a blocking finding that lacks its
+basis or locations is rejected.
 
 ### Regression tests
 

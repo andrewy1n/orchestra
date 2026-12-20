@@ -21,10 +21,8 @@ from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
 )
-from orchestra.conductor.verification.review.review_brief import (
-    _prior_review,
-    build_review_brief,
-)
+from orchestra.conductor.verification.review.repeat_review import scoped_prior_review
+from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import compute_contract_sha256
@@ -70,6 +68,13 @@ TRUST_SURFACE_POLICY = (
     '[verification.trust_surface]\npaths = ["orchestra.toml", "config/*.toml"]\n'
 )
 PRIOR_FINDING = "PRIOR-REVIEW-NEEDS-WORK-SENTINEL"
+PRIOR_REVIEW_BODY = (
+    "verdict: NEEDS_WORK\nfindings:\n  - task: t\n    kind: wrong-behavior\n"
+    f"    expected: e\n    observed: {PRIOR_FINDING}\n    severity: major\n"
+    "    blocking: true\n    requirement: R1\n    trigger: t\n    consequence: c\n"
+    "    locations: payments/gateway.py:1\n"
+    "integration:\n  interfaces: i\n  assumptions: a\n  invariants: v\n  conflicts: c\n"
+)
 ARCH_REVIEW = "ARCH-REVIEW-SENTINEL"
 DIFFERENT_FORMAT = "DIFFERENT-FORMAT-SENTINEL"
 
@@ -647,7 +652,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
     brief = build_review_brief(
         project,
@@ -657,7 +662,6 @@ def test_blueprint_repeat_review_appends_prior_findings(
         phase=PHASE,
         architecture_context=lambda _records, _paths: ("ARCH-CONTEXT-SENTINEL", frozenset[str]()),
     )
-    assert "verdict: NEEDS_WORK" in brief
     assert PRIOR_FINDING in brief
     assert f"Reviewed revision: `{base}`" in brief
     assert "## Prior review" in brief
@@ -666,7 +670,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
     assert "## Phase diff" not in brief
-    assert f"git diff {base}..{head}" in brief.split("## Full phase diff", 1)[1]
+    assert f"git diff {base}..{head}" in brief.split("## Repair diff", 1)[1]
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -807,17 +811,19 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
             "signed_by": "",
             "evidence_kind": "review",
         },
-        f"verdict: NEEDS_WORK\n\n{PRIOR_FINDING}\n",
+        PRIOR_REVIEW_BODY,
     )
 
     def context(_records: object, _paths: object) -> tuple[str, frozenset[str]]:
         return "", frozenset()
 
+    _write(root, "later.txt", "later\n")
+    later = _commit(root, "later.txt", message="Later")
     followed = build_review_brief(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
         since=base,
@@ -826,16 +832,16 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
-        since=head,
+        since=later,
     )
 
     assert PRIOR_FINDING in followed
     assert PRIOR_FINDING not in skipped
     with pytest.raises(RuntimeError, match="does not resolve"):
-        _prior_review(project, root, PHASE, "not-a-commit")
+        scoped_prior_review(project, root, PHASE, "not-a-commit")
 
 
 def test_repair_brief_fails_on_an_unknown_requirement_id(

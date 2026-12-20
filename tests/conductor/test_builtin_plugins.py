@@ -108,7 +108,7 @@ def test_review_stage_maps_needs_work_and_rejects_invalid_output(tmp_path: Path)
         "    kind: behavior-bug\n    expected: correct behavior\n"
         "    observed: wrong behavior\n    severity: major\n    blocking: true\n"
         "    requirement: R1 correct behavior\n    trigger: any run\n"
-        "    consequence: wrong result\nintegration:\n"
+        "    consequence: wrong result\n    locations: task_a.py:1\nintegration:\n"
         "  interfaces: stable API\n  assumptions: host reviewer ran\n"
         "  invariants: signed evidence\n  conflicts: none\n"
     )

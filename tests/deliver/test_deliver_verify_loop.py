@@ -171,7 +171,8 @@ def test_a_review_finding_after_a_check_repair_gets_its_own_round(tmp_path: Path
 
 
 def test_a_new_review_finding_gets_another_round(tmp_path: Path) -> None:
-    second = needs_work().replace("requirement: R1", "requirement: R1 again")
+    second = needs_work().replace("locations: a.py:1", "locations: repair-0.txt:1")
+    second = second.replace("requirement: R1", "requirement: R1 again")
     runner = FakeRunner(_behaviour(repair=_touch, reviews=[needs_work(), second, REVIEW_PASS]))
     _, _, run = _built(tmp_path, runner)
 
@@ -562,8 +563,9 @@ def test_a_response_review_reads_the_whole_phase_when_none_passed(tmp_path: Path
 
     reviews = [call.prompt for call in runner.calls if call.role == "review"]
     assert len(reviews) == 2
+    assert "`git diff main.." in reviews[0] and "+a\n" in reviews[0]
+    assert "## Repair diff" in reviews[1] and "## Phase diff" not in reviews[1]
     for prompt in reviews:
-        assert "`git diff main.." in prompt and "+a\n" in prompt
         assert "## Requested changes" in prompt
 
 
