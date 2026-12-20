@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 import os
@@ -11,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.content import content_digest
 from orchestra.canon.derive import (
     attach_derived_all,
     compute_derived,
@@ -46,6 +49,7 @@ from orchestra.canon.validation import (
     ValidationError,
     ValidationErrors,
     check_transition,
+    content_references,
     reject_event_mutation,
     reject_retired_type,
     reject_supersede_via_update,
@@ -118,6 +122,10 @@ class Project:
 
     def schemas(self) -> SchemaSet:
         return self._session()[1]
+
+    def read_content(self, digest: str) -> bytes:
+        """Read exact bytes and verify their SHA-256 address."""
+        return self._backend().read_content(digest)
 
     def get(self, record_id: str, record_type: str | None = None) -> Record:
         """Return the stored record. With no type, find the id across record types."""
@@ -307,12 +315,15 @@ class Project:
             fingerprint = _schema_fingerprint(store, config)
             if schemas is not None and schemas != fingerprint:
                 return None
+            schema_set = SchemaSet.load(store, config)
+            # Byte corruption can leave the record change token untouched.
+            if any(type_def.content_fields for type_def in schema_set.types.values()):
+                return None
             current_history = store.history_mark()
             if token == current and history == current_history:
                 return ValidationChanges(current, {}, fingerprint, current_history)
             if not supports_incremental_rules():
                 return None
-            schema_set = SchemaSet.load(store, config)
             return ValidationChanges(
                 current,
                 validate_affected(store, schema_set, counter, history),
@@ -329,8 +340,9 @@ class Project:
         body: str | None = None,
         time: JsonValue = None,
         provenance: JsonValue = None,
+        content: bytes | None = None,
     ) -> Record:
-        """Write one record and return the stored record, including id and revision."""
+        """Write one record and any bytes addressed by its schema-declared content fields."""
         self._require_writable()
         store, schemas = self._session()
         with store.transaction():
@@ -343,6 +355,7 @@ class Project:
                 body=body,
                 time=time,
                 provenance=provenance,
+                content=content,
             )
 
     def update(
@@ -378,8 +391,9 @@ class Project:
         payload: JsonObject | None = None,
         body: str | None = None,
         expected_revision: str | None = _CURRENT_REVISION,
+        content: bytes | None = None,
     ) -> MutationResult:
-        """Write a successor under a new id, optionally transitioning its initial state."""
+        """Write a successor under a new id, with optional new content bytes."""
         self._require_writable()
         store, schemas = self._session()
         op: JsonObject = {
@@ -391,7 +405,7 @@ class Project:
             "expected_revision": expected_revision,
         }
         with store.transaction():
-            return _supersede_record(store, schemas, op)
+            return _supersede_record(store, schemas, op, content=content)
 
     def correct(
         self,
@@ -421,7 +435,8 @@ class Project:
         """Write each operation and return each result.
 
         A bad operation is reported and later operations still run. Earlier
-        writes are left in place.
+        writes are left in place. Create and supersede accept content_base64
+        for bytes addressed by a schema-declared payload field.
         """
         self._require_writable()
         store, schemas = self._session()
@@ -652,9 +667,18 @@ def _open(root: Path, store: Path, binding: Binding, read_only: bool) -> Project
 
 
 _OP_KEYS = {
-    "create": {"op", "type", "subject", "payload", "body", "time", "provenance"},
+    "create": {"op", "type", "subject", "payload", "body", "time", "provenance", "content_base64"},
     "update": {"op", "id", "type", "transition", "payload", "body", "expected_revision"},
-    "supersede": {"op", "id", "type", "transition", "payload", "body", "expected_revision"},
+    "supersede": {
+        "op",
+        "id",
+        "type",
+        "transition",
+        "payload",
+        "body",
+        "expected_revision",
+        "content_base64",
+    },
     "correct": {"op", "id", "type", "subject", "payload", "body", "expected_revision"},
 }
 
@@ -704,6 +728,20 @@ def _body_text(body: JsonValue | None) -> str:
     return body
 
 
+def _verify_record_content(
+    store: Backend, type_def: TypeDef, record: Record, content: bytes | None = None
+) -> None:
+    digests = set(content_references(type_def, record).values())
+    if content is not None:
+        digest = content_digest(content)
+        if digest not in digests:
+            raise ValidationError(f"content digest mismatch: no declared field references {digest}")
+        store.write_content(digest, content)
+        digests.remove(digest)
+    for digest in sorted(digests):
+        store.read_content(digest)
+
+
 def _persist_new(store: Backend, type_def: TypeDef, record: Record) -> Record:
     stored = store.create_record(record)
     if type_def.lifecycle.appends_only:
@@ -738,6 +776,7 @@ def _create_record(
     body: JsonValue | None = None,
     time: JsonValue = None,
     provenance: JsonValue = None,
+    content: bytes | None = None,
 ) -> Record:
     resolved = schemas.resolve_type(record_type)
     type_def = schemas.types[resolved]
@@ -757,6 +796,7 @@ def _create_record(
     _require_one_active(type_def, index, record)
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
+    _verify_record_content(store, type_def, record, content)
     return _persist_new(store, type_def, record)
 
 
@@ -802,6 +842,7 @@ def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record
     index = RecordIndex(store.iter_records())
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
+    _verify_record_content(store, type_def, record)
     return store.write_record(
         record, expected_revision=_expected_revision(op, old), archive_prior=old
     )
@@ -823,6 +864,7 @@ def _supersede_record(
     op: JsonObject,
     *,
     upgrading_namespace: str | None = None,
+    content: bytes | None = None,
 ) -> MutationResult:
     old = _read_for_update(store, schemas, op, verb="supersede")
     type_def = schemas.types[old["record_type"]]
@@ -863,6 +905,8 @@ def _supersede_record(
     _require_one_active(type_def, index, successor, ignore=old["id"])
     validate_record(schemas, successor, index)
     validate_phase_effort(successor, schemas, index)
+    _verify_record_content(store, type_def, successor, content)
+    _verify_record_content(store, type_def, old)
     old_updated = Record(**old)
     old_updated["lifecycle_state"] = SUPERSEDED
     old_updated["recorded_at"] = stamp
@@ -901,8 +945,21 @@ def _correct_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mutat
     )
     validate_record(schemas, successor, index)
     validate_phase_effort(successor, schemas, index)
+    _verify_record_content(store, type_def, successor)
     stored = _persist_new(store, type_def, successor)
     return {"ok": True, "op": "correct", "record": stored, "predecessor": old}
+
+
+def _decode_content(op: JsonObject) -> bytes | None:
+    if "content_base64" not in op:
+        return None
+    encoded = op["content_base64"]
+    if not isinstance(encoded, str):
+        raise ValidationError("content_base64 must be a base64 string")
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValidationError("invalid base64 content") from exc
 
 
 def _apply_operation(
@@ -915,7 +972,7 @@ def _apply_operation(
     if not isinstance(op, dict):
         raise StoreError("operation must be an object")
     verb = op.get("op")
-    if verb not in _OP_KEYS:
+    if not isinstance(verb, str) or verb not in _OP_KEYS:
         raise StoreError(f"unsupported op {verb!r}; expected one of {list(_OP_KEYS)}")
     unknown = sorted(set(op) - _OP_KEYS[verb])
     if unknown:
@@ -930,12 +987,19 @@ def _apply_operation(
             body=op.get("body"),
             time=op.get("time"),
             provenance=op.get("provenance"),
+            content=_decode_content(op),
         )
         return {"ok": True, "op": "create", "record": stored}
     if verb == "update":
         return {"ok": True, "op": "update", "record": _update_record(store, schemas, op)}
     if verb == "supersede":
-        return _supersede_record(store, schemas, op, upgrading_namespace=upgrading_namespace)
+        return _supersede_record(
+            store,
+            schemas,
+            op,
+            upgrading_namespace=upgrading_namespace,
+            content=_decode_content(op),
+        )
     return _correct_record(store, schemas, op)
 
 

@@ -10,6 +10,7 @@ from dataclasses import field as dataclass_field
 from pathlib import Path
 
 from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.content import CONTENT_TYPE
 from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import LIFECYCLES, Lifecycle
 from orchestra.canon.types import JsonObject, JsonValue, get_list, get_object, get_string
@@ -46,6 +47,10 @@ class TypeDef:
     supersede_only: bool = False
     retired: bool = False
     superseded_section_aliases: dict[str, str] = dataclass_field(default_factory=dict)
+
+    @property
+    def content_fields(self) -> tuple[str, ...]:
+        return tuple(key for key, form in self.fields.items() if form.get("type") == CONTENT_TYPE)
 
     @property
     def namespace(self) -> str:
@@ -121,8 +126,9 @@ def check_form(form: JsonValue, where: str, *, top: bool, enums: Collection[str]
         raise SchemaError(f"{where}: pin must be a boolean")
     value = form_object[kind]
     if kind == "type":
-        if value not in SCALARS:
-            raise SchemaError(f"{where}: type must be one of {list(SCALARS)}")
+        types = (*SCALARS, CONTENT_TYPE) if top else SCALARS
+        if value not in types:
+            raise SchemaError(f"{where}: type must be one of {list(types)}")
     elif kind == "enum":
         enum_values = _enum_entries(form_object, "enum", where)
         if "retired_enum" in form_object:
