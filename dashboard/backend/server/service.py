@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 from typing import TypeVar
 
 import orchestra.views.read.journal as journal
@@ -24,6 +26,7 @@ from dashboard.backend import (
 from dashboard.backend.artifact import ServedArtifact, load_artifact
 from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.agents.telemetry import (
@@ -163,6 +166,33 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
     )
 
 
+class StoreSync:
+    def __init__(self, target: Project) -> None:
+        self.target = target
+        self.lock = threading.Lock()
+        self.local = False
+        self.next_attempt = float("-inf")
+        self.reported_errors: set[str] = set()
+
+    def refresh(self) -> None:
+        if not self.lock.acquire(blocking=False):
+            return
+        try:
+            now = monotonic()
+            if self.local or now < self.next_attempt:
+                return
+            self.next_attempt = now + 5.0
+            try:
+                self.local = not self.target.sync()
+            except StoreError as error:
+                message = str(error)
+                if message not in self.reported_errors:
+                    self.reported_errors.add(message)
+                    print(f"dashboard: store sync failed: {message}", file=sys.stderr)
+        finally:
+            self.lock.release()
+
+
 class Cache:
     """Snapshot and detail cache keyed by the store change token and the pull request listing."""
 
@@ -172,6 +202,7 @@ class Cache:
         read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
     ) -> None:
         self.target = replace(target, read_only=True)
+        self.store_sync = StoreSync(target)
         self.read_pull_requests = read_pull_requests
         self.pull_requests: PullRequestListing = ()
         self.pull_request_version = ""
@@ -219,6 +250,7 @@ class Cache:
 
     def watch_token(self, refresh: bool) -> str:
         if refresh:
+            self.store_sync.refresh()
             self.sync_refs()
             self.sync_pull_requests()
         with self.lock:
