@@ -46,7 +46,7 @@ def _check(args: argparse.Namespace) -> int:
         records = project.records()
         if current_phase(args.phase, records) is None:
             raise CommandError(f"phase {args.phase!r} not found")
-        problems = blueprint_problems(records, args.phase, work)
+        problems = blueprint_problems(records, args.phase, work, project=project)
         notices = blueprint_notices(records, args.phase, work)
     except (ArtifactError, CloseError, ProjectConfigError, RecordShapeError) as exc:
         raise CommandError(f"{args.phase}: blueprint: {exc}", 1) from exc

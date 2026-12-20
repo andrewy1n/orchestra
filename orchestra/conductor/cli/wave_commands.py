@@ -11,11 +11,19 @@ from orchestra.conductor.cli.options import open_project, work_dir
 from orchestra.tools.command_kit import Command, CommandError, emit_json, fail
 
 if TYPE_CHECKING:
+    from orchestra.canon.project import Project
     from orchestra.canon.types import Record
 
 
 class BriefRenderer(Protocol):
-    def __call__(self, subject: str, records: list[Record], *, root: Path | None = None) -> str: ...
+    def __call__(
+        self,
+        subject: str,
+        records: list[Record],
+        *,
+        root: Path | None = None,
+        project: Project | None = None,
+    ) -> str: ...
 
 
 def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
@@ -33,7 +41,8 @@ def _wave_start(args: argparse.Namespace, render_brief: BriefRenderer) -> int:
         result = wave.start(project, repo, args.phase)
         records = project.records()
         briefs = {
-            t.task: render_brief(t.task, records, root=Path(t.write_root)) for t in result.tasks
+            t.task: render_brief(t.task, records, root=Path(t.write_root), project=project)
+            for t in result.tasks
         }
     except (
         wave.WaveError,

@@ -1288,12 +1288,13 @@ def _render_blueprint_brief(
     records: list[Record],
     blueprint: Blueprint,
     root: Path | None,
+    project: Project | None,
 ) -> str:
     if root is None:
         raise ArtifactError(
             "project root is required to verify blueprint contract and load pinned artifacts"
         )
-    verified_artifacts = load_verified_blueprint_artifacts(root, blueprint)
+    verified_artifacts = load_verified_blueprint_artifacts(root, blueprint, project=project)
     sections = [_task_scope(work_item), _locked_contract(work_item, blueprint)]
     pinned = _pinned_artifact_section(verified_artifacts)
     if pinned is not None:
@@ -1306,13 +1307,19 @@ def _render_blueprint_brief(
     return _brief_document(subject, sections)
 
 
-def render_brief(subject: str, records: list[Record], *, root: Path | None = None) -> str:
+def render_brief(
+    subject: str,
+    records: list[Record],
+    *,
+    root: Path | None = None,
+    project: Project | None = None,
+) -> str:
     work_item = _brief_work_item(subject, records)
     phase = record_scope(work_item).phase
     blueprint = current_blueprint(records, phase) if phase else None
     if blueprint is None:
         return _render_legacy_brief(subject, work_item, records)
-    return _render_blueprint_brief(subject, work_item, records, blueprint, root)
+    return _render_blueprint_brief(subject, work_item, records, blueprint, root, project)
 
 
 def load_records(project: Project) -> list[Record]:
