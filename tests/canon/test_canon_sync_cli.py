@@ -105,7 +105,7 @@ def test_canon_sync_cli_and_hook_start_upkeep(
     try:
         remote = cli.ok("sync")
         assert remote == {"ok": True, "synced": True, "store": str(project.store_path)}
-        assert world.syncs >= 1
+        assert world.syncs == 1
     finally:
         (data_root / "remote.json").unlink()
 
@@ -131,16 +131,29 @@ def test_canon_sync_cli_and_hook_start_upkeep(
     def spy_open(path: Path) -> _Spy:
         return _Spy(opened(path))
 
+    def close_sweep(_project: Project, _root: Path) -> list[str]:
+        order.append("close_sweep")
+        return []
+
     monkeypatch.setattr(hooks, "open_backend", spy_open)
-    hooks._upkeep(project, project.project_root)
-    assert order[0] == "sync"
-    assert "backup_due" in order
-    assert order.index("sync") < order.index("backup_due")
+    monkeypatch.setattr(hooks, "_close_sweep", close_sweep)
+    assert hooks._upkeep(project, project.project_root) == []
+    assert order[0:2] == ["sync", "backup_due"]
+    assert order[-1] == "close_sweep"
 
 
 def test_canon_sync_refuses_read_only_job_and_store_errors(
     cli: Cli, project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    sync_calls = 0
+
+    def fail_sync(_backend: SqliteBackend) -> bool:
+        nonlocal sync_calls
+        sync_calls += 1
+        raise StoreError("sync failed")
+
+    monkeypatch.setattr(SqliteBackend, "sync", fail_sync)
+
     flagged = cli("--read-only", "sync")
     assert flagged.code == 1
     assert flagged.json["error"] == "read_only"
@@ -158,12 +171,9 @@ def test_canon_sync_refuses_read_only_job_and_store_errors(
     assert "inside an agent job" in job.json["message"]
     monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
 
-    def fail_sync(self: SqliteBackend) -> bool:
-        del self
-        raise StoreError("sync failed")
-
-    monkeypatch.setattr(SqliteBackend, "sync", fail_sync)
+    assert sync_calls == 0
     failed = cli("sync")
+    assert sync_calls == 1
     assert failed.code == 1
     assert failed.json["error"] == "store"
     assert failed.json["message"] == "sync failed"
