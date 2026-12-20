@@ -5,8 +5,6 @@ from __future__ import annotations
 import hashlib
 import re
 
-from orchestra.canon.errors import StoreError
-
 CONTENT_TYPE = "content"
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
@@ -19,7 +17,7 @@ def content_digest(data: bytes) -> str:
     return f"sha256:{hashlib.sha256(data).hexdigest()}"
 
 
-def verify_content(digest: str, data: object) -> bytes:
+def checked_content(digest: str, data: object) -> bytes | str:
     if not isinstance(data, bytes) or content_digest(data) != digest:
-        raise StoreError(f"content digest mismatch for {digest}")
+        return f"content digest mismatch for {digest}"
     return data

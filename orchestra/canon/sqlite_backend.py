@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestra.canon.backend import Backend
-from orchestra.canon.content import is_content_digest, verify_content
+from orchestra.canon.content import checked_content, is_content_digest
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -95,11 +95,13 @@ def _has_content(connection: sqlite3.Connection) -> bool:
     )
 
 
-def _read_content(connection: sqlite3.Connection, digest: str) -> bytes:
-    row = connection.execute("SELECT data FROM content WHERE digest=?", (digest,)).fetchone()
+def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
+    row = None
+    if _has_content(connection):
+        row = connection.execute("SELECT data FROM content WHERE digest=?", (digest,)).fetchone()
     if row is None:
-        raise StoreError(f"missing content {digest}")
-    return verify_content(digest, row[0])
+        return f"missing content {digest}"
+    return checked_content(digest, row[0])
 
 
 _REFS_GATE = "record_refs_schema"
@@ -737,17 +739,27 @@ class SqliteBackend:
             archive_prior=archive_prior,
         )
 
-    def read_content(self, digest: str) -> bytes:
+    def _content_result(self, digest: str) -> bytes | str:
         if not is_content_digest(digest):
-            raise StoreError(f"invalid content digest {digest!r}")
+            return f"invalid content digest {digest!r}"
         with self.read_transaction(), self._reader() as connection:
-            if not _has_content(connection):
-                raise StoreError(f"missing content {digest}")
-            return _read_content(connection, digest)
+            return _lookup_content(connection, digest)
+
+    def read_content(self, digest: str) -> bytes:
+        result = self._content_result(digest)
+        if isinstance(result, str):
+            raise StoreError(result)
+        return result
+
+    def content_issue(self, digest: str) -> str | None:
+        result = self._content_result(digest)
+        return result if isinstance(result, str) else None
 
     def write_content(self, digest: str, data: bytes) -> None:
         self._require_writable()
-        verify_content(digest, data)
+        result = checked_content(digest, data)
+        if isinstance(result, str):
+            raise StoreError(result)
         connection = self._active
         if connection is None:
             raise StoreError("content publication requires a write transaction")
@@ -757,7 +769,7 @@ class SqliteBackend:
             (digest, data),
         )
         if cursor.rowcount == 0:
-            _read_content(connection, digest)
+            self.read_content(digest)
 
     def read_record(self, record_type: str, record_id: str) -> Record:
         self._validate_key(record_type, record_id)
@@ -1084,10 +1096,9 @@ class SqliteBackend:
                     errors.append(f"SQLite integrity: {row[0]}")
             if _has_content(connection):
                 for digest, data in connection.execute("SELECT digest, data FROM content"):
-                    try:
-                        verify_content(digest, data)
-                    except StoreError as exc:
-                        errors.append(str(exc))
+                    result = checked_content(digest, data)
+                    if isinstance(result, str):
+                        errors.append(result)
             rows = connection.execute("SELECT * FROM records").fetchall()
             records: dict[str, Record] = {}
             live_keys: set[tuple[str, str]] = set()

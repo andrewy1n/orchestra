@@ -228,6 +228,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
     "create": (
         "--body",
         "--body-file",
+        "--content-file",
         "--payload",
         "--payload-file",
         "--set",
@@ -251,6 +252,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
     "supersede": (
         "--body",
         "--body-file",
+        "--content-file",
         "--expected-revision",
         "--id",
         "--payload",
@@ -273,7 +275,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
         "-p",
     ),
     "apply": ("--file",),
-    "get": ("--body-only", "--field", "--id", "--type"),
+    "get": ("--body-only", "--content-field", "--field", "--id", "--type"),
     "list": (
         "--desc",
         "--exact-subject",

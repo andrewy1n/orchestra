@@ -16,6 +16,7 @@ from orchestra.canon.content import CONTENT_TYPE, is_content_digest
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import scope_registrations
 from orchestra.canon.index import SUPERSEDED, RecordIndex
+from orchestra.canon.payload_view import payload_field
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.revision import memoize_stored_revisions
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
@@ -216,14 +217,11 @@ def payload_errors(
     return errors
 
 
-def content_references(type_def: TypeDef, record: Record | JsonObject) -> dict[str, str]:
-    payload = record.get("payload")
-    if not isinstance(payload, dict):
-        return {}
+def content_references(type_def: TypeDef, record: Record) -> dict[str, str]:
     return {
         field: value
         for field in type_def.content_fields
-        if isinstance(value := payload.get(field), str) and is_content_digest(value)
+        if isinstance(value := payload_field(record, field), str) and is_content_digest(value)
     }
 
 
@@ -645,12 +643,7 @@ def _validate_store(
             if backend is not None and type_def is not None:
                 for field, digest in content_references(type_def, record).items():
                     if digest not in content_checks:
-                        try:
-                            backend.read_content(digest)
-                        except StoreError as exc:
-                            content_checks[digest] = str(exc)
-                        else:
-                            content_checks[digest] = None
+                        content_checks[digest] = backend.content_issue(digest)
                     if (problem := content_checks[digest]) is not None:
                         label = record.get("id", "<record>")
                         messages.append(f"{label}: payload field {field!r}: {problem}")

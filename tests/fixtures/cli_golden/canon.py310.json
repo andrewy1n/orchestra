@@ -14,7 +14,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon apply [-h] [--file FILE] [input]\n\npositional arguments:\n  input        NDJSON file of {op, type, id, ...} operations, or '-' for stdin\n               (default '-')\n\noptions:\n  -h, --help   show this help message and exit\n  --file FILE  NDJSON input path (alias for positional input)\n"
+  "stdout": "usage: canon apply [-h] [--file FILE] [input]\n\npositional arguments:\n  input        NDJSON file of {op, type, id, ...} operations, or '-' for stdin\n               (default '-')\n\noptions:\n  -h, --help   show this help message and exit\n  --file FILE  NDJSON input path (alias for positional input)\n\nCreate and supersede accept content_base64 for schema-declared content.\n"
  },
  "help backup": {
   "argv": [
@@ -41,7 +41,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon create [-h] --type TYPE --subject SUBJECT [--payload PAYLOAD]\n                    [--payload-file PAYLOAD_FILE] [-p key=value] [--body BODY]\n                    [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --subject SUBJECT     Record subject\n  --payload PAYLOAD     JSON payload object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload from file ('-' for stdin)\n  -p key=value, --set key=value\n                        Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body text\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+  "stdout": "usage: canon create [-h] --type TYPE --subject SUBJECT [--payload PAYLOAD]\n                    [--payload-file PAYLOAD_FILE] [-p key=value] [--body BODY]\n                    [--body-file BODY_FILE] [--content-file CONTENT_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --subject SUBJECT     Record subject\n  --payload PAYLOAD     JSON payload object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload from file ('-' for stdin)\n  -p key=value, --set key=value\n                        Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body text\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n  --content-file CONTENT_FILE\n                        File matching a payload content digest\n"
  },
  "help export": {
   "argv": [
@@ -59,7 +59,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon get [-h] [--type TYPE] --id ID [--field FIELD | --body-only]\n\noptions:\n  -h, --help     show this help message and exit\n  --type TYPE    Qualified or short record type; narrows a wrong-type error\n  --id ID\n  --field FIELD  Emit one dot-separated field from the record\n  --body-only    Emit only the Markdown body\n"
+  "stdout": "usage: canon get [-h] [--type TYPE] --id ID\n                 [--field FIELD | --body-only | --content-field CONTENT_FIELD]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type; narrows a wrong-type\n                        error\n  --id ID\n  --field FIELD         Emit one dot-separated field from the record\n  --body-only           Emit only the Markdown body\n  --content-field CONTENT_FIELD\n                        Emit verified file bytes for a payload field\n"
  },
  "help import": {
   "argv": [
@@ -134,7 +134,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon supersede [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                       [--expected-revision EXPECTED_REVISION]\n                       [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                       [-p key=value] [--body BODY] [--body-file BODY_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload for the successor object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload for the successor from file ('-' for\n                        stdin)\n  -p key=value, --set key=value\n                        Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body for the successor (default: the\n                        predecessor's body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n"
+  "stdout": "usage: canon supersede [-h] [--type TYPE] [--id ID] [--subject SUBJECT]\n                       [--expected-revision EXPECTED_REVISION]\n                       [--payload PAYLOAD] [--payload-file PAYLOAD_FILE]\n                       [-p key=value] [--body BODY] [--body-file BODY_FILE]\n                       [--content-file CONTENT_FILE]\n\noptions:\n  -h, --help            show this help message and exit\n  --type TYPE           Qualified or short record type\n  --id ID               Record id\n  --subject SUBJECT     With --type and no --id, target the latest record with\n                        this subject\n  --expected-revision EXPECTED_REVISION\n                        Exact revision string, or '@current' to re-read and\n                        use whatever is current\n  --payload PAYLOAD     JSON payload for the successor object\n  --payload-file PAYLOAD_FILE\n                        Read JSON payload for the successor from file ('-' for\n                        stdin)\n  -p key=value, --set key=value\n                        Set one payload field; the value is JSON-decoded when\n                        possible (repeatable)\n  --body BODY           Markdown body for the successor (default: the\n                        predecessor's body)\n  --body-file BODY_FILE\n                        Read Markdown body from file ('-' for stdin)\n  --content-file CONTENT_FILE\n                        File matching a payload content digest\n"
  },
  "help update": {
   "argv": [
