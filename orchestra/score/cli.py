@@ -1,8 +1,9 @@
-"""CLI wiring for `orchestra effort`, `orchestra plan`, and `orchestra blueprint-hash`."""
+"""CLI wiring for Score planning commands."""
 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -165,8 +166,132 @@ def _cutover(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_artifact_store(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", metavar="DIR", help="Store repo root")
+
+
+def _configure_artifact_links(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--idea", help="Idea subject")
+    parser.add_argument("--effort", help="Effort subject")
+    parser.add_argument("--phase", help="Phase subject")
+
+
+def _configure_artifact_publish(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    _configure_artifact_links(parser)
+    parser.add_argument("subject", help="Artifact subject")
+    parser.add_argument("file", type=Path, help="Local artifact file")
+    parser.add_argument("--title", help="Artifact title (defaults to file stem for new artifacts)")
+    parser.add_argument("--format", help="Artifact format (defaults to file extension)")
+    parser.add_argument("--supersede", metavar="ID", help="Current revision ID to replace")
+
+
+def _configure_artifact_associate(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    _configure_artifact_links(parser)
+    parser.add_argument("id", help="Current artifact revision ID")
+
+
+def _configure_artifact_history(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    parser.add_argument("subject", help="Artifact subject")
+
+
+def _configure_artifact_export(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    parser.add_argument("selector", help="Artifact subject, or a revision ID with --id")
+    parser.add_argument("--id", action="store_true", help="Select an exact revision by ID")
+    parser.add_argument("-o", "--output", type=Path, help="Write bytes to a file instead of stdout")
+
+
+def _artifact(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning import artifact_records
+
+    action = args.command_path[-1]
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    writes = action in {"publish", "associate"}
+    try:
+        project = open_for_command(start, Access.WRITE if writes else Access.READ, store=pinned)
+        if action == "export":
+            data = artifact_records.export(project, args.selector, by_id=args.id)
+            if args.output is None:
+                sys.stdout.buffer.write(data)
+            else:
+                args.output.expanduser().write_bytes(data)
+            return 0
+        if writes:
+            if action == "publish":
+                record = artifact_records.publish(
+                    project,
+                    args.subject,
+                    args.file.expanduser(),
+                    title=args.title,
+                    format_name=args.format,
+                    supersedes=args.supersede,
+                    idea=args.idea,
+                    effort=args.effort,
+                    phase=args.phase,
+                )
+            else:
+                record = artifact_records.associate(
+                    project, args.id, idea=args.idea, effort=args.effort, phase=args.phase
+                )
+            emit_json(artifact_records.metadata(record))
+        else:
+            records = (
+                artifact_records.history(project, args.subject)
+                if action == "history"
+                else artifact_records.current_artifacts(project)
+            )
+            emit_json([artifact_records.metadata(record) for record in records])
+    except (OSError, StoreError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    return 0
+
+
 def commands() -> list[Command]:
     return [
+        Command(
+            "artifact",
+            "Publish and retrieve planning artifacts",
+            children=(
+                Command(
+                    "publish",
+                    "Publish a file and print revision metadata as JSON",
+                    configure=_configure_artifact_publish,
+                    handle=_artifact,
+                ),
+                Command(
+                    "associate",
+                    "Add planning links in a new revision and print JSON",
+                    configure=_configure_artifact_associate,
+                    handle=_artifact,
+                ),
+                Command(
+                    "list",
+                    "List current artifact metadata as JSON",
+                    configure=_configure_artifact_store,
+                    handle=_artifact,
+                ),
+                Command(
+                    "history",
+                    "List revision metadata newest first as JSON",
+                    configure=_configure_artifact_history,
+                    handle=_artifact,
+                ),
+                Command(
+                    "export",
+                    "Export exact artifact bytes",
+                    configure=_configure_artifact_export,
+                    handle=_artifact,
+                ),
+            ),
+        ),
         Command(
             "plan",
             "Planning templates",
@@ -179,7 +304,7 @@ def commands() -> list[Command]:
                 ),
                 Command(
                     "migrate-template-v1",
-                    "Install Score 2.11 and supersede legacy plans",
+                    "Install the current Score schema and supersede legacy plans",
                     configure=_configure_cutover,
                     handle=_cutover,
                 ),

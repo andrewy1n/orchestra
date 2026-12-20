@@ -4,8 +4,8 @@ from pathlib import Path
 import pytest
 
 WORKTREE = Path(__file__).resolve().parents[2]
-OWN = {"score", "conductor", "tuner"}
-NAMESPACES = {"score", "conductor", "tuner"}
+OWN = {"score", "conductor", "tuner", "composer"}
+NAMESPACES = OWN
 LIFECYCLES = {"current", "staged", "event", "question", "claim", "retirable"}
 MODULE_KEYS = {"namespace", "version", "types", "migrations", "enums", "retired_types"}
 TYPE_KEYS = {
@@ -28,7 +28,7 @@ FIELD_KEYS = {
     "optional_when_superseded",
     "retired_enum",
 }
-SCALARS = {"string", "integer", "number", "boolean"}
+SCALARS = {"string", "integer", "number", "boolean", "content"}
 
 
 def _module_paths():
@@ -36,6 +36,7 @@ def _module_paths():
         "score": WORKTREE / "orchestra" / "score" / "schemas" / "score.json",
         "conductor": WORKTREE / "orchestra" / "conductor" / "schemas" / "conductor.json",
         "tuner": WORKTREE / "orchestra" / "tuner" / "schemas" / "tuner.json",
+        "composer": WORKTREE / "orchestra" / "composer" / "schemas" / "composer.json",
     }
 
 

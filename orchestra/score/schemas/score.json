@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -557,6 +557,47 @@
         "Risks"
       ]
     },
+    "artifact": {
+      "purpose": "An immutable revision of a planning artifact",
+      "lifecycle": "current",
+      "supersede_only": true,
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "format": {
+          "enum": [
+            "markdown",
+            "html",
+            "mermaid",
+            "json",
+            "text",
+            "svg",
+            "png",
+            "jpeg",
+            "webp"
+          ]
+        },
+        "digest": {
+          "type": "content"
+        },
+        "byte_count": {
+          "type": "integer"
+        },
+        "idea": {
+          "ref": "composer:idea",
+          "optional": true
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "phase": {
+          "ref": "score:phase",
+          "optional": true
+        }
+      }
+    },
     "blueprint": {
       "purpose": "Phase blueprint: Locked Contract (requirements, domain addendum, proof intent, artifacts) and Adaptable Implementation Plan",
       "lifecycle": "current",
@@ -584,6 +625,13 @@
         "artifacts": {
           "list": {
             "type": "string"
+          },
+          "optional": true
+        },
+        "artifact_pins": {
+          "list": {
+            "ref": "score:artifact",
+            "pin": true
           },
           "optional": true
         },
