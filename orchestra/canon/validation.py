@@ -16,7 +16,7 @@ from orchestra.canon.content import CONTENT_TYPE, is_content_digest
 from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import scope_registrations
 from orchestra.canon.index import SUPERSEDED, RecordIndex
-from orchestra.canon.payload_view import payload_field
+from orchestra.canon.payload_view import payload_field, payload_items
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.revision import memoize_stored_revisions
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
@@ -229,7 +229,7 @@ def content_field_errors(type_def: TypeDef, record: Record) -> list[str]:
     errors: list[str] = []
     for field in type_def.content_fields:
         form = type_def.fields[field]
-        if field not in record["payload"]:
+        if field not in dict(payload_items(record)):
             optional = form.get("optional") or (
                 record["lifecycle_state"] == SUPERSEDED and form.get("optional_when_superseded")
             )
