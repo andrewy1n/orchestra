@@ -191,7 +191,7 @@ def _record_matches_phase(record: ReviewerRecord, phase: str) -> bool:
 def build_reviewer_brief(
     *,
     records: Sequence[ReviewerRecord],
-    phase_diff: str,
+    phase_diff: str | None,
     base: str = "main",
     phase_head: str = "HEAD",
     phase: str | None = None,
@@ -237,15 +237,16 @@ def build_reviewer_brief(
                 sections.append(text)
                 sections.append("")
 
-    diff_label = phase_diff_range(base, phase_head)
-    sections.append("## Phase diff")
-    sections.append("")
-    sections.append(f"`git diff {diff_label}`")
-    sections.append("")
-    sections.append("```diff")
-    sections.append(phase_diff.rstrip() if phase_diff else "(empty)")
-    sections.append("```")
-    sections.append("")
+    if phase_diff is not None:
+        diff_label = phase_diff_range(base, phase_head)
+        sections.append("## Phase diff")
+        sections.append("")
+        sections.append(f"`git diff {diff_label}`")
+        sections.append("")
+        sections.append("```diff")
+        sections.append(phase_diff.rstrip() if phase_diff else "(empty)")
+        sections.append("```")
+        sections.append("")
 
     return "\n".join(sections)
 
@@ -267,7 +268,7 @@ def _is_blocking(finding: ReviewerFinding) -> bool:
 
 
 def classify_findings(
-    findings: Sequence[ReviewerFinding],
+    findings: Sequence[ReviewerFinding], *, require_locations: bool = True
 ) -> tuple[list[ReviewerFinding], list[str]]:
     """Demote each blocking finding that lacks its basis; return the findings and the demotions.
 
@@ -286,7 +287,7 @@ def classify_findings(
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            if missing_basis or not finding.get("locations"):
+            if missing_basis or (require_locations and not finding.get("locations")):
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -309,7 +310,7 @@ def _parse_blocking(rest: str) -> bool | None:
 
 
 def _parse_locations(rest: str) -> list[str]:
-    match = re.search(r"(?im)^\s*locations:\s*(.*)$", rest)
+    match = re.search(r"(?im)^[ \t]*locations:[ \t]*(.*)$", rest)
     if match is None:
         return []
     raw = match.group(1).strip()
@@ -337,7 +338,7 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
+def parse_reviewer_output(text: str, *, require_locations: bool = True) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
@@ -401,7 +402,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             if km:
                 integration[key] = km.group(1).strip()
 
-    classified, demoted = classify_findings(findings)
+    classified, demoted = classify_findings(findings, require_locations=require_locations)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {

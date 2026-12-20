@@ -664,7 +664,7 @@ def test_blueprint_repeat_review_appends_prior_findings(
     repair_diff = brief.split("## Repair diff", 1)[1].split("## Affected callers", 1)[0]
     assert DIFF_LINE in repair_diff
     assert "## Phase diff" not in brief
-    assert f"git diff {base}..{head}" in brief.split("## Full phase diff", 1)[1]
+    assert f"git diff {base}..{head}" in brief.split("## Repair diff", 1)[1]
     for sentinel in (
         IMPL_PLAN,
         "## Implementation Plan",
@@ -811,11 +811,13 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
     def context(_records: object, _paths: object) -> tuple[str, frozenset[str]]:
         return "", frozenset()
 
+    _write(root, "later.txt", "later\n")
+    later = _commit(root, "later.txt", message="Later")
     followed = build_review_brief(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
         since=base,
@@ -824,10 +826,10 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
         project,
         root,
         base=base,
-        phase_head=head,
+        phase_head=later,
         phase=PHASE,
         architecture_context=context,
-        since=head,
+        since=later,
     )
 
     assert PRIOR_FINDING in followed

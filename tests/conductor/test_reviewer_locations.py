@@ -135,3 +135,17 @@ def test_canonical_reviewer_prompt_asks_for_every_instance_under_locations() -> 
         assert "locations:" in text
         assert "one finding per" in text.lower()
         assert "every instance" in text.lower()
+
+
+def test_an_empty_locations_line_demotes_without_reading_the_next_field() -> None:
+    block = finding_block(locations="").replace("    locations: \n", "    locations:\n")
+    block += "    requirement: R1\n"
+    parsed = validate_reviewer_output(review("NEEDS_WORK", block))
+    assert parsed["findings"][0].get("locations") == []
+    assert parsed["demoted"] == ["task-a:behavior-bug"]
+
+
+def test_a_legacy_review_body_keeps_its_blocking_finding() -> None:
+    text = review("NEEDS_WORK", finding_block(locations=None))
+    parsed = parse_reviewer_output(text, require_locations=False)
+    assert parsed["findings"][0].get("blocking") is True

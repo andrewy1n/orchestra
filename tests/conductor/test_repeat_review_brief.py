@@ -246,11 +246,11 @@ def test_repeat_brief_repair_diff_spans_reviewed_revision_to_head(repo: Path) ->
     assert "reviewed.txt" not in section
 
 
-def test_repeat_brief_fails_when_the_reviewed_revision_is_unknown(repo: Path) -> None:
+def test_a_failed_review_at_an_unknown_revision_is_a_first_review(repo: Path) -> None:
     base, _, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
-    unknown = "0" * 40
-    with pytest.raises(RuntimeError, match="repair diff"):
-        brief(repo, project_with(review_run(unknown)), base=base, head=head)
+    text = brief(repo, project_with(review_run("0" * 40)), base=base, head=head)
+    assert "## Phase diff" in text
+    assert "## Repair diff" not in text
 
 
 def test_repeat_brief_lists_affected_callers(repo: Path) -> None:
@@ -288,10 +288,10 @@ def test_brief_without_failed_review_equals_brief_with_only_passed_review(repo: 
     assert passed == plain
 
 
-def test_repeat_brief_keeps_phase_diff_section(repo: Path) -> None:
+def test_repeat_brief_omits_the_phase_diff_section(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
     text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
-    assert "## Phase diff" in text
+    assert "## Phase diff" not in text
 
 
 def test_repeat_brief_never_adds_an_expanded_review_section(repo: Path) -> None:
@@ -392,3 +392,18 @@ def test_first_review_brief_has_no_unscanned_files_section(repo: Path) -> None:
     base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
     text = brief(repo, project_with(review_run(reviewed, result="pass")), base=base, head=head)
     assert "## Unscanned files" not in text
+
+
+def test_repeat_brief_lists_a_caller_that_imports_through_a_relative_import(repo: Path) -> None:
+    write(repo, "lib/user.py", "from . import shared\n")
+    base, reviewed, head = repaired(repo, "lib/shared.py", "VALUE = 2\n")
+    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
+    assert "lib/user.py" in section_of(text, "## Affected callers")
+
+
+def test_repeat_brief_lists_callers_of_a_module_with_a_quoted_path(repo: Path) -> None:
+    write(repo, "lib/café.py", "VALUE = 1\n")
+    write(repo, "app/uses.py", "from lib import café\n")
+    base, reviewed, head = repaired(repo, "lib/café.py", "VALUE = 2\n")
+    text = brief(repo, project_with(review_run(reviewed)), base=base, head=head)
+    assert "app/uses.py" in section_of(text, "## Affected callers")

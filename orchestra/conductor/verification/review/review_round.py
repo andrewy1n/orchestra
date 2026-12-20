@@ -59,7 +59,7 @@ def judge_review(
     *,
     since: str | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
-    prior = repeat_review.scoped_prior_review(project, work, phase, since)
+    prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
     if prior is None:
         return text, {}
 
@@ -67,7 +67,9 @@ def judge_review(
     lines = _repair_lines(work, read_check_run(prior).revision, head)
     prior_fingerprints = {
         finding_fingerprint(finding)
-        for finding in parse_reviewer_output(prior.get("body") or "")["findings"]
+        for finding in parse_reviewer_output(prior.get("body") or "", require_locations=False)[
+            "findings"
+        ]
         if finding.get("blocking")
     }
     follow_ups: dict[str, ReviewerFinding] = {}

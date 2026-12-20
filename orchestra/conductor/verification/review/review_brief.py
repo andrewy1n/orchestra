@@ -94,7 +94,16 @@ def build_review_brief(
             )
     records = load_review_records(project)
     diff_base = since or base
-    phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
+    prior = (
+        repeat_review.scoped_prior_review(project, work, phase, since, head=phase_head)
+        if phase is not None
+        else None
+    )
+    phase_diff = (
+        None
+        if prior is not None
+        else reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
+    )
     brief = reviewer.build_reviewer_brief(
         records=records,
         phase_diff=phase_diff,
@@ -112,9 +121,6 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{owned_rules}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
-    if phase is None:
-        return brief
-    prior = repeat_review.scoped_prior_review(project, work, phase, since)
     if prior is None:
         return brief
     repeat = _repeat_sections(work, prior, phase_head=phase_head)
@@ -175,25 +181,8 @@ def _blueprint_review_brief(
         )
     )
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
-    prior = repeat_review.scoped_prior_review(project, work, phase, since)
-    if (
-        since is None
-        and not requested
-        and prior is not None
-        and _is_delta_review(work, prior, phase_head=phase_head)
-    ):
-        blocks.append(
-            "\n".join(
-                [
-                    "## Full phase diff",
-                    "",
-                    "This is a repeat review. The brief omits the full phase diff and holds "
-                    "the repair diff. Read the full diff with "
-                    f"`git diff {diff_label}`.",
-                ]
-            )
-        )
-    else:
+    prior = repeat_review.scoped_prior_review(project, work, phase, since, head=phase_head)
+    if prior is None:
         phase_diff = reviewer.git_phase_diff(work, base=diff_base, phase_head=phase_head)
         narrowed = ["A review passed at the start of this diff. Review the later changes.", ""]
         blocks.append(
@@ -266,19 +255,6 @@ def _requested_section(requested: Sequence[JsonValue]) -> str:
             "```",
         ]
     )
-
-
-def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:
-    reviewed = read_check_run(prior).revision
-    git = Git(work)
-    if not git.is_ancestor(reviewed, phase_head):
-        return False
-    names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
-    if names.returncode != 0:
-        raise RuntimeError(
-            f"cannot read the repair diff {reviewed}..{phase_head}: {names.stderr.strip()}"
-        )
-    return any(line for line in names.stdout.splitlines())
 
 
 def _plan_summary(
@@ -356,14 +332,14 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
     reviewed = read_check_run(prior).revision
     git = Git(work)
     repair = git.run("diff", f"{reviewed}..{phase_head}")
-    names = git.run("diff", "--name-only", "--no-renames", f"{reviewed}..{phase_head}")
+    names = git.run("diff", "--name-only", "--no-renames", "-z", f"{reviewed}..{phase_head}")
     for result in (repair, names):
         if result.returncode != 0:
             raise RuntimeError(
                 f"cannot read the repair diff {reviewed}..{phase_head}: {result.stderr.strip()}"
             )
     repair_diff = repair.stdout
-    changed = [line for line in names.stdout.splitlines() if line]
+    changed = [path for path in names.stdout.split("\0") if path]
     callers = repeat_review.affected_callers(work, changed)
     lines = ["## Prior review", "", f"Reviewed revision: `{reviewed}`", ""]
     lines += _prior_findings_lines(prior)
@@ -386,7 +362,7 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
 
 
 def _prior_findings_lines(prior: Record) -> list[str]:
-    parsed = reviewer.parse_reviewer_output(str(prior.get("body") or ""))
+    parsed = reviewer.parse_reviewer_output(str(prior.get("body") or ""), require_locations=False)
     lines: list[str] = []
     for finding in parsed["findings"]:
         if not finding.get("blocking"):

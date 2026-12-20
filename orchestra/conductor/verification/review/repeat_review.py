@@ -25,12 +25,24 @@ def prior_failed_review(project: Project, phase: str) -> Record | None:
 
 
 def scoped_prior_review(
-    project: Project, work: Path, phase: str, since: str | None
+    project: Project, work: Path, phase: str, since: str | None, head: str | None = None
 ) -> Record | None:
     prior = prior_failed_review(project, phase)
-    if prior is None or since is None:
-        return prior
+    if prior is None:
+        return None
     git = Git(work)
+    if head is not None:
+        current = git.resolve(head)
+        prior_revision = git.resolve(read_check_run(prior).revision)
+        if (
+            current is None
+            or prior_revision is None
+            or prior_revision == current
+            or not git.is_ancestor(prior_revision, current)
+        ):
+            return None
+    if since is None:
+        return prior
     start, reviewed = git.resolve(since), git.resolve(read_check_run(prior).revision)
     if start is None:
         raise RuntimeError(f"{since} does not resolve in {work}")
@@ -49,14 +61,25 @@ def _module_names(path: str) -> list[str]:
     return [".".join(parts)] if parts else []
 
 
-def _imports(source: str) -> set[str]:
+def _imports(source: str, path: str = "") -> set[str]:
     found: set[str] = set()
+    package = list(PurePosixPath(path).parent.parts) if path else []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            found.add(node.module)
-            found.update(f"{node.module}.{alias.name}" for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level == 0:
+                prefix = node.module.split(".") if node.module else []
+            elif node.level - 1 > len(package):
+                continue
+            else:
+                prefix = package[: len(package) - (node.level - 1)]
+                prefix += node.module.split(".") if node.module else []
+            if not prefix:
+                continue
+            dotted = ".".join(prefix)
+            found.add(dotted)
+            found.update(f"{dotted}.{alias.name}" for alias in node.names)
     return found
 
 
@@ -73,7 +96,7 @@ def _scan(repo: Path) -> tuple[dict[str, set[str]], list[str]]:
     for path in _python_files(repo):
         relative = path.relative_to(repo).as_posix()
         try:
-            imports[relative] = _imports(path.read_text(encoding="utf-8"))
+            imports[relative] = _imports(path.read_text(encoding="utf-8"), relative)
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
             unscanned.append(relative)
     return imports, unscanned

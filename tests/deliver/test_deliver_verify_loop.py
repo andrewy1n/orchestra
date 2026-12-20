@@ -563,8 +563,9 @@ def test_a_response_review_reads_the_whole_phase_when_none_passed(tmp_path: Path
 
     reviews = [call.prompt for call in runner.calls if call.role == "review"]
     assert len(reviews) == 2
+    assert "`git diff main.." in reviews[0] and "+a\n" in reviews[0]
+    assert "## Repair diff" in reviews[1] and "## Phase diff" not in reviews[1]
     for prompt in reviews:
-        assert "`git diff main.." in prompt and "+a\n" in prompt
         assert "## Requested changes" in prompt
 
 
