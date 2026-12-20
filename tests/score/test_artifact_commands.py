@@ -12,7 +12,7 @@ from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.sync import init_store
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.cli import main
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, export, publish
@@ -219,6 +219,7 @@ def test_links_and_stale_writes_fail_without_changing_head(
     token = project.change_token()
 
     for args, message in [
+        (("publish", "other", str(path.with_name("missing.txt"))), "input must be a file"),
         (("publish", "outline", str(path)), "another active"),
         (("publish", "other", str(path), "--idea", "missing"), "composer:idea"),
         (("publish", "outline", str(path), "--supersede", first["id"]), "stale artifact"),
@@ -241,28 +242,23 @@ def test_concurrent_publications_from_same_revision(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     original = project.project_root / "original.txt"
-    original.write_bytes(b"Original")
-    first = publish(project, "outline", original)
+    first = publish(project, "outline", original, b"Original")
     alternatives = [project.project_root / "left.txt", project.project_root / "right.txt"]
-    for path in alternatives:
-        path.write_bytes(path.stem.encode())
-
-    read_bytes = Path.read_bytes
+    get = Project.get
     ready = Barrier(len(alternatives))
 
-    def read_together(path: Path) -> bytes:
-        if path in alternatives:
-            ready.wait(timeout=10)
-        return read_bytes(path)
-
-    monkeypatch.setattr(Path, "read_bytes", read_together)
+    def read_together(store: Project, record_id: str, record_type: str | None = None) -> Record:
+        record = get(store, record_id, record_type)
+        ready.wait(timeout=10)
+        return record
 
     def revise(path: Path) -> str:
-        return publish(project, "outline", path, supersedes=first["id"])["id"]
+        return publish(project, "outline", path, path.stem.encode(), supersedes=first["id"])["id"]
 
     winners: list[str] = []
     stale = 0
-    with ThreadPoolExecutor(max_workers=len(alternatives)) as pool:
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=len(alternatives)) as pool:
+        patch.setattr(Project, "get", read_together)
         futures = [pool.submit(revise, path) for path in alternatives]
         for future in futures:
             try:

@@ -9,8 +9,9 @@ from xml.etree import ElementTree
 
 from orchestra.canon.content import content_digest
 from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.payload_view import payload_field, payload_items
 from orchestra.canon.project import Project
-from orchestra.canon.types import JsonObject, JsonValue, Record, get_string
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import TransitionError
 
 ARTIFACT_TYPE = "score:artifact"
@@ -153,6 +154,7 @@ def publish(
     project: Project,
     subject: str,
     path: Path,
+    data: bytes,
     *,
     title: str | None = None,
     format_name: str | None = None,
@@ -165,16 +167,14 @@ def publish(
     if prior is not None and prior["subject"] != subject:
         raise StoreError(f"artifact revision {supersedes} belongs to {prior['subject']!r}")
     if title is None:
-        title = path.stem if prior is None else get_string(prior["payload"], "title")
+        stored_title = path.stem if prior is None else payload_field(prior, "title")
+        title = stored_title if isinstance(stored_title, str) else None
     if title is None or not title.strip():
         raise StoreError("artifact title must not be empty")
     candidate = (format_name if format_name is not None else path.suffix[1:]).lower()
     selected_format = _ALIASES.get(candidate, candidate)
     if selected_format not in FORMATS:
         raise StoreError(f"unsupported artifact format {candidate!r}")
-    if not path.is_file():
-        raise StoreError(f"artifact input must be a file: {path}")
-    data = path.read_bytes()
     _validate(data, selected_format)
     payload: JsonObject = {
         **_links(idea, effort, phase),
@@ -205,7 +205,7 @@ def associate(
 def metadata(record: Record) -> JsonObject:
     supersedes: list[JsonValue] = [*(record.get("relationships") or {}).get("supersedes", [])]
     return {
-        **record["payload"],
+        **dict(payload_items(record)),
         "id": record["id"],
         "subject": record["subject"],
         "supersedes": supersedes,
@@ -232,10 +232,10 @@ def export(project: Project, selector: str, *, by_id: bool) -> bytes:
     record = (
         project.get(selector, ARTIFACT_TYPE) if by_id else project.resolve(ARTIFACT_TYPE, selector)
     )
-    digest = get_string(record["payload"], "digest")
-    if digest is None:
+    digest = payload_field(record, "digest")
+    if not isinstance(digest, str):
         raise StoreError(f"artifact revision {record['id']} has no content digest")
     data = project.read_content(digest)
-    if len(data) != record["payload"].get("byte_count"):
+    if len(data) != payload_field(record, "byte_count"):
         raise StoreError(f"artifact revision {record['id']} has an incorrect byte count")
     return data

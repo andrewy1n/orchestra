@@ -226,10 +226,14 @@ def _artifact(args: argparse.Namespace) -> int:
             return 0
         if writes:
             if action == "publish":
+                path: Path = args.file.expanduser()
+                if not path.is_file():
+                    raise StoreError(f"artifact input must be a file: {path}")
                 record = artifact_records.publish(
                     project,
                     args.subject,
-                    args.file.expanduser(),
+                    path,
+                    path.read_bytes(),
                     title=args.title,
                     format_name=args.format,
                     supersedes=args.supersede,
