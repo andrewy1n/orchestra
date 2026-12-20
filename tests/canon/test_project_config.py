@@ -385,3 +385,27 @@ def test_root_repo_orchestra_toml_loads_with_annotated_checks() -> None:
     assert config.checks["semgrep-test-assertions"].dimension == "meta"
     assert config.checks["test-integration"].fidelity == "system"
     assert config.checks["review"].disposition == "block"
+
+
+def test_worktree_setup_defaults_to_none(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+
+    assert load_project_config(tmp_path).deliver.worktree_setup is None
+
+
+def test_worktree_setup_loads_from_deliver_config(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + '\n[deliver]\nworktree_setup = "make build"\n', encoding="utf-8"
+    )
+
+    assert load_project_config(tmp_path).deliver.worktree_setup == "make build"
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "1", "true"])
+def test_invalid_worktree_setup_is_rejected(tmp_path: Path, value: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + f"\n[deliver]\nworktree_setup = {value}\n", encoding="utf-8"
+    )
+
+    with pytest.raises(ProjectConfigError, match=r"deliver\.worktree_setup"):
+        load_project_config(tmp_path)

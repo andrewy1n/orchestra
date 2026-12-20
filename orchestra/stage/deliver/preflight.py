@@ -14,6 +14,7 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
 from orchestra.score.lookups import live_work_items
@@ -60,7 +61,10 @@ def _prepare_worktree(place: LandingPlace) -> None:
         return
     if git.branch_tip(place.branch) is None:
         git.create_branch(place.branch, place.base)
-    git.add_worktree(place.worktree, place.branch)
+    try:
+        add_worktree(place.repo, place.worktree, place.branch)
+    except WorktreeSetupError as error:
+        raise Refused(str(error)) from error
 
 
 def _check_runner_names(place: LandingPlace, flags: RunnerFlags) -> None:
