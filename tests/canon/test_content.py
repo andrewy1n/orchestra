@@ -242,8 +242,11 @@ def test_apply_verifies_each_operation_and_snapshot_is_atomic(store: Project) ->
 
 @pytest.mark.parametrize("problem", ["missing content", "content digest mismatch"])
 def test_validation_and_exact_reads_detect_corruption(store: Project, problem: str) -> None:
+    empty = store.validation_snapshot()
+    assert store.validate_incremental(empty.token, empty.schemas, empty.history) is not None
     original = _publish(store, "damaged")
     digest = content_digest(DATA)
+    baseline = store.validation_snapshot()
     with closing(_connection(store)) as db:
         if problem == "missing content":
             db.execute("DELETE FROM content WHERE digest=?", (digest,))
@@ -252,6 +255,8 @@ def test_validation_and_exact_reads_detect_corruption(store: Project, problem: s
             with pytest.raises(StoreError, match=problem):
                 _publish(store, "cannot-repair")
             assert store.find("file", "cannot-repair") is None
+    assert store.change_token() == baseline.token
+    assert store.validate_incremental(baseline.token, baseline.schemas, baseline.history) is None
     assert store.list("file") == [original]
     rows = store.select_records(RecordQuery(record_types=("files:file",)))
     assert [row["id"] for row in rows] == [original["id"]]

@@ -757,6 +757,24 @@ class SqliteBackend:
         result = self._content_result(digest)
         return result if isinstance(result, str) else None
 
+    def has_content_or_references(self, record_types: tuple[str, ...]) -> bool:
+        if not record_types:
+            return False
+        placeholders = ", ".join("?" for _ in record_types)
+        with self._reader() as connection:
+            if (
+                connection.execute(
+                    f"SELECT 1 FROM records WHERE record_type IN ({placeholders}) LIMIT 1",
+                    record_types,
+                ).fetchone()
+                is not None
+            ):
+                return True
+            return (
+                _has_content(connection)
+                and connection.execute("SELECT 1 FROM content LIMIT 1").fetchone() is not None
+            )
+
     def write_content(self, digest: str, data: bytes) -> None:
         self._require_writable()
         result = checked_content(digest, data)

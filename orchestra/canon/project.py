@@ -317,7 +317,10 @@ class Project:
                 return None
             schema_set = SchemaSet.load(store, config)
             # Byte corruption can leave the record change token untouched.
-            if any(type_def.content_fields for type_def in schema_set.types.values()):
+            content_types = tuple(
+                name for name, type_def in schema_set.types.items() if type_def.content_fields
+            )
+            if store.has_content_or_references(content_types):
                 return None
             current_history = store.history_mark()
             if token == current and history == current_history:
