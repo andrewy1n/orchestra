@@ -171,7 +171,8 @@ def test_a_review_finding_after_a_check_repair_gets_its_own_round(tmp_path: Path
 
 
 def test_a_new_review_finding_gets_another_round(tmp_path: Path) -> None:
-    second = needs_work().replace("requirement: R1", "requirement: R1 again")
+    second = needs_work().replace("locations: a.py:1", "locations: repair-0.txt:1")
+    second = second.replace("requirement: R1", "requirement: R1 again")
     runner = FakeRunner(_behaviour(repair=_touch, reviews=[needs_work(), second, REVIEW_PASS]))
     _, _, run = _built(tmp_path, runner)
 

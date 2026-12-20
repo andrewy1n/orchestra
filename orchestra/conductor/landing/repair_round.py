@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -41,7 +40,10 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
 )
-from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
+from orchestra.conductor.verification.review.reviewer import (
+    finding_fingerprint,
+    parse_reviewer_output,
+)
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
@@ -290,8 +292,7 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
         for finding in parse_reviewer_output(run.record.get("body") or "")["findings"]:
             if not finding.get("blocking"):
                 continue
-            identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
-            digest = hashlib.sha256(identity.encode()).hexdigest()[:12]
+            digest = finding_fingerprint(finding)
             summary = f"{finding['task']}: {finding['observed']}"
             observed.setdefault(f"check:{name}:{digest}", []).append(summary)
     if not observed:

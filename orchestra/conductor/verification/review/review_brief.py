@@ -114,7 +114,7 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if phase is None:
         return brief
-    prior = _prior_review(project, work, phase, since)
+    prior = repeat_review.scoped_prior_review(project, work, phase, since)
     if prior is None:
         return brief
     repeat = _repeat_sections(work, prior, phase_head=phase_head)
@@ -175,7 +175,7 @@ def _blueprint_review_brief(
         )
     )
     diff_label = reviewer.phase_diff_range(diff_base, phase_head)
-    prior = _prior_review(project, work, phase, since)
+    prior = repeat_review.scoped_prior_review(project, work, phase, since)
     if (
         since is None
         and not requested
@@ -266,19 +266,6 @@ def _requested_section(requested: Sequence[JsonValue]) -> str:
             "```",
         ]
     )
-
-
-def _prior_review(project: Project, work: Path, phase: str, since: str | None) -> Record | None:
-    prior = repeat_review.prior_failed_review(project, phase)
-    if prior is None or since is None:
-        return prior
-    git = Git(work)
-    start, reviewed = git.resolve(since), git.resolve(read_check_run(prior).revision)
-    if start is None:
-        raise RuntimeError(f"{since} does not resolve in {work}")
-    if reviewed is None or reviewed == start or not git.is_ancestor(start, reviewed):
-        return None
-    return prior
 
 
 def _is_delta_review(work: Path, prior: Record, *, phase_head: str) -> bool:

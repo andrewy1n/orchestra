@@ -17,10 +17,8 @@ from orchestra.conductor.verification.review.repair_brief import (
     build_repair_brief,
     read_pinned_constraints,
 )
-from orchestra.conductor.verification.review.review_brief import (
-    _prior_review,
-    build_review_brief,
-)
+from orchestra.conductor.verification.review.repeat_review import scoped_prior_review
+from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools import Git
 from tests.interfaces.interfaces_support import Result, invoke
@@ -835,7 +833,7 @@ def test_a_prior_review_is_repeated_only_when_it_follows_the_diff_start(
     assert PRIOR_FINDING in followed
     assert PRIOR_FINDING not in skipped
     with pytest.raises(RuntimeError, match="does not resolve"):
-        _prior_review(project, root, PHASE, "not-a-commit")
+        scoped_prior_review(project, root, PHASE, "not-a-commit")
 
 
 def test_repair_brief_fails_on_an_unknown_requirement_id(

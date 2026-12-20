@@ -7,6 +7,7 @@ these helpers are for the parent session only.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -29,6 +30,7 @@ class _FindingBasis(TypedDict, total=False):
     consequence: str
     escape: str
     locations: list[str]
+    follow_up: str
 
 
 class ReviewerFinding(_FindingBasis):
@@ -37,6 +39,11 @@ class ReviewerFinding(_FindingBasis):
     expected: str
     observed: str
     severity: str
+
+
+def finding_fingerprint(finding: ReviewerFinding) -> str:
+    identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
+    return hashlib.sha256(identity.encode()).hexdigest()[:12]
 
 
 class IntegrationFields(TypedDict):
@@ -374,6 +381,9 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
                 match = re.search(rf"(?im)^\s*{name}:\s*(.+)$", rest)
                 if match:
                     finding[name] = match.group(1).strip()
+            follow_up = re.search(r"(?im)^\s*follow_up:[ \t]*(\S+)", rest)
+            if follow_up:
+                finding["follow_up"] = follow_up.group(1)
             finding["locations"] = _parse_locations(rest)
             findings.append(finding)
 
@@ -467,6 +477,8 @@ def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
                 value = finding.get(key)
                 if value:
                     lines.append(f"    {key}: {value}")
+            if follow_up := finding.get("follow_up"):
+                lines.append(f"    follow_up: {follow_up}")
             locations = finding.get("locations") or []
             if locations:
                 lines.append(f"    locations: {', '.join(locations)}")

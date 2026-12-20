@@ -6,11 +6,12 @@ import ast
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import latest, phase_review_runs
+from orchestra.tools import Git
 
 SKIPPED_DIRS = frozenset({".git", ".worktrees", ".venv", "venv", "node_modules", "__pycache__"})
 
@@ -21,6 +22,21 @@ def prior_failed_review(project: Project, phase: str) -> Record | None:
     except RecordShapeError as error:
         raise RuntimeError(f"malformed review check-run {error.record_id}: {error}") from error
     return latest([run.record for run in runs if run.result == "fail" and run.revision])
+
+
+def scoped_prior_review(
+    project: Project, work: Path, phase: str, since: str | None
+) -> Record | None:
+    prior = prior_failed_review(project, phase)
+    if prior is None or since is None:
+        return prior
+    git = Git(work)
+    start, reviewed = git.resolve(since), git.resolve(read_check_run(prior).revision)
+    if start is None:
+        raise RuntimeError(f"{since} does not resolve in {work}")
+    if reviewed is None or reviewed == start or not git.is_ancestor(start, reviewed):
+        return None
+    return prior
 
 
 def _module_names(path: str) -> list[str]:
