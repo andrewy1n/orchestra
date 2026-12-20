@@ -118,6 +118,7 @@ def test_restore_heading_levels_promotes_nested_markdown() -> None:
     assert restore_heading_levels(DEMOTED) == RESTORED
     extracted = extract_locked_input(f"## Goal\n\n{DEMOTED}\n## Exit criteria\n\nDone.\n")
     assert extracted == RESTORED
+    assert extract_locked_input(f"## Goal\n\n{RESTORED}\n## Exit criteria\n\nDone.\n") == RESTORED
 
 
 def test_extract_only_the_revised_design_and_preserve_fenced_examples() -> None:
@@ -168,6 +169,9 @@ def test_dry_run_and_backed_up_import_preserve_versions(
     backups = project.store_path / "backups"
     backups.mkdir()
     (backups / "not-a-backup.db").write_bytes(b"unrelated file")
+    unrelated = make_project(root.parent / "unrelated")
+    unrelated_backup = open_backend(unrelated.store_path).backup()
+    shutil.copyfile(unrelated_backup, backups / "unrelated-store.db")
     refused = migrate_artifacts(project, apply=True)
     assert not refused.ok
     assert "missing backup" in refused.unresolved
@@ -271,6 +275,25 @@ def test_missing_bytes_and_mismatch_write_nothing(project: Project) -> None:
     assert mismatch.mismatches
     assert project.change_token() == before
     assert project.list("score:artifact-mapping") == []
+
+
+def test_recovers_approved_bytes_only_in_git_index(project: Project) -> None:
+    root = project.project_root
+    path = root / PATH
+    path.parent.mkdir(parents=True)
+    path.write_bytes(V1)
+    _git(root, "add", PATH)
+    _seed_history(project)
+    path.write_bytes(V2)
+    open_backend(project.store_path).backup()
+
+    report = migrate_artifacts(project, apply=True)
+    assert report.ok and report.applied
+    assert report.retirement_candidates == []
+    assert path.read_bytes() == V2
+    path.unlink()
+    blueprint = read_blueprint(project.resolve("score:blueprint", "p1"))
+    assert load_verified_blueprint_artifacts(root, blueprint)[0].text == V1.decode()
 
 
 def test_ambiguous_history_stops_before_publication(project: Project) -> None:

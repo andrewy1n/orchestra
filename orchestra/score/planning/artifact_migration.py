@@ -138,12 +138,21 @@ def extract_locked_input(body: str) -> str:
     goal = next((index for index in top_sections if lines[index].strip() == "## Goal"), None)
     if goal is None:
         raise MigrationError("planning-system milestone has no Goal section")
-    end = next((index for index in top_sections if index > goal), len(lines))
     title = re.compile(r"^#{1,6}[ \t]+Planning System [—–-] Decisions(?:[ \t]|$)")
+    end = next(
+        (
+            index
+            for index in top_sections
+            if index > goal and lines[index].strip() == "## Exit criteria"
+        ),
+        len(lines),
+    )
     starts = [index for index in headings if goal < index < end and title.match(lines[index])]
     if len(starts) != 1:
         raise MigrationError("planning-system Goal must contain one Decisions title")
     start = starts[0]
+    if any(goal < index < start for index in top_sections):
+        raise MigrationError("Decisions title is outside the planning-system Goal section")
     level = len(headings[start][1])
     end = next(
         (
@@ -158,6 +167,7 @@ def extract_locked_input(body: str) -> str:
 
 def _retained_backup(project: Project) -> str | None:
     directory = data_dir(project) / "backups"
+    token = project.change_token()
     for path in sorted(directory.glob("*.db"), reverse=True):
         if path.is_symlink() or not path.is_file():
             continue
@@ -168,7 +178,15 @@ def _retained_backup(project: Project) -> str | None:
                 records = backup.execute(
                     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='records'"
                 ).fetchone()
-                if records and backup.execute("PRAGMA quick_check").fetchall() == [("ok",)]:
+                epoch = backup.execute(
+                    "SELECT value FROM meta WHERE key = 'change_epoch'"
+                ).fetchone()
+                if (
+                    records
+                    and epoch
+                    and epoch[0] == token[:32]
+                    and backup.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                ):
                     return str(path)
         except sqlite3.DatabaseError:
             continue
@@ -235,6 +253,12 @@ def recover_path_bytes(root: Path, path: str) -> list[bytes]:
         blobs.append(file.read_bytes())
     git = Git(root)
     if git.is_repository():
+        index = git.text("--literal-pathspecs", "ls-files", "--stage", "-z", "--", relative)
+        for entry in filter(None, index.split("\0")):
+            metadata, indexed_path = entry.split("\t", 1)
+            mode, oid, stage = metadata.split()
+            if indexed_path == relative and mode in {"100644", "100755"} and stage == "0":
+                blobs.append(git.read_blobs((oid,))[oid])
         history = git.text(
             "--literal-pathspecs",
             "log",
