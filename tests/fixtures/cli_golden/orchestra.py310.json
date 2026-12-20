@@ -65,7 +65,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra blueprint check [-h] --phase PHASE [--json] [--cwd CWD]\n                                 [--store DIR]\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --json         Print one JSON object\n  --cwd CWD      Worktree that holds the pinned artifacts (default: process\n                 cwd)\n  --store DIR    Store repo root (default: $ORCHESTRA_STORE, then resolve from\n                 --cwd). An explicit --store or $ORCHESTRA_STORE beats\n                 $CANON_STORE\n"
+  "stdout": "usage: orchestra blueprint check [-h] --phase PHASE [--json] [--cwd CWD]\n                                 [--store DIR]\n\noptions:\n  -h, --help     show this help message and exit\n  --phase PHASE  Phase slug\n  --json         Print one JSON object\n  --cwd CWD      Directory used to resolve legacy path artifacts (default:\n                 process cwd)\n  --store DIR    Store repo root (default: $ORCHESTRA_STORE, then resolve from\n                 --cwd). An explicit --store or $ORCHESTRA_STORE beats\n                 $CANON_STORE\n"
  },
  "help blueprint-hash": {
   "argv": [

@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 from orchestra.tools.command_kit import Command, CommandError
 
 if TYPE_CHECKING:
-    from orchestra.canon.project import Project
     from orchestra.canon.types import Record
+    from orchestra.canon.workspace import BoundProject
 
 __all__ = ["architecture_context", "commands", "render_brief"]
 
@@ -22,7 +22,7 @@ def render_brief(
     records: list[Record],
     *,
     root: Path | None = None,
-    project: Project | None = None,
+    project: BoundProject | None = None,
 ) -> str:
     from orchestra.views.render import render_brief as render
 
