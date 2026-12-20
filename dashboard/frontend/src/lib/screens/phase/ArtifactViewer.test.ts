@@ -33,4 +33,41 @@ describe("artifact viewer", () => {
 			expect(fetchSpy).not.toHaveBeenCalled();
 		},
 	);
+
+	it("replaces an image that fails to load with an error note naming its url", async () => {
+		const fetchSpy = vi.fn().mockResolvedValue({ ok: false, status: 404 });
+		vi.stubGlobal("fetch", fetchSpy);
+		const artifact = artifactView("effort", "phase", "rec-1.png");
+		mounted = mount(ArtifactViewer, {
+			target: document.body,
+			props: { artifact, linkCtx: null },
+		});
+		flushSync();
+		document.querySelector("img")?.dispatchEvent(new Event("error"));
+		await vi.waitFor(() => {
+			flushSync();
+			expect(document.querySelector(".error-note")?.textContent).toBe(
+				`GET ${artifact.url} failed: 404`,
+			);
+		});
+		expect(document.querySelector("img")).toBeNull();
+		expect(fetchSpy).toHaveBeenCalledWith(artifact.url);
+	});
+
+	it("names the url when the failed image cannot be fetched at all", async () => {
+		vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+		const artifact = artifactView("effort", "phase", "rec-1.webp");
+		mounted = mount(ArtifactViewer, {
+			target: document.body,
+			props: { artifact, linkCtx: null },
+		});
+		flushSync();
+		document.querySelector("img")?.dispatchEvent(new Event("error"));
+		await vi.waitFor(() => {
+			flushSync();
+			expect(document.querySelector(".error-note")?.textContent).toBe(
+				`GET ${artifact.url} failed: offline`,
+			);
+		});
+	});
 });

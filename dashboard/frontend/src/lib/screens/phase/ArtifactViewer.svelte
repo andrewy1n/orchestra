@@ -8,6 +8,17 @@
   let text = $state("");
   let error = $state("");
 
+  async function imageFailed(url: string) {
+    try {
+      const response = await fetch(url);
+      error = response.ok
+        ? `GET ${url} failed: the response is not a readable image`
+        : `GET ${url} failed: ${response.status}`;
+    } catch (err: unknown) {
+      error = `GET ${url} failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
   $effect(() => {
     const { url, kind } = artifact;
     text = "";
@@ -39,14 +50,15 @@
       sandbox="allow-scripts"
       src={artifact.url}
     ></iframe>
+  {:else if error}
+    <p class="error-note m-0 text-sm">{error}</p>
   {:else if artifact.kind === "image"}
     <img
       class="max-h-96 max-w-full rounded-md border bg-white object-contain"
       alt={artifact.name}
       src={artifact.url}
+      onerror={() => imageFailed(artifact.url)}
     />
-  {:else if error}
-    <p class="error-note m-0 text-sm">{error}</p>
   {:else if artifact.kind === "markdown"}
     <MarkdownBlock body={text} {linkCtx} />
   {:else if artifact.kind === "diagram"}
