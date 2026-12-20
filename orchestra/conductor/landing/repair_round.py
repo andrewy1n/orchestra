@@ -389,7 +389,8 @@ def evaluate_circuit_breaker(
             prior_fingerprints=prior,
             current_fingerprints=current,
         )
-    if prior and set(prior) <= set(current):
+    last_resolved = bool(prior_passes) and prior_passes[-1].outcome == "resolved"
+    if prior and set(prior) <= set(current) and not last_resolved:
         return CircuitBreakerDecision(
             tripped=True,
             reason=f"the last repair round fixed none of its {len(prior)} failures",

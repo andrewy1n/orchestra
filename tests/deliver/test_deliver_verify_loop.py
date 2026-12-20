@@ -291,6 +291,19 @@ def test_a_recorded_contradiction_blocks_until_a_newer_blueprint(tmp_path: Path)
     assert verify(start_run(project, repo, runner)) is None
 
 
+def test_a_recorded_contradiction_still_blocks_until_it_is_resolved(tmp_path: Path) -> None:
+    def repair(call: Call) -> str:
+        (call.cwd / "BROKEN").unlink()
+        return "BLOCKED lane-1: R1 forbids the fix"
+
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour(broken=True, repair=repair)))
+    assert verify(run) == "repair lane-1: R1 forbids the fix"
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) == "repair lane-1: R1 forbids the fix"
+    assert runner.calls == []
+
+
 def test_a_surface_failure_does_not_open_a_repair_round(tmp_path: Path) -> None:
     config = """
 [deliver]

@@ -43,7 +43,11 @@ function tone(status: string): StatusTone {
 
 export function nodeTone(status: string): StatusTone {
 	if (["running", "in_progress", "repairing"].includes(status)) return "run";
-	if (["done", "repaired", "pass", "fixed", "passing"].includes(status))
+	if (
+		["done", "repaired", "resolved", "pass", "fixed", "passing"].includes(
+			status,
+		)
+	)
 		return "ok";
 	if (
 		[

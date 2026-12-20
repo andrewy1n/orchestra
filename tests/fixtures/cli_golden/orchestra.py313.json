@@ -84,6 +84,16 @@
   "stderr": "",
   "stdout": "usage: orchestra deliver poll [-h] [--cwd CWD] [--run-id RUN_ID] [--wait WAIT]\n                              phase\n\npositional arguments:\n  phase            Phase slug\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Directory inside the repo (default: cwd)\n  --run-id RUN_ID  Detached deliver run id (default: latest run)\n  --wait WAIT      Wait up to this many seconds for the run to finish\n                   (default: 0)\n"
  },
+ "help deliver resolve": {
+  "argv": [
+   "deliver",
+   "resolve",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver resolve [-h] [--cwd CWD] phase\n\npositional arguments:\n  phase       Phase slug with an active blueprint\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the repo (default: cwd)\n"
+ },
  "help deliver respond": {
   "argv": [
    "deliver",
