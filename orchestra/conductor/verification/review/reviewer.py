@@ -28,6 +28,7 @@ class _FindingBasis(TypedDict, total=False):
     trigger: str
     consequence: str
     escape: str
+    locations: list[str]
 
 
 class ReviewerFinding(_FindingBasis):
@@ -265,7 +266,7 @@ def classify_findings(
 
     A blocking `judgment` finding needs the requirement it contradicts. Any other blocking
     finding needs a requirement, a trigger and a consequence, and a `missing-test` finding
-    also needs an escaping regression.
+    also needs an escaping regression. Every blocking finding also needs `locations`.
     """
     classified: list[ReviewerFinding] = []
     demoted: list[str] = []
@@ -277,7 +278,8 @@ def classify_findings(
             else:
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
-            if any(not str(finding.get(name) or "").strip() for name in needed):
+            missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
+            if missing_basis or not finding.get("locations"):
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -297,6 +299,35 @@ def _parse_blocking(rest: str) -> bool | None:
     if value in {"true", "false"}:
         return value == "true"
     raise ValueError(f"reviewer finding blocking must be true or false, not {value!r}")
+
+
+def _parse_locations(rest: str) -> list[str]:
+    match = re.search(r"(?im)^\s*locations:\s*(.*)$", rest)
+    if match is None:
+        return []
+    raw = match.group(1).strip()
+    if not raw:
+        return []
+    return [part.strip() for part in raw.split(",")]
+
+
+def _is_repo_relative_path(path: str) -> bool:
+    if not path or path.startswith(("/", "\\")):
+        return False
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return False
+    return ".." not in candidate.parts
+
+
+def _validate_location(entry: str) -> None:
+    path, separator, line = entry.rpartition(":")
+    if (
+        not separator
+        or not _is_repo_relative_path(path)
+        or re.fullmatch(r"[1-9][0-9]*", line) is None
+    ):
+        raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
 def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
@@ -343,6 +374,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
                 match = re.search(rf"(?im)^\s*{name}:\s*(.+)$", rest)
                 if match:
                     finding[name] = match.group(1).strip()
+            finding["locations"] = _parse_locations(rest)
             findings.append(finding)
 
     integration: IntegrationFields = {
@@ -412,7 +444,37 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
             raise ValueError(f"reviewer finding has unsupported kind: {finding['kind']}")
         if finding["severity"] not in REVIEWER_SEVERITIES:
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
+        for entry in finding.get("locations") or []:
+            _validate_location(entry)
     return parsed
+
+
+def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
+    """Write a parsed reviewer result back to the canonical reviewer text."""
+    lines = [f"verdict: {parsed['verdict']}"]
+    findings = parsed["findings"]
+    if not findings:
+        lines.append("findings: []")
+    else:
+        lines.append("findings:")
+        for finding in findings:
+            lines.append(f"  - task: {finding['task']}")
+            for key in ("kind", "expected", "observed", "severity"):
+                lines.append(f"    {key}: {finding[key]}")
+            if "blocking" in finding:
+                lines.append(f"    blocking: {'true' if finding['blocking'] else 'false'}")
+            for key in (*BASIS_FIELDS, "escape"):
+                value = finding.get(key)
+                if value:
+                    lines.append(f"    {key}: {value}")
+            locations = finding.get("locations") or []
+            if locations:
+                lines.append(f"    locations: {', '.join(locations)}")
+    integration = parsed["integration"]
+    lines.append("integration:")
+    for key in ("interfaces", "assumptions", "invariants", "conflicts"):
+        lines.append(f"  {key}: {integration[key]}")
+    return "\n".join(lines) + "\n"
 
 
 def verdict_to_result(verdict: str) -> str:

@@ -67,6 +67,7 @@ def needs_work(severity: str = "blocker") -> str:
         "  - task: a\n    kind: behavior-bug\n    expected: a greets\n"
         f"    observed: a is silent\n    severity: {severity}\n    blocking: true\n"
         "    requirement: R1\n    trigger: any run\n    consequence: no greeting\n"
+        "    locations: a.py:1\n"
         f"{_INTEGRATION}"
     )
 

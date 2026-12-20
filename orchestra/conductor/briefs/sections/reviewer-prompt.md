@@ -111,6 +111,7 @@ findings:
     trigger: <condition under which the violation shows>
     consequence: <what breaks when it triggers>
     escape: <missing-test only: a regression that passes every existing check>
+    locations: <path>:<line>[, <path>:<line>...]
 integration:
   interfaces: <what landed and how pieces connect>
   assumptions: <assumptions you relied on>
@@ -120,9 +121,12 @@ integration:
 
 Rules:
 
+- Write one finding per defect class. List every instance of that class in the
+  reviewed diff on one `locations:` line as comma-separated `<path>:<line>`
+  entries, using a repo-relative path and a positive integer line.
 - Every finding carries `blocking`. Set `blocking: true` only when you can fill
-  `requirement`, `trigger` and `consequence` (and `escape` for `missing-test`).
-  A finding that lacks one is advisory: set `blocking: false`.
+  `requirement`, `trigger`, `consequence` and `locations` (and `escape` for
+  `missing-test`). A finding that lacks one is advisory: set `blocking: false`.
 - A `judgment` finding is for a choice that changes what was agreed. It blocks
   only when it contradicts an explicit contract requirement: set `blocking: true`
   and name that `requirement`. Otherwise set `blocking: false`; the pull request

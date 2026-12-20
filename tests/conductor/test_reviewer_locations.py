@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from orchestra.conductor.verification.review.reviewer import (
+    parse_reviewer_output,
+    render_reviewer_output,
+    validate_reviewer_output,
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+INTEGRATION = """integration:
+  interfaces: parser feeds routing
+  assumptions: none
+  invariants: parent is the single writer
+  conflicts:
+"""
+
+
+def finding_block(
+    *,
+    locations: str | None = "orchestra/conductor/verification/review/reviewer.py:12",
+    blocking: str = "true",
+) -> str:
+    lines = [
+        "  - task: task-a",
+        "    kind: behavior-bug",
+        "    expected: the spec holds",
+        "    observed: the diff differs",
+        "    severity: major",
+        f"    blocking: {blocking}",
+        "    requirement: R1: findings name every instance",
+        "    trigger: a defect appears in more than one place",
+        "    consequence: a later instance is missed",
+    ]
+    if locations is not None:
+        lines.append(f"    locations: {locations}")
+    return "\n".join(lines) + "\n"
+
+
+def review(verdict: str, *blocks: str) -> str:
+    body = "".join(blocks) if blocks else " []\n"
+    return f"verdict: {verdict}\nfindings:\n{body}{INTEGRATION}"
+
+
+def test_parse_reads_one_location() -> None:
+    parsed = parse_reviewer_output(review("NEEDS_WORK", finding_block()))
+    assert parsed["findings"][0].get("locations") == [
+        "orchestra/conductor/verification/review/reviewer.py:12"
+    ]
+    assert parsed["findings"][0].get("blocking") is True
+
+
+def test_parse_reads_several_locations_from_one_comma_separated_line() -> None:
+    locations = (
+        "orchestra/conductor/verification/review/reviewer.py:12, "
+        "agents/reviewer.prompt.md:109, "
+        "tests/conductor/test_reviewer_locations.py:1"
+    )
+    parsed = parse_reviewer_output(review("NEEDS_WORK", finding_block(locations=locations)))
+    assert parsed["findings"][0].get("locations") == [
+        "orchestra/conductor/verification/review/reviewer.py:12",
+        "agents/reviewer.prompt.md:109",
+        "tests/conductor/test_reviewer_locations.py:1",
+    ]
+
+
+def test_validate_accepts_one_and_several_locations() -> None:
+    one = validate_reviewer_output(review("NEEDS_WORK", finding_block()))
+    assert one["verdict"] == "NEEDS_WORK"
+    several = validate_reviewer_output(
+        review(
+            "NEEDS_WORK",
+            finding_block(
+                locations=(
+                    "orchestra/conductor/verification/review/reviewer.py:12, "
+                    "agents/reviewer.prompt.md:109"
+                )
+            ),
+        )
+    )
+    assert several["findings"][0].get("locations") == [
+        "orchestra/conductor/verification/review/reviewer.py:12",
+        "agents/reviewer.prompt.md:109",
+    ]
+
+
+def test_a_blocking_finding_without_locations_is_demoted() -> None:
+    parsed = validate_reviewer_output(review("NEEDS_WORK", finding_block(locations=None)))
+    assert parsed["findings"][0].get("blocking") is False
+    assert parsed["demoted"] == ["task-a:behavior-bug"]
+    assert parsed["verdict"] == "PASS"
+
+
+def test_a_malformed_location_is_rejected() -> None:
+    with pytest.raises(ValueError, match=re.escape("foo.py")):
+        validate_reviewer_output(review("NEEDS_WORK", finding_block(locations="foo.py")))
+    with pytest.raises(ValueError, match=re.escape("/abs/foo.py:1")):
+        validate_reviewer_output(review("NEEDS_WORK", finding_block(locations="/abs/foo.py:1")))
+    with pytest.raises(ValueError, match=re.escape("foo.py:0")):
+        validate_reviewer_output(review("NEEDS_WORK", finding_block(locations="foo.py:0")))
+    with pytest.raises(ValueError, match=re.escape("../foo.py:1")):
+        validate_reviewer_output(review("NEEDS_WORK", finding_block(locations="../foo.py:1")))
+
+
+def test_rendered_reviewer_output_validates_and_parses_to_the_same_findings() -> None:
+    original = validate_reviewer_output(
+        review(
+            "NEEDS_WORK",
+            finding_block(
+                locations=(
+                    "orchestra/conductor/verification/review/reviewer.py:12, "
+                    "agents/reviewer.prompt.md:109"
+                )
+            ),
+        )
+    )
+    rendered = render_reviewer_output(original)
+    validated = validate_reviewer_output(rendered)
+    assert validated["findings"] == original["findings"]
+    assert parse_reviewer_output(rendered)["findings"] == original["findings"]
+
+
+def test_canonical_reviewer_prompt_asks_for_every_instance_under_locations() -> None:
+    for name in (
+        "agents/reviewer.prompt.md",
+        "agents/reviewer.md",
+        "orchestra/conductor/briefs/sections/reviewer-prompt.md",
+    ):
+        text = " ".join((ROOT / name).read_text(encoding="utf-8").split())
+        assert "locations:" in text
+        assert "one finding per" in text.lower()
+        assert "every instance" in text.lower()

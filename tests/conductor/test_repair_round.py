@@ -978,6 +978,7 @@ def _finding(task: str, requirement: str, observed: str, blocking: str = "true")
         f"  - task: {task}\n    kind: behavior-bug\n    expected: it works\n"
         f"    observed: {observed}\n    severity: major\n    blocking: {blocking}\n"
         f"    requirement: {requirement}\n    trigger: any run\n    consequence: broken\n"
+        "    locations: a.py:1\n"
     )
 
 
