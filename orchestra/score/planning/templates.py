@@ -229,9 +229,9 @@ def phase_artifact_brief() -> str:
     body = render_body(PHASE_ARTIFACT).rstrip("\n")
     return (
         "# Phase artifact\n\n"
-        "A phase with a long discussion gets "
-        "`docs/plans/<milestone>/{phase}.md`. `align` writes it. "
-        "The blueprint may pin that file. The body uses these headings.\n\n"
+        "A phase with a long discussion publishes a `score:artifact` "
+        "whose body uses these headings. The authorized parent runs "
+        "`orchestra artifact publish`. The blueprint pins the revision ID.\n\n"
         f"```markdown\n{body}\n```"
     )
 

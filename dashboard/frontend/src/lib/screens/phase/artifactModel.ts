@@ -1,6 +1,6 @@
 import { apiUrl } from "../../../api";
 
-export type ArtifactKind = "html" | "markdown" | "diagram" | "text";
+export type ArtifactKind = "html" | "markdown" | "diagram" | "image" | "text";
 
 export interface ArtifactView {
 	path: string;
@@ -9,11 +9,14 @@ export interface ArtifactView {
 	url: string;
 }
 
+const IMAGE_SUFFIXES = [".png", ".jpg", ".jpeg", ".webp"];
+
 export function artifactKind(path: string): ArtifactKind {
 	const lower = path.toLowerCase();
 	if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
 	if (lower.endsWith(".md")) return "markdown";
 	if (lower.endsWith(".mmd")) return "diagram";
+	if (IMAGE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) return "image";
 	return "text";
 }
 

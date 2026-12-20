@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import tempfile
@@ -12,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from orchestra.canon.backend import open_backend
+from orchestra.canon.content import checked_content
 from orchestra.canon.errors import StoreError
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.modules import discover
@@ -132,6 +134,7 @@ def _seed_store(store: Path, records: Sequence[Mapping[str, JsonValue]], plan_ti
     init_store(backend, sorted(installed), installed)
     schemas = SchemaSet.load(backend, backend.load_config())
     items = _items(records, plan_time, backend.new_id)
+    blobs = _contents(records, plan_time)
     index = RecordIndex()
     snapshots: list[tuple[Record, bool]] = []
     for item in _order(schemas, items):
@@ -160,10 +163,48 @@ def _seed_store(store: Path, records: Sequence[Mapping[str, JsonValue]], plan_ti
             if appends_only:
                 envelope["history"] = [record]
             output.write(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")) + "\n")
+        for digest, data in blobs:
+            output.write(
+                json.dumps(
+                    {"content": digest, "data": base64.b64encode(data).decode("ascii")},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
+            )
     result = _Canon(store).attempt(["import", str(source), "--store", str(store)], None)
     if result.returncode != 0:
         raise StoreError(f"canon import failed: {result.stderr.strip()}")
     return store
+
+
+def _contents(
+    records: Sequence[Mapping[str, JsonValue]], plan_time: str
+) -> list[tuple[str, bytes]]:
+    blobs: dict[str, bytes] = {}
+    cutoff = _instant(plan_time)
+    for raw in records:
+        if "content" not in raw:
+            continue
+        stamp = raw.get("recorded_at")
+        if not isinstance(stamp, str) or _instant(stamp) > cutoff:
+            continue
+        encoded = raw["content"]
+        payload = raw.get("payload")
+        digest = payload.get("digest") if isinstance(payload, dict) else None
+        if not isinstance(encoded, str) or not isinstance(digest, str):
+            raise StoreError("frozen artifact content must include a digest and base64 bytes")
+        try:
+            data = base64.b64decode(encoded, validate=True)
+        except ValueError as exc:
+            raise StoreError(f"invalid content encoding for {digest}") from exc
+        verified = checked_content(digest, data)
+        if isinstance(verified, str):
+            raise StoreError(verified)
+        if digest in blobs and blobs[digest] != verified:
+            raise StoreError(f"conflicting content for {digest}")
+        blobs[digest] = verified
+    return sorted(blobs.items())
 
 
 def _items(
@@ -368,7 +409,10 @@ def _write_item(schemas: SchemaSet, index: RecordIndex, item: _Item) -> Record:
 
 
 def _require_one_active(type_def: TypeDef, index: RecordIndex, record: Record) -> None:
-    if type_def.lifecycle.name != "current":
+    if (
+        type_def.lifecycle.name != "current"
+        or record["lifecycle_state"] != type_def.lifecycle.initial
+    ):
         return
     for other in index.by_subject.get((record["record_type"], record["subject"]), []):
         if other["id"] != record["id"] and other["lifecycle_state"] == type_def.lifecycle.initial:

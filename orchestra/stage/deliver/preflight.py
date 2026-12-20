@@ -147,7 +147,7 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
     _prepare_worktree(place)
     _ensure_coverage_map(project, place.worktree)
     try:
-        problems = blueprint_problems(records, slug, place.worktree)
+        problems = blueprint_problems(records, slug, place.worktree, project=project)
         blueprint = None if problems else current_blueprint(records, slug)
     except (ArtifactError, CloseError, RecordShapeError) as exc:
         raise Refused(f"blueprint check failed: {exc}") from exc

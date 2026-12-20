@@ -14,6 +14,7 @@ DECLARATIONS = {
     "score/cli.py": OPERATION,
     "score/facts": MODEL,
     "score/planning": MODEL,
+    "score/planning/artifact_migration.py": OPERATION,
     "score/schemas": MODEL,
     "score/workflow": MODEL,
     "composer": MODEL,

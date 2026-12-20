@@ -1,8 +1,9 @@
-"""CLI wiring for `orchestra effort`, `orchestra plan`, and `orchestra blueprint-hash`."""
+"""CLI wiring for Score planning commands."""
 
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -79,9 +80,14 @@ def _autonomy(args: argparse.Namespace) -> int:
 
 def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("body_file", help="Blueprint body with a ## Contract section")
-    parser.add_argument(
+    artifacts = parser.add_mutually_exclusive_group()
+    artifacts.add_argument(
         "--artifact", action="append", default=[], help="Pinned artifact path (repeatable)"
     )
+    artifacts.add_argument(
+        "--artifact-id", action="append", default=[], help="Exact artifact revision ID (repeatable)"
+    )
+    parser.add_argument("--store", metavar="DIR", help="Store repo root for artifact revisions")
     parser.add_argument(
         "--cwd", default=None, help="Directory the artifact paths start from (default: cwd)"
     )
@@ -89,6 +95,7 @@ def _configure_blueprint_hash(parser: argparse.ArgumentParser) -> None:
 
 def _blueprint_hash(args: argparse.Namespace) -> int:
     from orchestra.canon.sections import body_sections
+    from orchestra.canon.workspace import Access, open_for_command
     from orchestra.score.planning.artifacts import ArtifactError, compute_blueprint_contract_sha256
 
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
@@ -97,7 +104,15 @@ def _blueprint_hash(args: argparse.Namespace) -> int:
         contract = body_sections(body).get("Contract")
         if not contract:
             raise CommandError(f"{args.body_file} has no ## Contract section")
-        print(compute_blueprint_contract_sha256(root, contract, args.artifact))
+        project = None
+        if args.artifact_id:
+            store = Path(args.store).expanduser() if args.store else None
+            project = open_for_command(root, Access.READ, store=store)
+        print(
+            compute_blueprint_contract_sha256(
+                root, contract, args.artifact, artifact_pins=args.artifact_id, project=project
+            )
+        )
     except (OSError, ArtifactError) as exc:
         raise CommandError(str(exc)) from exc
     return 0
@@ -148,6 +163,69 @@ def _configure_cutover(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
 
+def _configure_artifact_migration(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--apply", action="store_true", help="Write verified mappings after a backup"
+    )
+    parser.add_argument("--json", action="store_true", help="Print one JSON object")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _print_artifact_migration(report: object, *, as_json: bool) -> None:
+    from orchestra.score.planning.artifact_migration import MigrationReport
+
+    if not isinstance(report, MigrationReport):
+        raise CommandError("invalid artifact migration report")
+    payload = report.as_json()
+    if as_json:
+        emit_json(payload)
+        return
+    print("applied" if report.applied else "dry run; pass --apply to write")
+    for path in report.tracked_paths:
+        print(f"tracked planning file: {path}")
+    for item in report.mappings:
+        print(f"{item.contract_sha256} {item.path} {item.digest}")
+    for path in report.retirement_candidates:
+        print(f"retirement candidate: {path}")
+    if report.planning_system_decisions:
+        print(f"planning-system-decisions: {report.planning_system_decisions}")
+    if report.backup:
+        print(f"backup: {report.backup}")
+    for label, rows in (
+        ("unresolved", report.unresolved),
+        ("conflict", report.conflicts),
+        ("mismatch", report.mismatches),
+        ("missing bytes", report.missing_bytes),
+    ):
+        for row in rows:
+            print(f"{label}: {row}")
+
+
+def _migrate_artifacts(args: argparse.Namespace) -> int:
+    from dataclasses import replace
+
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.artifact_migration import MigrationError, migrate_artifacts
+    from orchestra.tools.artifacts import ArtifactError
+    from orchestra.tools.errors import ToolError
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    writes = bool(args.apply)
+    project = open_for_command(start, Access.READ, store=pinned)
+    try:
+        report = migrate_artifacts(replace(project, read_only=not writes), apply=writes)
+    except (ArtifactError, MigrationError, OSError, StoreError, ToolError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    _print_artifact_migration(report, as_json=bool(args.json))
+    if not report.ok:
+        raise CommandError("artifact migration is unresolved", 1)
+    return 0
+
+
 def _cutover(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.validation import ValidationError
@@ -165,8 +243,136 @@ def _cutover(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_artifact_store(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", metavar="DIR", help="Store repo root")
+
+
+def _configure_artifact_links(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--idea", help="Idea subject")
+    parser.add_argument("--effort", help="Effort subject")
+    parser.add_argument("--phase", help="Phase subject")
+
+
+def _configure_artifact_publish(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    _configure_artifact_links(parser)
+    parser.add_argument("subject", help="Artifact subject")
+    parser.add_argument("file", type=Path, help="Local artifact file")
+    parser.add_argument("--title", help="Artifact title (defaults to file stem for new artifacts)")
+    parser.add_argument("--format", help="Artifact format (defaults to file extension)")
+    parser.add_argument("--supersede", metavar="ID", help="Current revision ID to replace")
+
+
+def _configure_artifact_associate(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    _configure_artifact_links(parser)
+    parser.add_argument("id", help="Current artifact revision ID")
+
+
+def _configure_artifact_history(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    parser.add_argument("subject", help="Artifact subject")
+
+
+def _configure_artifact_export(parser: argparse.ArgumentParser) -> None:
+    _configure_artifact_store(parser)
+    parser.add_argument("selector", help="Artifact subject, or a revision ID with --id")
+    parser.add_argument("--id", action="store_true", help="Select an exact revision by ID")
+    parser.add_argument("-o", "--output", type=Path, help="Write bytes to a file instead of stdout")
+
+
+def _artifact(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import ValidationError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning import artifact_records
+
+    action = args.command_path[-1]
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    writes = action in {"publish", "associate"}
+    try:
+        project = open_for_command(start, Access.WRITE if writes else Access.READ, store=pinned)
+        if action == "export":
+            data = artifact_records.export(project, args.selector, by_id=args.id)
+            if args.output is None:
+                sys.stdout.buffer.write(data)
+            else:
+                args.output.expanduser().write_bytes(data)
+            return 0
+        if writes:
+            if action == "publish":
+                path: Path = args.file.expanduser()
+                if not path.is_file():
+                    raise StoreError(f"artifact input must be a file: {path}")
+                record = artifact_records.publish(
+                    project,
+                    args.subject,
+                    path,
+                    path.read_bytes(),
+                    title=args.title,
+                    format_name=args.format,
+                    supersedes=args.supersede,
+                    idea=args.idea,
+                    effort=args.effort,
+                    phase=args.phase,
+                )
+            else:
+                record = artifact_records.associate(
+                    project, args.id, idea=args.idea, effort=args.effort, phase=args.phase
+                )
+            emit_json(artifact_records.metadata(record))
+        else:
+            records = (
+                artifact_records.history(project, args.subject)
+                if action == "history"
+                else artifact_records.current_artifacts(project)
+            )
+            emit_json([artifact_records.metadata(record) for record in records])
+    except (OSError, StoreError, ValidationError) as exc:
+        raise CommandError(str(exc)) from exc
+    return 0
+
+
 def commands() -> list[Command]:
     return [
+        Command(
+            "artifact",
+            "Publish and retrieve planning artifacts",
+            children=(
+                Command(
+                    "publish",
+                    "Publish a file and print revision metadata as JSON",
+                    configure=_configure_artifact_publish,
+                    handle=_artifact,
+                ),
+                Command(
+                    "associate",
+                    "Add planning links in a new revision and print JSON",
+                    configure=_configure_artifact_associate,
+                    handle=_artifact,
+                ),
+                Command(
+                    "list",
+                    "List current artifact metadata as JSON",
+                    configure=_configure_artifact_store,
+                    handle=_artifact,
+                ),
+                Command(
+                    "history",
+                    "List revision metadata newest first as JSON",
+                    configure=_configure_artifact_history,
+                    handle=_artifact,
+                ),
+                Command(
+                    "export",
+                    "Export exact artifact bytes",
+                    configure=_configure_artifact_export,
+                    handle=_artifact,
+                ),
+            ),
+        ),
         Command(
             "plan",
             "Planning templates",
@@ -179,9 +385,15 @@ def commands() -> list[Command]:
                 ),
                 Command(
                     "migrate-template-v1",
-                    "Install Score 2.11 and supersede legacy plans",
+                    "Install the current Score schema and supersede legacy plans",
                     configure=_configure_cutover,
                     handle=_cutover,
+                ),
+                Command(
+                    "migrate-artifacts",
+                    "Inventory or import historical artifact pins",
+                    configure=_configure_artifact_migration,
+                    handle=_migrate_artifacts,
                 ),
             ),
         ),

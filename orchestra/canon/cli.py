@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -37,6 +38,8 @@ class CanonArgs(argparse.Namespace):
     body_file: str | None
     body_only: bool
     command: str
+    content_field: str | None
+    content_file: Path | None
     desc: bool
     exact_subject: bool
     expected_revision: str | None
@@ -300,16 +303,17 @@ def _binding_file_present(root: Path) -> bool:
     ).exists()
 
 
-def _command_project(args: CanonArgs) -> Project:
+def _command_project(args: CanonArgs, *, read_only: bool = False) -> Project:
     from orchestra.canon.project import open_store
-    from orchestra.canon.workspace import Workspace
+    from orchestra.canon.workspace import Access, Workspace
 
     root = _required(args.root)
     if args.store:
-        return open_store(root, store=args.store)
+        return open_store(root, store=args.store, read_only=read_only)
+    access = Access.READ if read_only else Access.WRITE
     if args.root_given:
-        return Workspace(root=Path(root)).open()
-    return Workspace.resolve(Path(root)).open()
+        return Workspace(root=Path(root), access=access).open()
+    return Workspace.resolve(Path(root), access=access).open()
 
 
 class _MissingTarget(Exception):
@@ -351,6 +355,17 @@ def cmd_init(args: CanonArgs) -> int:
     return EXIT_OK
 
 
+def _load_content_file(path: Path | None) -> bytes | None:
+    from orchestra.canon.errors import StoreError
+
+    if path is None:
+        return None
+    try:
+        return path.read_bytes()
+    except OSError as exc:
+        raise StoreError(f"cannot read content file {path}: {exc}") from exc
+
+
 def cmd_create(args: CanonArgs) -> int:
     project = _command_project(args)
     _, body = _resolve_body(args)
@@ -359,6 +374,7 @@ def cmd_create(args: CanonArgs) -> int:
         subject=_required(args.subject),
         payload=_load_payload_args(args),
         body=body,
+        content=_load_content_file(args.content_file),
     )
     _emit_json({"ok": True, "op": "create", "record": stored, "store": str(project.store_path)})
     return EXIT_OK
@@ -390,6 +406,7 @@ def cmd_supersede(args: CanonArgs) -> int:
         payload=_load_payload_args(args),
         body=body if given else None,
         expected_revision=args.expected_revision,
+        content=_load_content_file(args.content_file),
     )
     _emit_json({**result, "store": str(project.store_path)})
     return EXIT_OK
@@ -412,7 +429,18 @@ def cmd_correct(args: CanonArgs) -> int:
 
 
 def cmd_get(args: CanonArgs) -> int:
-    project = _command_project(args)
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.validation import content_references
+
+    project = _command_project(args, read_only=args.content_field is not None)
+    if args.content_field is not None:
+        owner = project.get(_required(args.id), args.type)
+        type_def = project.schemas().get(owner["record_type"])
+        digest = content_references(type_def, owner).get(args.content_field)
+        if digest is None:
+            raise StoreError(f"{owner['id']}: no content reference in {args.content_field!r}")
+        sys.stdout.buffer.write(project.read_content(digest))
+        return EXIT_OK
     record = project.get_with_write_order(_required(args.id), args.type)
     if args.body_only:
         print(record.get("body") or "")
@@ -590,12 +618,22 @@ def cmd_backup(args: CanonArgs) -> int:
 
 
 def cmd_export(args: CanonArgs) -> int:
+    import tempfile
+
     from orchestra.canon.backend import open_backend
     from orchestra.canon.transfer import export_ops
 
     backend = open_backend(_command_project(args).store_path)
-    with Path(_required(args.out)).open("w", encoding="utf-8", newline="\n") as out:
-        count = export_ops(backend, out)
+    destination = Path(_required(args.out))
+    fd, tmp_name = tempfile.mkstemp(prefix=".canon-export-", dir=destination.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+            count = export_ops(backend, out)
+        os.replace(tmp_name, destination)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
     _emit_json({"ops": count})
     return EXIT_OK
 
@@ -605,7 +643,7 @@ def cmd_import(args: CanonArgs) -> int:
     from orchestra.canon.transfer import import_ops
 
     backend = open_backend(_command_project(args).store_path)
-    with Path(_required(args.source)).open(encoding="utf-8") as src:
+    with Path(_required(args.source)).open(encoding="utf-8", newline="\n") as src:
         count = import_ops(backend, src)
     _emit_json({"ops": count})
     return EXIT_OK
@@ -818,6 +856,9 @@ def _configure_create(p_create: argparse.ArgumentParser) -> None:
     p_create.add_argument("--subject", required=True, help="Record subject")
     _add_payload_args(p_create)
     _add_body_args(p_create, "Markdown body text")
+    p_create.add_argument(
+        "--content-file", type=Path, help="File matching a payload content digest"
+    )
     p_create.set_defaults(func=cmd_create)
 
 
@@ -838,6 +879,7 @@ def _configure_supersede(p_sup: argparse.ArgumentParser) -> None:
     _add_revision_arg(p_sup, _CURRENT_REVISION)
     _add_payload_args(p_sup, "payload for the successor")
     _add_body_args(p_sup, "Markdown body for the successor (default: the predecessor's body)")
+    p_sup.add_argument("--content-file", type=Path, help="File matching a payload content digest")
     p_sup.set_defaults(func=cmd_supersede)
 
 
@@ -850,6 +892,7 @@ def _configure_correct(p_correct: argparse.ArgumentParser) -> None:
 
 
 def _configure_apply(p_apply: argparse.ArgumentParser) -> None:
+    p_apply.epilog = "Create and supersede accept content_base64 for schema-declared content."
     p_apply.add_argument(
         "input",
         nargs="?",
@@ -866,6 +909,7 @@ def _configure_get(p_get: argparse.ArgumentParser) -> None:
     get_shape = p_get.add_mutually_exclusive_group()
     get_shape.add_argument("--field", help="Emit one dot-separated field from the record")
     get_shape.add_argument("--body-only", action="store_true", help="Emit only the Markdown body")
+    get_shape.add_argument("--content-field", help="Emit verified file bytes for a payload field")
     p_get.set_defaults(func=cmd_get)
 
 

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from orchestra.canon.backend import Backend
+from orchestra.canon.content import checked_content, is_content_digest
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
     StaleWriteError,
@@ -78,8 +79,35 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 INSERT OR IGNORE INTO meta VALUES ('format', 'canon-sqlite/1');
 """
 
+_CONTENT_TABLE = """
+CREATE TABLE IF NOT EXISTS content (
+    digest TEXT NOT NULL PRIMARY KEY, data BLOB NOT NULL
+) WITHOUT ROWID
+"""
+
+
+def _has_content(connection: sqlite3.Connection) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='content'"
+        ).fetchone()
+        is not None
+    )
+
+
+def _lookup_content(connection: sqlite3.Connection, digest: str) -> bytes | str:
+    row = None
+    if _has_content(connection):
+        row = connection.execute("SELECT data FROM content WHERE digest=?", (digest,)).fetchone()
+    if row is None:
+        return f"missing content {digest}"
+    return checked_content(digest, row[0])
+
+
 _REFS_GATE = "record_refs_schema"
-_REFS_VERSION = "4"
+_REFS_VERSION = "6"
+_PRE_CONTENT_REFS_VERSION = "4"
+_CONTENT_REFERENCE_FIELDS = frozenset({"artifact_pins", "artifact", "idea"})
 _TREE_REFERENCE_FIELDS = (
     "informed_by",
     "contradicted_by",
@@ -90,6 +118,7 @@ _TREE_REFERENCE_FIELDS = (
     "affects",
     "targets",
     "phases",
+    "artifact_pins",
 )
 _TEXT_REFERENCE_FIELDS = (
     "area",
@@ -99,6 +128,8 @@ _TEXT_REFERENCE_FIELDS = (
     "approval",
     "proposal",
     "reviewed_artifact",
+    "artifact",
+    "idea",
 )
 INDEXED_REFERENCE_FIELDS = frozenset(
     (*SCALAR_REFERENCE_FIELDS, "depends_on", *_TREE_REFERENCE_FIELDS, *_TEXT_REFERENCE_FIELDS)
@@ -332,7 +363,7 @@ class SqliteBackend:
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
         self._active: sqlite3.Connection | None = None
-        self._refs_ready = False
+        self._refs_version: str | None = None
         self._read_connection = ContextVar[sqlite3.Connection | None](
             "canon_sqlite_read_connection", default=None
         )
@@ -486,13 +517,13 @@ class SqliteBackend:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA query_only=ON")
                 connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
-                if not self._refs_ready:
+                if self._refs_version is None:
                     row = connection.execute(
-                        "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+                        "SELECT value FROM meta WHERE key=?", (_REFS_GATE,)
                     ).fetchone()
-                    if row is None:
+                    if row is None or row[0] not in (_REFS_VERSION, _PRE_CONTENT_REFS_VERSION):
                         raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
-                    self._refs_ready = True
+                    self._refs_version = str(row[0])
             except BaseException:
                 connection.close()
                 raise
@@ -713,6 +744,72 @@ class SqliteBackend:
             archive_prior=archive_prior,
         )
 
+    def _content_result(self, digest: str) -> bytes | str:
+        if not is_content_digest(digest):
+            return f"invalid content digest {digest!r}"
+        with self.read_transaction(), self._reader() as connection:
+            return _lookup_content(connection, digest)
+
+    def read_content(self, digest: str) -> bytes:
+        result = self._content_result(digest)
+        if isinstance(result, str):
+            raise StoreError(result)
+        return result
+
+    def content_issue(self, digest: str) -> str | None:
+        result = self._content_result(digest)
+        return result if isinstance(result, str) else None
+
+    def has_content_or_references(self, record_types: tuple[str, ...]) -> bool:
+        if not record_types:
+            return False
+        placeholders = ", ".join("?" for _ in record_types)
+        with self._reader() as connection:
+            if (
+                connection.execute(
+                    f"SELECT 1 FROM records WHERE record_type IN ({placeholders}) LIMIT 1",
+                    record_types,
+                ).fetchone()
+                is not None
+            ):
+                return True
+            return (
+                _has_content(connection)
+                and connection.execute("SELECT 1 FROM content LIMIT 1").fetchone() is not None
+            )
+
+    def write_content(self, digest: str, data: bytes) -> None:
+        self._require_writable()
+        result = checked_content(digest, data)
+        if isinstance(result, str):
+            raise StoreError(result)
+        connection = self._active
+        if connection is None:
+            raise StoreError("content publication requires a write transaction")
+        connection.execute(_CONTENT_TABLE)
+        cursor = connection.execute(
+            "INSERT INTO content(digest, data) VALUES (?, ?) ON CONFLICT(digest) DO NOTHING",
+            (digest, data),
+        )
+        if cursor.rowcount == 0:
+            self.read_content(digest)
+
+    def iter_content(self) -> Iterator[tuple[str, bytes]]:
+        with self.read_transaction(), self._reader() as connection:
+            if not _has_content(connection):
+                rows: list[tuple[object, object]] = []
+            else:
+                rows = connection.execute(
+                    "SELECT digest, data FROM content ORDER BY digest"
+                ).fetchall()
+        for digest, data in rows:
+            if not isinstance(digest, str):
+                raise StoreError(f"invalid content digest {digest!r}")
+            result = checked_content(digest, data)
+            if isinstance(result, str):
+                raise StoreError(result)
+            yield digest, result
+
     def read_record(self, record_type: str, record_id: str) -> Record:
         self._validate_key(record_type, record_id)
         with self._reader() as connection:
@@ -816,7 +913,7 @@ class SqliteBackend:
                 or (field == "depends_on" and depth == 1)
                 or (field in _TREE_REFERENCE_FIELDS and depth == 1)
                 or (field in _TEXT_REFERENCE_FIELDS and depth == 0 and all(values))
-            ):
+            ) and self._reference_is_indexed(field):
                 predicates.append(
                     "record_id IN (SELECT record_id FROM record_refs WHERE field = ? "
                     "AND subject IN (SELECT value FROM json_each(?)))"
@@ -852,6 +949,22 @@ class SqliteBackend:
             else:
                 payload_equalities.append((field, value))
         for field, subject in references:
+            if not self._reference_is_indexed(field):
+                path = f"$.{field}"
+                function = "json_tree" if field in _TREE_REFERENCE_FIELDS else "json_each"
+                source = (
+                    f"{function}(CASE WHEN json_type(records.payload_json, ?) = 'array' "
+                    "THEN json_extract(records.payload_json, ?) END)"
+                    if field in _TREE_REFERENCE_FIELDS
+                    else f"{function}(records.payload_json, ?)"
+                )
+                predicates.append(
+                    f"EXISTS (SELECT 1 FROM {source} WHERE type = 'text' AND value = ?)"
+                )
+                params.extend(
+                    (path, path, subject) if field in _TREE_REFERENCE_FIELDS else (path, subject)
+                )
+                continue
             predicates.append(
                 "record_id IN (SELECT record_id FROM record_refs WHERE field = ? AND subject = ?)"
             )
@@ -1017,9 +1130,11 @@ class SqliteBackend:
 
     def is_empty(self) -> bool:
         with self._reader() as connection:
+            tables = ["ops", "records", "revisions"]
+            if _has_content(connection):
+                tables.append("content")
             return not any(
-                connection.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
-                for table in ("ops", "records", "revisions")
+                connection.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in tables
             )
 
     def check_integrity(
@@ -1028,6 +1143,7 @@ class SqliteBackend:
         *,
         immutability: bool = True,
         record_bucket: Callable[[str], list[str]] | None = None,
+        check_content: Callable[[Record], None] | None = None,
     ) -> None:
         def bucket(record_id: str) -> list[str]:
             return errors if record_bucket is None else record_bucket(record_id)
@@ -1036,6 +1152,11 @@ class SqliteBackend:
             for row in connection.execute("PRAGMA integrity_check"):
                 if row[0] != "ok":
                     errors.append(f"SQLite integrity: {row[0]}")
+            if _has_content(connection):
+                for digest, data in connection.execute("SELECT digest, data FROM content"):
+                    result = checked_content(digest, data)
+                    if isinstance(result, str):
+                        errors.append(result)
             rows = connection.execute("SELECT * FROM records").fetchall()
             records: dict[str, Record] = {}
             live_keys: set[tuple[str, str]] = set()
@@ -1049,6 +1170,10 @@ class SqliteBackend:
                     records[row[0]] = record
             self._append_record_ref_errors(connection, records, bucket)
             for record_id, ops in self.iter_chains():
+                if check_content is not None:
+                    for op in ops:
+                        if (snapshot := op.get("record")) is not None:
+                            check_content(snapshot)
                 if fold(ops) != records.pop(record_id, None):
                     bucket(record_id).append(
                         f"{record_id}: materialized record differs from op fold"
@@ -1065,6 +1190,7 @@ class SqliteBackend:
                     archived,
                     lambda key, kind: self._has_live_record(live_keys, key, kind),
                     errors,
+                    check_content,
                 )
 
     @staticmethod
@@ -1075,9 +1201,10 @@ class SqliteBackend:
         archived: int,
         has_live: Callable[[str, str], bool],
         errors: list[str],
+        check_content: Callable[[Record], None] | None = None,
     ) -> None:
         try:
-            snapshot = json.loads(text)
+            snapshot: Record = json.loads(text)
             if (
                 snapshot.get("id") != record_id
                 or snapshot.get("revision") != revision
@@ -1086,6 +1213,8 @@ class SqliteBackend:
                 errors.append(f"{record_id}: history tamper detected")
             if archived and not has_live(record_id, snapshot["record_type"]):
                 errors.append(f"{record_id}: history snapshot has no live record")
+            if archived and check_content is not None:
+                check_content(snapshot)
         except (ValueError, KeyError, TypeError) as exc:
             errors.append(f"{record_id}: malformed history snapshot: {exc}")
 
@@ -1188,13 +1317,22 @@ class SqliteBackend:
         for record_id, actual in sorted(stored.items()):
             self._append_ref_error(record_id, set(), actual, bucket(record_id))
 
-    @staticmethod
+    def _reference_is_indexed(self, field: str) -> bool:
+        return (
+            self._refs_version != _PRE_CONTENT_REFS_VERSION
+            or field not in _CONTENT_REFERENCE_FIELDS
+        )
+
     def _append_ref_error(
+        self,
         record_id: str,
         expected: set[tuple[str, str]],
         actual: set[tuple[str, str]],
         errors: list[str],
     ) -> None:
+        if self._refs_version == _PRE_CONTENT_REFS_VERSION:
+            expected = {row for row in expected if self._reference_is_indexed(row[0])}
+            actual = {row for row in actual if self._reference_is_indexed(row[0])}
         if actual != expected:
             errors.append(
                 f"{record_id}: record_refs differ from payload "

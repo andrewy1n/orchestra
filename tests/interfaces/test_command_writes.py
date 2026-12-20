@@ -12,6 +12,7 @@ from canon_support import make_project, seed_effort, use_legacy_planning_schema
 from deliver_run_support import PHASE_CHECKS, FakeRunner, start_run
 from deliver_support import PHASE, git, make_world
 
+from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
 from orchestra.cli import build_parser
 from orchestra.conductor.briefs.command_writes import (
@@ -21,6 +22,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
 from orchestra.conductor.landing.repair_round import end_repair_round
+from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
@@ -128,6 +130,22 @@ def test_every_declared_command_matches_its_writes(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
+    root = tmp_path_factory.mktemp("artifact")
+    seed_effort(make_project(root))
+    source = root / "design.md"
+    source.write_text("# Design", encoding="utf-8")
+    before = _snapshot(root)
+    argv = ("artifact", "publish", "design", str(source))
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    published = _snapshot(root)
+    observed[_command_path(argv)] = _written_types(before, published)
+    (revision_id,) = published.keys() - before.keys()
+    argv = ("artifact", "associate", revision_id, "--effort", "alpha")
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(published, _snapshot(root))
+
     runner = FakeRunner(_publish_jobs)
     run, client = _world(tmp_path_factory.mktemp("respond"), runner, _PUBLISH_CONFIG)
     client.rows = (_row(1, "/fix a defect"),)
@@ -192,6 +210,48 @@ def test_every_declared_command_matches_its_writes(
     )
     before = _snapshot(root)
     argv = ("plan", "migrate-template-v1")
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+
+    root = tmp_path_factory.mktemp("artifact-migration")
+    project = make_project(root)
+    seed_effort(project)
+    artifact = root / ".orchestra" / "artifacts" / "p1" / "note.md"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("# Note\n", encoding="utf-8")
+    digest = compute_blueprint_contract_sha256(
+        root, "R1: Keep historical pins.", [".orchestra/artifacts/p1/note.md"]
+    )
+    project.create(
+        record_type="score:milestone",
+        subject="planning-system",
+        payload={"effort": "alpha", "ordinal": 1, "title": "Planning system"},
+        body=(
+            "## Goal\n\n# Planning System — Decisions\n\nKeep the design.\n\n"
+            "## Exit criteria\n\nPinned.\n"
+        ),
+    )
+    project.create(
+        record_type="score:blueprint",
+        subject="p1",
+        payload={
+            "phase": "p1",
+            "effort": "alpha",
+            "domain": "general",
+            "requirements": ["R1"],
+            "artifacts": [".orchestra/artifacts/p1/note.md"],
+            "contract_sha256": digest,
+            "template_version": 1,
+        },
+        body=(
+            "## Contract\n\nR1: Keep historical pins.\n\n"
+            "## Implementation Plan\n\nImport the pin.\n"
+        ),
+    )
+    open_backend(project.store_path).backup()
+    before = _snapshot(root)
+    argv = ("plan", "migrate-artifacts", "--apply")
     result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))

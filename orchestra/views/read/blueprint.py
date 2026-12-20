@@ -7,7 +7,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from textwrap import dedent
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import is_inactive
+from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_subsections
 from orchestra.canon.types import Record
@@ -22,7 +24,8 @@ from orchestra.conductor.verification.requirements import (
     BlueprintRequirementState,
     blueprint_requirement_status,
 )
-from orchestra.score.planning.blueprint import current_blueprint, requirement_entries
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
+from orchestra.score.planning.blueprint import Blueprint, current_blueprint, requirement_entries
 from orchestra.score.planning.milestone import PhaseOutcome, phase_outcome
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
@@ -79,6 +82,36 @@ class PhaseBlueprint:
 _MERMAID_FENCE = re.compile(
     r"^[ \t]*```mermaid[ \t]*\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL
 )
+
+
+_ARTIFACT_SUFFIXES = {"markdown": "md", "mermaid": "mmd", "text": "txt"}
+
+
+def artifact_locator(record: Record) -> str | None:
+    format_name = payload_field(record, "format")
+    if not isinstance(format_name, str) or format_name not in FORMATS:
+        return None
+    return f"{record['id']}.{_ARTIFACT_SUFFIXES.get(format_name, format_name)}"
+
+
+def _artifact_locators(blueprint: Blueprint, records: Sequence[Record]) -> tuple[str, ...]:
+    if not blueprint.artifact_pins:
+        return blueprint.artifacts
+    revisions = {
+        record["id"]: record
+        for record in records
+        if record["record_type"] == ARTIFACT_TYPE and record["id"] in blueprint.artifact_pins
+    }
+    locators: list[str] = []
+    for pin in blueprint.artifact_pins:
+        record = revisions.get(pin)
+        if record is None:
+            raise StoreError(f"{blueprint.phase} pins {pin}, which is not an artifact revision")
+        locator = artifact_locator(record)
+        if locator is None:
+            raise StoreError(f"{blueprint.phase} pins {pin}, which has an unsupported format")
+        locators.append(locator)
+    return tuple(locators)
 
 
 def _diagrams(contract: str) -> tuple[str, ...]:
@@ -153,7 +186,7 @@ def phase_blueprint(
         non_goals=subsections.get("Non-goals", ""),
         diagrams=_diagrams(blueprint.contract),
         implementation_plan=blueprint.implementation_plan,
-        artifacts=blueprint.artifacts,
+        artifacts=_artifact_locators(blueprint, records),
         waves=_waves(tasks),
         repair_rounds=tuple(
             RepairRound(
