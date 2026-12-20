@@ -4,7 +4,6 @@ import fcntl
 import json
 import os
 import signal
-import sys
 import time
 import uuid
 from collections.abc import Collection
@@ -13,7 +12,7 @@ from pathlib import Path
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.verification.levels.suite_dir import ignore_run_files
 from orchestra.conductor.verification.levels.worker import write_json
-from orchestra.tools import CliTool
+from orchestra.tools import CliTool, pinned_code
 
 READY_TIMEOUT_SECONDS = 10.0
 RUNNING = "running"
@@ -82,13 +81,11 @@ def start(
         fcntl.flock(lock, fcntl.LOCK_EX)
         with (directory / "worker.log").open("wb") as log:
             process = CliTool(root).start_process(
-                [
-                    sys.executable,
-                    "-m",
+                pinned_code.module_argv(
+                    pinned_code.pinned_path(),
                     "orchestra.conductor.verification.levels.worker",
-                    str(directory),
-                    str(lock),
-                ],
+                    [str(directory), str(lock)],
+                ),
                 cwd=root,
                 stdout=log,
                 pass_fds=(lock,),

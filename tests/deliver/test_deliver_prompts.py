@@ -109,7 +109,7 @@ def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
         "result": "blocked",
         "verdict": "inconclusive",
         "evidence": text,
-        "blocker": "R1 and R2 contradict",
+        "blocker": "unspecified: R1 and R2 contradict",
         "needs_human": True,
         "runner": "fake",
         "pool": ["fake"],
@@ -123,4 +123,5 @@ def test_the_evidence_of_a_blocked_job_asks_for_a_human(tmp_path: Path) -> None:
 def test_a_blocker_for_one_task_does_not_block_another() -> None:
     text = "BLOCKED b: cannot"
 
-    assert (blocker_in(text, "a"), blocker_in(text, "b")) == ("", "cannot")
+    assert blocker_in(text, "a") is None
+    assert str(blocker_in(text, "b")) == "unspecified: cannot"

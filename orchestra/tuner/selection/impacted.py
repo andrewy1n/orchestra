@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import re
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
@@ -14,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace, data_dir
-from orchestra.tools import Git, ToolError, run_subprocess
+from orchestra.tools import Git, ToolError, pinned_code, pytest_output, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
 from orchestra.tuner.meta.paths import matches_any
@@ -45,7 +44,6 @@ _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 _TAIL_LINES = 40
 _SUMMARY_IDS = 10
-_FAILED_LINE = re.compile(r"^(?:FAILED|ERROR)\s+(\S+)", re.MULTILINE)
 
 Runner = Callable[[Path, Sequence[str]], "RunResult"]
 
@@ -61,7 +59,7 @@ class RunResult:
 
 def run_argv(root: Path, argv: Sequence[str]) -> RunResult:
     """Run one argv in ``root`` and return the exit code plus captured output."""
-    env = os.environ.copy()
+    env = pinned_code.without_pin(os.environ)
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
     result = run_subprocess(
@@ -367,6 +365,11 @@ def _run_full(
         "commands": _json_strings(commands),
         "exit_codes": _json_ints(codes),
         "failed_tests": _json_strings(failed_tests),
+        "pytest_rootdir": str(
+            pytest_output.pytest_rootdir(f"{failed.stdout}\n{failed.stderr}", context.root)
+            if failed is not None
+            else context.root
+        ),
         "output_tail": output_tail,
     }
     return outcome(
@@ -391,6 +394,7 @@ def _run_selected(
     groups = _selected_groups(context.root, pytest_batches(config), files)
     failed: RunResult | None = None
     failed_tests: tuple[str, ...] = ()
+    pytest_root = context.root
     ran_groups: list[JsonValue] = []
     for confcutdir, group in groups:
         fd, report = tempfile.mkstemp(suffix=".xml")
@@ -405,7 +409,12 @@ def _run_selected(
         ran_groups.append({"files": _json_strings(group), "exit_code": result.code})
         if result.code != 0:
             failed = result
-            failed_tests = _failed_ids(result.stdout, result.stderr) or junit_ids
+            reported = _failed_ids(result.stdout, result.stderr)
+            failed_tests = reported or junit_ids
+            if reported:
+                pytest_root = pytest_output.pytest_rootdir(
+                    f"{result.stdout}\n{result.stderr}", context.root
+                )
             break
     payload["groups"] = ran_groups
     if failed is None:
@@ -420,6 +429,7 @@ def _run_selected(
     output_tail = _output_tail(failed.stdout, failed.stderr)
     payload["exit_code"] = failed.code
     payload["failed_tests"] = _json_strings(failed_tests)
+    payload["pytest_rootdir"] = str(pytest_root)
     payload["output_tail"] = output_tail
     summary = _failure_summary(
         f"selected: impacted tests exited {failed.code}",
@@ -534,7 +544,7 @@ def _node_id(classname: str, name: str, files: Sequence[str]) -> str:
 
 def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
     text = "\n".join(part for part in (stdout, stderr) if part)
-    return tuple(match.group(1) for match in _FAILED_LINE.finditer(text))
+    return tuple(pytest_output.parse_failing_node_ids(text))
 
 
 def _output_tail(stdout: str, stderr: str) -> str:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE
@@ -25,9 +26,17 @@ from orchestra.conductor.verification.plan import VerificationPlan, resolve_veri
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WorkItem
+from orchestra.tuner.evidence.levels import FailureOwner
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 
 TASK_TRIGGER = "task-close"
+OUTSIDE_THE_DIFF = "outside-the-diff"
+
+
+@dataclass(frozen=True)
+class TaskCheckRefusal:
+    reason: str
+    owner: FailureOwner = "code"
 
 
 def run_task_checks(
@@ -40,14 +49,38 @@ def run_task_checks(
     revision: str,
     work_item: WorkItem,
 ) -> tuple[str, ...]:
-    """Return one reason for each blocking task-close obligation that did not pass."""
+    return tuple(
+        refusal.reason
+        for refusal in task_check_refusals(
+            project,
+            tree,
+            phase=phase,
+            effort=effort,
+            base=base,
+            revision=revision,
+            work_item=work_item,
+        )
+    )
+
+
+def task_check_refusals(
+    project: Project,
+    tree: Path,
+    *,
+    phase: str,
+    effort: str,
+    base: str,
+    revision: str,
+    work_item: WorkItem,
+) -> tuple[TaskCheckRefusal, ...]:
+    """Return one refusal for each blocking task-close obligation that did not pass."""
     records = project.records()
     phase_model = current_phase_model(phase, records)
     if phase_model is None:
-        return (f"task checks: phase {phase!r} not found",)
+        return (TaskCheckRefusal(f"task checks: phase {phase!r} not found"),)
     diff_paths = git_paths(tree, f"{base}...{revision}")
     if isinstance(diff_paths, Unavailable):
-        return (f"task checks: changed paths unavailable: {diff_paths.reason}",)
+        return (TaskCheckRefusal(f"task checks: changed paths unavailable: {diff_paths.reason}"),)
     blueprint = current_blueprint(records, phase)
     config = load_project_config(tree)
     quarantined = quarantined_from(tree, lambda: project.list(QUARANTINE_TYPE))
@@ -104,6 +137,10 @@ def run_task_checks(
             reused_from=outcome.reused_from,
             attempts=outcome.attempts,
             flaky=outcome.flaky,
+            owner=outcome.owner,
+            refreshed=outcome.refreshed,
+            failing_node_ids=outcome.failing_node_ids,
+            replay_revision=outcome.replay_revision,
         )
 
     failed_checks = {
@@ -111,18 +148,25 @@ def run_task_checks(
         for outcome in run.outcomes
         if outcome.gate == "block" and outcome.status not in (PASS, SKIP)
     }
-    reasons = [_check_refusal(outcome) for outcome in failed_checks.values()]
+    refusals = [
+        TaskCheckRefusal(_check_refusal(outcome), outcome.owner or "code")
+        for outcome in failed_checks.values()
+    ]
     reported = failed_checks.keys() | {o.check_id for o in run.outcomes if o.status == SKIP}
     for ob in plan(project.records()).blocking:
         if (
             ob.source == "catalog" and ob.status != "passed" and ob.verifiers[0] not in reported
         ) or (ob.source == "blueprint" and ob.status == "failed"):
-            reasons.append(f"task obligation {ob.id}: {ob.status}")
-    return tuple(reasons)
+            refusals.append(TaskCheckRefusal(f"task obligation {ob.id}: {ob.status}"))
+    return tuple(refusals)
 
 
 def _check_refusal(outcome: CheckOutcome) -> str:
     reason = f"task check {outcome.check_id}: {outcome.status}"
+    if outcome.owner == OUTSIDE_THE_DIFF:
+        named = ", ".join(outcome.failing_node_ids) or "unrecorded nodes"
+        revision = outcome.replay_revision or "unrecorded"
+        reason = f"{reason}: {OUTSIDE_THE_DIFF} {named} at merge-base {revision}"
     if outcome.reason:
         return f"{reason}: {outcome.reason}"
     return reason

@@ -154,7 +154,7 @@ WRONG: dict[str, tuple[tuple[str, JsonValue], ...]] = {
     CHECK_RUN: (
         *_each(5, "criterion_id revision result effort method signed_by requirement"),
         *_each(5, "evidence_kind output_sha256 runner diff_sha256 trigger check"),
-        *_each(5, "execution_digest scope_digest signature reused_from skip_reason"),
+        *_each(5, "execution_digest scope_digest signature reused_from skip_reason owner"),
         *_each("a", "exit_code duration_s failing_node_ids informed_by levels timed_out"),
         *_each("maybe", "result method"),
         ("effort", ["ef"]),

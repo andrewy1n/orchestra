@@ -54,6 +54,7 @@ OPTIONAL_WRONG: tuple[tuple[str, JsonValue], ...] = (
     ("signature", 5),
     ("reused_from", 5),
     ("skip_reason", 5),
+    ("owner", 5),
 )
 LIST_FIELDS = frozenset({"failing_node_ids", "informed_by", "levels"})
 
@@ -163,6 +164,7 @@ def _every_field(criterion: str) -> JsonObject:
         "signature": "signature",
         "reused_from": "rec-original",
         "skip_reason": "reason",
+        "owner": "code",
     }
 
 
