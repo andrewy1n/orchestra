@@ -12,6 +12,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.types import JsonObject, JsonValue
 
 REMOTE_CONFIG_NAME = "remote.json"
+PENDING_SYNC_NAME = ".turso-sync-pending"
 DEFAULT_AUTH_TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
 _ALLOWED_KEYS = frozenset({"backend", "sync_url", "auth_token_env", "auth_token_file"})
 _ALLOWED_SCHEMES = frozenset({"libsql", "https", "http"})
@@ -29,6 +30,11 @@ def load_remote_config(data_root: Path, *, require_token: bool = True) -> TursoR
     config_path = data_root / REMOTE_CONFIG_NAME
     data = _read_json_object(config_path)
     if data is None:
+        pending = data_root / PENDING_SYNC_NAME
+        if pending.exists() or pending.is_symlink():
+            raise StoreError(
+                f"missing remote config at {config_path} while Turso sync marker {pending} exists"
+            )
         return None
     _reject_unknown_keys(data, config_path)
     backend = data.get("backend")

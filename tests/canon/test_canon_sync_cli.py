@@ -237,3 +237,26 @@ def test_hook_start_discovers_and_syncs_missing_replica(
     assert world.syncs >= 1
     assert replica.is_file()
     assert "session-start failed" not in json.dumps(result)
+
+
+def test_hook_start_reports_clear_error_when_remote_unreachable(
+    project: Project,
+    world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _enable_turso(project)
+    world.sync_error = FakeLibsqlError("remote unreachable")
+    sweep_called = False
+
+    def close_sweep(_project: Project, _root: Path) -> list[str]:
+        nonlocal sweep_called
+        sweep_called = True
+        return []
+
+    monkeypatch.setattr(hooks, "_close_sweep", close_sweep)
+    result = hooks.cmd_start(hooks.CLAUDE, {"cwd": str(project.project_root)})
+    assert result is not None
+    rendered = json.dumps(result)
+    assert "orchestra session-start failed:" in rendered
+    assert "Turso sync failed" in rendered
+    assert not sweep_called

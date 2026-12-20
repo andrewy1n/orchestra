@@ -11,7 +11,7 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import inside_job
-from orchestra.canon.remote import TursoRemoteConfig
+from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
 
@@ -41,7 +41,7 @@ class TursoBackend(SqliteBackend):
         self._remote = remote
         self._connector: TursoConnector = connector or self._libsql_connect
         self._db_errors = (sqlite3.Error, OSError, ValueError)
-        self._pending_sync = data_root / ".turso-sync-pending"
+        self._pending_sync = data_root / PENDING_SYNC_NAME
         if connector is None and not (read_only or inside_job()):
             self._load_libsql()
         super().__init__(config_root, data_root, read_only=read_only)
@@ -71,7 +71,7 @@ class TursoBackend(SqliteBackend):
     def _open_connection(self) -> DbConnection:
         try:
             return self._connector(self.db_path, self._remote.sync_url, self._remote.auth_token)
-        except (*self._db_errors, OSError, ValueError) as exc:
+        except self._db_errors as exc:
             raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
 
     def _needs_initialization(self) -> bool:

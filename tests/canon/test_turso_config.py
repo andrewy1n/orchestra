@@ -214,3 +214,11 @@ def test_load_remote_config_reports_dangling_symlink(tmp_path: Path) -> None:
     path.symlink_to(tmp_path / "missing-target.json")
     with pytest.raises(StoreError, match="cannot read remote config"):
         load_remote_config(tmp_path)
+
+
+def test_load_remote_config_fails_when_pending_marker_exists_without_remote_json(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".turso-sync-pending").touch()
+    with pytest.raises(StoreError, match="missing remote config"):
+        load_remote_config(tmp_path)
