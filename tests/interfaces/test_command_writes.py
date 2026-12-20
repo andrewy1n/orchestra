@@ -126,6 +126,22 @@ def test_every_declared_command_matches_its_writes(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
+    root = tmp_path_factory.mktemp("artifact")
+    seed_effort(make_project(root))
+    source = root / "design.md"
+    source.write_text("# Design", encoding="utf-8")
+    before = _snapshot(root)
+    argv = ("artifact", "publish", "design", str(source))
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    published = _snapshot(root)
+    observed[_command_path(argv)] = _written_types(before, published)
+    (revision_id,) = published.keys() - before.keys()
+    argv = ("artifact", "associate", revision_id, "--effort", "alpha")
+    result = invoke("orchestra", list(argv), root)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(published, _snapshot(root))
+
     runner = FakeRunner(_publish_jobs)
     run, client = _world(tmp_path_factory.mktemp("respond"), runner, _PUBLISH_CONFIG)
     client.rows = (_row(1, "/fix a defect"),)

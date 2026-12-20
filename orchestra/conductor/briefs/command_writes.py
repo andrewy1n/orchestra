@@ -2,6 +2,9 @@ from __future__ import annotations
 
 READ_ONLY: frozenset[str] = frozenset(
     {
+        "artifact export",
+        "artifact history",
+        "artifact list",
         "blueprint check",
         "blueprint-hash",
         "brief",
@@ -61,6 +64,8 @@ WRITES_ANY_RECORD_TYPE: frozenset[str] = frozenset({"store run"})
 WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store recover-evidence"})
 
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
+    "artifact associate": ("score:artifact",),
+    "artifact publish": ("score:artifact",),
     "close": ("score:phase",),
     "deliver respond": (
         "conductor:landing",

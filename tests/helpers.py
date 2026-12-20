@@ -13,9 +13,11 @@ import subprocess
 import sys
 from collections import deque
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from conftest import REPO_ROOT
 
+from orchestra.canon.content import CONTENT_TYPE, content_digest
 from orchestra.conductor.briefs.render import SKILL_TABLE, render_skill_brief
 from orchestra.conductor.landing.packet_rules import PROOF_PACKET, PROOF_SECTIONS
 
@@ -199,6 +201,9 @@ def advertises_supersedes(record_def: dict) -> bool:
     return "supersedes" in record_def.get("relationships", [])
 
 
+_SAMPLE_CONTENT = b"x"
+
+
 def generic_payload_value(field: str) -> str:
     return f"test-{field}"
 
@@ -236,6 +241,8 @@ def _generic_value(cli, defs, field: str, form: dict, target_cache: dict[str, di
     if "enum" in form:
         return form["enum"][0]
     kind = form["type"]
+    if kind == CONTENT_TYPE:
+        return content_digest(_SAMPLE_CONTENT)
     if kind in ("integer", "number"):
         return 1
     if kind == "boolean":
@@ -302,7 +309,13 @@ def create_generic_record(
     body = generic_body(record_def)
     if body:
         args.extend(["--body", body])
-    result = cli(*args)
+    if any(form.get("type") == CONTENT_TYPE for form in record_def["required"].values()):
+        with TemporaryDirectory() as directory:
+            source = Path(directory) / "content.md"
+            source.write_bytes(_SAMPLE_CONTENT)
+            result = cli(*args, "--content-file", str(source))
+    else:
+        result = cli(*args)
     assert result.returncode == 0, (
         f"create {record_type} failed (exit {result.returncode}): {result.stdout}\n{result.stderr}"
     )
