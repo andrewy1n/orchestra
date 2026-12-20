@@ -175,12 +175,8 @@ def _retained_backup(project: Project) -> str | None:
     return None
 
 
-def _git(root: Path) -> Git:
-    return Git(root)
-
-
 def _tracked_planning_files(root: Path) -> dict[str, str | None]:
-    git = _git(root)
+    git = Git(root)
     if not git.is_repository():
         return {}
     entries = git.text("ls-files", "--stage", "-z").split("\0")
@@ -210,7 +206,7 @@ def _retirement_candidates(
     }
     if not indexed:
         return []
-    contents = _git(root).read_blobs(tuple(dict.fromkeys(indexed.values())))
+    contents = Git(root).read_blobs(tuple(dict.fromkeys(indexed.values())))
     candidates: list[str] = []
     for path, oid in sorted(indexed.items()):
         if contents[oid] not in verified[path]:
@@ -237,7 +233,7 @@ def recover_path_bytes(root: Path, path: str) -> list[bytes]:
     if (root / relative).is_file():
         _, file = resolve_pinned(root, relative)
         blobs.append(file.read_bytes())
-    git = _git(root)
+    git = Git(root)
     if git.is_repository():
         history = git.text(
             "--literal-pathspecs",
