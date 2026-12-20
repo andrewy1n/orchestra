@@ -14,7 +14,12 @@ from orchestra.canon.fields import (
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.repair_outcomes import REPAIR_OUTCOMES as REPAIR_OUTCOMES
+from orchestra.conductor.verification.repair_outcomes import (
+    REPAIR_OUTCOMES as REPAIR_OUTCOMES,
+)
+from orchestra.conductor.verification.repair_outcomes import (
+    REPAIR_PASS_OUTCOMES as REPAIR_PASS_OUTCOMES,
+)
 from orchestra.score.lookups import corrected_ids
 
 REPAIR_PASS_TYPE = "conductor:repair-pass"
@@ -39,11 +44,11 @@ class RepairPass:
 
 def _outcome(record: Record) -> str:
     value = record_required_text(record, "outcome")
-    if value not in REPAIR_OUTCOMES:
+    if value not in REPAIR_PASS_OUTCOMES:
         raise RecordShapeError(
             record["id"],
             "outcome",
-            "must be repaired, partial, stalled or contract-contradiction",
+            "must be repaired, partial, stalled, contract-contradiction or resolved",
         )
     return value
 

@@ -5,6 +5,7 @@ import {
 	formatDuration,
 	formatTokens,
 	isLive,
+	nodeTone,
 } from "./buildStatus";
 
 describe("build status", () => {
@@ -64,5 +65,10 @@ describe("build status", () => {
 		expect(formatDuration(5)).toBe("5s");
 		expect(formatTokens(950)).toBe("950");
 		expect(formatTokens(12_400)).toBe("12k");
+	});
+
+	it("marks a resolved repair outcome as ok", () => {
+		expect(nodeTone("resolved")).toBe("ok");
+		expect(nodeTone("contract-contradiction")).toBe("bad");
 	});
 });

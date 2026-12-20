@@ -13,7 +13,7 @@ from typing import Literal, TypeGuard
 from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
-from orchestra.canon.types import JsonValue
+from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
@@ -26,7 +26,7 @@ from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
-from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
 from orchestra.score.lookups import corrected_ids
@@ -539,11 +539,17 @@ def repair(
     return _finish_round(run, current)
 
 
+def contradiction_passes(records: Sequence[Record], phase: str) -> tuple[RepairPass, ...]:
+    return tuple(
+        done
+        for done in phase_repair_passes(records, phase)
+        if done.outcome == "contract-contradiction"
+    )
+
+
 def contradiction(run: Run) -> str | None:
-    for done in phase_repair_passes(run.records_since_the_blueprint(), run.phase):
-        if done.outcome == "contract-contradiction":
-            return done.summary
-    return None
+    found = contradiction_passes(run.records_since_the_blueprint(), run.phase)
+    return found[0].summary if found else None
 
 
 def pending_repair_base(run: Run) -> str | None:

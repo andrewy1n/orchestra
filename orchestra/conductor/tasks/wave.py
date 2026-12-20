@@ -24,6 +24,7 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.landing.work_commit import stage_work
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.tasks.execution_cost import new_dispatch_markers
 from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF, task_check_refusals
 from orchestra.conductor.verification.check import run_check
@@ -326,9 +327,11 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
             raise _wave_error(error) from error
     if not tree.exists():
         try:
-            Git(place.repo).add_worktree(tree, branch)
+            add_worktree(place.repo, tree, branch)
         except ToolError as error:
             raise _wave_error(error) from error
+        except WorktreeSetupError as error:
+            raise WaveError(str(error)) from error
     task_git = Git(tree)
     try:
         behind = not task_git.is_ancestor(phase_branch, "HEAD")

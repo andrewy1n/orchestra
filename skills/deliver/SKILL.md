@@ -42,6 +42,9 @@ has no `## Landing` section, use `align`.
 Use `orchestra deliver cancel <phase-slug>` if the user asks to stop a
 detached run.
 
+If a Draft names a contract contradiction and a human fixed its cause, run
+`orchestra deliver resolve <phase-slug>`, then start deliver again.
+
 ## Do not
 
 - Ask for a human approval during execution

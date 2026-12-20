@@ -25,6 +25,7 @@ from orchestra.conductor.landing.landing import (
     repair_worktree,
 )
 from orchestra.conductor.landing.repair_limits import DEFAULT_MAX_REPAIR_ROUNDS
+from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.verification.evidence.head_evidence import (
     is_review_run,
     phase_review_runs,
@@ -44,6 +45,7 @@ from orchestra.conductor.verification.review.reviewer import parse_reviewer_outp
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
+from orchestra.tools.errors import ToolError
 from orchestra.tuner.evidence.record_facts import finding_facts
 
 FailureSource = Literal["check", "finding"]
@@ -381,7 +383,8 @@ def evaluate_circuit_breaker(
             prior_fingerprints=prior,
             current_fingerprints=current,
         )
-    if prior and set(prior) <= set(current):
+    last_resolved = bool(prior_passes) and prior_passes[-1].outcome == "resolved"
+    if prior and set(prior) <= set(current) and not last_resolved:
         return CircuitBreakerDecision(
             tripped=True,
             reason=f"the last repair round fixed none of its {len(prior)} failures",
@@ -586,7 +589,10 @@ def start_repair_round(
             if repo_git.resolve(f"refs/heads/{branch}") is None:
                 repo_git.create_branch(branch, base_revision)
             if not lane_tree.exists():
-                repo_git.add_worktree(lane_tree, branch)
+                try:
+                    add_worktree(place.repo, lane_tree, branch)
+                except (WorktreeSetupError, ToolError) as error:
+                    raise RepairRoundError(str(error)) from error
             write_root = lane_tree
         else:
             branch = place.branch

@@ -269,6 +269,11 @@ def _configure_deliver_cancel(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _configure_deliver_resolve(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug with an active blueprint")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+
+
 def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
     _configure_deliver_run(parser)
     parser.add_argument(
@@ -499,6 +504,40 @@ def _deliver_cancel(args: argparse.Namespace) -> int:
     return 0
 
 
+def _deliver_resolve(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.stage import deliver
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    workspace = resolve_for_command(start, Access.WRITE)
+    try:
+        repo = Git(start).primary_checkout()
+        project = workspace.open()
+        resolved = deliver.resolve_contradiction(project, repo, args.phase)
+    except (
+        LookupError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as exc:
+        raise CommandError(f"{args.phase}: {exc}") from exc
+    emit_json(
+        {
+            "ok": True,
+            "op": "deliver-resolve",
+            "phase": args.phase,
+            "records": list(resolved.record_ids),
+            "rounds": list(resolved.rounds),
+        }
+    )
+    return 0
+
+
 def _deliver_respond(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=True)
 
@@ -554,6 +593,12 @@ def commands() -> list[Command]:
                     "Stop a detached deliver run",
                     configure=_configure_deliver_cancel,
                     handle=_deliver_cancel,
+                ),
+                Command(
+                    "resolve",
+                    "Clear a contract contradiction after a human fixes its cause",
+                    configure=_configure_deliver_resolve,
+                    handle=_deliver_resolve,
                 ),
                 Command(
                     "respond",

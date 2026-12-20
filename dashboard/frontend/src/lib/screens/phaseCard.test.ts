@@ -289,6 +289,58 @@ describe("phase card blocker context", () => {
 		]);
 	});
 
+	it("exposes individual check names in the disclosure when checks are grouped", async () => {
+		const card = await render(
+			item(
+				{},
+				{
+					blockers: {
+						shown: [],
+						more: 0,
+						text: "",
+						items: [
+							"missing check-at-head:test-canon: exited 1",
+							"missing check-at-head:test-dashboard: no check-run at head",
+						],
+					},
+				},
+			),
+		);
+		const gate = card.querySelector("[data-gate]");
+		expect(text(gate?.querySelector("[data-blocker]"))).toBe(
+			"2 checks failing or not yet run at HEAD",
+		);
+		expect(text(gate?.querySelector("summary"))).toBe("Show 2 checks");
+		expect([...(gate?.querySelectorAll("li") ?? [])].map(text)).toEqual([
+			"test-canon (exited 1)",
+			"test-dashboard (not run at HEAD)",
+		]);
+	});
+
+	it("suppresses raw progress.reason when it matches a grouped check blocker", async () => {
+		const card = await render(
+			item(
+				{},
+				{
+					reason: "missing check-at-head:test-canon: exited 1",
+					blockers: {
+						shown: [],
+						more: 0,
+						text: "",
+						items: [
+							"missing check-at-head:test-canon: exited 1",
+							"missing check-at-head:test-dashboard: no check-run at head",
+						],
+					},
+				},
+			),
+		);
+		expect(card.querySelector("[data-progress-reason]")).toBeNull();
+		expect(text(card.querySelector("[data-blocker]"))).toBe(
+			"2 checks failing or not yet run at HEAD",
+		);
+	});
+
 	it("shows phase context when there are no blockers", async () => {
 		const card = await render(item());
 		expect(card.querySelector("[data-gate]")).toBeNull();

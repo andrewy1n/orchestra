@@ -121,6 +121,7 @@ class DeliverSettings:
     poll_interval_s: int = DEFAULT_POLL_INTERVAL_SECONDS
     sandbox: SandboxMode = DEFAULT_SANDBOX_MODE
     sandbox_writable_paths: tuple[str, ...] = ()
+    worktree_setup: str | None = None
 
 
 @dataclass(frozen=True)
@@ -332,6 +333,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         "poll_interval_s",
         "sandbox",
         "sandbox_writable_paths",
+        "worktree_setup",
     )
     for key in raw:
         if key not in keys:
@@ -359,6 +361,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         ),
         sandbox=_parse_sandbox_mode(raw.get("sandbox")),
         sandbox_writable_paths=writable,
+        worktree_setup=optional_string(raw, "worktree_setup", "deliver"),
     )
 
 
