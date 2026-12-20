@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -19,6 +20,7 @@ from deliver_run_support import PHASE_CHECKS, REVIEW_PASS
 from deliver_support import make_world
 from quarantine_support import temporary_key
 
+from orchestra import cli
 from orchestra.canon.cli import main as canon_main
 from orchestra.canon.project import open_store
 from orchestra.canon.sections import body_sections
@@ -336,9 +338,18 @@ def build_landing_world(root: Path, *, blueprint: bool = False) -> Path:
 
 
 def build_deliver_world(root: Path) -> Path:
-    """A planned phase with an origin, ready for `deliver run`."""
+    """A planned phase with an origin and committed Orchestra code."""
     land = '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
     _, repo = make_world(root, config=PHASE_CHECKS + land)
+    shutil.copytree(
+        Path(cli.__file__).parent,
+        repo / "orchestra",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    with (repo / ".gitignore").open("a", encoding="utf-8") as handle:
+        handle.write("__pycache__/\n")
+    _git(repo, "add", ".gitignore", "orchestra")
+    _git(repo, "commit", "-qm", "Include Orchestra package")
     origin = root / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)
     _git(repo, "remote", "add", "origin", str(origin))
