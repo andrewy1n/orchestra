@@ -23,7 +23,7 @@ NODE = "test_preexisting.py::test_broken"
 TASK_CHECKS = f"""
 [checks.preexisting]
 kind = "static"
-command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
 
 [levels.task]
 trigger = "task-close"
@@ -37,7 +37,7 @@ command = "test ! -e BROKEN"
 
 [checks.preexisting]
 kind = "static"
-command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
 
 [levels.task]
 trigger = "task-close"
@@ -54,7 +54,7 @@ command = "true"
 
 [checks.preexisting]
 kind = "static"
-command = '''printf 'FAILED {NODE} - already failed\\n'; head -c 5000 /dev/zero | tr "\\000" x; exit 1'''
+command = '''printf 'FAILED {NODE} - assert False\\n'; head -c 5000 /dev/zero | tr "\\000" x; exit 1'''
 
 [checks.review]
 kind = "review"
@@ -85,7 +85,7 @@ command = "test ! -e BROKEN"
 
 [checks.preexisting]
 kind = "static"
-command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
 
 [checks.review]
 kind = "review"

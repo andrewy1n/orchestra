@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shlex
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from canon_support import make_project, seed_effort
 
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.conductor.verification.check import run_verify_command
-from orchestra.conductor.verification.levels import run_trigger
+from orchestra.conductor.verification.levels import base_run, run_trigger
 from orchestra.conductor.verification.levels.records import write_check_run
 from orchestra.conductor.verification.levels.worker import outcome_to_json
 from orchestra.tools import Git, pinned_code
@@ -93,13 +94,26 @@ def test_failed_refresh_keeps_the_first_failure(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("base_tests", "expected", "trigger", "root_relative"),
+    ("base_tests", "expected", "trigger", "root_relative", "reason"),
     [
-        ("assert False", "outside-the-diff", "task-close", False),
-        ("assert False", "outside-the-diff", "phase-verify", True),
-        ("assert True", "code", "phase-verify", False),
-        (None, "code", "task-close", False),
-        ("assert True; __import__('time').sleep(10)", "code", "phase-verify", False),
+        ("assert False", "outside-the-diff", "task-close", False, ""),
+        ("assert False", "outside-the-diff", "phase-verify", True, ""),
+        ("assert True", "code", "phase-verify", False, "1 of 2 failing tests pass at the merge"),
+        (None, "code", "task-close", False, "is not in the merge base"),
+        (
+            "assert True; __import__('time').sleep(10)",
+            "code",
+            "phase-verify",
+            False,
+            "base run timed out after 2s",
+        ),
+        (
+            "raise ValueError('another cause')",
+            "code",
+            "task-close",
+            False,
+            "fails at the merge base",
+        ),
     ],
 )
 def test_failed_checks_replay_only_named_nodes_at_merge_base(
@@ -109,6 +123,7 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
     expected: str,
     trigger: str,
     root_relative: bool,
+    reason: str,
 ) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -122,8 +137,8 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
     _configure(
         root,
         "printf 'rootdir: %s\\n' \"$(cd .. && pwd)\"; "
-        f"printf 'FAILED {prefix}test_sample.py::test_replay - head failure\\n"
-        f"FAILED {prefix}test_sample.py::test_also_fails - head failure\\n'; exit 1",
+        f"printf 'FAILED {prefix}test_sample.py::test_replay - assert False\\n"
+        f"FAILED {prefix}test_sample.py::test_also_fails - assert False\\n'; exit 1",
         trigger=trigger,
         options="timeout = 2",
     )
@@ -195,10 +210,12 @@ exec {shlex.quote(sys.executable)} -m pytest "$@"
             "test_sample.py::test_replay",
             "test_sample.py::test_also_fails",
         ]
-        if "sleep" in base_tests:
-            assert "base run timed out after 2s" in outcome.reason
-        else:
-            assert not outcome.reason
+    if reason:
+        assert reason in outcome.reason
+    else:
+        assert not outcome.reason
+    if base_tests is not None and "ValueError" in base_tests:
+        assert "base: ValueError: another cause; head: assert False" in outcome.reason
 
 
 def test_base_run_reports_unresolvable_revision(tmp_path: Path) -> None:
@@ -283,3 +300,31 @@ def test_refreshed_failure_owner_fits_check_run_schema(tmp_path: Path, owner: Fa
 
     assert record["payload"]["owner"] == owner
     assert record["payload"]["refreshed"] is True
+
+
+def test_a_failing_node_outside_the_repository_names_its_path(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git = Git(root)
+    git.text("init", "-b", "main")
+    git.text("config", "user.email", "test@example.com")
+    git.text("config", "user.name", "Test")
+    git.text("commit", "--allow-empty", "-m", "base")
+    head = git.text("rev-parse", "HEAD")
+
+    attribution = base_run.classify(
+        root, root, root, "main", head, ["../elsewhere/test_x.py::test_a"], {}, 5
+    )
+
+    assert attribution.owner == "code"
+    assert "outside the repository" in attribution.reason
+    assert "test_x.py::test_a" in attribution.reason
+
+
+def test_export_requires_the_tarfile_data_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(tarfile, "data_filter")
+
+    with pytest.raises(pinned_code.PinError, match="data filter"):
+        pinned_code.export(tmp_path, tmp_path / "code")

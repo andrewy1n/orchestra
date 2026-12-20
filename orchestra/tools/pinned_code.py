@@ -11,6 +11,11 @@ from orchestra.tools.git import Git
 PIN_ENV = "ORCHESTRA_PINNED_CODE"
 PACKAGE = "orchestra"
 
+
+class PinError(RuntimeError):
+    """The orchestra code of a delivery cannot be pinned."""
+
+
 _BOOTSTRAP = (
     "import runpy, sys; "
     "sys.path.insert(0, sys.argv[1]); "
@@ -21,15 +26,14 @@ _BOOTSTRAP = (
 
 
 def export(repo: Path, destination: Path) -> Path:
+    if not hasattr(tarfile, "data_filter"):
+        raise PinError("this Python has no tarfile data filter; use Python 3.10.12 or later")
     destination.mkdir(parents=True, exist_ok=True)
     archive = destination / f".{PACKAGE}.tar"
     Git(repo).text("archive", "--format=tar", f"--output={archive}", "HEAD", PACKAGE)
     try:
         with tarfile.open(archive) as bundle:
-            if hasattr(tarfile, "data_filter"):
-                bundle.extractall(destination, filter="data")
-            else:
-                bundle.extractall(destination)
+            bundle.extractall(destination, filter="data")
     finally:
         archive.unlink(missing_ok=True)
     return destination

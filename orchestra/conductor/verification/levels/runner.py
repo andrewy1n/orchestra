@@ -228,6 +228,7 @@ def run_check(
     tried: list[int] = []
     queue_s = 0.0
     node_ids: list[str] = []
+    messages: dict[str, str] = {}
     pytest_root = root
     attribute = trigger in BASE_DIFF_TRIGGERS
 
@@ -314,9 +315,10 @@ def run_check(
             reported = technique.output.get("failed_tests")
             if isinstance(reported, list):
                 node_ids.extend(node for node in reported if isinstance(node, str) and "::" in node)
-            if not node_ids:
-                output = technique.output.get("output_tail")
-                if isinstance(output, str):
+            output = technique.output.get("output_tail")
+            if isinstance(output, str):
+                messages.update(pytest_output.failure_messages(output))
+                if not node_ids:
                     node_ids.extend(parse_failing_node_ids(output))
         return outcome(
             _PLUGIN_STATUS[technique.verdict],
@@ -359,6 +361,7 @@ def run_check(
         if attribute and result.returncode != 0 and isinstance(result, _Captured):
             output = f"{result.stdout}\n{result.stderr}"
             node_ids.extend(parse_failing_node_ids(output))
+            messages.update(pytest_output.failure_messages(output))
             pytest_root = pytest_output.pytest_rootdir(output, root)
         return exits[-1]
 
@@ -398,6 +401,7 @@ def run_check(
         exits.clear()
         verdicts.clear()
         node_ids.clear()
+        messages.clear()
         return judged(lease)
 
     def refresh(command: str) -> str:
@@ -414,6 +418,7 @@ def run_check(
     with ExitStack() as lease:
         first = result = next_attempt(lease)
         first_nodes = tuple(node_ids)
+        first_messages = dict(messages)
         first_pytest_root = pytest_root
         while tried and result.status in (FAIL, TIMEOUT) and len(tried) <= check.retries:
             result = next_attempt(lease)
@@ -425,6 +430,8 @@ def run_check(
                     first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
                 )
                 node_ids[:] = first_nodes
+                messages.clear()
+                messages.update(first_messages)
                 pytest_root = first_pytest_root
             else:
                 result = replace(next_attempt(lease), refreshed=True, flaky=False)
@@ -438,6 +445,7 @@ def run_check(
                 node_ids,
                 env,
                 check.timeout,
+                head_messages=messages,
                 node_cwd=root if check.plugin == "test-impacted" else cwd,
             )
             result = replace(

@@ -35,6 +35,17 @@ def parse_failing_node_ids(output: str) -> list[str]:
     return ordered
 
 
+_SUMMARY_MESSAGE_RE = re.compile(rf"^(?:FAILED|ERROR)\s+{_NODE} - (.*?)\s*$", re.MULTILINE)
+
+
+def failure_messages(output: str) -> dict[str, str]:
+    """Map each node id in the short test summary to its failure message."""
+    return {
+        match.group(1).strip(): match.group(2)
+        for match in _SUMMARY_MESSAGE_RE.finditer(output or "")
+    }
+
+
 _ROOTDIR = re.compile(r"^rootdir: (.+)$", re.MULTILINE)
 
 
