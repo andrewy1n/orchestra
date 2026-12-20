@@ -268,7 +268,7 @@ def _is_blocking(finding: ReviewerFinding) -> bool:
 
 
 def classify_findings(
-    findings: Sequence[ReviewerFinding], *, require_locations: bool = True
+    findings: Sequence[ReviewerFinding],
 ) -> tuple[list[ReviewerFinding], list[str]]:
     """Demote each blocking finding that lacks its basis; return the findings and the demotions.
 
@@ -287,7 +287,7 @@ def classify_findings(
                 escape = ("escape",) if finding["kind"] == "missing-test" else ()
                 needed = [*BASIS_FIELDS, *escape]
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            if missing_basis or (require_locations and not finding.get("locations")):
+            if missing_basis or not finding.get("locations"):
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -338,7 +338,7 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str, *, require_locations: bool = True) -> ParsedReviewerOutput:
+def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
@@ -402,7 +402,7 @@ def parse_reviewer_output(text: str, *, require_locations: bool = True) -> Parse
             if km:
                 integration[key] = km.group(1).strip()
 
-    classified, demoted = classify_findings(findings, require_locations=require_locations)
+    classified, demoted = classify_findings(findings)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {

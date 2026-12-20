@@ -289,9 +289,7 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
     name = run.check_name
     observed: dict[str, list[str]] = {}
     if run.method == "review":
-        for finding in parse_reviewer_output(run.record.get("body") or "", require_locations=False)[
-            "findings"
-        ]:
+        for finding in parse_reviewer_output(run.record.get("body") or "")["findings"]:
             if not finding.get("blocking"):
                 continue
             digest = finding_fingerprint(finding)

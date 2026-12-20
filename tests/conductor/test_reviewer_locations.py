@@ -145,7 +145,7 @@ def test_an_empty_locations_line_demotes_without_reading_the_next_field() -> Non
     assert parsed["demoted"] == ["task-a:behavior-bug"]
 
 
-def test_a_legacy_review_body_keeps_its_blocking_finding() -> None:
+def test_a_stored_review_body_demotes_a_blocker_without_locations() -> None:
     text = review("NEEDS_WORK", finding_block(locations=None))
-    parsed = parse_reviewer_output(text, require_locations=False)
-    assert parsed["findings"][0].get("blocking") is True
+    parsed = parse_reviewer_output(text)
+    assert parsed["findings"][0].get("blocking") is False

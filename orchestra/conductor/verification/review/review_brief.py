@@ -362,7 +362,7 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
 
 
 def _prior_findings_lines(prior: Record) -> list[str]:
-    parsed = reviewer.parse_reviewer_output(str(prior.get("body") or ""), require_locations=False)
+    parsed = reviewer.parse_reviewer_output(str(prior.get("body") or ""))
     lines: list[str] = []
     for finding in parsed["findings"]:
         if not finding.get("blocking"):
