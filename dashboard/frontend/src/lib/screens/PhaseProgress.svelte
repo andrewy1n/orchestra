@@ -14,6 +14,17 @@
   ) ?? []);
   const blockerSummary = $derived(summarizeBlockers(rawBlockers));
   const blockers = $derived([...blockerSummary.headline, ...blockerSummary.overflow]);
+  const disclosureItems = $derived([
+    ...blockerSummary.checks.map((check) =>
+      check.detail ? `${check.name} (${check.detail})` : check.name,
+    ),
+    ...blockers.slice(1),
+  ]);
+  const disclosureLabel = $derived(
+    blockerSummary.checks.length > 0 && blockers.length === 1
+      ? `Show ${blockerSummary.checks.length} checks`
+      : `${disclosureItems.length} more ${disclosureItems.length === 1 ? "blocker" : "blockers"}`,
+  );
 
   const taskSegments = $derived(progress ? [
     { state: "done", count: progress.tasks.done },
@@ -92,11 +103,11 @@
     {#if blockers.length}
       <div class="pc-gate" data-gate>
         <p class="pc-blocker" data-blocker>{blockers[0]}</p>
-        {#if blockers.length > 1}
+        {#if disclosureItems.length}
           <details>
-            <summary>{blockers.length - 1} more {blockers.length === 2 ? "blocker" : "blockers"}</summary>
+            <summary>{disclosureLabel}</summary>
             <ul>
-              {#each blockers.slice(1) as blocker, index (index)}
+              {#each disclosureItems as blocker, index (index)}
                 <li>{blocker}</li>
               {/each}
             </ul>

@@ -34,7 +34,7 @@
           Show {summary.checks.length} checks
         </summary>
         <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-xs">
-          {#each summary.checks as check (check.name)}
+          {#each summary.checks as check, index (`${index}:${check.name}`)}
             <li class="flex flex-wrap items-baseline justify-between gap-2 rounded bg-card/75 px-2 py-1">
               <span class="font-mono text-foreground">{check.name}</span>
               {#if check.detail}
