@@ -1357,11 +1357,16 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
 passes them to the plugins. A plugin check run without `--phase`, or for a phase
 with no effort or blueprint, fails with a reason. No default kind or domain exists.
-A file counts as a test only when it sits under the pytest `testpaths` (`tests` when
-unset). `meta-base-replay` judges only tests whose lines the diff changed. A change
-outside every test function, such as parametrize data, a fixture or a helper, widens
-the replay to the whole file, and so does a deletion outside a test function. A
-`repair` whose changed test files judge no test fails. The disposition follows this calibration:
+A Python file counts as a test only when it sits under the pytest `testpaths` (`tests` when
+unset). Vitest `*.test.ts` / `*.test.tsx` and Playwright `e2e/**/*.spec.ts` under
+`dashboard/frontend` are recognized as tests, but `meta-test-churn`, `meta-base-replay`,
+and `meta-diff-coverage` cannot audit that surface yet: a diff with no Python tests or
+Python source to judge skips with `not supported for this surface` instead of
+`no test diff` or `no tests found for the changed surface`. `meta-base-replay` judges
+only tests whose lines the diff changed. A change outside every test function, such as
+parametrize data, a fixture or a helper, widens the replay to the whole file, and so
+does a deletion outside a test function. A `repair` whose changed test files judge no
+test fails. The disposition follows this calibration:
 
 | Meta-verifier | `deliver` (`general`) | `deliver` (`api-data`) | `deliver` (`guard-security`) | `repair` | `refactor` |
 |---|---|---|---|---|---|
