@@ -119,6 +119,13 @@ A detached worker that raises an error appends the error to `worker.log` and lea
 A detached deliver worker that raises an error writes the error to `worker.log` and records `reason = "crashed"` and `exit_code = 2` in `result.json`.
 `orchestra deliver poll` exits 2 and reports the error. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
 
+## Blueprint check reports a failed repository read as a problem
+
+For a blueprint at `template_version` 2 or later, a failed git read makes `blueprint_problems` return one problem.
+The problem names the base ref and the error. The other rules still run, and the check does not look up test files.
+When a `new` test file touchpoint needs batch membership, a bad `[verify.test-impacted]` config is one problem that names the working-tree `orchestra.toml` and the error. Path checks still use the merge-base tree.
+`deliver` preflight catches only artifact, close and record-shape errors, so a returned problem refuses the phase with the cause.
+
 ## Hook server returns a failed stop as a reply
 
 An error that `hook-stop` raises inside the resident hook server goes into the reply: the server prints the traceback to the reply's `stderr` and sets `exit` to 1.

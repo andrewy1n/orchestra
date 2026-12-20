@@ -202,8 +202,9 @@ class Git(CliTool):
     def tree_of(self, tree_ish: str) -> str:
         return self.text("rev-parse", "--verify", f"{tree_ish}^{{tree}}")
 
-    def ls_tree(self, tree_ish: str) -> str:
-        return self._checked("ls-tree", "-r", "-z", tree_ish).stdout
+    def ls_tree(self, tree_ish: str, *, include_trees: bool = False) -> str:
+        flags = ("-r", "-t", "-z") if include_trees else ("-r", "-z")
+        return self._checked("ls-tree", *flags, tree_ish).stdout
 
     def hooks_dir(self) -> Path | None:
         result = self.run("rev-parse", "--git-path", "hooks")

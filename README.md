@@ -713,7 +713,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. |
-| `blueprint check` | Check a phase blueprint and its work items against the template. Writes no records. |
+| `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Writes no records. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |

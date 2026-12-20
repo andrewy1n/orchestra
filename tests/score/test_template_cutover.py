@@ -26,7 +26,7 @@ def test_cutover_preserves_plans_and_history(tmp_path: Path, version: str) -> No
     assert current is not None
     use_legacy_planning_schema(project, version)
 
-    body = blueprint_scaffold()
+    body = blueprint_scaffold(version=1)
     digest = "sha256:" + "a" * 64
     first = project.create(
         record_type="score:blueprint",
@@ -203,7 +203,7 @@ def test_cutover_leaves_converted_score_2_11_store_unchanged(tmp_path: Path) -> 
             "artifacts": ["docs/plan.md"],
             "template_version": 1,
         },
-        body=blueprint_scaffold(),
+        body=blueprint_scaffold(version=1),
     )
     records = project.records()
     token = project.change_token()

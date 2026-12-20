@@ -30,8 +30,12 @@ def _configure_check(parser: argparse.ArgumentParser) -> None:
 def _check(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import RecordShapeError, StoreError
     from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.project_config import ProjectConfigError
     from orchestra.canon.workspace import Access
-    from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
+    from orchestra.conductor.phases.progress.blueprint_check import (
+        blueprint_notices,
+        blueprint_problems,
+    )
     from orchestra.conductor.phases.progress.close import CloseError
     from orchestra.score.lookups import current_phase
     from orchestra.score.planning.artifacts import ArtifactError
@@ -43,17 +47,28 @@ def _check(args: argparse.Namespace) -> int:
         if current_phase(args.phase, records) is None:
             raise CommandError(f"phase {args.phase!r} not found")
         problems = blueprint_problems(records, args.phase, work)
-    except (ArtifactError, CloseError, RecordShapeError) as exc:
+        notices = blueprint_notices(records, args.phase, work)
+    except (ArtifactError, CloseError, ProjectConfigError, RecordShapeError) as exc:
         raise CommandError(f"{args.phase}: blueprint: {exc}", 1) from exc
     except (OSError, StoreBindingError, StoreError) as exc:
         raise CommandError(f"{args.phase}: {exc}") from exc
     if args.json:
-        emit_json({"phase": args.phase, "ok": not problems, "problems": list(problems)})
-    elif problems:
-        for problem in problems:
-            print(f"{args.phase}: {problem}")
+        emit_json(
+            {
+                "phase": args.phase,
+                "ok": not problems,
+                "problems": list(problems),
+                "notices": list(notices),
+            }
+        )
     else:
-        print(f"{args.phase}: blueprint check passes")
+        if problems:
+            for problem in problems:
+                print(f"{args.phase}: {problem}")
+        else:
+            print(f"{args.phase}: blueprint check passes")
+        for notice in notices:
+            print(f"{args.phase}: notice: {notice}")
     return 1 if problems else 0
 
 

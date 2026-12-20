@@ -3,17 +3,25 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.payload_view import payload_field
+from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
+from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
+from orchestra.conductor.verification.path_match import is_protected
+from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
 from orchestra.score.lookups import live_work_items
+from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import (
     contract_requirements,
     current_blueprint_record,
     read_blueprint,
 )
+from orchestra.score.planning.contract_rules import contract_rule_problems
+from orchestra.score.planning.phase import current_phase_model, landing_base_ref
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
     WORK_ITEM_APPROACH,
@@ -24,6 +32,7 @@ from orchestra.score.planning.templates import (
     supported_template_version,
 )
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.git import Git
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
     blueprint_at(latest_template_version())
@@ -44,7 +53,8 @@ def _template_problems(body: str, version: int) -> list[str]:
         problems.extend(
             f"blueprint: missing section ### {part} under ## {name}"
             for part in parts
-            if not found.get(part)
+            if part not in found
+            or (not found[part] and (version == 1 or part not in {"Dependents", "Open questions"}))
         )
         problems.extend(
             f"blueprint: ### {bare} must be a ## section, not part of ## {name}"
@@ -91,6 +101,14 @@ def _work_item_problems(
     return problems
 
 
+def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body: str) -> list[str]:
+    facts = build_repo_facts(records, phase, root)
+    items = live_work_items(phase, records)
+    if isinstance(facts, str):
+        return [facts, *contract_rule_problems(body, None, items)]
+    return contract_rule_problems(body, facts, items)
+
+
 def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
     """Missing sections and fields come back together; a malformed value raises."""
     record = current_blueprint_record(records, phase)
@@ -106,6 +124,8 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         problems.append("blueprint: template_version is missing or unknown")
     else:
         problems.extend(_template_problems(body, version))
+        if version >= 2:
+            problems.extend(_version_2_problems(records, phase, root, body))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
@@ -113,9 +133,46 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
         return tuple(problems)
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
-    load_verified_blueprint_artifacts(root, blueprint)
+    artifact_root = (Git(root).find_root() or root) if version >= 2 else root
+    load_verified_blueprint_artifacts(artifact_root, blueprint)
     return tuple(
         f"blueprint: {requirement} is not defined under ### Requirements"
         for requirement in blueprint.requirements
         if requirement not in requirements
     )
+
+
+def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tuple[str, ...]:
+    """Report planned trust-surface edits and analysis warnings for blueprint check."""
+    base = landing_base_ref(current_phase_model(phase, records))
+    try:
+        patterns = list(trust_surface_patterns(root, base))
+    except (OSError, ProjectConfigError) as exc:
+        raise ProjectConfigError(f"cannot read trust surface at base {base!r}: {exc}") from exc
+
+    notices: list[str] = []
+    record = current_blueprint_record(records, phase)
+    if record is not None:
+        plan = body_sections(record.get("body") or "").get("Implementation Plan", "")
+        for raw in body_subsections(plan).get("Touchpoints", "").splitlines():
+            parts = raw.split(maxsplit=1)
+            if len(parts) != 2 or parts[0] not in ("-", "*"):
+                continue
+            path = parts[1]
+            declaration = path.split(maxsplit=1)
+            if len(declaration) == 2 and declaration[0] in ("edit", "new"):
+                path = declaration[1]
+            if path.startswith("`"):
+                quoted, closing, _ = path[1:].partition("`")
+                path = quoted if closing else ""
+            if path and is_protected(path, patterns):
+                notices.append(f"trust-surface touchpoint: {path}")
+    try:
+        notices.extend(
+            f"{finding.code}: {finding.subject}: {finding.message}"
+            for finding in analyze_phase(records, phase).findings
+            if finding.severity == "warning"
+        )
+    except RecordShapeError as exc:
+        notices.append(f"analysis unavailable: {exc}")
+    return tuple(notices)
