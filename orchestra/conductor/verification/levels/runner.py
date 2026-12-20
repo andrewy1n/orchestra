@@ -23,7 +23,8 @@ from orchestra.canon.project_config import (
     load_project_config,
 )
 from orchestra.canon.types import Record
-from orchestra.conductor.verification.levels import budget
+from orchestra.conductor.verification.check import parse_failing_node_ids
+from orchestra.conductor.verification.levels import base_run, budget
 from orchestra.conductor.verification.levels.sarif_check import (
     SarifVerdict,
     discard_report,
@@ -35,7 +36,7 @@ from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_digest
-from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE
+from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE, FailureOwner
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
@@ -103,6 +104,8 @@ class CheckOutcome:
     attempts: int | None = None
     flaky: bool = False
     queue_s: float = 0.0
+    refreshed: bool = False
+    owner: FailureOwner | None = None
 
 
 class ReuseLookupError(RuntimeError):
@@ -213,6 +216,8 @@ def run_check(
     edited: str | None = None,
     plugins: PluginRun | None = None,
     on_queue: budget.QueueCallback | None = None,
+    *,
+    trigger: str = "",
 ) -> CheckOutcome:
     check = selected.check
     exits: list[int] = []
@@ -220,6 +225,8 @@ def run_check(
     verdicts: list[SarifVerdict] = []
     tried: list[int] = []
     queue_s = 0.0
+    node_ids: list[str] = []
+    attribute = trigger in BASE_DIFF_TRIGGERS
 
     @contextmanager
     def admission() -> Generator[None]:
@@ -268,18 +275,20 @@ def run_check(
             stale_baseline=verdict.stale_baseline if verdict else (),
             attempts=len(tried) if check.retries and tried else None,
             flaky=status == PASS and len(tried) > 1,
+            owner="code" if attribute and status in (FAIL, TIMEOUT) else None,
         )
 
     started = time.monotonic()
     digests: tuple[str, str] | None = None
-    if check.command is None:
-        if check.kind in INPUT_KINDS:
-            return outcome(AWAITING_INPUT, None, started)
+    command = check.command
+    if command is None and check.kind in INPUT_KINDS:
+        return outcome(AWAITING_INPUT, None, started)
+
+    def plugin_attempt() -> CheckOutcome:
         if check.plugin is None or plugins is None:
             return outcome(FAIL, None, started)
         try:
-            with admission():
-                technique = _run_plugin(root, check, check.plugin, revision, plugins)
+            technique = _run_plugin(root, check, check.plugin, revision, plugins)
         except _PluginTimeout:
             return outcome(
                 TIMEOUT,
@@ -294,6 +303,14 @@ def run_check(
         summary = technique.output.get("summary")
         detail = summary if isinstance(summary, str) and summary else f"plugin {check.plugin}"
         reason = f"error: {detail}" if technique.verdict == "error" else detail
+        if attribute and check.plugin == "test-impacted":
+            reported = technique.output.get("failed_tests")
+            if isinstance(reported, list):
+                node_ids.extend(node for node in reported if isinstance(node, str) and "::" in node)
+            if not node_ids:
+                output = technique.output.get("output_tail")
+                if isinstance(output, str):
+                    node_ids.extend(parse_failing_node_ids(output))
         return outcome(
             _PLUGIN_STATUS[technique.verdict],
             None,
@@ -301,9 +318,9 @@ def run_check(
             reason=reason,
             output=dump_json(technique.output),
         )
-    command = check.command
+
     files: Sequence[str] = () if edited is None else (edited,)
-    if check.scope and paths is not None:
+    if command is not None and check.scope and paths is not None:
         changed = paths()
         if isinstance(changed, Unavailable):
             if check.sarif:
@@ -316,8 +333,8 @@ def run_check(
             scope = ", ".join(check.scope)
             return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
         files = in_scope
-    narrowed = bool(files) and FILES_PLACEHOLDER in command
-    if reuse is not None and paths is None:
+    narrowed = bool(files) and command is not None and FILES_PLACEHOLDER in command
+    if command is not None and reuse is not None and paths is None:
         found = _find_reuse(root, check, revision, reuse)
         digests, original = found
         if original is not None:
@@ -331,9 +348,11 @@ def run_check(
         result = runner(text, cwd=cwd, env=env, timeout=check.timeout)
         exits.append(result.returncode)
         tails.append(_captured_tail(result))
+        if attribute and result.returncode != 0 and isinstance(result, _Captured):
+            node_ids.extend(parse_failing_node_ids(f"{result.stdout}\n{result.stderr}"))
         return exits[-1]
 
-    def attempt() -> tuple[str, int | None, str]:
+    def attempt(command: str) -> tuple[str, int | None, str]:
         if not check.sarif:
             exit_code = execute(expand(command))
             if exit_code == 0:
@@ -350,7 +369,9 @@ def run_check(
             if not tried:
                 lease.enter_context(admission())
             tried.append(len(tried) + 1)
-            status, exit_code, output = attempt()
+            if command is None:
+                return plugin_attempt()
+            status, exit_code, output = attempt(command)
         except RunTimeout:
             return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
         except Exception as error:
@@ -361,13 +382,46 @@ def run_check(
             return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
         return outcome(status, exit_code, started, digests=digests, output=output)
 
+    def next_attempt(lease: ExitStack) -> CheckOutcome:
+        exits.clear()
+        verdicts.clear()
+        node_ids.clear()
+        return judged(lease)
+
+    def refresh(command: str) -> str:
+        try:
+            result = runner(command, cwd=cwd, env=env, timeout=check.timeout)
+        except RunTimeout:
+            return f"refresh {command!r} timed out after {check.timeout}s"
+        except (OSError, ToolError) as error:
+            return f"refresh {command!r} could not start: {error}"
+        if result.returncode != 0:
+            return f"refresh {command!r} exited with code {result.returncode}"
+        return ""
+
     with ExitStack() as lease:
-        while True:
-            exits.clear()
-            verdicts.clear()
-            result = judged(lease)
-            if not tried or result.status == PASS or len(tried) > check.retries:
-                return result
+        first = result = next_attempt(lease)
+        first_nodes = tuple(node_ids)
+        while tried and result.status in (FAIL, TIMEOUT) and len(tried) <= check.retries:
+            result = next_attempt(lease)
+        if tried and result.status in (FAIL, TIMEOUT) and check.refresh is not None:
+            failure = refresh(check.refresh)
+            if failure:
+                output = f"{first.output_tail}\n{failure}".lstrip("\n")
+                result = replace(
+                    first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
+                )
+                node_ids[:] = first_nodes
+            else:
+                result = replace(next_attempt(lease), refreshed=True, flaky=False)
+        if attribute and result.status in (FAIL, TIMEOUT):
+            owner, reason = base_run.classify(
+                root, cwd, plugins.base if plugins else None, revision, node_ids, env, check.timeout
+            )
+            result = replace(
+                result, owner=owner, reason="; ".join(filter(None, (result.reason, reason)))
+            )
+        return replace(result, duration_s=time.monotonic() - started)
 
 
 def _find_reuse(
@@ -497,6 +551,7 @@ def run_trigger(
                 revision,
                 plugins=invocation,
                 on_queue=on_queue,
+                trigger=trigger,
             )
 
         if cache_lookup is None or not (check.cache and trigger in BASE_DIFF_TRIGGERS):

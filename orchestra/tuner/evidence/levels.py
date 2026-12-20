@@ -5,6 +5,7 @@ from typing import Literal
 
 from orchestra.canon.types import JsonObject
 
+FailureOwner = Literal["code", "outside-the-diff"]
 CheckKind = Literal["static", "dynamic", "review", "human"]
 CheckResult = Literal["pass", "fail", "blocked", "insufficient", "skip"]
 
@@ -43,6 +44,8 @@ def build_check_run_payload(
     stale_baseline: Sequence[str] = (),
     attempts: int | None = None,
     flaky: bool = False,
+    owner: FailureOwner | None = None,
+    refreshed: bool = False,
 ) -> JsonObject:
     if result == "skip" and not (skip_reason and skip_reason.strip()):
         raise ValueError("a skip result requires a non-empty skip_reason")
@@ -75,7 +78,10 @@ def build_check_run_payload(
     if attempts is not None:
         payload["attempt_count"] = attempts
         payload["flaky"] = flaky
+    if refreshed:
+        payload["refreshed"] = True
     optional = {
+        "owner": owner,
         "execution_digest": execution_digest,
         "scope_digest": scope_digest,
         "signature": signature,

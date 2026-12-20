@@ -446,6 +446,7 @@ dimension = "regression"
 fidelity = "system"
 disposition = "block"
 plugin = "test-impacted"
+refresh = "uv run orchestra coverage-map fetch"
 timeout = 3600
 
 [checks.coverage-map]

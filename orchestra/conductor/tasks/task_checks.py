@@ -104,6 +104,8 @@ def run_task_checks(
             reused_from=outcome.reused_from,
             attempts=outcome.attempts,
             flaky=outcome.flaky,
+            owner=outcome.owner,
+            refreshed=outcome.refreshed,
         )
 
     failed_checks = {

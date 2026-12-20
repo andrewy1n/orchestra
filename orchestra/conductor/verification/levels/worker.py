@@ -45,6 +45,10 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         value["stale_baseline"] = list(outcome.stale_baseline)
     if outcome.queue_s:
         value["queue_s"] = outcome.queue_s
+    if outcome.owner is not None:
+        value["owner"] = outcome.owner
+    if outcome.refreshed:
+        value["refreshed"] = True
     if outcome.attempts is not None:
         value["attempts"] = outcome.attempts
         value["flaky"] = outcome.flaky
