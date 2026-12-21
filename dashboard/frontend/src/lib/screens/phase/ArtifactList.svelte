@@ -19,7 +19,7 @@
         data-artifact-button={item.path}
         onclick={() => (openPath = openPath === item.path ? "" : item.path)}
       >
-        {item.name}{item.kind === "html" ? " ↗ sandboxed" : ""}
+        {item.title}
       </button>
     {/each}
   </div>

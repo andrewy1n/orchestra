@@ -1,24 +1,24 @@
 import { apiUrl } from "../../../api";
+import type { ArtifactFormat, PreviewArtifact } from "../artifacts/formats";
 
-export type ArtifactKind = "html" | "markdown" | "diagram" | "image" | "text";
-
-export interface ArtifactView {
+export interface ArtifactView extends PreviewArtifact {
 	path: string;
-	name: string;
-	kind: ArtifactKind;
-	url: string;
+	title: string;
+	kind: "diagram" | "html" | "markdown" | "image" | "text";
 }
 
-const IMAGE_SUFFIXES = [".png", ".jpg", ".jpeg", ".webp"];
-
-export function artifactKind(path: string): ArtifactKind {
-	const lower = path.toLowerCase();
-	if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
-	if (lower.endsWith(".md")) return "markdown";
-	if (lower.endsWith(".mmd")) return "diagram";
-	if (IMAGE_SUFFIXES.some((suffix) => lower.endsWith(suffix))) return "image";
-	return "text";
-}
+const pathFormats: ReadonlyMap<string, ArtifactFormat> = new Map([
+	["html", "html"],
+	["htm", "html"],
+	["md", "markdown"],
+	["mmd", "mermaid"],
+	["json", "json"],
+	["svg", "svg"],
+	["png", "png"],
+	["jpg", "jpeg"],
+	["jpeg", "jpeg"],
+	["webp", "webp"],
+]);
 
 export function artifactView(
 	effort: string,
@@ -30,10 +30,30 @@ export function artifactView(
 		`phase=${encodeURIComponent(phase)}`,
 		`path=${encodeURIComponent(path)}`,
 	].join("&");
+	const title = path.split("/").pop() || path;
+	const dot = title.lastIndexOf(".");
+	const locator =
+		/^(rec-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.(.+)$/.exec(path);
+	const suffix = dot === -1 ? "" : title.slice(dot + 1).toLowerCase();
+	const format =
+		pathFormats.get(suffix) ?? (locator && suffix !== "txt" ? suffix : "text");
+	const kind =
+		format === "mermaid"
+			? "diagram"
+			: format === "html" || format === "markdown"
+				? format
+				: format === "svg" ||
+						format === "png" ||
+						format === "jpeg" ||
+						format === "webp"
+					? "image"
+					: "text";
 	return {
 		path,
-		name: path.split("/").pop() || path,
-		kind: artifactKind(path),
+		kind,
+		title,
+		id: locator?.[1] ?? path,
+		format,
 		url: apiUrl(`artifact?${query}`),
 	};
 }
