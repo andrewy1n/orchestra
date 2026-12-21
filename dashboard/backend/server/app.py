@@ -43,26 +43,38 @@ ARTIFACT_SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": sche
 ARTIFACT_CONTENT_PATH = "/api/artifacts/content"
 
 
-class ArtifactContentSandbox:
+DASHBOARD_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+)
+
+
+class SecurityHeaders:
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: ASGIScope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["path"].rstrip("/") != ARTIFACT_CONTENT_PATH:
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        sandboxed = scope["path"].rstrip("/") == ARTIFACT_CONTENT_PATH
 
-        async def send_sandboxed(message: Message) -> None:
+        async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
-                MutableHeaders(scope=message).update(SANDBOX_HEADERS)
+                headers = MutableHeaders(scope=message)
+                if sandboxed:
+                    headers.update(SANDBOX_HEADERS)
+                else:
+                    headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
             await send(message)
 
-        await self.app(scope, receive, send_sandboxed)
+        await self.app(scope, receive, send_with_headers)
 
 
 class DashboardApp(FastAPI):
     def build_middleware_stack(self) -> ASGIApp:
-        return ArtifactContentSandbox(super().build_middleware_stack())
+        return SecurityHeaders(super().build_middleware_stack())
 
 
 def create_app(

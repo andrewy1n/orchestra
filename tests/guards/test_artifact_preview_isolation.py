@@ -18,10 +18,12 @@ ALLOWED = (
     "window.clearTimeout(",
     'window.addEventListener("hashchange"',
     'window.removeEventListener("hashchange"',
-    "window.localStorage",
-    "document.documentElement",
+    "return window.localStorage;",
     'typeof window === "undefined"',
-    'typeof document === "undefined"',
+    'root: HTMLElement | null = typeof document === "undefined" ? null : document.documentElement,',
+    "root: HTMLElement = document.documentElement,",
+    'frame.setAttribute("aria-hidden", "true")',
+    '{ attributes: true, attributeFilter: ["data-theme"] }',
 )
 FORBIDDEN = re.compile(
     r"\{@html\b"
@@ -29,7 +31,8 @@ FORBIDDEN = re.compile(
     r"|getRootNode|implementation|DOMParser|Range|XMLSerializer|XSLTProcessor"
     r"|window|globalThis|self|eval|Function"
     r"|innerHTML|outerHTML|insertAdjacentHTML|setHTML|setHTMLUnsafe|parseHTML|parseHTMLUnsafe"
-    r"|srcdoc|createContextualFragment|importNode|adoptNode)\b"
+    r"|srcdoc|createContextualFragment|importNode|adoptNode"
+    r"|setAttribute\w*|toggleAttribute|createAttribute\w*|attributes)\b"
     r"|(?<![\w.$-])(?:top|parent|frames|opener)\s*(?:\[|\.|\?\.)"
 )
 COMMENTS = re.compile(r"/\*.*?\*/|^\s*//.*$", re.DOTALL | re.MULTILINE)
@@ -37,7 +40,7 @@ IMPORTS = re.compile(r"\b(?:from\s+|import\s*(?:\(\s*)?)['\"]([^'\"]+)['\"]")
 
 
 def _violations(source: str) -> list[str]:
-    source = COMMENTS.sub("", source)
+    source = re.sub(r"\s+", " ", COMMENTS.sub("", source))
     for snippet in ALLOWED:
         source = source.replace(snippet, "")
     return FORBIDDEN.findall(source)
@@ -109,6 +112,11 @@ def test_artifact_preview_does_not_insert_live_markup() -> None:
         'document.createElement("div");',
         'fetch("http://x"); document.write(body); // note',
         "document.documentElement.ownerDocument;",
+        'document.documentElement.setAttribute("onclick", body);',
+        'el.setAttribute("onerror", body);',
+        'el.setAttributeNS(null, "onload", body);',
+        "el.attributes.setNamedItem(attr);",
+        "const root = document.documentElement;",
     ],
 )
 def test_guard_rejects_markup_paths(source: str) -> None:

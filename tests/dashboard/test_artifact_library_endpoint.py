@@ -8,11 +8,12 @@ from pathlib import Path
 import httpx
 import pytest
 from canon_support import create, make_project
+from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 from PIL import Image
 from test_artifact_library import EFFORT, _edit_payload, _idea, _plan, _publish
 
-from dashboard.backend.server.app import create_app
+from dashboard.backend.server.app import DashboardApp, create_app
 from dashboard.backend.server.service import Reader
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project
@@ -253,3 +254,31 @@ def test_compare_empty_revision(
     (hunk,) = response.json()["hunks"]
     assert (hunk["base_start"], hunk["base_count"]) == base_range
     assert (hunk["head_start"], hunk["head_count"]) == head_range
+
+
+@pytest.mark.parametrize("path", ["/", "/index.html", "/api/artifacts"])
+def test_dashboard_responses_forbid_inline_script(client: TestClient, path: str) -> None:
+    policy = client.get(path).headers["Content-Security-Policy"]
+    directives = dict(part.strip().split(" ", 1) for part in policy.split(";"))
+    assert directives["script-src"] == "'self'"
+    assert directives["object-src"] == "'none'"
+    assert directives["base-uri"] == "'none'"
+
+
+def test_artifact_content_keeps_only_the_sandbox_policy(
+    project: Project, client: TestClient
+) -> None:
+    revision = _publish(project, "page", "page.html", b"<p>hi</p>")
+    response = client.get("/api/artifacts/content", params={"revision": revision})
+    assert response.status_code == 200
+    _sandboxed(response)
+
+
+def test_a_route_policy_is_not_replaced() -> None:
+    app = DashboardApp()
+
+    @app.get("/own")
+    def own() -> PlainTextResponse:
+        return PlainTextResponse("x", headers={"Content-Security-Policy": "sandbox"})
+
+    assert TestClient(app).get("/own").headers["Content-Security-Policy"] == "sandbox"
