@@ -141,8 +141,8 @@
           data-diagram={current?.theme}
           class:pixelated={pixelated}
           class:unsized={!drawn}
-          style:width={drawn && `${drawn.width * (thumbnail ? 1 : zoom)}px`}
-          style:height={drawn && `${drawn.height * (thumbnail ? 1 : zoom)}px`}
+          style:width={drawn && `${Math.floor(drawn.width * (thumbnail ? 1 : zoom))}px`}
+          style:height={drawn && `${Math.floor(drawn.height * (thumbnail ? 1 : zoom))}px`}
           onload={(event) => {
             const image = event.currentTarget as HTMLImageElement;
             natural = { width: image.naturalWidth, height: image.naturalHeight };
@@ -223,7 +223,6 @@
     width: 100%;
     height: 24rem;
     overflow: auto;
-    scrollbar-gutter: stable both-edges;
   }
   img {
     display: block;
@@ -255,7 +254,6 @@
   .thumbnail .image-stage {
     height: 100%;
     overflow: hidden;
-    scrollbar-gutter: auto;
   }
   dialog {
     width: 100%;

@@ -131,3 +131,81 @@ test("unknown subjects and revisions retain the requested URL and name the missi
 	);
 	await expect(page).toHaveURL(/\/missing-head$/);
 });
+
+async function edges(page: Page, scope: string) {
+	return page.locator(`${scope} .image-stage`).evaluate((stage) => {
+		const image = stage.querySelector("img");
+		if (!image) throw new Error("no image");
+		const offsets = () => {
+			const box = stage.getBoundingClientRect();
+			const drawn = image.getBoundingClientRect();
+			return {
+				left: drawn.left - box.left,
+				right: box.left + stage.clientWidth - drawn.right,
+				top: drawn.top - box.top,
+				bottom: box.top + stage.clientHeight - drawn.bottom,
+			};
+		};
+		stage.scrollTo(0, 0);
+		const start = offsets();
+		stage.scrollTo(stage.scrollWidth, stage.scrollHeight);
+		const end = offsets();
+		const drawn = image.getBoundingClientRect();
+		return {
+			width: drawn.width,
+			x: {
+				overflows: drawn.width > stage.clientWidth + 1,
+				start: start.left,
+				end: end.right,
+			},
+			y: {
+				overflows: drawn.height > stage.clientHeight + 1,
+				start: start.top,
+				end: end.bottom,
+			},
+		};
+	});
+}
+
+for (const width of [390, 1280]) {
+	for (const subject of ["fixture-png", "fixture-mmd"]) {
+		for (const fullscreen of [false, true]) {
+			test(`zoomed ${subject} stays scrollable to every edge at ${width}px${fullscreen ? " in fullscreen" : ""}`, async ({
+				page,
+			}) => {
+				await page.setViewportSize({ width, height: 844 });
+				await page.goto(`/#/artifacts/${subject}`);
+				const main = page.locator("main");
+				await expect(main.locator(".image-stage img")).toBeVisible();
+				if (fullscreen)
+					await main.getByRole("button", { name: "Fullscreen" }).click();
+				const scope = fullscreen ? "main dialog" : "main .stage";
+				const controls = fullscreen ? page.getByRole("dialog") : main;
+				await expect
+					.poll(async () => (await edges(page, scope)).width)
+					.toBeGreaterThan(100);
+				const fitted = (await edges(page, scope)).width;
+				for (const [step, label] of [
+					[1.25, "125%"],
+					[1.5625, "156%"],
+				] as const) {
+					await controls.getByRole("button", { name: "Zoom in" }).click();
+					await expect(controls.getByLabel("Zoom level")).toHaveText(label);
+					await expect
+						.poll(async () => (await edges(page, scope)).width)
+						.toBeCloseTo(fitted * step, -0.5);
+					const measured = await edges(page, scope);
+					for (const axis of [measured.x, measured.y]) {
+						if (axis.overflows) {
+							expect(Math.abs(axis.start)).toBeLessThanOrEqual(1);
+							expect(Math.abs(axis.end)).toBeLessThanOrEqual(1);
+						} else {
+							expect(axis.start).toBeGreaterThanOrEqual(-0.5);
+							expect(Math.abs(axis.start - axis.end)).toBeLessThanOrEqual(1);
+						}
+					}
+				}
+			});
+		}
+	}
+}

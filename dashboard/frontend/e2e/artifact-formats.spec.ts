@@ -212,33 +212,6 @@ test("fit scales small images to the stage in the preview and fullscreen", async
 			.getByRole("button", { name: "Fullscreen" })
 			.click();
 		expect(await fill(`${section} dialog img`)).toBeGreaterThan(0.9);
-		const dialog = page.locator(`${section} dialog`);
-		const fitted = await dialog
-			.locator("img")
-			.evaluate((image) => image.getBoundingClientRect().width);
-		await dialog.getByRole("button", { name: "Zoom in" }).click();
-		await expect(dialog.getByLabel("Zoom level")).toHaveText("125%");
-		const zoomed = await dialog.locator(".image-stage").evaluate((stage) => {
-			const image = stage.querySelector("img");
-			if (!image) throw new Error("no image");
-			stage.scrollTo(0, 0);
-			const box = stage.getBoundingClientRect();
-			const drawn = image.getBoundingClientRect();
-			return {
-				width: drawn.width,
-				left: drawn.left - box.left,
-				top: drawn.top - box.top,
-				scrollWidth: stage.scrollWidth,
-				scrollHeight: stage.scrollHeight,
-				reachWidth: drawn.right - box.left,
-				reachHeight: drawn.bottom - box.top,
-			};
-		});
-		expect(zoomed.width).toBeCloseTo(fitted * 1.25, 0);
-		expect(zoomed.left).toBeGreaterThanOrEqual(0);
-		expect(zoomed.top).toBeGreaterThanOrEqual(0);
-		expect(zoomed.scrollWidth).toBeGreaterThanOrEqual(zoomed.reachWidth - 1);
-		expect(zoomed.scrollHeight).toBeGreaterThanOrEqual(zoomed.reachHeight - 1);
 		await page.keyboard.press("Escape");
 	}
 	await expect(
