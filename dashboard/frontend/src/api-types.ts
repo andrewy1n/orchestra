@@ -55,6 +55,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/artifacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artifact Library */
+        get: operations["artifact_library_api_artifacts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artifact Compare */
+        get: operations["artifact_compare_api_artifacts_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artifact Content */
+        get: operations["artifact_content_api_artifacts_content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/artifacts/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Artifact History */
+        get: operations["artifact_history_api_artifacts_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backlog": {
         parameters: {
             query?: never;
@@ -480,6 +548,114 @@ export interface components {
         };
         /** AreasResponse */
         AreasResponse: components["schemas"]["AreaView"][];
+        /** ArtifactCompareResponse */
+        ArtifactCompareResponse: {
+            /** Added */
+            added: number;
+            base: components["schemas"]["ArtifactRevisionSummary"];
+            head: components["schemas"]["ArtifactRevisionSummary"];
+            /** Hunks */
+            hunks: components["schemas"]["ArtifactHunk"][];
+            /** Identical */
+            identical: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "text" | "visual";
+            /** Removed */
+            removed: number;
+            /** Subject */
+            subject: string;
+        };
+        /** ArtifactDiffLine */
+        ArtifactDiffLine: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "context" | "add" | "remove";
+            /** Text */
+            text: string;
+        };
+        /** ArtifactHistoryResponse */
+        ArtifactHistoryResponse: components["schemas"]["ArtifactHistoryRevision"][];
+        /** ArtifactHistoryRevision */
+        ArtifactHistoryRevision: {
+            /** Content Changed */
+            content_changed: boolean;
+            /** Efforts */
+            efforts: string[];
+            /** Ideas */
+            ideas: string[];
+            /** Latest */
+            latest: boolean;
+            /** Ordinal */
+            ordinal: number;
+            /** Phases */
+            phases: string[];
+            /** Pinned By */
+            pinned_by: components["schemas"]["ArtifactPinningBlueprint"][];
+            summary: components["schemas"]["ArtifactRevisionSummary"];
+        };
+        /** ArtifactHunk */
+        ArtifactHunk: {
+            /** Base Count */
+            base_count: number;
+            /** Base Start */
+            base_start: number;
+            /** Head Count */
+            head_count: number;
+            /** Head Start */
+            head_start: number;
+            /** Lines */
+            lines: components["schemas"]["ArtifactDiffLine"][];
+        };
+        /** ArtifactLibraryEntry */
+        ArtifactLibraryEntry: {
+            /** Efforts */
+            efforts: string[];
+            /** Ideas */
+            ideas: string[];
+            latest: components["schemas"]["ArtifactRevisionSummary"];
+            /** Phases */
+            phases: string[];
+            /** Pinned By */
+            pinned_by: components["schemas"]["ArtifactPinningBlueprint"][];
+            /** Revision Count */
+            revision_count: number;
+            /** Subject */
+            subject: string;
+        };
+        /** ArtifactLibraryResponse */
+        ArtifactLibraryResponse: components["schemas"]["ArtifactLibraryEntry"][];
+        /** ArtifactPinningBlueprint */
+        ArtifactPinningBlueprint: {
+            /** Effort */
+            effort: string;
+            /** Phase */
+            phase: string;
+            /** Revisions */
+            revisions: string[];
+        };
+        /** ArtifactRevisionSummary */
+        ArtifactRevisionSummary: {
+            /** Byte Count */
+            byte_count: number;
+            /** Digest */
+            digest: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "markdown" | "html" | "mermaid" | "json" | "text" | "svg" | "png" | "jpeg" | "webp";
+            /** Id */
+            id: string;
+            /** Recorded At */
+            recorded_at: string;
+            /** Title */
+            title: string;
+        };
         /** BacklogItem */
         BacklogItem: {
             /** Area */
@@ -1587,6 +1763,15 @@ export type ArchitectureResponse = components['schemas']['ArchitectureResponse']
 export type AreaIdea = components['schemas']['AreaIdea'];
 export type AreaView = components['schemas']['AreaView'];
 export type AreasResponse = components['schemas']['AreasResponse'];
+export type ArtifactCompareResponse = components['schemas']['ArtifactCompareResponse'];
+export type ArtifactDiffLine = components['schemas']['ArtifactDiffLine'];
+export type ArtifactHistoryResponse = components['schemas']['ArtifactHistoryResponse'];
+export type ArtifactHistoryRevision = components['schemas']['ArtifactHistoryRevision'];
+export type ArtifactHunk = components['schemas']['ArtifactHunk'];
+export type ArtifactLibraryEntry = components['schemas']['ArtifactLibraryEntry'];
+export type ArtifactLibraryResponse = components['schemas']['ArtifactLibraryResponse'];
+export type ArtifactPinningBlueprint = components['schemas']['ArtifactPinningBlueprint'];
+export type ArtifactRevisionSummary = components['schemas']['ArtifactRevisionSummary'];
 export type BacklogItem = components['schemas']['BacklogItem'];
 export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
@@ -1822,6 +2007,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    artifact_library_api_artifacts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactLibraryResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    artifact_compare_api_artifacts_compare_get: {
+        parameters: {
+            query: {
+                base: string;
+                head: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactCompareResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    artifact_content_api_artifacts_content_get: {
+        parameters: {
+            query: {
+                revision: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Verified artifact bytes with the media type of the stored format. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    artifact_history_api_artifacts_history_get: {
+        parameters: {
+            query: {
+                subject: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactHistoryResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

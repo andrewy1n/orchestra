@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer, RootModel
 
 from orchestra.conductor.phases.progress.attention import NeedKind
 from orchestra.conductor.phases.progress.phase_progress import PullRequestState
+from orchestra.views.read.artifacts import CompareMode, LineKind
 
 Timestamp = Annotated[
     datetime,
@@ -22,6 +23,79 @@ class Model(BaseModel):
 
 class ErrorBody(Model):
     error: str
+
+
+ArtifactFormat = Literal[
+    "markdown", "html", "mermaid", "json", "text", "svg", "png", "jpeg", "webp"
+]
+
+
+class ArtifactRevisionSummary(Model):
+    id: str
+    title: str
+    format: ArtifactFormat
+    digest: str
+    byte_count: int
+    recorded_at: str
+
+
+class ArtifactPinningBlueprint(Model):
+    phase: str
+    effort: str
+    revisions: list[str]
+
+
+class ArtifactLibraryEntry(Model):
+    subject: str
+    latest: ArtifactRevisionSummary
+    revision_count: int
+    ideas: list[str]
+    efforts: list[str]
+    phases: list[str]
+    pinned_by: list[ArtifactPinningBlueprint]
+
+
+class ArtifactLibraryResponse(RootModel[list[ArtifactLibraryEntry]]):
+    pass
+
+
+class ArtifactHistoryRevision(Model):
+    ordinal: int
+    summary: ArtifactRevisionSummary
+    ideas: list[str]
+    efforts: list[str]
+    phases: list[str]
+    latest: bool
+    content_changed: bool
+    pinned_by: list[ArtifactPinningBlueprint]
+
+
+class ArtifactHistoryResponse(RootModel[list[ArtifactHistoryRevision]]):
+    pass
+
+
+class ArtifactDiffLine(Model):
+    kind: LineKind
+    text: str
+
+
+class ArtifactHunk(Model):
+    base_start: int
+    base_count: int
+    head_start: int
+    head_count: int
+    lines: list[ArtifactDiffLine]
+
+
+class ArtifactCompareResponse(Model):
+    subject: str
+    base: ArtifactRevisionSummary
+    head: ArtifactRevisionSummary
+    mode: CompareMode
+    identical: bool
+    added: int
+    removed: int
+    hunks: list[ArtifactHunk]
 
 
 class OkResponse(Model):

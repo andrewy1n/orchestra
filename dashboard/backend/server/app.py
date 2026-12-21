@@ -13,6 +13,9 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Send
+from starlette.types import Scope as ASGIScope
 
 from dashboard.backend.artifact import SANDBOX_HEADERS, ArtifactNotFound
 from dashboard.backend.server import schemas
@@ -21,7 +24,7 @@ from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
-from orchestra.views.read import store
+from orchestra.views.read import artifacts, store
 from orchestra.views.read.pull_requests import PullRequestListing
 
 DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
@@ -35,6 +38,25 @@ ERRORS: dict[int | str, dict[str, object]] = {
     404: {"model": schemas.ErrorBody},
     409: {"model": schemas.ErrorBody},
 }
+ARTIFACT_SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": schemas.ErrorBody}}
+ARTIFACT_CONTENT_PATH = "/api/artifacts/content"
+
+
+class ArtifactContentSandbox:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: ASGIScope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"].rstrip("/") != ARTIFACT_CONTENT_PATH:
+            await self.app(scope, receive, send)
+            return
+
+        async def send_sandboxed(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(SANDBOX_HEADERS)
+            await send(message)
+
+        await self.app(scope, receive, send_sandboxed)
 
 
 def create_app(
@@ -46,6 +68,7 @@ def create_app(
     The app reads no pull request unless the caller passes ``read_pull_requests``.
     """
     app = FastAPI(title="orchestra dashboard")
+    app.add_middleware(ArtifactContentSandbox)
     reader = Reader(target, read_pull_requests)
 
     @app.exception_handler(store.ModelError)
@@ -60,6 +83,17 @@ def create_app(
     @app.exception_handler(WriteError)
     async def _write_error(_request: Request, exc: WriteError) -> JSONResponse:
         return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+    @app.exception_handler(artifacts.ArtifactReadError)
+    async def _artifact_read_error(
+        _request: Request, exc: artifacts.ArtifactReadError
+    ) -> JSONResponse:
+        status = 500
+        if isinstance(exc, artifacts.ArtifactNotFound):
+            status = 404
+        elif isinstance(exc, artifacts.SubjectMismatch):
+            status = 400
+        return JSONResponse({"error": str(exc)}, status_code=status)
 
     @app.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
     def token() -> schemas.TokenResponse:
@@ -175,6 +209,47 @@ def create_app(
         except ArtifactNotFound as error:
             return JSONResponse({"error": error.message}, status_code=404, headers=SANDBOX_HEADERS)
         return Response(served.content, media_type=served.media_type, headers=SANDBOX_HEADERS)
+
+    @app.get("/api/artifacts", responses=ARTIFACT_SERVER_ERROR)
+    def artifact_library() -> schemas.ArtifactLibraryResponse:
+        try:
+            return reader.artifact_library()
+        except artifacts.ArtifactNotFound as error:
+            raise WriteError(str(error), 500) from error
+
+    @app.get(
+        "/api/artifacts/history",
+        responses={404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+    )
+    def artifact_history(subject: str = Query(...)) -> schemas.ArtifactHistoryResponse:
+        return reader.artifact_history(subject)
+
+    @app.get(
+        ARTIFACT_CONTENT_PATH,
+        response_class=Response,
+        responses={
+            404: ERRORS[404],
+            **ARTIFACT_SERVER_ERROR,
+            200: {
+                "description": "Verified artifact bytes with the media type of the stored format.",
+                "content": {
+                    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+                },
+            },
+        },
+    )
+    def artifact_content(revision: str = Query(...)) -> Response:
+        served = reader.artifact_content(revision)
+        return Response(served.content, media_type=served.media_type)
+
+    @app.get(
+        "/api/artifacts/compare",
+        responses={400: ERRORS[400], 404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+    )
+    def artifact_compare(
+        base: str = Query(...), head: str = Query(...)
+    ) -> schemas.ArtifactCompareResponse:
+        return reader.artifact_compare(base, head)
 
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:
