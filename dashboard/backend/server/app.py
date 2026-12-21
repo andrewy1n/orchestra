@@ -51,8 +51,9 @@ DASHBOARD_CSP = (
 
 
 class SecurityHeaders:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, unpolicied: frozenset[str]) -> None:
         self.app = app
+        self.unpolicied = unpolicied
 
     async def __call__(self, scope: ASGIScope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -65,7 +66,7 @@ class SecurityHeaders:
                 headers = MutableHeaders(scope=message)
                 if sandboxed:
                     headers.update(SANDBOX_HEADERS)
-                else:
+                elif scope["path"] not in self.unpolicied:
                     headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
             await send(message)
 
@@ -74,7 +75,11 @@ class SecurityHeaders:
 
 class DashboardApp(FastAPI):
     def build_middleware_stack(self) -> ASGIApp:
-        return SecurityHeaders(super().build_middleware_stack())
+        documentation = (self.docs_url, self.redoc_url, self.swagger_ui_oauth2_redirect_url)
+        return SecurityHeaders(
+            super().build_middleware_stack(),
+            frozenset(path for path in documentation if path is not None),
+        )
 
 
 def create_app(

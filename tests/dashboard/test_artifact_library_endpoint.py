@@ -282,3 +282,10 @@ def test_a_route_policy_is_not_replaced() -> None:
         return PlainTextResponse("x", headers={"Content-Security-Policy": "sandbox"})
 
     assert TestClient(app).get("/own").headers["Content-Security-Policy"] == "sandbox"
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/docs/oauth2-redirect"])
+def test_api_documentation_pages_keep_their_cdn_scripts(client: TestClient, path: str) -> None:
+    response = client.get(path)
+    assert response.status_code == 200
+    assert "Content-Security-Policy" not in response.headers
