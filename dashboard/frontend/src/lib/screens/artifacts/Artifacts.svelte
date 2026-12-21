@@ -27,6 +27,8 @@
     </nav>
     {#if route.kind === "invalid"}
       <p role="alert" class="error-note">Unknown artifact route {route.path}.</p>
+    {:else if state.history.missing}
+      <p role="alert" class="error-note">Artifact "{route.subject}" was not found.</p>
     {:else if state.history.error}
       <p role="alert" class="error-note">Could not load artifact "{route.subject}". {state.history.error}</p>
     {:else if !history}

@@ -43,6 +43,10 @@ class UnsupportedFormat(CorruptArtifact):
     pass
 
 
+class DanglingPin(CorruptArtifact):
+    pass
+
+
 @dataclass(frozen=True)
 class PinningBlueprint:
     phase: str
@@ -201,8 +205,9 @@ def _usage(
         for pin in blueprint.artifact_pins:
             subject = subjects.get(pin)
             if subject is None:
-                raise ArtifactNotFound(
-                    f"{blueprint.phase} pins {pin}, which is not an artifact revision"
+                raise DanglingPin(
+                    f"blueprint {record['id']} for {blueprint.phase} pins {pin}, "
+                    "which is not an artifact revision"
                 )
             pinned[subject].append(pin)
         for subject, pins in pinned.items():

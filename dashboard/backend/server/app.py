@@ -234,10 +234,7 @@ def create_app(
 
     @app.get("/api/artifacts", responses=ARTIFACT_SERVER_ERROR)
     def artifact_library() -> schemas.ArtifactLibraryResponse:
-        try:
-            return reader.artifact_library()
-        except artifacts.ArtifactNotFound as error:
-            raise WriteError(str(error), 500) from error
+        return reader.artifact_library()
 
     @app.get(
         "/api/artifacts/history",

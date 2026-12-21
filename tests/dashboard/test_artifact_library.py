@@ -18,6 +18,7 @@ from orchestra.views.read import artifacts
 from orchestra.views.read.artifacts import (
     ArtifactNotFound,
     CorruptArtifact,
+    DanglingPin,
     SubjectMismatch,
     UnsupportedFormat,
 )
@@ -173,7 +174,7 @@ def test_library_fails_on_a_pin_that_names_no_artifact_revision(project: Project
     with closing(sqlite3.connect(project.store_path / "canon.db")) as db, db:
         db.execute("DELETE FROM records WHERE record_id = ?", (pin,))
 
-    with pytest.raises(ArtifactNotFound, match=pin):
+    with pytest.raises(DanglingPin, match=rf"blueprint rec-[0-9a-f-]+ for p1 pins {pin}"):
         artifacts.library(project)
 
 

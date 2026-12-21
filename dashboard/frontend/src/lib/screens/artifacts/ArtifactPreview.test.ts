@@ -99,3 +99,24 @@ it("waits for intersection and surfaces the API failure on the card", async () =
 		);
 	});
 });
+
+it("frames HTML that is not UTF-8 and offers no source view", async () => {
+	const latin1 = new Uint8Array([
+		0x3c, 0x70, 0x3e, 0xe9, 0x3c, 0x2f, 0x70, 0x3e,
+	]);
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(latin1)));
+	mounted = mount(ArtifactPreview, {
+		target: document.body,
+		props: { artifact: { ...artifact, format: "html" } },
+	});
+	await vi.waitFor(() => {
+		flushSync();
+		expect(document.querySelector("iframe")).not.toBeNull();
+	});
+	expect(document.querySelector('[role="alert"]')).toBeNull();
+	expect(
+		[...document.querySelectorAll("button")].some(
+			(item) => item.textContent === "Source",
+		),
+	).toBe(false);
+});

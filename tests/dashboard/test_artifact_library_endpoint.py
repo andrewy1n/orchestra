@@ -260,9 +260,19 @@ def test_compare_empty_revision(
 def test_dashboard_responses_forbid_inline_script(client: TestClient, path: str) -> None:
     policy = client.get(path).headers["Content-Security-Policy"]
     directives = dict(part.strip().split(" ", 1) for part in policy.split(";"))
-    assert directives["script-src"] == "'self'"
-    assert directives["object-src"] == "'none'"
-    assert directives["base-uri"] == "'none'"
+    assert directives == {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data:",
+        "connect-src": "'self'",
+        "frame-src": "'self'",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'self'",
+        "frame-ancestors": "'self'",
+    }
 
 
 def test_artifact_content_keeps_only_the_sandbox_policy(

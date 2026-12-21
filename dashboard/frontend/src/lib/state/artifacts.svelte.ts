@@ -1,4 +1,4 @@
-import { apiUrl, getJson } from "../../api";
+import { ApiError, apiUrl, getJson } from "../../api";
 import type {
 	ArtifactCompareResponse,
 	ArtifactHistoryResponse,
@@ -34,7 +34,12 @@ function isLibrary(value: unknown): value is ArtifactLibraryResponse {
 
 function load<T>(pathForRoute: () => string | null, check?: Check<T>) {
 	const path = $derived(pathForRoute());
-	let result = $state<{ path: string; data?: T; error?: string }>();
+	let result = $state<{
+		path: string;
+		data?: T;
+		error?: string;
+		status?: number;
+	}>();
 	$effect(() => {
 		if (!path) return;
 		polling.generation;
@@ -51,7 +56,12 @@ function load<T>(pathForRoute: () => string | null, check?: Check<T>) {
 						: { path, data };
 			},
 			(error: unknown) => {
-				if (!request.signal.aborted) result = { path, error: message(error) };
+				if (!request.signal.aborted)
+					result = {
+						path,
+						error: message(error),
+						status: error instanceof ApiError ? error.status : undefined,
+					};
 			},
 		);
 		return () => request.abort();
@@ -62,6 +72,9 @@ function load<T>(pathForRoute: () => string | null, check?: Check<T>) {
 		},
 		get error(): string | undefined {
 			return result?.path === path ? result?.error : undefined;
+		},
+		get missing(): boolean {
+			return result?.path === path && result?.status === 404;
 		},
 	};
 }

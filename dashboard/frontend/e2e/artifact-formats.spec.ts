@@ -169,3 +169,52 @@ for (const extension of galleryFormats) {
 		}
 	});
 }
+
+test("fit scales small images to the stage in the preview and fullscreen", async ({
+	page,
+	previewOrigin,
+}) => {
+	const png = await page.evaluate(() => {
+		const canvas = document.createElement("canvas");
+		canvas.width = 16;
+		canvas.height = 16;
+		return canvas.toDataURL("image/png").split(",")[1];
+	});
+	await openPreviews(page, previewOrigin, [
+		{
+			format: "svg",
+			mime: "image/svg+xml",
+			body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>',
+		},
+		{ format: "png", mime: "image/png", body: Buffer.from(png, "base64") },
+	]);
+	const fill = (scope: string) =>
+		page.locator(scope).evaluate((image) => {
+			if (!(image instanceof HTMLImageElement)) throw new Error("not an image");
+			const box = image.getBoundingClientRect();
+			const scale = Math.min(
+				box.width / image.naturalWidth,
+				box.height / image.naturalHeight,
+			);
+			const stage = image.closest(".stage")?.getBoundingClientRect();
+			if (!stage) throw new Error("no stage");
+			return Math.max(
+				(image.naturalWidth * scale) / stage.width,
+				(image.naturalHeight * scale) / stage.height,
+			);
+		});
+	for (const index of [1, 2]) {
+		await imageDecoded(page, index);
+		const section = `[data-fixture="rec-fixture-${index}"]`;
+		expect(await fill(`${section} .stage img`)).toBeGreaterThan(0.9);
+		await page
+			.locator(section)
+			.getByRole("button", { name: "Fullscreen" })
+			.click();
+		expect(await fill(`${section} dialog img`)).toBeGreaterThan(0.9);
+		await page.keyboard.press("Escape");
+	}
+	await expect(
+		page.locator('[data-fixture="rec-fixture-2"] .stage img'),
+	).toHaveCSS("image-rendering", "pixelated");
+});

@@ -2,7 +2,8 @@ import { currentTheme } from "../../../theme";
 import type { ArtifactFormat } from "./formats";
 
 type PreviewContent =
-	| { kind: "html" | "markdown"; source: string }
+	| { kind: "markdown"; source: string }
+	| { kind: "html"; source?: string }
 	| { kind: "text"; source: string; preview: string }
 	| { kind: "failed"; source: string; error: string }
 	| { kind: "image"; image: Blob; source?: string };
@@ -102,8 +103,13 @@ export async function loadContent(
 	const bytes = await response.arrayBuffer();
 	switch (format) {
 		case "html":
+			try {
+				return { kind: "html", source: decode(bytes) };
+			} catch {
+				return { kind: "html" };
+			}
 		case "markdown":
-			return { kind: format, source: decode(bytes) };
+			return { kind: "markdown", source: decode(bytes) };
 		case "text": {
 			const source = decode(bytes);
 			return { kind: "text", source, preview: source };

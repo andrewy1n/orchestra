@@ -115,8 +115,8 @@ test("unknown subjects and revisions retain the requested URL and name the missi
 	page,
 }) => {
 	await page.goto("/#/artifacts/missing-subject");
-	await expect(page.locator("main").getByRole("alert")).toContainText(
-		"missing-subject",
+	await expect(page.locator("main").getByRole("alert")).toHaveText(
+		'Artifact "missing-subject" was not found.',
 	);
 	await expect(page).toHaveURL(/\/missing-subject$/);
 	await page.goto("/#/artifacts/plan.v1/missing-revision");

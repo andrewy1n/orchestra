@@ -34,6 +34,7 @@
   let fullscreen = $state(false);
   let copyStatus = $state("");
   let theme = $state(currentTheme());
+  let pixelated = $state(false);
 
   $effect(() => observeTheme((next) => (theme = next)));
 
@@ -45,6 +46,7 @@
     let objectUrl: string | undefined;
     source = false;
     zoom = 1;
+    pixelated = false;
     copyStatus = "";
     if (selection) {
       void loadContent(selection, url, controller.signal)
@@ -88,7 +90,7 @@
 </script>
 
 {#snippet controls()}
-  {#if options?.source}
+  {#if options?.source && content?.source !== undefined}
     <fieldset aria-label="Artifact view">
       <button type="button" aria-pressed={!source} onclick={() => (source = false)}>Preview</button>
       <button type="button" aria-pressed={source} onclick={() => (source = true)}>Source</button>
@@ -120,8 +122,8 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep thumbnail frames out of the tab order.) -->
       <iframe {title} tabindex={thumbnail ? -1 : undefined} sandbox="allow-scripts" src={artifact.url} style:zoom={thumbnail ? 0.35 : zoom} style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}></iframe>
     {:else if content.kind === "image"}
-      <div style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}>
-      <img alt={title} src={current?.imageUrl} data-diagram={current?.theme} style:zoom={thumbnail ? 1 : zoom} onerror={() => { if (current) current.error = "Image decode failed"; }} />
+      <div class="image-stage" style:--zoom={thumbnail ? 1 : zoom}>
+        <img alt={title} src={current?.imageUrl} data-diagram={current?.theme} class:pixelated={pixelated} onload={(event) => { const image = event.currentTarget as HTMLImageElement; pixelated = format !== "svg" && format !== "mermaid" && Math.max(image.naturalWidth, image.naturalHeight) <= 64; }} onerror={() => { if (current) current.error = "Image decode failed"; }} />
       </div>
     {/if}
   {:else}
@@ -190,11 +192,18 @@
     height: 24rem;
     background: white;
   }
+  .image-stage {
+    width: calc(100% * max(1, var(--zoom)));
+    height: calc(24rem * var(--zoom));
+  }
   img {
     display: block;
-    max-width: 100%;
-    margin-inline: auto;
+    width: 100%;
+    height: 100%;
     object-fit: contain;
+  }
+  img.pixelated {
+    image-rendering: pixelated;
   }
   pre {
     margin: 0;
@@ -210,8 +219,7 @@
     width: calc(100% / 0.35);
     height: calc(8rem / 0.35);
   }
-  .thumbnail div,
-  .thumbnail img {
+  .thumbnail .image-stage {
     width: 100%;
     height: 100%;
   }
@@ -234,5 +242,8 @@
   }
   .fullscreen-stage iframe {
     height: 100%;
+  }
+  .fullscreen-stage .image-stage {
+    height: calc(100% * var(--zoom));
   }
 </style>

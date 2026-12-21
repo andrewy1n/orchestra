@@ -86,7 +86,7 @@
         <div class="space-y-1 p-3">
           <a class="font-semibold after:absolute after:inset-0" href={artifactHref(entry.subject)}>{entry.latest.title}</a>
           <div class="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-            <span class="uppercase">{entry.latest.format}</span>
+            <span class="whitespace-nowrap uppercase">{entry.latest.format}</span>
             <time datetime={entry.latest.recorded_at}>{recordedDate(entry.latest.recorded_at)}</time>
           </div>
           <p class="text-xs text-muted-foreground">{entry.revision_count} {entry.revision_count === 1 ? "revision" : "revisions"}</p>
@@ -104,7 +104,7 @@
         {#each visible as entry (entry.subject)}
           <tr class="border-t border-border">
             <td class="p-2"><a class="underline" href={artifactHref(entry.subject)}>{entry.latest.title}</a></td>
-            <td class="p-2 text-xs uppercase">{entry.latest.format}</td>
+            <td class="whitespace-nowrap p-2 text-xs uppercase">{entry.latest.format}</td>
             <td class="hidden p-2 text-xs sm:table-cell">{[...entry.efforts, ...entry.phases, ...entry.ideas].join(", ") || "Unlinked"}</td>
             <td class="p-2">{entry.revision_count}</td>
             <td class="hidden p-2 text-xs sm:table-cell">{recordedDate(entry.latest.recorded_at)}</td>
