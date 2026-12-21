@@ -197,3 +197,22 @@ def test_stops_view_reads_environment_and_legacy_owners(tmp_path: Path) -> None:
         OwnerStops(owner="environment", reason="untyped", count=1, hours=1.0),
         OwnerStops(owner="outside-the-diff", reason="untyped", count=1, hours=0.0),
     )
+
+
+def test_stops_view_splits_one_owner_into_rows_by_reason(tmp_path: Path) -> None:
+    Git(tmp_path).text("init")
+    _write(
+        tmp_path,
+        "alpha",
+        [
+            _event("2026-12-20T10:00:00Z", "BLOCKED", owner="contract", reason="gate"),
+            _event("2026-12-20T12:00:00Z", "BLOCKED", owner="contract", reason="gate"),
+            _event("2026-12-20T13:00:00Z", "BLOCKED", owner="contract", reason="unmerged"),
+            _event("2026-12-20T14:00:00Z", "WAVE"),
+        ],
+    )
+
+    assert owner_stops(tmp_path, phase="alpha") == (
+        OwnerStops(owner="contract", reason="gate", count=2, hours=3.0),
+        OwnerStops(owner="contract", reason="unmerged", count=1, hours=1.0),
+    )

@@ -415,11 +415,7 @@ def build(run: Run) -> str | None:
             )
             active = [item for item in run.items() if item.subject in names]
         blocker = _run_wave(run, active)
-        if blocker and blocker.reason == "base-failure":
-            return _stop(run, blocker)
         merge_blocker = _merge(run)
-        if merge_blocker and merge_blocker.reason == "base-failure":
-            return _stop(run, merge_blocker)
-        found = blocker or merge_blocker
+        found = _combine_stops([stop for stop in (blocker, merge_blocker) if stop])
         if found:
             return _stop(run, found)
