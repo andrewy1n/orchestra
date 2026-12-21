@@ -434,6 +434,28 @@
    "error": "artifact not found"
   }
  },
+ "artifacts": {
+  "status": 200,
+  "body": []
+ },
+ "error-artifacts-history-unknown": {
+  "status": 404,
+  "body": {
+   "error": "artifact subject 'no-such-subject' does not exist"
+  }
+ },
+ "error-artifacts-content-unknown": {
+  "status": 404,
+  "body": {
+   "error": "artifact revision rec-missing does not exist"
+  }
+ },
+ "error-artifacts-compare-unknown": {
+  "status": 404,
+  "body": {
+   "error": "artifact revision rec-missing does not exist"
+  }
+ },
  "deliver": {
   "status": 200,
   "body": {
