@@ -16,6 +16,12 @@ ALLOWED = (
     "window.history",
     "window.setTimeout(",
     "window.clearTimeout(",
+    'window.addEventListener("hashchange"',
+    'window.removeEventListener("hashchange"',
+    "window.localStorage",
+    "document.documentElement",
+    'typeof window === "undefined"',
+    'typeof document === "undefined"',
 )
 FORBIDDEN = re.compile(
     r"\{@html\b"
@@ -26,10 +32,12 @@ FORBIDDEN = re.compile(
     r"|srcdoc|createContextualFragment|importNode|adoptNode)\b"
     r"|(?<![\w.$-])(?:top|parent|frames|opener)\s*(?:\[|\.|\?\.)"
 )
+COMMENTS = re.compile(r"/\*.*?\*/|^\s*//.*$", re.DOTALL | re.MULTILINE)
 IMPORTS = re.compile(r"\b(?:from\s+|import\s*(?:\(\s*)?)['\"]([^'\"]+)['\"]")
 
 
 def _violations(source: str) -> list[str]:
+    source = COMMENTS.sub("", source)
     for snippet in ALLOWED:
         source = source.replace(snippet, "")
     return FORBIDDEN.findall(source)
@@ -54,29 +62,27 @@ def _local_import(path: Path, specifier: str) -> Path | None:
 
 
 def _preview_sources() -> set[Path]:
-    artifacts = SCREENS / "artifacts"
     pending = [
-        *(p for p in artifacts.glob("*.svelte")),
-        *(p for p in artifacts.glob("*.ts") if not p.name.endswith(".test.ts")),
+        *(SCREENS / "artifacts").glob("*.svelte"),
         *(SCREENS / "phase").glob("Artifact*.svelte"),
     ]
     scanned: set[Path] = set()
     while pending:
         path = pending.pop().resolve()
-        if path in scanned or path.name in {"diagramFrame.ts", "browserFixture.ts"}:
+        if path in scanned:
             continue
         scanned.add(path)
         for specifier in IMPORTS.findall(path.read_text()):
             assert specifier != "mermaid" and not specifier.startswith("mermaid/"), path
             dependency = _local_import(path, specifier)
-            if dependency is not None and dependency.is_relative_to(SCREENS):
+            if dependency is not None:
                 pending.append(dependency)
     return scanned
 
 
 def test_artifact_preview_does_not_insert_live_markup() -> None:
     sources = _preview_sources()
-    assert SCREENS / "artifacts/content.ts" in sources
+    assert {SCREENS / "artifacts/content.ts", SRC / "markdown.ts"} <= sources
     for path in sources:
         assert not (found := _violations(path.read_text())), (path, found)
 
@@ -101,6 +107,8 @@ def test_artifact_preview_does_not_insert_live_markup() -> None:
         "top['docu' + 'ment'];",
         "opener.document;",
         'document.createElement("div");',
+        'fetch("http://x"); document.write(body); // note',
+        "document.documentElement.ownerDocument;",
     ],
 )
 def test_guard_rejects_markup_paths(source: str) -> None:
