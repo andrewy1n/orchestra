@@ -66,7 +66,7 @@
       {/each}
     </section>
   {/if}
-  {#if model.artifacts.length}
+  {#if model.artifacts.length || pins.length}
     <section data-contract-artifacts>
       <h3 class="mb-1.5 text-sm font-semibold">Pinned artifacts</h3>
       <ArtifactList artifacts={model.artifacts} {linkCtx} {pins} />

@@ -26,7 +26,13 @@ export function artifactPreview(
 	};
 }
 
-function load<T>(pathForRoute: () => string | null) {
+type Check<T> = (value: unknown) => value is T;
+
+function isLibrary(value: unknown): value is ArtifactLibraryResponse {
+	return Array.isArray(value);
+}
+
+function load<T>(pathForRoute: () => string | null, check?: Check<T>) {
 	const path = $derived(pathForRoute());
 	let result = $state<{ path: string; data?: T; error?: string }>();
 	$effect(() => {
@@ -35,7 +41,14 @@ function load<T>(pathForRoute: () => string | null) {
 		const request = new AbortController();
 		void getJson<T>(path, { signal: request.signal }).then(
 			(data) => {
-				if (!request.signal.aborted) result = { path, data };
+				if (request.signal.aborted) return;
+				result =
+					check && !check(data)
+						? {
+								path,
+								error: `GET ${path} returned an unexpected response shape`,
+							}
+						: { path, data };
 			},
 			(error: unknown) => {
 				if (!request.signal.aborted) result = { path, error: message(error) };
@@ -54,7 +67,10 @@ function load<T>(pathForRoute: () => string | null) {
 }
 
 export function artifactLibrary(enabled: () => boolean = () => true) {
-	return load<ArtifactLibraryResponse>(() => (enabled() ? "artifacts" : null));
+	return load<ArtifactLibraryResponse>(
+		() => (enabled() ? "artifacts" : null),
+		isLibrary,
+	);
 }
 
 export function bindArtifacts() {
@@ -63,8 +79,9 @@ export function bindArtifacts() {
 		get route() {
 			return route;
 		},
-		library: load<ArtifactLibraryResponse>(() =>
-			route.kind === "library" ? "artifacts" : null,
+		library: load<ArtifactLibraryResponse>(
+			() => (route.kind === "library" ? "artifacts" : null),
+			isLibrary,
 		),
 		history: load<ArtifactHistoryResponse>(() =>
 			route.kind === "revision" || route.kind === "compare"

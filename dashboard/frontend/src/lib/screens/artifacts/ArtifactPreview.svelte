@@ -1,7 +1,9 @@
 <script lang="ts">
   import { tick } from "svelte";
+  import { currentTheme, observeTheme } from "../../../diagrams";
   import type { RefContext } from "../../../links";
   import { renderMarkdown } from "../../../markdown";
+  import type { Theme } from "../../../theme";
   import { loadContent, message } from "./content";
   import { artifactFormat, type PreviewArtifact, previewOptions } from "./formats";
 
@@ -18,7 +20,7 @@
   const format = $derived(artifactFormat(artifact.format));
   const options = $derived(format && previewOptions(format));
   const title = $derived(artifact.title ?? artifact.id);
-  let result = $state<{ id: string; url: string; format: string; content?: Awaited<ReturnType<typeof loadContent>>; imageUrl?: string; error?: string }>();
+  let result = $state<{ id: string; url: string; format: string; theme?: Theme; content?: Awaited<ReturnType<typeof loadContent>>; imageUrl?: string; error?: string }>();
   const current = $derived(result?.id === artifact.id && result.url === artifact.url && result.format === artifact.format ? result : undefined);
   const content = $derived(current?.content);
   const error = $derived(
@@ -32,10 +34,14 @@
   let closeButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let copyStatus = $state("");
+  let theme = $state(currentTheme());
+
+  $effect(() => observeTheme((next) => (theme = next)));
 
   $effect(() => {
     const { url, id, format: name } = artifact;
     const selection = artifactFormat(name);
+    const drawTheme = selection === "mermaid" ? theme : undefined;
     const controller = new AbortController();
     let objectUrl: string | undefined;
     source = false;
@@ -46,7 +52,7 @@
         .then((content) => {
           if (controller.signal.aborted) return;
           if (content.kind === "image") objectUrl = URL.createObjectURL(content.image);
-          result = { id, url, format: name, content, imageUrl: objectUrl };
+          result = { id, url, format: name, theme: drawTheme, content, imageUrl: objectUrl };
         })
         .catch((cause: unknown) => {
           if (!controller.signal.aborted) result = { id, url, format: name, error: message(cause) };
@@ -116,7 +122,7 @@
       <iframe {title} tabindex={thumbnail ? -1 : undefined} sandbox="allow-scripts" src={artifact.url} style:zoom={thumbnail ? 0.35 : zoom} style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}></iframe>
     {:else if content.kind === "image"}
       <div style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}>
-      <img alt={title} src={current?.imageUrl} style:zoom={thumbnail ? 1 : zoom} onerror={() => { if (current) current.error = "Image decode failed"; }} />
+      <img alt={title} src={current?.imageUrl} data-diagram={current?.theme} style:zoom={thumbnail ? 1 : zoom} onerror={() => { if (current) current.error = "Image decode failed"; }} />
       </div>
     {/if}
   {:else}

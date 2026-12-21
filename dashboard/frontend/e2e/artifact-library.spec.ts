@@ -115,13 +115,19 @@ test("unknown subjects and revisions retain the requested URL and name the missi
 	page,
 }) => {
 	await page.goto("/#/artifacts/missing-subject");
-	await expect(page.getByRole("alert")).toContainText("missing-subject");
+	await expect(page.locator("main").getByRole("alert")).toContainText(
+		"missing-subject",
+	);
 	await expect(page).toHaveURL(/\/missing-subject$/);
 	await page.goto("/#/artifacts/plan.v1/missing-revision");
-	await expect(page.getByRole("alert")).toContainText("missing-revision");
+	await expect(page.locator("main").getByRole("alert")).toContainText(
+		"missing-revision",
+	);
 	await expect(page).toHaveURL(/\/missing-revision$/);
 	const base = await initialRevision(page, "fixture-json");
 	await page.goto(`/#/artifacts/fixture-json/compare/${base}/missing-head`);
-	await expect(page.getByRole("alert")).toContainText("missing-head");
+	await expect(page.locator("main").getByRole("alert")).toContainText(
+		"missing-head",
+	);
 	await expect(page).toHaveURL(/\/missing-head$/);
 });

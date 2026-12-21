@@ -4,7 +4,7 @@ test("a contract pin opens its approved bytes and compares with the latest", asy
 	page,
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/#/phase/e2e-alpha/artifact-contract/tab/contract");
+	await page.goto("/#/phase/e2e-artifacts/artifact-contract/tab/contract");
 	const row = page.locator("[data-artifact-pin]");
 	await expect(row.locator("[data-pin-newer]")).toHaveText("r2 is newer");
 	const pinned = await row.getAttribute("data-artifact-pin");
@@ -37,7 +37,7 @@ for (const kind of ["idea", "effort"] as const) {
 				.locator('[data-open-idea="artifact-review"] .idea-title')
 				.click();
 		} else {
-			await page.goto("/#/effort/e2e-alpha");
+			await page.goto("/#/effort/e2e-artifacts");
 		}
 		const links = page
 			.locator(`[data-linked-artifacts="${kind}"]`)

@@ -19,10 +19,8 @@ from PIL import Image
 
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.pull_requests import PullRequestCache
-from orchestra.canon.backend import open_backend
-from orchestra.canon.project import Project, open_store
+from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, Workspace
 from orchestra.score.planning.artifact_records import current_artifacts, publish
@@ -37,6 +35,8 @@ CHAIN_PHASE = "e2e-chain"
 WIDE_PHASE = "e2e-wide"
 DONE_PHASE = "e2e-done"
 AREA = "e2e-area"
+ARTIFACT_EFFORT = "e2e-artifacts"
+ARTIFACT_PHASE = "artifact-contract"
 ARTIFACT_IDEA = "artifact-review"
 LIVE_SUBJECTS = ("gallery-live", "history-live")
 BP_EFFORT = "e2e-bp"
@@ -119,6 +119,16 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def check(result: subprocess.CompletedProcess[str]) -> None:
+    if result.returncode != 0:
+        sys.stderr.write(result.stdout + result.stderr)
+        raise SystemExit(result.returncode)
+
+
+def run(command: list[str], cwd: Path, env: dict[str, str]) -> None:
+    check(subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True))
+
+
 def seed(
     store_root: Path,
     env: dict[str, str],
@@ -137,9 +147,21 @@ def seed(
         if result.returncode != 0:
             sys.stderr.write(result.stdout + result.stderr)
             raise SystemExit(result.returncode)
-    store = store_root / ".canon"
-    init_store(open_backend(store), ["score", "conductor", "tuner", "composer"])
-    project = open_store(store_root, store=store)
+    run(
+        [
+            sys.executable,
+            "-m",
+            "orchestra.canon",
+            "--root",
+            str(store_root),
+            "init",
+            "--schemas",
+            "score,conductor,tuner,composer",
+        ],
+        REPO_ROOT,
+        env,
+    )
+    project = Workspace.resolve(store_root, access=Access.WRITE).open()
 
     def create(
         record_type: str,
@@ -168,10 +190,10 @@ def seed(
     pin = seed_artifacts(project, create, approved)
     create(
         "score:blueprint",
-        "artifact-contract",
+        ARTIFACT_PHASE,
         {
-            "phase": "artifact-contract",
-            "effort": EFFORT,
+            "phase": ARTIFACT_PHASE,
+            "effort": ARTIFACT_EFFORT,
             "domain": "general",
             "requirements": ["R1", "R2"],
             "artifact_pins": [pin],
@@ -309,16 +331,17 @@ class Transition(Protocol):
 
 
 def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
+    create("score:effort", ARTIFACT_EFFORT, {"goal": "Exercise artifact links", "kind": "deliver"})
     create(
         "score:phase",
-        "artifact-contract",
-        {"title": "Artifact contract", "ordinal": 5, "effort": EFFORT},
+        ARTIFACT_PHASE,
+        {"title": "Artifact contract", "ordinal": 1, "effort": ARTIFACT_EFFORT},
         PHASE_SECTIONS,
     )
     create(
         "composer:idea",
         ARTIFACT_IDEA,
-        {"status": "open", "kind": "deliver", "area": AREA, "effort": EFFORT},
+        {"status": "open", "kind": "deliver", "effort": ARTIFACT_EFFORT},
         body="Review the approved artifact.",
     )
     for extension, source in (
@@ -363,8 +386,8 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
         path,
         approved,
         title="Plan draft",
-        effort=EFFORT,
-        phase="artifact-contract",
+        effort=ARTIFACT_EFFORT,
+        phase=ARTIFACT_PHASE,
         idea=ARTIFACT_IDEA,
     )["id"]
     publish(
@@ -396,6 +419,8 @@ def serve_seeded(port: int) -> None:
         )
         return {"revision": created["id"]}
 
+    # create_app mounts the UI at /, which would otherwise match this route first.
+    app.router.routes.insert(0, app.router.routes.pop())
     uvicorn.run(app, host="127.0.0.1", port=port)
 
 
@@ -724,9 +749,6 @@ def main() -> int:
             filter(None, [str(REPO_ROOT), os.environ.get("PYTHONPATH", "")])
         ),
     }
-    for name in ("CANON_STORE", "ORCHESTRA_STORE", "CANON_READONLY"):
-        env.pop(name, None)
-        os.environ.pop(name, None)
     store_root = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
     bin_dir = Path(tempfile.mkdtemp(prefix="dashboard-e2e-bin-"))
     server: subprocess.Popen[bytes] | None = None
