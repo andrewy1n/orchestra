@@ -622,6 +622,14 @@ sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 ```
 
+### Stop events
+
+Deliver records the reason for a BLOCKED event in `fields.reason`.
+`environment` and `base-failure` give the event owner `environment`. All other
+reasons give the owner `contract`, including `unspecified` for a job blocker
+without a recognized kind. A check that also fails at the merge base keeps its
+check-run owner `outside-the-diff`.
+
 ## Deliver respond
 
 `orchestra deliver respond <phase>` handles review comments on the pull request
@@ -760,7 +768,7 @@ subcommands and shells to `canon` for store reads/writes:
 |---|---|
 | `install` | Install the payload for one or more agent hosts. |
 | `handoff` | Print the handoff markdown. Writes no file. |
-| `view` | Print the `plan`, `status`, or `verification` view. Writes no file. |
+| `view` | Print the `plan`, `status`, `verification`, or `stops` view. Writes no file. `view stops` counts only the stops that reach you (`BLOCKED` events). It prints `owner reason count hours` rows. A `BLOCKED` event with no reason has reason `untyped`. One with no owner has owner `unknown`. `FAULT` and `REFUSED` events are not counted. `--json` adds `reason` to each row. |
 | `brief` | Print one work-item's brief. Writes no file. |
 | `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for ideas to triage. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |

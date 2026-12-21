@@ -35,7 +35,7 @@ EventKind = Literal[
     "WAIT",
     "BLOCKED",
 ]
-EventOwner = Literal["runner", "contract", "outside-the-diff", "code"]
+EventOwner = Literal["runner", "contract", "outside-the-diff", "code", "environment"]
 _EVENT_OWNERS: tuple[EventOwner, ...] = get_args(EventOwner)
 _STORED_STATUSES: tuple[StoredRunStatus, ...] = get_args(StoredRunStatus)
 _EVENT_KINDS: tuple[EventKind, ...] = get_args(EventKind)
@@ -592,7 +592,7 @@ def _event_owner(value: JsonValue) -> EventOwner:
     for owner in _EVENT_OWNERS:
         if value == owner:
             return owner
-    raise TelemetryError("owner must be runner, contract, outside-the-diff, or code")
+    raise TelemetryError("owner must be runner, contract, outside-the-diff, code, or environment")
 
 
 def _job_status(value: JsonValue | None) -> Status:

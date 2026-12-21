@@ -31,6 +31,7 @@ from orchestra.conductor.agents.telemetry import (
     phase_deliver_dir,
     write_run_state,
 )
+from orchestra.stage.deliver.evidence import StopReason, stop_owner
 
 LOG_NAME = "run.log"
 _EXCERPT_LIMIT = 240
@@ -186,14 +187,15 @@ class Progress:
         with self._lock:
             append_event(self.repo, self.phase, event)
 
-    def record_blocked(self, group: str, scope: str, text: str, *, owner: EventOwner) -> None:
+    def record_blocked(self, group: str, scope: str, text: str, *, reason: StopReason) -> None:
         self.structured_event(
             "BLOCKED",
             summary_text(text),
             group=group,
             scope=scope,
             issue="blocked",
-            owner=owner,
+            owner=stop_owner(reason),
+            fields=json_object(reason=reason),
             excerpt=excerpt_text(text),
         )
 

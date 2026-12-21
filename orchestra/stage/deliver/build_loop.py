@@ -12,7 +12,6 @@ from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
 from orchestra.conductor.agents.base import is_array, is_object
-from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
@@ -28,6 +27,8 @@ from orchestra.stage.deliver.context import (
     require,
 )
 from orchestra.stage.deliver.evidence import (
+    STOP_REASON_PRIORITY,
+    StopReason,
     blocker_in,
     has_unnamed_blocker,
     parse_blocker,
@@ -48,7 +49,7 @@ _REPORTED_BLOCKER = re.compile(r"^blocker: (.+)$", re.MULTILINE)
 @dataclass(frozen=True)
 class _Stop:
     text: str
-    owner: EventOwner
+    reason: StopReason
 
 
 def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.TaskPrompt]:
@@ -203,11 +204,13 @@ def _land(run: Run, item: WorkItem, task: prompts.TaskPrompt, result: RoutedResu
         if code == task_close.CODE_FAILED and not stopped and not outside:
             _record_refusal(run, item, result)
         if outside:
-            return _Stop(f"task {item.subject}: {reasons}", "outside-the-diff")
+            return _Stop(f"task {item.subject}: {reasons}", "base-failure")
         if stopped:
-            return _Stop(f"task {item.subject}: {stopped}", "contract")
-        if code == task_close.CODE_PENDING_HUMAN or attempt == retries:
-            return _Stop(f"task {item.subject}: {reasons}", "code")
+            return _Stop(f"task {item.subject}: {stopped}", stopped.kind)
+        if code == task_close.CODE_PENDING_HUMAN:
+            return _Stop(f"task {item.subject}: {reasons}", "needs-human")
+        if attempt == retries:
+            return _Stop(f"task {item.subject}: {reasons}", "task-refused")
         run.progress.event(f"{item.subject}: refused, fix {attempt + 1} of {retries}: {reasons}")
         run.progress.structured_event(
             "REFUSED",
@@ -243,7 +246,7 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
         blocker = _land(run, item, tasks[item.subject], result)
         if blocker is None:
             landed += 1
-        elif blocker.owner == OUTSIDE_THE_DIFF:
+        elif blocker.reason == "base-failure":
             return blocker
         else:
             blockers.append(blocker)
@@ -252,12 +255,15 @@ def _run_wave(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
         raise error
     if failed:
         raise JobFailed(f"build jobs failed: {'; '.join(failed)}")
-    if not blockers:
+    return _combine_stops(blockers)
+
+
+def _combine_stops(stops: Sequence[_Stop]) -> _Stop | None:
+    if not stops:
         return None
-    owner = min(
-        blockers, key=lambda stop: ("outside-the-diff", "contract", "code").index(stop.owner)
-    ).owner
-    return _Stop("; ".join(stop.text for stop in blockers), owner)
+    reasons = {stop.reason for stop in stops}
+    reason: StopReason = next(reason for reason in STOP_REASON_PRIORITY if reason in reasons)
+    return _Stop("; ".join(stop.text for stop in stops), reason)
 
 
 def _merging_task(run: Run) -> str | None:
@@ -315,7 +321,7 @@ def _resolve(run: Run, task: str) -> _Stop | None:
         require("resolve", task, result)
         if stopped := blocker_in(result.final_text, task):
             git.text("merge", "--abort")
-            return _Stop(f"merge of {task}: {stopped}", "contract")
+            return _Stop(f"merge of {task}: {stopped}", stopped.kind)
         git.text("add", "-A", "--", *files)
     outcome = wave.resolve(run.project, run.ready.place.repo, run.phase, task)
     if outcome.ready:
@@ -329,7 +335,8 @@ def _resolve(run: Run, task: str) -> _Stop | None:
         )
         return None
     git.text("merge", "--abort")
-    return _Stop(f"merge of {task}: {'; '.join(outcome.refusals)}", outcome.owner)
+    reason: StopReason = "base-failure" if outcome.owner == OUTSIDE_THE_DIFF else "merge-refused"
+    return _Stop(f"merge of {task}: {'; '.join(outcome.refusals)}", reason)
 
 
 def _merge(run: Run) -> _Stop | None:
@@ -352,7 +359,7 @@ def _merge(run: Run) -> _Stop | None:
             continue
         done = {item.subject for item in run.items() if item.lifecycle_state == "done"}
         stuck = [f"{task} ({why})" for task, why in end.skipped if task in done]
-        return _Stop(f"done tasks did not merge: {', '.join(stuck)}", "code") if stuck else None
+        return _Stop(f"done tasks did not merge: {', '.join(stuck)}", "unmerged") if stuck else None
 
 
 def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
@@ -363,17 +370,18 @@ def _recorded_blocker(run: Run, items: Sequence[WorkItem]) -> _Stop | None:
         for record in run.records_since_the_blueprint()
         if record["record_type"] == "conductor:execution-report" and record["subject"] in open_tasks
     }
-    blockers = [
-        f"task {task}: {parse_blocker(found.group(1), stored=True)}"
-        for task, record in sorted(reports.items())
-        if record_required_text(record, "result") == "blocked"
-        and (found := _REPORTED_BLOCKER.search(record.get("body") or ""))
-    ]
-    return _Stop("; ".join(blockers), "contract") if blockers else None
+    blockers: list[_Stop] = []
+    for task, record in sorted(reports.items()):
+        if record_required_text(record, "result") == "blocked" and (
+            found := _REPORTED_BLOCKER.search(record.get("body") or "")
+        ):
+            blocker = parse_blocker(found.group(1), stored=True)
+            blockers.append(_Stop(f"task {task}: {blocker}", blocker.kind))
+    return _combine_stops(blockers)
 
 
 def _stop(run: Run, blocker: _Stop) -> str:
-    run.progress.record_blocked("build", run.phase, blocker.text, owner=blocker.owner)
+    run.progress.record_blocked("build", run.phase, blocker.text, reason=blocker.reason)
     return blocker.text
 
 
@@ -407,11 +415,9 @@ def build(run: Run) -> str | None:
             )
             active = [item for item in run.items() if item.subject in names]
         blocker = _run_wave(run, active)
-        if blocker and blocker.owner == OUTSIDE_THE_DIFF:
+        if blocker is not None and blocker.reason == "base-failure":
             return _stop(run, blocker)
         merge_blocker = _merge(run)
-        if merge_blocker and merge_blocker.owner == OUTSIDE_THE_DIFF:
-            return _stop(run, merge_blocker)
-        found = blocker or merge_blocker
+        found = _combine_stops([stop for stop in (blocker, merge_blocker) if stop])
         if found:
             return _stop(run, found)

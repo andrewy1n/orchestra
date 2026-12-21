@@ -1,4 +1,4 @@
-"""Owner cost of FAULT, REFUSED and BLOCKED deliver events."""
+"""Owner and reason cost of the BLOCKED deliver events that reach the user."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from orchestra.conductor.agents.telemetry import (
     read_events,
 )
 
-_STOP_KINDS = frozenset({"FAULT", "REFUSED", "BLOCKED"})
 _UNKNOWN = "unknown"
+_UNTYPED = "untyped"
 
 
 class StopsViewError(RuntimeError):
@@ -27,29 +27,34 @@ class StopsViewError(RuntimeError):
 @dataclass(frozen=True, kw_only=True)
 class OwnerStops:
     owner: str
+    reason: str
     count: int
     hours: float
 
 
 def owner_stops(repo: Path, *, phase: str | None = None) -> tuple[OwnerStops, ...]:
-    """Sum stop count and hours per owner across deliver event files."""
-    counts: dict[str, int] = {}
-    hours: dict[str, float] = {}
+    """Sum BLOCKED count and hours per owner and reason across deliver event files."""
+    counts: dict[tuple[str, str], int] = {}
+    hours: dict[tuple[str, str], float] = {}
     for path in _event_files(repo, phase):
         _add_file(path, _read_events(repo, path), counts, hours)
     return tuple(
-        OwnerStops(owner=owner, count=counts[owner], hours=hours[owner]) for owner in sorted(counts)
+        OwnerStops(owner=key[0], reason=key[1], count=counts[key], hours=hours[key])
+        for key in sorted(counts)
     )
 
 
 def render_stops(rows: Sequence[OwnerStops]) -> str:
-    lines = ["owner count hours"]
-    lines.extend(f"{row.owner} {row.count} {_format_hours(row.hours)}" for row in rows)
+    lines = ["owner reason count hours"]
+    lines.extend(f"{row.owner} {row.reason} {row.count} {_format_hours(row.hours)}" for row in rows)
     return "\n".join(lines)
 
 
 def stops_payload(rows: Sequence[OwnerStops]) -> list[JsonObject]:
-    return [{"owner": row.owner, "count": row.count, "hours": row.hours} for row in rows]
+    return [
+        {"owner": row.owner, "reason": row.reason, "count": row.count, "hours": row.hours}
+        for row in rows
+    ]
 
 
 def _event_files(repo: Path, phase: str | None) -> tuple[Path, ...]:
@@ -75,18 +80,26 @@ def _read_events(repo: Path, path: Path) -> list[DeliverEvent]:
 def _add_file(
     path: Path,
     events: Sequence[DeliverEvent],
-    counts: dict[str, int],
-    hours: dict[str, float],
+    counts: dict[tuple[str, str], int],
+    hours: dict[tuple[str, str], float],
 ) -> None:
     for index, event in enumerate(events):
-        if event.kind not in _STOP_KINDS:
+        if event.kind != "BLOCKED":
             continue
         owner = event.owner if event.owner is not None else _UNKNOWN
-        if owner not in counts:
-            counts[owner] = 0
-            hours[owner] = 0.0
-        counts[owner] += 1
-        hours[owner] += _event_hours(path, events, index)
+        key = (owner, _reason(event))
+        if key not in counts:
+            counts[key] = 0
+            hours[key] = 0.0
+        counts[key] += 1
+        hours[key] += _event_hours(path, events, index)
+
+
+def _reason(event: DeliverEvent) -> str:
+    reason = event.fields.get("reason")
+    if isinstance(reason, str) and reason:
+        return reason
+    return _UNTYPED
 
 
 def _event_hours(path: Path, events: Sequence[DeliverEvent], index: int) -> float:

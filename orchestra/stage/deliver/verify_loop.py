@@ -16,7 +16,6 @@ from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.composer import idea
 from orchestra.composer.records import IDEA
-from orchestra.conductor.agents.telemetry import EventOwner
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
     StartedLane,
@@ -35,7 +34,7 @@ from orchestra.conductor.verification.review.reviewer import parse_recorded_revi
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
-from orchestra.stage.deliver.evidence import blocker_in
+from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, StopReason, blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.tools.git import Git
@@ -409,18 +408,17 @@ def _lane(entry: object, path: Path) -> StartedLane:
     )
 
 
-def _repair_lanes(run: Run, current: _Round) -> str | None:
+def _repair_lanes(run: Run, current: _Round) -> list[tuple[str, Blocker]]:
     def prompt_of(lane: StartedLane, extra: str = "") -> str:
         output = _failure_output(run, current.base_revision, lane.failure_fingerprints)
         brief = "\n\n".join(part for part in (lane.brief, output, extra) if part)
         return prompts.repair_prompt(lane.name, brief, Path(lane.write_root))
 
-    def work(lane: StartedLane, prompt: str, root: Path) -> str | None:
+    def work(lane: StartedLane, prompt: str, root: Path) -> Blocker | None:
         name = f"r{current.number}-{lane.name}"
         done = run.job("repair", name, prompt, root, route=run.role_route("repair"))
         result = require("repair", name, done)
-        blocker = blocker_in(result.final_text, lane.name)
-        return str(blocker) if blocker else None
+        return blocker_in(result.final_text, lane.name)
 
     first = [prompt_of(lane) for lane in current.lanes]
     group = f"repair r{current.number}"
@@ -434,12 +432,12 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
         raise_unsafe(futures)
         stopped = [future.result() for future in futures]
     blockers = [
-        f"repair {lane.name}: {blocker}"
+        (lane.name, blocker)
         for lane, blocker in zip(current.lanes, stopped, strict=True)
         if blocker
     ]
     if blockers:
-        return "; ".join(blockers)
+        return blockers
     for lane in current.lanes:
         message = f"fix({run.phase}): repair round {current.number} {lane.name}"
         refusal = commit_tree(Path(lane.write_root), message)
@@ -450,17 +448,22 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
             with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
                 blocker = work(lane, prompt_of(lane, note), Path(lane.write_root))
             if blocker:
-                return f"repair {lane.name}: {blocker}"
+                return [(lane.name, blocker)]
             refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")
-    return None
+    return []
 
 
 def _finish_round(run: Run, current: _Round) -> str | None:
     run.progress.update_run(stage="repair")
-    blocker = _repair_lanes(run, current)
-    job_blocked = blocker is not None
+    blockers = _repair_lanes(run, current)
+    blocker = "; ".join(f"repair {lane}: {reported}" for lane, reported in blockers)
+    job_blocked = bool(blockers)
+    reasons = {reported.kind for _, reported in blockers}
+    reason: StopReason = "repair-stalled"
+    if reasons:
+        reason = next(reason for reason in STOP_REASON_PRIORITY if reason in reasons)
     comment_round = all(
         name.startswith("finding:comment:")
         for lane in current.lanes
@@ -471,7 +474,6 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         for lane in current.lanes
         if not job_blocked and Git(Path(lane.write_root)).head() != current.base_revision
     ]
-    owner: EventOwner = "contract" if blocker else "code"
     outcome = "contract-contradiction" if blocker else "repaired"
     if comment_round:
         if blocker:
@@ -514,8 +516,8 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         conflict = f"repair round {current.number}: lane {ended.conflict_lane} did not merge"
         if blocker:
             conflict = f"{conflict}; {blocker}"
-        return _stop(run, conflict, owner)
-    return _stop(run, blocker, owner) if blocker else None
+        return _stop(run, conflict, reason if job_blocked else "unmerged")
+    return _stop(run, blocker, reason) if blocker else None
 
 
 def repair(
@@ -537,10 +539,10 @@ def repair(
     )
     if started.breaker.tripped:
         blocker = f"repair stopped ({started.breaker.outcome}): {started.breaker.reason}"
-        return _stop(run, blocker, "code")
+        return _stop(run, blocker, "repair-stalled")
     if not started.lanes:
         blocker = "a check or the review did not pass, and the store records no failure to repair"
-        return _stop(run, blocker, "code")
+        return _stop(run, blocker, "repair-no-input")
     current = _Round(started.round_number, started.base_revision, started.lanes)
     (run.progress.directory / _REPAIR_STATE).write_text(
         json.dumps(
@@ -590,8 +592,8 @@ def resume_repair(run: Run) -> str | None:
     return _finish_round(run, pending) if pending else None
 
 
-def _stop(run: Run, blocker: str, owner: EventOwner) -> str:
-    run.progress.record_blocked("verify", run.phase, blocker, owner=owner)
+def _stop(run: Run, blocker: str, reason: StopReason) -> str:
+    run.progress.record_blocked("verify", run.phase, blocker, reason=reason)
     return blocker
 
 
@@ -609,7 +611,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     if blocker := resume_repair(run):
         return blocker
     if blocker := contradiction(run):
-        return _stop(run, blocker, "contract")
+        return _stop(run, blocker, "contract-contradiction")
     while True:
         run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
@@ -620,8 +622,8 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
                 _record_surface(run, head)
                 return None
             if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return _stop(run, judged, "code")
+                return _stop(run, judged, "review-blocking")
         if blocker := _outside_diff_blocker(run, head):
-            return _stop(run, blocker, "outside-the-diff")
+            return _stop(run, blocker, "base-failure")
         if blocker := repair(run, response):
             return blocker
