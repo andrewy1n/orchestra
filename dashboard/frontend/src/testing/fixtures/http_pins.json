@@ -160,6 +160,7 @@
 				}
 			],
 			"generated_at": "<timestamp>",
+			"sync_error": "",
 			"needs_you": [
 				{
 					"details": null,
@@ -486,6 +487,7 @@
 			],
 			"generated_at": "<timestamp>",
 			"store": "<store>/.canon",
+			"sync_error": "",
 			"token": "<token>"
 		},
 		"status": 200

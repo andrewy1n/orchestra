@@ -103,7 +103,8 @@
      "effort_kind": "deliver"
     }
    ],
-   "generated_at": "<timestamp>"
+   "generated_at": "<timestamp>",
+   "sync_error": ""
   }
  },
  "journal": {
@@ -296,6 +297,7 @@
    "token": "<token>",
    "generated_at": "<timestamp>",
    "store": "<store>/.canon",
+   "sync_error": "",
    "efforts": [
     {
      "effort": "alpha",
