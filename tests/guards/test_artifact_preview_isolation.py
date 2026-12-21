@@ -8,6 +8,10 @@ SCREENS = SRC / "lib/screens"
 MARKUP_SINK = re.compile(
     r"\{@html\b|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcdoc|createContextualFragment)\b"
     r"|\bdocument\s*\.\s*write(?:ln)?\s*\("
+    r"|\b(?:DOMParser|parseFromString|setHTMLUnsafe|setHTML|parseHTMLUnsafe|parseHTML"
+    r"|importNode|adoptNode|createRange|createElementNS|cloneNode)\b"
+    r"|\bnew\s+Range\b"
+    r"|\bcreateElement\s*\(\s*(?!['\"]iframe['\"]\s*\))"
 )
 IMPORTS = re.compile(r"\b(?:from\s+|import\s*(?:\(\s*)?)['\"]([^'\"]+)['\"]")
 
