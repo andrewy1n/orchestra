@@ -22,6 +22,7 @@
   let result = $state<{ id: string; url: string; format: string; theme?: Theme; content?: Awaited<ReturnType<typeof loadContent>>; imageUrl?: string; error?: string }>();
   const current = $derived(result?.id === artifact.id && result.url === artifact.url && result.format === artifact.format ? result : undefined);
   const content = $derived(current?.content);
+  const sourceText = $derived(content && "source" in content ? content.source : undefined);
   const error = $derived(
     format ? current?.error ?? (content?.kind === "failed" ? content.error : undefined)
       : `Unsupported format "${artifact.format}".`,
@@ -35,6 +36,14 @@
   let copyStatus = $state("");
   let theme = $state(currentTheme());
   let pixelated = $state(false);
+  let natural = $state<{ width: number; height: number }>();
+  let stageWidth = $state(0);
+  let stageHeight = $state(0);
+  const drawn = $derived.by(() => {
+    if (!natural?.width || !natural.height || !stageWidth || !stageHeight) return undefined;
+    const scale = Math.min(stageWidth / natural.width, stageHeight / natural.height);
+    return { width: natural.width * scale, height: natural.height * scale };
+  });
 
   $effect(() => observeTheme((next) => (theme = next)));
 
@@ -47,6 +56,7 @@
     source = false;
     zoom = 1;
     pixelated = false;
+    natural = undefined;
     copyStatus = "";
     if (selection) {
       void loadContent(selection, url, controller.signal)
@@ -90,7 +100,9 @@
 </script>
 
 {#snippet controls()}
-  {#if options?.source && content?.source !== undefined}
+  {#if content && "sourceError" in content}
+    <p class="error-note m-0 text-xs" role="alert">{artifact.id}: {content.sourceError}</p>
+  {:else if options?.source && sourceText !== undefined}
     <fieldset aria-label="Artifact view">
       <button type="button" aria-pressed={!source} onclick={() => (source = false)}>Preview</button>
       <button type="button" aria-pressed={source} onclick={() => (source = true)}>Source</button>
@@ -107,8 +119,8 @@
 {/snippet}
 
 {#snippet stage()}
-  {#if source && content?.source !== undefined}
-    <pre>{content.source}</pre>
+  {#if source && sourceText !== undefined}
+    <pre>{sourceText}</pre>
   {:else if error}
     <p class="error-note m-0 p-2 text-sm" role="alert">{artifact.id}: {error}</p>
   {:else if content}
@@ -122,8 +134,22 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep thumbnail frames out of the tab order.) -->
       <iframe {title} tabindex={thumbnail ? -1 : undefined} sandbox="allow-scripts" src={artifact.url} style:zoom={thumbnail ? 0.35 : zoom} style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}></iframe>
     {:else if content.kind === "image"}
-      <div class="image-stage" style:--zoom={thumbnail ? 1 : zoom}>
-        <img alt={title} src={current?.imageUrl} data-diagram={current?.theme} class:pixelated={pixelated} onload={(event) => { const image = event.currentTarget as HTMLImageElement; pixelated = format !== "svg" && format !== "mermaid" && Math.max(image.naturalWidth, image.naturalHeight) <= 64; }} onerror={() => { if (current) current.error = "Image decode failed"; }} />
+      <div class="image-stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
+        <img
+          alt={title}
+          src={current?.imageUrl}
+          data-diagram={current?.theme}
+          class:pixelated={pixelated}
+          class:unsized={!drawn}
+          style:width={drawn && `${drawn.width * (thumbnail ? 1 : zoom)}px`}
+          style:height={drawn && `${drawn.height * (thumbnail ? 1 : zoom)}px`}
+          onload={(event) => {
+            const image = event.currentTarget as HTMLImageElement;
+            natural = { width: image.naturalWidth, height: image.naturalHeight };
+            pixelated = format !== "svg" && format !== "mermaid" && Math.max(natural.width, natural.height) <= 64;
+          }}
+          onerror={() => { if (current) current.error = "Image decode failed"; }}
+        />
       </div>
     {/if}
   {:else}
@@ -193,14 +219,21 @@
     background: white;
   }
   .image-stage {
-    width: calc(100% * max(1, var(--zoom)));
-    height: calc(24rem * var(--zoom));
+    display: flex;
+    width: 100%;
+    height: 24rem;
+    overflow: auto;
+    scrollbar-gutter: stable both-edges;
   }
   img {
     display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
+    flex: none;
+    margin: auto;
+    max-width: none;
+  }
+  img.unsized {
+    max-width: 100%;
+    max-height: 100%;
   }
   img.pixelated {
     image-rendering: pixelated;
@@ -220,8 +253,9 @@
     height: calc(8rem / 0.35);
   }
   .thumbnail .image-stage {
-    width: 100%;
     height: 100%;
+    overflow: hidden;
+    scrollbar-gutter: auto;
   }
   dialog {
     width: 100%;
@@ -244,6 +278,6 @@
     height: 100%;
   }
   .fullscreen-stage .image-stage {
-    height: calc(100% * var(--zoom));
+    height: 100%;
   }
 </style>

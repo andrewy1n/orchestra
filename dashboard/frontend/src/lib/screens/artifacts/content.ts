@@ -3,7 +3,8 @@ import type { ArtifactFormat } from "./formats";
 
 type PreviewContent =
 	| { kind: "markdown"; source: string }
-	| { kind: "html"; source?: string }
+	| { kind: "html"; source: string }
+	| { kind: "html"; sourceError: string }
 	| { kind: "text"; source: string; preview: string }
 	| { kind: "failed"; source: string; error: string }
 	| { kind: "image"; image: Blob; source?: string };
@@ -105,8 +106,11 @@ export async function loadContent(
 		case "html":
 			try {
 				return { kind: "html", source: decode(bytes) };
-			} catch {
-				return { kind: "html" };
+			} catch (error: unknown) {
+				return {
+					kind: "html",
+					sourceError: `Source view unavailable: ${message(error)}`,
+				};
 			}
 		case "markdown":
 			return { kind: "markdown", source: decode(bytes) };

@@ -100,7 +100,7 @@ it("waits for intersection and surfaces the API failure on the card", async () =
 	});
 });
 
-it("frames HTML that is not UTF-8 and offers no source view", async () => {
+it("frames HTML that is not UTF-8 and reports why source is unavailable", async () => {
 	const latin1 = new Uint8Array([
 		0x3c, 0x70, 0x3e, 0xe9, 0x3c, 0x2f, 0x70, 0x3e,
 	]);
@@ -113,7 +113,9 @@ it("frames HTML that is not UTF-8 and offers no source view", async () => {
 		flushSync();
 		expect(document.querySelector("iframe")).not.toBeNull();
 	});
-	expect(document.querySelector('[role="alert"]')).toBeNull();
+	expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+		"rec-fixture: Source view unavailable:",
+	);
 	expect(
 		[...document.querySelectorAll("button")].some(
 			(item) => item.textContent === "Source",
