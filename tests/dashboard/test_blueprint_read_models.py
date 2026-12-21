@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -11,13 +13,20 @@ from fastapi.testclient import TestClient
 
 from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.score.facts.detail_facts import PHASE_TYPE
+from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.tuner.evidence.levels import CheckResult
+from orchestra.views.read.blueprint import ArtifactPin, phase_blueprint
+from orchestra.views.read.records import list_records, records_by_effort
+from orchestra.views.read.store import catalog_records
 
 EFFORT = "alpha"
 PHASE = "p1"
@@ -607,3 +616,66 @@ def test_contract_diagrams_come_from_a_diagrams_subsection_and_requirement_text(
         "flowchart LR\n  one --> two",
         "sequenceDiagram\n  A->>B: hi",
     ]
+
+
+def _pinned_blueprint(project: Project, pins: list[str], contents: dict[str, bytes]) -> None:
+    create(
+        project,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifact_pins": pins,
+            "protected_paths": [],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(
+                body_sections(CONTRACT)["Contract"], pinned_contents=contents
+            ),
+        },
+        CONTRACT,
+    )
+
+
+def _pin_details(project: Project) -> tuple[ArtifactPin, ...]:
+    records = catalog_records(project)
+    phase = current_phase_model(
+        PHASE, records_by_effort(list_records(project, PHASE_TYPE)).get(EFFORT, [])
+    )
+    assert phase is not None
+    blueprint = phase_blueprint(project, records, phase, [], None)
+    assert blueprint is not None
+    return blueprint.artifact_pins
+
+
+def test_pin_details_name_the_pinned_and_the_latest_revision(project: Project) -> None:
+    _phase(project)
+    pinned = publish(project, "page", Path("page.md"), b"old", title="Page")["id"]
+    latest = publish(project, "page", Path("page.md"), b"new", supersedes=pinned)["id"]
+    current = publish(project, "shot", Path("shot.svg"), b"<svg/>", title="Shot")["id"]
+    _pinned_blueprint(project, [pinned, current], {pinned: b"old", current: b"<svg/>"})
+
+    assert _pin_details(project) == (
+        ArtifactPin(pinned, "page", "Page", "markdown", latest),
+        ArtifactPin(current, "shot", "Shot", "svg", current),
+    )
+
+
+def test_a_blueprint_without_pins_has_no_pin_details(project: Project) -> None:
+    _phase(project)
+    _blueprint(project)
+
+    assert _pin_details(project) == ()
+
+
+def test_a_pin_that_names_no_artifact_revision_fails_the_blueprint_read(project: Project) -> None:
+    _phase(project)
+    pin = publish(project, "page", Path("page.md"), b"a")["id"]
+    _pinned_blueprint(project, [pin], {pin: b"a"})
+    with closing(sqlite3.connect(project.store_path / "canon.db")) as db, db:
+        db.execute("DELETE FROM records WHERE record_id = ?", (pin,))
+
+    with pytest.raises(StoreError, match=f"{PHASE} pins {pin}"):
+        _pin_details(project)
