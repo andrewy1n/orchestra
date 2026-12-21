@@ -10,6 +10,7 @@ export type RouteName =
 	| "home"
 	| "areas"
 	| "ideas"
+	| "artifacts"
 	| "task"
 	| "phase"
 	| "record"
@@ -32,6 +33,7 @@ const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"home",
 	"areas",
 	"ideas",
+	"artifacts",
 	"task",
 	"phase",
 	"record",
@@ -90,4 +92,30 @@ export function areaSubject(route: Route): string {
 /** Name of an `#/effort/<name>` route, or an empty string. */
 export function effortName(route: Route): string {
 	return route.name === "effort" ? (route.parts[1] ?? "") : "";
+}
+
+export type ArtifactRoute =
+	| { kind: "library" }
+	| { kind: "revision"; subject: string; revision?: string }
+	| { kind: "compare"; subject: string; base: string; head: string }
+	| { kind: "invalid"; path: string };
+
+export function artifactRoute(route: Route): ArtifactRoute {
+	const [, subject, revision, base, head] = route.parts;
+	if (route.parts.length === 1) return { kind: "library" };
+	if (subject && route.parts.length <= 3)
+		return { kind: "revision", subject, revision };
+	if (
+		subject &&
+		revision === "compare" &&
+		base &&
+		head &&
+		route.parts.length === 5
+	)
+		return { kind: "compare", subject, base, head };
+	return { kind: "invalid", path: route.raw };
+}
+
+export function artifactHref(...parts: string[]): string {
+	return ["#/artifacts", ...parts.map(encodeURIComponent)].join("/");
 }

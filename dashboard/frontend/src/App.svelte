@@ -3,6 +3,7 @@
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
+  import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
@@ -51,6 +52,7 @@
       routePhase(navigation.route, polling.snapshot?.efforts ?? []) !== null,
   );
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
+  const onArtifacts = $derived(navigation.route.name === "artifacts");
   const railLevel = $derived(
     railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
@@ -90,10 +92,10 @@
 
   <div
     class="layout"
-    class:no-rail={railLevel === "product"}
+    class:no-rail={onArtifacts || railLevel === "product"}
     class:rail-open={railOpen}
   >
-    {#if railLevel !== "product"}
+    {#if !onArtifacts && railLevel !== "product"}
       <button
         class="rail-disclosure"
         type="button"
@@ -115,6 +117,8 @@
         <Hub />
       {:else if navigation.route.name === "ideas"}
         <Ideas />
+      {:else if onArtifacts}
+        <Artifacts />
       {:else if onAreas}
         <AreasExplorer />
       {:else if onPhasePage}
