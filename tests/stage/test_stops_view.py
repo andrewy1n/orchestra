@@ -194,6 +194,6 @@ def test_stops_view_reads_environment_and_legacy_owners(tmp_path: Path) -> None:
     )
 
     assert owner_stops(tmp_path, phase="alpha") == (
-        OwnerStops(owner="environment", count=1, hours=1.0),
-        OwnerStops(owner="outside-the-diff", count=1, hours=0.0),
+        OwnerStops(owner="environment", reason="untyped", count=1, hours=1.0),
+        OwnerStops(owner="outside-the-diff", reason="untyped", count=1, hours=0.0),
     )
