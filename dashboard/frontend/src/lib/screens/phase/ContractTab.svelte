@@ -4,7 +4,7 @@
   import ArtifactList from "./ArtifactList.svelte";
   import ArtifactViewer from "./ArtifactViewer.svelte";
   import { diagramFence } from "./artifactModel";
-  import { contractModel } from "./contractModel";
+  import { contractModel, pinRows } from "./contractModel";
   import MarkdownBlock from "./MarkdownBlock.svelte";
 
   let {
@@ -16,6 +16,7 @@
     $props();
 
   const model = $derived(contractModel(blueprint, effort, phase));
+  const pins = $derived(pinRows(blueprint.artifact_pins));
   const tones = { ok: "text-[var(--done)] bg-[var(--ok-bg)]", run: "text-[var(--running)]", dim: "text-muted-foreground" };
 </script>
 
@@ -58,10 +59,10 @@
       {/each}
     </section>
   {/if}
-  {#if model.artifacts.length}
+  {#if model.artifacts.length || pins.length}
     <section data-contract-artifacts>
       <h3 class="mb-1.5 text-sm font-semibold">Pinned artifacts</h3>
-      <ArtifactList artifacts={model.artifacts} {linkCtx} />
+      <ArtifactList artifacts={model.artifacts} {linkCtx} {pins} />
     </section>
   {/if}
 </div>

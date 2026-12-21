@@ -549,6 +549,320 @@
         "title": "AreasResponse",
         "type": "array"
       },
+      "ArtifactCompareResponse": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "base": {
+            "$ref": "#/components/schemas/ArtifactRevisionSummary"
+          },
+          "head": {
+            "$ref": "#/components/schemas/ArtifactRevisionSummary"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactHunk"
+            },
+            "title": "Hunks",
+            "type": "array"
+          },
+          "identical": {
+            "title": "Identical",
+            "type": "boolean"
+          },
+          "mode": {
+            "enum": [
+              "text",
+              "visual"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "base",
+          "head",
+          "mode",
+          "identical",
+          "added",
+          "removed",
+          "hunks"
+        ],
+        "title": "ArtifactCompareResponse",
+        "type": "object"
+      },
+      "ArtifactDiffLine": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "context",
+              "add",
+              "remove"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "ArtifactDiffLine",
+        "type": "object"
+      },
+      "ArtifactHistoryResponse": {
+        "items": {
+          "$ref": "#/components/schemas/ArtifactHistoryRevision"
+        },
+        "title": "ArtifactHistoryResponse",
+        "type": "array"
+      },
+      "ArtifactHistoryRevision": {
+        "properties": {
+          "content_changed": {
+            "title": "Content Changed",
+            "type": "boolean"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "ideas": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "latest": {
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "phases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "pinned_by": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPinningBlueprint"
+            },
+            "title": "Pinned By",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ArtifactRevisionSummary"
+          }
+        },
+        "required": [
+          "ordinal",
+          "summary",
+          "ideas",
+          "efforts",
+          "phases",
+          "latest",
+          "content_changed",
+          "pinned_by"
+        ],
+        "title": "ArtifactHistoryRevision",
+        "type": "object"
+      },
+      "ArtifactHunk": {
+        "properties": {
+          "base_count": {
+            "title": "Base Count",
+            "type": "integer"
+          },
+          "base_start": {
+            "title": "Base Start",
+            "type": "integer"
+          },
+          "head_count": {
+            "title": "Head Count",
+            "type": "integer"
+          },
+          "head_start": {
+            "title": "Head Start",
+            "type": "integer"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactDiffLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "base_start",
+          "base_count",
+          "head_start",
+          "head_count",
+          "lines"
+        ],
+        "title": "ArtifactHunk",
+        "type": "object"
+      },
+      "ArtifactLibraryEntry": {
+        "properties": {
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Efforts",
+            "type": "array"
+          },
+          "ideas": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "latest": {
+            "$ref": "#/components/schemas/ArtifactRevisionSummary"
+          },
+          "phases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "pinned_by": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactPinningBlueprint"
+            },
+            "title": "Pinned By",
+            "type": "array"
+          },
+          "revision_count": {
+            "title": "Revision Count",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "latest",
+          "revision_count",
+          "ideas",
+          "efforts",
+          "phases",
+          "pinned_by"
+        ],
+        "title": "ArtifactLibraryEntry",
+        "type": "object"
+      },
+      "ArtifactLibraryResponse": {
+        "items": {
+          "$ref": "#/components/schemas/ArtifactLibraryEntry"
+        },
+        "title": "ArtifactLibraryResponse",
+        "type": "array"
+      },
+      "ArtifactPinningBlueprint": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "revisions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Revisions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "phase",
+          "effort",
+          "revisions"
+        ],
+        "title": "ArtifactPinningBlueprint",
+        "type": "object"
+      },
+      "ArtifactRevisionSummary": {
+        "properties": {
+          "byte_count": {
+            "title": "Byte Count",
+            "type": "integer"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "format": {
+            "enum": [
+              "markdown",
+              "html",
+              "mermaid",
+              "json",
+              "text",
+              "svg",
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "format",
+          "digest",
+          "byte_count",
+          "recorded_at"
+        ],
+        "title": "ArtifactRevisionSummary",
+        "type": "object"
+      },
       "BacklogItem": {
         "properties": {
           "area": {
@@ -730,6 +1044,55 @@
           "items"
         ],
         "title": "BlockerSummary",
+        "type": "object"
+      },
+      "BlueprintArtifactPin": {
+        "properties": {
+          "format": {
+            "enum": [
+              "markdown",
+              "html",
+              "mermaid",
+              "json",
+              "text",
+              "svg",
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "latest_ordinal": {
+            "title": "Latest Ordinal",
+            "type": "integer"
+          },
+          "latest_revision": {
+            "title": "Latest Revision",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "subject",
+          "title",
+          "format",
+          "latest_revision",
+          "latest_ordinal"
+        ],
+        "title": "BlueprintArtifactPin",
         "type": "object"
       },
       "BlueprintRequirement": {
@@ -1791,6 +2154,13 @@
       },
       "PhaseBlueprint": {
         "properties": {
+          "artifact_pins": {
+            "items": {
+              "$ref": "#/components/schemas/BlueprintArtifactPin"
+            },
+            "title": "Artifact Pins",
+            "type": "array"
+          },
           "artifacts": {
             "items": {
               "type": "string"
@@ -1869,6 +2239,7 @@
           "diagrams",
           "implementation_plan",
           "artifacts",
+          "artifact_pins",
           "waves",
           "repair_rounds",
           "checks_revision",
@@ -4237,6 +4608,231 @@
           }
         },
         "summary": "Artifact"
+      }
+    },
+    "/api/artifacts": {
+      "get": {
+        "operationId": "artifact_library_api_artifacts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactLibraryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Artifact Library"
+      }
+    },
+    "/api/artifacts/compare": {
+      "get": {
+        "operationId": "artifact_compare_api_artifacts_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "base",
+            "required": true,
+            "schema": {
+              "title": "Base",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "head",
+            "required": true,
+            "schema": {
+              "title": "Head",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactCompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Artifact Compare"
+      }
+    },
+    "/api/artifacts/content": {
+      "get": {
+        "operationId": "artifact_content_api_artifacts_content_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Verified artifact bytes with the media type of the stored format."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Artifact Content"
+      }
+    },
+    "/api/artifacts/history": {
+      "get": {
+        "operationId": "artifact_history_api_artifacts_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Artifact History"
       }
     },
     "/api/backlog": {

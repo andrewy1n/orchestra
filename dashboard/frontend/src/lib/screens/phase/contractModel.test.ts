@@ -5,6 +5,7 @@ import {
 	contractModel,
 	dedent,
 	mermaidSources,
+	pinRows,
 	requirementPill,
 } from "./contractModel";
 
@@ -149,5 +150,33 @@ describe("indented diagram fences", () => {
 	it("dedents a fence with blank lines inside", () => {
 		const text = "  ```mermaid\n  graph TD\n\n    A-->B\n  \n  ```";
 		expect(mermaidSources(text)).toEqual(["graph TD\n\n  A-->B"]);
+	});
+});
+
+describe("pin rows", () => {
+	const pin = {
+		revision: "rec-1",
+		subject: "page.v1",
+		title: "Page",
+		format: "markdown" as const,
+		latest_revision: "rec-3",
+		latest_ordinal: 3,
+	};
+
+	it("links the exact revision and compares with the latest", () => {
+		const [row] = pinRows([pin]);
+		expect(row).toMatchObject({
+			href: "#/artifacts/page.v1/rec-1",
+			newer: true,
+			latestOrdinal: 3,
+			compareHref: "#/artifacts/page.v1/compare/rec-1/rec-3",
+		});
+	});
+
+	it("does not mark the latest revision as newer", () => {
+		const [row] = pinRows([
+			{ ...pin, latest_revision: "rec-1", latest_ordinal: 1 },
+		]);
+		expect(row?.newer).toBe(false);
 	});
 });

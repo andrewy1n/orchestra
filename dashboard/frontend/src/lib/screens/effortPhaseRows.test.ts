@@ -106,6 +106,7 @@ async function mountApp(hash: string) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
+			if (url.includes("/api/artifacts")) return json([]);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
@@ -200,6 +201,7 @@ describe("effort page phase rows", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/artifacts")) return json([]);
 				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				return json(mixed);
 			}),
@@ -249,6 +251,7 @@ describe("effort page phase rows", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/artifacts")) return json([]);
 				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				return json(twoEfforts);
 			}),
@@ -290,6 +293,7 @@ describe("effort page phase rows", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/artifacts")) return json([]);
 				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				snapshotFetches += 1;
 				return json({

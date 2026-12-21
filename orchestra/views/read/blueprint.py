@@ -29,6 +29,7 @@ from orchestra.score.planning.blueprint import Blueprint, current_blueprint, req
 from orchestra.score.planning.milestone import PhaseOutcome, phase_outcome
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
+from orchestra.views.read.artifacts import latest_revisions
 from orchestra.views.read.task import CheckRun, TaskRow, check_from
 
 
@@ -66,12 +67,23 @@ class RepairRound:
 
 
 @dataclass(frozen=True)
+class ArtifactPin:
+    revision: str
+    subject: str
+    title: str
+    format: str
+    latest_revision: str
+    latest_ordinal: int
+
+
+@dataclass(frozen=True)
 class PhaseBlueprint:
     requirements: tuple[RequirementEntry, ...]
     non_goals: str
     diagrams: tuple[str, ...]
     implementation_plan: str
     artifacts: tuple[str, ...]
+    artifact_pins: tuple[ArtifactPin, ...]
     waves: tuple[Wave, ...]
     repair_rounds: tuple[RepairRound, ...]
     checks_revision: str | None
@@ -112,6 +124,25 @@ def _artifact_locators(blueprint: Blueprint, records: Sequence[Record]) -> tuple
             raise StoreError(f"{blueprint.phase} pins {pin}, which has an unsupported format")
         locators.append(locator)
     return tuple(locators)
+
+
+def _artifact_pins(blueprint: Blueprint, records: Sequence[Record]) -> tuple[ArtifactPin, ...]:
+    if not blueprint.artifact_pins:
+        return ()
+    revisions = {
+        record["id"]: record for record in records if record["record_type"] == ARTIFACT_TYPE
+    }
+    latest = latest_revisions(records)
+    pins: list[ArtifactPin] = []
+    for pin in blueprint.artifact_pins:
+        record = revisions[pin]
+        title = payload_field(record, "title")
+        format_name = payload_field(record, "format")
+        if not isinstance(title, str) or not isinstance(format_name, str):
+            raise StoreError(f"{blueprint.phase} pins {pin}, which has no title or format")
+        subject = record["subject"]
+        pins.append(ArtifactPin(pin, subject, title, format_name, *latest[subject]))
+    return tuple(pins)
 
 
 def _diagrams(contract: str) -> tuple[str, ...]:
@@ -187,6 +218,7 @@ def phase_blueprint(
         diagrams=_diagrams(blueprint.contract),
         implementation_plan=blueprint.implementation_plan,
         artifacts=_artifact_locators(blueprint, records),
+        artifact_pins=_artifact_pins(blueprint, records),
         waves=_waves(tasks),
         repair_rounds=tuple(
             RepairRound(

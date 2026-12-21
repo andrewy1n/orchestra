@@ -370,6 +370,19 @@ orchestra artifact history layout-a
 orchestra artifact export --id <revision-id> --output preview.png
 ```
 
+The dashboard exposes four read-only endpoints for the bound store.
+
+| Endpoint | Response |
+|---|---|
+| `GET /api/artifacts` | One entry per subject, newest first, with its latest revision, revision count, links across all revisions, and active blueprint pins. |
+| `GET /api/artifacts/history?subject=<subject>` | Revisions newest first, with their ordinal, links, pins, and whether the content changed. |
+| `GET /api/artifacts/content?revision=<id>` | The same verified bytes as export, with the format's media type and sandbox headers. Superseded revisions remain readable by ID. |
+| `GET /api/artifacts/compare?base=<id>&head=<id>` | Line hunks and counts for text, or visual mode for raster images. Equal digests return no hunks. |
+
+Unknown subjects or revisions return 404. Comparing revisions of different
+subjects returns 400. Corrupt records or bytes return 500 with the affected
+record ID. Content errors also carry the sandbox CSP and `nosniff`.
+
 A blueprint pins immutable revision IDs in `artifact_pins`. Hash with
 `orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>`.
 Publishing a successor leaves the pin valid. Briefs render text and

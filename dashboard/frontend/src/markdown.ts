@@ -19,22 +19,31 @@ function plain(text: string, ctx?: RefContext | null): string {
 	return esc(text);
 }
 
+interface InlinePart {
+	kind: "plain" | "bold" | "code";
+	text: string;
+}
+
+export function inlineMarkdown(text: string): InlinePart[] {
+	return text
+		.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
+		.flatMap<InlinePart>((part, index) => {
+			if (!part) return [];
+			if (index % 2 === 0) return [{ kind: "plain", text: part }];
+			if (part.startsWith("**"))
+				return [{ kind: "bold", text: part.slice(2, -2) }];
+			return [{ kind: "code", text: part.slice(1, -1) }];
+		});
+}
+
 function inline(text: string, ctx?: RefContext | null): string {
-	const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-	let last = 0;
-	let out = "";
-	for (let match = re.exec(text); match; match = re.exec(text)) {
-		if (match.index > last) out += plain(text.slice(last, match.index), ctx);
-		const tok = match[0];
-		if (tok.startsWith("**")) {
-			out += `<strong>${esc(tok.slice(2, -2))}</strong>`;
-		} else {
-			out += `<code>${esc(tok.slice(1, -1))}</code>`;
-		}
-		last = match.index + tok.length;
-	}
-	if (last < text.length) out += plain(text.slice(last), ctx);
-	return out;
+	return inlineMarkdown(text)
+		.map((part) => {
+			if (part.kind === "bold") return `<strong>${esc(part.text)}</strong>`;
+			if (part.kind === "code") return `<code>${esc(part.text)}</code>`;
+			return plain(part.text, ctx);
+		})
+		.join("");
 }
 
 /** Render inline markdown (**bold**, `code`) to safe HTML. */
@@ -45,39 +54,42 @@ export function renderInlineMarkdown(
 	return inline(src || "", ctx);
 }
 
-/** Render a markdown-ish body to HTML for `{@html}` in the overlay. */
-export function renderMarkdown(src: string, ctx?: RefContext | null): string {
+type MarkdownBlock =
+	| { kind: "ul" | "ol"; items: string[] }
+	| { kind: "h3" | "h4" | "p"; text: string }
+	| { kind: "pre"; text: string; mermaid: boolean };
+
+export function markdownBlocks(src: string): MarkdownBlock[] {
 	const lines = (src || "").split("\n");
-	const parts: string[] = [];
+	const parts: MarkdownBlock[] = [];
 	let listTag: "ul" | "ol" | null = null;
 	let item: string[] = [];
+	let items: string[] = [];
 
 	const closeItem = () => {
 		if (!item.length) return;
-		parts.push(`<li>${inline(item.join(" "), ctx)}</li>`);
+		items.push(item.join(" "));
 		item = [];
 	};
 
 	const closeList = () => {
 		closeItem();
 		if (listTag) {
-			parts.push(`</${listTag}>`);
+			parts.push({ kind: listTag, items });
+			items = [];
 			listTag = null;
 		}
 	};
 
 	const openList = (tag: "ul" | "ol") => {
 		if (listTag && listTag !== tag) closeList();
-		if (!listTag) {
-			parts.push(`<${tag}>`);
-			listTag = tag;
-		}
+		listTag = tag;
 	};
 
 	const paragraph: string[] = [];
 	const flushParagraph = () => {
 		if (!paragraph.length) return;
-		parts.push(`<p>${inline(paragraph.join(" "), ctx)}</p>`);
+		parts.push({ kind: "p", text: paragraph.join(" ") });
 		paragraph.length = 0;
 	};
 
@@ -93,8 +105,11 @@ export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 				code.push(lines[i] ?? "");
 				i += 1;
 			}
-			const mark = fence[1] === "mermaid" ? " data-mermaid" : "";
-			parts.push(`<pre${mark}><code>${esc(code.join("\n"))}</code></pre>`);
+			parts.push({
+				kind: "pre",
+				text: code.join("\n"),
+				mermaid: fence[1] === "mermaid",
+			});
 			continue;
 		}
 		const heading = /^(#{1,3})\s+(.+)$/.exec(line);
@@ -102,7 +117,7 @@ export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 			closeList();
 			flushParagraph();
 			const tag = heading[1].length === 1 ? "h3" : "h4";
-			parts.push(`<${tag}>${esc(heading[2])}</${tag}>`);
+			parts.push({ kind: tag, text: heading[2] });
 			continue;
 		}
 		if (/^R\d+:/.test(line)) {
@@ -142,5 +157,24 @@ export function renderMarkdown(src: string, ctx?: RefContext | null): string {
 	}
 	closeList();
 	flushParagraph();
-	return parts.join("");
+	return parts;
+}
+
+/** Render a markdown-ish body to escaped HTML for dashboard overlays. */
+export function renderMarkdown(src: string, ctx?: RefContext | null): string {
+	return markdownBlocks(src)
+		.map((block) => {
+			switch (block.kind) {
+				case "ul":
+				case "ol":
+					return `<${block.kind}>${block.items.map((item) => `<li>${inline(item, ctx)}</li>`).join("")}</${block.kind}>`;
+				case "pre":
+					return `<pre${block.mermaid ? " data-mermaid" : ""}><code>${esc(block.text)}</code></pre>`;
+				case "p":
+					return `<p>${inline(block.text, ctx)}</p>`;
+				default:
+					return `<${block.kind}>${esc(block.text)}</${block.kind}>`;
+			}
+		})
+		.join("");
 }

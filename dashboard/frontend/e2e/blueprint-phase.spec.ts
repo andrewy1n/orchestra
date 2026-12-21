@@ -231,10 +231,15 @@ test("@r2 the Contract tab lists requirements with status, proof, and tasks", as
 	await expect(page.locator("[data-contract-nongoals]")).toContainText(
 		"No edits from the page.",
 	);
-	await expect(page.locator("[data-contract-diagrams] svg")).toHaveCount(2);
+	await expect(page.locator("[data-contract-diagrams] svg")).toHaveCount(1);
+	await expect(
+		page.locator(
+			'[data-contract-diagrams] [data-artifact-view="design/flow.mmd"] img',
+		),
+	).toBeVisible();
 	await expect(
 		page.locator('[data-artifact-button="design/page.html"]'),
-	).toContainText("page.html ↗ sandboxed");
+	).toHaveText("page.html");
 });
 
 test("@r2 a done phase shows proven requirements", async ({
@@ -521,15 +526,29 @@ for (const theme of ["light", "dark"] as Theme[]) {
 		await openTab(page, "contract");
 		const contract = page.locator("[data-contract-diagrams]");
 		await expect(contract.locator(`[data-diagram="${theme}"] svg`)).toHaveCount(
-			2,
+			1,
 		);
 		await expect(
 			contract.locator(
-				`[data-artifact-view="design/flow.mmd"] [data-diagram="${theme}"] svg`,
+				`[data-artifact-view="design/flow.mmd"] img[data-diagram="${theme}"]`,
 			),
 		).toBeVisible();
 	});
 }
+
+test("@r5 switching the theme redraws a pinned diagram artifact", async ({
+	page,
+	request,
+}) => {
+	await openPhase(page, request, "bp-build");
+	await openTab(page, "contract");
+	const pinned = page.locator('[data-artifact-view="design/flow.mmd"] img');
+	await expect(pinned).toHaveAttribute("data-diagram", "light");
+	const before = await pinned.getAttribute("src");
+	await page.locator(".theme-switch").click();
+	await expect(pinned).toHaveAttribute("data-diagram", "dark");
+	expect(await pinned.getAttribute("src")).not.toBe(before);
+});
 
 test("@r5 switching the theme redraws the diagram", async ({
 	page,

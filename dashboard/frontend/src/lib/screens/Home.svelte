@@ -7,6 +7,7 @@
   import { renderMarkdown } from "../../markdown";
   import { exitCriteriaView, milestonePhaseEntries, NO_OUTCOME_NOTE } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
+  import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
   import NeedsRows from "./NeedsRows.svelte";
 
@@ -80,6 +81,8 @@
       <NeedsRows items={effort.needs_you} />
     </section>
   {/if}
+
+  <LinkedArtifacts kind="effort" name={effort.effort} />
 
   {#snippet phaseRow(phase: PhaseRow)}
     <a

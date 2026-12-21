@@ -205,7 +205,12 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (route.name === "home" || route.name === "ideas") return [];
+	if (
+		route.name === "home" ||
+		route.name === "ideas" ||
+		route.name === "artifacts"
+	)
+		return [];
 	if (route.name === "areas") {
 		if (route.parts[1] === "unassigned") {
 			return finish([directory, { label: "Unassigned" }]);

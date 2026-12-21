@@ -623,6 +623,15 @@ def test_every_route_is_covered(seeded):
     covered = {(build(seed)[0], build(seed)[1]) for build in CASES.values()}
     needs_project_config = {("GET", "/api/deliver"), ("GET", "/api/runners")}
     covered.add(("GET", "/api/events"))
+    # test_artifact_library_endpoint.py checks these responses against published revisions.
+    covered.update(
+        {
+            ("GET", "/api/artifacts"),
+            ("GET", "/api/artifacts/history"),
+            ("GET", "/api/artifacts/content"),
+            ("GET", "/api/artifacts/compare"),
+        }
+    )
     assert routes <= covered | needs_project_config
 
 

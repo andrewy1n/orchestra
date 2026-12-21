@@ -186,6 +186,13 @@ describe("breadcrumbParts", () => {
 		expect(breadcrumbParts(parseRoute("#/areas"), snapshot, areas)).toEqual([]);
 	});
 
+	it.each(["#/artifacts", "#/artifacts/plan.v1", "#/artifacts/plan.v1/rec-1"])(
+		"shows nothing on %s, which has its own artifact navigation",
+		(hash) => {
+			expect(breadcrumbParts(parseRoute(hash), snapshot, areas)).toEqual([]);
+		},
+	);
+
 	it("shows Areas and Unassigned on the unassigned route", () => {
 		expect(
 			breadcrumbParts(parseRoute("#/areas/unassigned"), snapshot, areas),

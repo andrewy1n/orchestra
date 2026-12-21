@@ -221,6 +221,19 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
         "/api/artifact",
         lambda _l: {"effort": "alpha", "phase": "p-one", "path": "unlisted.md"},
     ),
+    "artifacts": ("/api/artifacts", lambda _l: {}),
+    "error-artifacts-history-unknown": (
+        "/api/artifacts/history",
+        lambda _l: {"subject": "no-such-subject"},
+    ),
+    "error-artifacts-content-unknown": (
+        "/api/artifacts/content",
+        lambda _l: {"revision": "rec-missing"},
+    ),
+    "error-artifacts-compare-unknown": (
+        "/api/artifacts/compare",
+        lambda _l: {"base": "rec-missing", "head": "rec-missing"},
+    ),
     "error-task-unknown": ("/api/task", lambda _l: {"id": "rec-missing"}),
     "error-phase-unknown": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "no-such-phase"}),
     "error-record-unknown": ("/api/record", lambda _l: {"id": "rec-missing"}),

@@ -23,7 +23,7 @@ from dashboard.backend import (
     ideas,
     product,
 )
-from dashboard.backend.artifact import ServedArtifact, load_artifact
+from dashboard.backend.artifact import ServedArtifact, load_artifact, load_artifact_revision
 from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from orchestra.canon.errors import StoreError
@@ -41,6 +41,7 @@ from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
 from orchestra.tools.errors import ToolError
+from orchestra.views.read import artifacts
 from orchestra.views.read.deliver import (
     EventGroup,
     RunnerPoolsView,
@@ -552,6 +553,28 @@ class Reader:
         target = self.read_target
         with store.pinned(store.load_catalog(target, store.current_token(target))):
             return load_artifact(target, effort, phase, path, self.cache.sync_pull_requests)
+
+    def artifact_library(self) -> schemas.ArtifactLibraryResponse:
+        with self.cache.request():
+            return schemas.ArtifactLibraryResponse.model_validate(
+                artifacts.library(self.read_target)
+            )
+
+    def artifact_history(self, subject: str) -> schemas.ArtifactHistoryResponse:
+        with self.cache.request():
+            return schemas.ArtifactHistoryResponse.model_validate(
+                artifacts.history(self.read_target, subject)
+            )
+
+    def artifact_content(self, revision: str) -> ServedArtifact:
+        with self.cache.request():
+            return load_artifact_revision(self.read_target, revision)
+
+    def artifact_compare(self, base: str, head: str) -> schemas.ArtifactCompareResponse:
+        with self.cache.request():
+            return schemas.ArtifactCompareResponse.model_validate(
+                artifacts.compare(self.read_target, base, head)
+            )
 
     def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
         with self.cache.request():

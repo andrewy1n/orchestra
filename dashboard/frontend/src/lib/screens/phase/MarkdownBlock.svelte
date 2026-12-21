@@ -1,7 +1,8 @@
 <script lang="ts">
   import { md } from "$lib/state/refs";
-  import { currentTheme, hasDiagram, observeTheme, renderDiagrams } from "../../../diagrams";
+  import { hasDiagram, renderDiagrams } from "../../../diagrams";
   import type { RefContext } from "../../../links";
+  import { currentTheme, observeTheme } from "../../../theme";
 
   let { body, linkCtx }: { body: string; linkCtx: RefContext | null } = $props();
 

@@ -13,6 +13,10 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
+from starlette.datastructures import MutableHeaders
+from starlette.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Message, Receive, Send
+from starlette.types import Scope as ASGIScope
 
 from dashboard.backend.artifact import SANDBOX_HEADERS, ArtifactNotFound
 from dashboard.backend.server import schemas
@@ -21,7 +25,7 @@ from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
-from orchestra.views.read import store
+from orchestra.views.read import artifacts, store
 from orchestra.views.read.pull_requests import PullRequestListing
 
 DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
@@ -35,6 +39,47 @@ ERRORS: dict[int | str, dict[str, object]] = {
     404: {"model": schemas.ErrorBody},
     409: {"model": schemas.ErrorBody},
 }
+ARTIFACT_SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": schemas.ErrorBody}}
+ARTIFACT_CONTENT_PATH = "/api/artifacts/content"
+
+
+DASHBOARD_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; "
+    "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'"
+)
+
+
+class SecurityHeaders:
+    def __init__(self, app: ASGIApp, unpolicied: frozenset[str]) -> None:
+        self.app = app
+        self.unpolicied = unpolicied
+
+    async def __call__(self, scope: ASGIScope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        sandboxed = scope["path"].rstrip("/") == ARTIFACT_CONTENT_PATH
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                if sandboxed:
+                    headers.update(SANDBOX_HEADERS)
+                elif scope["path"] not in self.unpolicied:
+                    headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
+
+
+class DashboardApp(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        documentation = (self.docs_url, self.redoc_url, self.swagger_ui_oauth2_redirect_url)
+        return SecurityHeaders(
+            super().build_middleware_stack(),
+            frozenset(path for path in documentation if path is not None),
+        )
 
 
 def create_app(
@@ -45,7 +90,7 @@ def create_app(
 
     The app reads no pull request unless the caller passes ``read_pull_requests``.
     """
-    app = FastAPI(title="orchestra dashboard")
+    app = DashboardApp(title="orchestra dashboard")
     reader = Reader(target, read_pull_requests)
 
     @app.exception_handler(store.ModelError)
@@ -60,6 +105,17 @@ def create_app(
     @app.exception_handler(WriteError)
     async def _write_error(_request: Request, exc: WriteError) -> JSONResponse:
         return JSONResponse({"error": exc.message}, status_code=exc.status)
+
+    @app.exception_handler(artifacts.ArtifactReadError)
+    async def _artifact_read_error(
+        _request: Request, exc: artifacts.ArtifactReadError
+    ) -> JSONResponse:
+        status = 500
+        if isinstance(exc, artifacts.ArtifactNotFound):
+            status = 404
+        elif isinstance(exc, artifacts.SubjectMismatch):
+            status = 400
+        return JSONResponse({"error": str(exc)}, status_code=status)
 
     @app.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
     def token() -> schemas.TokenResponse:
@@ -176,6 +232,44 @@ def create_app(
             return JSONResponse({"error": error.message}, status_code=404, headers=SANDBOX_HEADERS)
         return Response(served.content, media_type=served.media_type, headers=SANDBOX_HEADERS)
 
+    @app.get("/api/artifacts", responses=ARTIFACT_SERVER_ERROR)
+    def artifact_library() -> schemas.ArtifactLibraryResponse:
+        return reader.artifact_library()
+
+    @app.get(
+        "/api/artifacts/history",
+        responses={404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+    )
+    def artifact_history(subject: str = Query(...)) -> schemas.ArtifactHistoryResponse:
+        return reader.artifact_history(subject)
+
+    @app.get(
+        ARTIFACT_CONTENT_PATH,
+        response_class=Response,
+        responses={
+            404: ERRORS[404],
+            **ARTIFACT_SERVER_ERROR,
+            200: {
+                "description": "Verified artifact bytes with the media type of the stored format.",
+                "content": {
+                    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+                },
+            },
+        },
+    )
+    def artifact_content(revision: str = Query(...)) -> Response:
+        served = reader.artifact_content(revision)
+        return Response(served.content, media_type=served.media_type)
+
+    @app.get(
+        "/api/artifacts/compare",
+        responses={400: ERRORS[400], 404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+    )
+    def artifact_compare(
+        base: str = Query(...), head: str = Query(...)
+    ) -> schemas.ArtifactCompareResponse:
+        return reader.artifact_compare(base, head)
+
     @app.get("/api/backlog", response_model=schemas.BacklogResponse, responses=ERRORS)
     def backlog(effort: str = Query(...), id: str = Query(...)) -> schemas.BacklogResponse:
         return reader.backlog(effort, id)
@@ -186,6 +280,12 @@ def create_app(
         return reader.write_backlog(body)
 
     if DIST.is_dir():
+        if (assets := DIST / "assets").is_dir():
+            app.mount(
+                "/assets",
+                CORSMiddleware(StaticFiles(directory=str(assets)), allow_origins=["null"]),
+                name="ui-assets",
+            )
         app.mount("/", StaticFiles(directory=str(DIST), html=True), name="ui")
     else:
 
