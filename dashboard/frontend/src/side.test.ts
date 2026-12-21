@@ -65,6 +65,7 @@ function stubFetch(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
+			if (url.includes("/api/artifacts")) return Response.json([]);
 			if (url.includes("/api/journal")) {
 				const match = /[?&]effort=([^&]+)/.exec(url);
 				const name = match ? decodeURIComponent(match[1]!) : "";

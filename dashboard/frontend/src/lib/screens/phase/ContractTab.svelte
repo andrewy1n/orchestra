@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { artifactLibrary } from "$lib/state/artifacts.svelte";
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
   import ArtifactList from "./ArtifactList.svelte";
   import ArtifactViewer from "./ArtifactViewer.svelte";
   import { diagramFence } from "./artifactModel";
-  import { contractModel } from "./contractModel";
+  import { contractModel, pinRows } from "./contractModel";
   import MarkdownBlock from "./MarkdownBlock.svelte";
 
   let {
@@ -16,6 +17,13 @@
     $props();
 
   const model = $derived(contractModel(blueprint, effort, phase));
+  const library = artifactLibrary(() => blueprint.artifact_pins.length > 0);
+  const pins = $derived(
+    pinRows(
+      blueprint.artifact_pins,
+      new Map((library.data ?? []).map((entry) => [entry.subject, entry.revision_count])),
+    ),
+  );
   const tones = { ok: "text-[var(--done)] bg-[var(--ok-bg)]", run: "text-[var(--running)]", dim: "text-muted-foreground" };
 </script>
 
@@ -61,7 +69,7 @@
   {#if model.artifacts.length}
     <section data-contract-artifacts>
       <h3 class="mb-1.5 text-sm font-semibold">Pinned artifacts</h3>
-      <ArtifactList artifacts={model.artifacts} {linkCtx} />
+      <ArtifactList artifacts={model.artifacts} {linkCtx} {pins} />
     </section>
   {/if}
 </div>

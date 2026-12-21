@@ -50,6 +50,7 @@ export function blueprint(
 	overrides: Partial<PhaseBlueprint> = {},
 ): PhaseBlueprint {
 	return {
+		artifact_pins: [],
 		artifacts: [],
 		checks: [],
 		checks_revision: null,

@@ -1,4 +1,5 @@
-import type { PhaseBlueprint } from "../../../api-types";
+import type { BlueprintArtifactPin, PhaseBlueprint } from "../../../api-types";
+import { artifactHref } from "../../../router";
 import { type ArtifactView, artifactView } from "./artifactModel";
 
 export type PillTone = "ok" | "run" | "dim";
@@ -10,6 +11,36 @@ export interface RequirementRow {
 	text: string;
 	proof: string;
 	tasks: string;
+}
+
+export interface PinRow {
+	revision: string;
+	title: string;
+	format: string;
+	href: string;
+	newer: boolean;
+	latestOrdinal: number | null;
+	compareHref: string;
+}
+
+export function pinRows(
+	pins: BlueprintArtifactPin[],
+	revisionCounts: ReadonlyMap<string, number>,
+): PinRow[] {
+	return pins.map((pin) => ({
+		revision: pin.revision,
+		title: pin.title,
+		format: pin.format,
+		href: artifactHref(pin.subject, pin.revision),
+		newer: pin.latest_revision !== pin.revision,
+		latestOrdinal: revisionCounts.get(pin.subject) ?? null,
+		compareHref: artifactHref(
+			pin.subject,
+			"compare",
+			pin.revision,
+			pin.latest_revision,
+		),
+	}));
 }
 
 export interface ContractModel {

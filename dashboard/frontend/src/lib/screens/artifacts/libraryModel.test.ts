@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ArtifactLibraryEntry } from "../../../api-types";
 import { artifactHref, artifactRoute, parseRoute } from "../../../router";
-import { filterLibrary, libraryFilters, libraryHref } from "./libraryModel";
+import {
+	filterLibrary,
+	libraryFilters,
+	libraryHref,
+	linkedArtifacts,
+} from "./libraryModel";
 
 const entry: ArtifactLibraryEntry = {
 	subject: "review.v1",
@@ -60,5 +65,14 @@ describe("artifact routes and filters", () => {
 			[],
 		);
 		expect(filterLibrary([entry], { ...filters, format: "html" })).toEqual([]);
+	});
+});
+
+describe("linked artifacts", () => {
+	it("match the library context links of an idea or effort", () => {
+		const linked = { ...entry, ideas: ["idea-a"], efforts: ["effort-a"] };
+		expect(linkedArtifacts([linked], "idea", "idea-a")).toEqual([linked]);
+		expect(linkedArtifacts([linked], "effort", "effort-a")).toEqual([linked]);
+		expect(linkedArtifacts([linked], "idea", "effort-a")).toEqual([]);
 	});
 });

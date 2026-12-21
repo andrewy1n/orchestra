@@ -53,6 +53,10 @@ function load<T>(pathForRoute: () => string | null) {
 	};
 }
 
+export function artifactLibrary(enabled: () => boolean = () => true) {
+	return load<ArtifactLibraryResponse>(() => (enabled() ? "artifacts" : null));
+}
+
 export function bindArtifacts() {
 	const route = $derived(artifactRoute(navigation.route));
 	return {

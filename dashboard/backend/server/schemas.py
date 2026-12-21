@@ -634,12 +634,21 @@ class RepairRound(Model):
     after: list[HeadCheck]
 
 
+class BlueprintArtifactPin(Model):
+    revision: str
+    subject: str
+    title: str
+    format: ArtifactFormat
+    latest_revision: str
+
+
 class PhaseBlueprint(Model):
     requirements: list[BlueprintRequirement]
     non_goals: str
     diagrams: list[str]
     implementation_plan: str
     artifacts: list[str]
+    artifact_pins: list[BlueprintArtifactPin]
     waves: list[Wave]
     repair_rounds: list[RepairRound]
     checks_revision: str | None

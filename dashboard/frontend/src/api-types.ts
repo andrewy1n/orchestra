@@ -723,6 +723,22 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** BlueprintArtifactPin */
+        BlueprintArtifactPin: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "markdown" | "html" | "mermaid" | "json" | "text" | "svg" | "png" | "jpeg" | "webp";
+            /** Latest Revision */
+            latest_revision: string;
+            /** Revision */
+            revision: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
         /** BlueprintRequirement */
         BlueprintRequirement: {
             /** Id */
@@ -1085,6 +1101,8 @@ export interface components {
         };
         /** PhaseBlueprint */
         PhaseBlueprint: {
+            /** Artifact Pins */
+            artifact_pins: components["schemas"]["BlueprintArtifactPin"][];
             /** Artifacts */
             artifacts: string[];
             /** Checks */
@@ -1776,6 +1794,7 @@ export type BacklogItem = components['schemas']['BacklogItem'];
 export type BacklogResponse = components['schemas']['BacklogResponse'];
 export type BacklogSummary = components['schemas']['BacklogSummary'];
 export type BlockerSummary = components['schemas']['BlockerSummary'];
+export type BlueprintArtifactPin = components['schemas']['BlueprintArtifactPin'];
 export type BlueprintRequirement = components['schemas']['BlueprintRequirement'];
 export type CheckRun = components['schemas']['CheckRun'];
 export type Criterion = components['schemas']['Criterion'];

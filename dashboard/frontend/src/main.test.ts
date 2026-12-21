@@ -73,8 +73,10 @@ describe("web-dashboard main", () => {
 			[effort({ effort: "alpha", goal: "Ship alpha" })],
 			"tok-1",
 		);
-		const fetcher = vi.fn(async (_input: RequestInfo | URL) =>
-			Response.json(snap),
+		const fetcher = vi.fn(async (input: RequestInfo | URL) =>
+			String(input) === "/api/artifacts"
+				? Response.json([])
+				: Response.json(snap),
 		);
 		vi.stubGlobal("fetch", fetcher);
 		const snapshotCalls = () =>
@@ -141,7 +143,8 @@ describe("web-dashboard main", () => {
 		// When the Svelte plugin is present, assert the rail markup too.
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => {
+			vi.fn(async (input?: RequestInfo | URL) => {
+				if (String(input) === "/api/artifacts") return Response.json([]);
 				return new Response(JSON.stringify(makeSnapshot(views)), {
 					status: 200,
 					headers: { "content-type": "application/json" },
@@ -196,7 +199,8 @@ describe("web-dashboard main", () => {
 
 		vi.stubGlobal(
 			"fetch",
-			vi.fn(async () => {
+			vi.fn(async (input?: RequestInfo | URL) => {
+				if (String(input) === "/api/artifacts") return Response.json([]);
 				return new Response(JSON.stringify(makeSnapshot([alpha, beta])), {
 					status: 200,
 					headers: { "content-type": "application/json" },

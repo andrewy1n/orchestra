@@ -7,6 +7,7 @@
   import { leaveHref } from "$lib/state/polling.svelte";
   import { md } from "$lib/state/refs";
   import { closeDetail } from "../../detail";
+  import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import { chipVariant } from "./chipVariant";
   import NodeInspector from "./phase/NodeInspector.svelte";
 
@@ -80,6 +81,9 @@
               >{@html md(section.body, overlay.linkCtx)}</div>
             </section>
           {/each}
+          {#if target.kind === "backlog"}
+            <div class="mb-4"><LinkedArtifacts kind="idea" name={view.who} /></div>
+          {/if}
           {#if overlay.overlayChoices.length}
             <div class="overlay-actions" data-write-actions>
               {#each overlay.overlayChoices as choice (choice.action)}

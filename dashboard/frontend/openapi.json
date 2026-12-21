@@ -1046,6 +1046,50 @@
         "title": "BlockerSummary",
         "type": "object"
       },
+      "BlueprintArtifactPin": {
+        "properties": {
+          "format": {
+            "enum": [
+              "markdown",
+              "html",
+              "mermaid",
+              "json",
+              "text",
+              "svg",
+              "png",
+              "jpeg",
+              "webp"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "latest_revision": {
+            "title": "Latest Revision",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "subject",
+          "title",
+          "format",
+          "latest_revision"
+        ],
+        "title": "BlueprintArtifactPin",
+        "type": "object"
+      },
       "BlueprintRequirement": {
         "properties": {
           "id": {
@@ -2100,6 +2144,13 @@
       },
       "PhaseBlueprint": {
         "properties": {
+          "artifact_pins": {
+            "items": {
+              "$ref": "#/components/schemas/BlueprintArtifactPin"
+            },
+            "title": "Artifact Pins",
+            "type": "array"
+          },
           "artifacts": {
             "items": {
               "type": "string"
@@ -2178,6 +2229,7 @@
           "diagrams",
           "implementation_plan",
           "artifacts",
+          "artifact_pins",
           "waves",
           "repair_rounds",
           "checks_revision",

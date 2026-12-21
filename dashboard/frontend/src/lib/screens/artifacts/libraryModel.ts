@@ -68,6 +68,16 @@ export function filterLibrary(
 	);
 }
 
+export function linkedArtifacts(
+	entries: ArtifactLibraryEntry[],
+	kind: "effort" | "idea",
+	name: string,
+): ArtifactLibraryEntry[] {
+	return entries.filter((entry) =>
+		(kind === "idea" ? entry.ideas : entry.efforts).includes(name),
+	);
+}
+
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 export function recordedDate(value: string): string {
 	const date = new Date(value);
