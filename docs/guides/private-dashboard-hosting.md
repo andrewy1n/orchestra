@@ -41,16 +41,27 @@ git switch --detach
 
 ## 3. Install Orchestra with the Turso extra
 
+The checkout environment needs `orchestra[turso]` so the replica can be pulled.
+`dashboard/bin/deploy` builds a separate release environment and installs the same
+extra there, so the running dashboard can load `libsql`.
+
 ```bash
 uv sync --extra turso
 ```
 
-Or install `orchestra[turso]` into the environment that runs Orchestra.
-
 ## 4. Configure the Turso replica
 
-Write `remote.json` in the Canon data directory. For a global store this is
-`~/.canon/<repo-name>/`, for example `~/.canon/orchestra/remote.json`:
+The clone already contains the Canon store configuration at `.canon/config.json`
+and the schema snapshots under `.canon/schemas/`. Record data is not in git. For
+this repository the data directory is the global store `~/.canon/<repo-name>/`,
+for example `~/.canon/orchestra/`. Create that directory and write `remote.json`
+there:
+
+```bash
+mkdir -p ~/.canon/orchestra
+```
+
+Save this as `~/.canon/orchestra/remote.json`:
 
 ```json
 {
@@ -76,13 +87,21 @@ EnvironmentFile=%h/.config/orchestra/turso.env
 EOF
 ```
 
-## 5. Install the service with the git fetch timer
-
-`install` checks that the new service can read Work, so export the token in the
-shell that runs it. Run it from the primary checkout.
+Export the token and pull the initial replica. `deploy install` opens the store
+read-only and needs that replica, including its record collection, to already
+exist.
 
 ```bash
 set -a; . ~/.config/orchestra/turso.env; set +a
+uv run canon sync
+```
+
+## 5. Install the service with the git fetch timer
+
+`install` checks that the new service can read Work, so keep the token exported in
+the shell that runs it. Run it from the primary checkout.
+
+```bash
 dashboard/bin/deploy install --git-fetch
 dashboard/bin/deploy status
 ```

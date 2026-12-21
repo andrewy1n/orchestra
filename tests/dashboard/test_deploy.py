@@ -1,3 +1,5 @@
+import json
+import os
 import shutil
 import sys
 from dataclasses import replace
@@ -7,6 +9,8 @@ import pytest
 
 from dashboard.deployment import __main__ as deploy
 from dashboard.deployment.__main__ import DeployError, Deployment, Releases
+from orchestra.canon.project import CANON_STORE_ENV
+from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.tools import Git
 
 
@@ -61,6 +65,33 @@ def local_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[D
     monkeypatch.setattr(Deployment, "readiness_error", readiness_error)
     monkeypatch.setattr(Deployment, "control", control)
     return deployment, git
+
+
+def _quoted_unit(value: str, *, command: bool = False) -> str:
+    literal = value.replace("%", "%%")
+    return json.dumps(literal.replace("$", "$$") if command else literal, ensure_ascii=False)
+
+
+def _pre_phase_service_unit(deployment: Deployment, project: Path, store_path: Path) -> bytes:
+    python = _quoted_unit(str(deployment.live / "bin" / "python"), command=True)
+    store = _quoted_unit(f"{CANON_STORE_ENV}={store_path}")
+    path = _quoted_unit(f"PATH={os.environ.get('PATH', os.defpath)}")
+    working_directory = str(project).replace("%", "%%")
+    return f"""[Unit]
+Description=Orchestra dashboard on port {deployment.port}
+
+[Service]
+WorkingDirectory={working_directory}
+Environment={store}
+Environment={path}
+UnsetEnvironment={ORCHESTRA_STORE_ENV}
+ExecStart={python} -I -m dashboard.backend.server --port {deployment.port}
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+""".encode()
 
 
 def test_update_fetches_main_without_changing_source_and_rolls_back(
@@ -200,6 +231,7 @@ def test_git_fetch_install_preserves_default_service(
     deployment.install(auto_update=False)
     service = deployment.units / deployment.service
     default_service = service.read_bytes()
+    assert default_service == _pre_phase_service_unit(deployment, store, store / ".canon")
     assert list(deployment.units.iterdir()) == [service]
     assert calls == [("daemon-reload",), ("enable", deployment.service)]
     deployment.status()
@@ -227,6 +259,7 @@ def test_git_fetch_install_preserves_default_service(
     monkeypatch.setattr(sys, "argv", ["deploy", "install", "--git-fetch"])
     assert deploy.main() == 0
     assert service.read_bytes() == default_service
+    assert service.read_bytes() == _pre_phase_service_unit(deployment, store, store / ".canon")
     fetch_service = (units / "orchestra-dashboard-fetch-8765.service").read_text()
     assert f"WorkingDirectory={store}\n" in fetch_service
     assert "Type=oneshot\n" in fetch_service
@@ -245,6 +278,49 @@ def test_git_fetch_install_preserves_default_service(
     monkeypatch.setattr(sys, "argv", ["deploy", "status"])
     assert deploy.main() == 0
     assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
+
+
+def test_build_installs_the_turso_extra_in_the_release_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    state = tmp_path / "state"
+    state.mkdir()
+    deployment = Deployment(source, source, state, tmp_path / "units", 8765)
+    uv_calls: list[tuple[str, ...]] = []
+
+    def add_detached_worktree(_git: Git, path: Path | str, _revision: str) -> None:
+        frontend = Path(path) / "dashboard" / "frontend" / "dist"
+        frontend.mkdir(parents=True)
+
+    def git_text(_git: Git, *_args: str) -> str:
+        return ""
+
+    def tool_run(_tool: object, *args: str) -> str:
+        if args and args[0] in {"sync", "build", "pip"}:
+            uv_calls.append(args)
+        if args[:2] == ("build", "--wheel"):
+            out = Path(args[args.index("--out-dir") + 1])
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "orchestra-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+        return ""
+
+    monkeypatch.setattr(Git, "add_detached_worktree", add_detached_worktree)
+    monkeypatch.setattr(Git, "text", git_text)
+    monkeypatch.setattr(deploy.Npm, "run", tool_run)
+    monkeypatch.setattr(deploy.Uv, "run", tool_run)
+
+    release = deployment.build(Git(source), "a" * 40)
+    assert release.startswith(f"{'a' * 40}-")
+    assert (
+        "sync",
+        "--locked",
+        "--no-dev",
+        "--no-install-project",
+        "--extra",
+        "turso",
+    ) in uv_calls
 
 
 def test_rollback_requires_a_previous_release(local_deployment: tuple[Deployment, Git]) -> None:

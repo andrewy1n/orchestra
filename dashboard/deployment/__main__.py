@@ -305,7 +305,14 @@ WantedBy=timers.target
                         "UV_PROJECT_ENVIRONMENT": str(release),
                     }
                     uv = Uv(checkout, timeout=300, env=env)
-                    uv.run("sync", "--locked", "--no-dev", "--no-install-project")
+                    uv.run(
+                        "sync",
+                        "--locked",
+                        "--no-dev",
+                        "--no-install-project",
+                        "--extra",
+                        "turso",
+                    )
                     out = Path(temporary) / "wheel"
                     uv.run("build", "--wheel", "--out-dir", str(out))
                     wheels = list(out.glob("*.whl"))
