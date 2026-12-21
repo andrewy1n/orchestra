@@ -29,7 +29,7 @@
   let source = $state(false);
   let zoom = $state(1);
   let dialog = $state<HTMLDialogElement>();
-  let opener = $state<HTMLButtonElement>();
+  let fullscreenButton = $state<HTMLButtonElement>();
   let closeButton = $state<HTMLButtonElement>();
   let fullscreen = $state(false);
   let copyStatus = $state("");
@@ -83,7 +83,7 @@
   async function closeFullscreen() {
     fullscreen = false;
     await tick();
-    opener?.focus();
+    fullscreenButton?.focus();
   }
 </script>
 
@@ -138,7 +138,7 @@
     {#if !fullscreen}
       <div class="toolbar">
         {@render controls()}
-        <button type="button" bind:this={opener} onclick={openFullscreen}>Fullscreen</button>
+        <button type="button" bind:this={fullscreenButton} onclick={openFullscreen}>Fullscreen</button>
         <button type="button" onclick={copyRef}>Copy ref</button>
         <span class="text-xs" role="status">{copyStatus}</span>
       </div>
