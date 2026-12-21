@@ -280,13 +280,26 @@ def test_git_fetch_install_preserves_default_service(
     assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
 
 
-def test_build_installs_the_turso_extra_in_the_release_environment(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("extras", [(), ("--extra", "turso")], ids=["sqlite", "turso"])
+def test_build_installs_dependencies_for_the_bound_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extras: tuple[str, ...]
 ) -> None:
     source = tmp_path / "source"
     source.mkdir()
     state = tmp_path / "state"
     state.mkdir()
+    store = source / ".canon"
+    store.mkdir()
+    (state / "store").write_text(str(store), encoding="utf-8")
+    if extras:
+        monkeypatch.setenv("HOME", str(tmp_path))
+        monkeypatch.delenv("CANON_TURSO_AUTH_TOKEN", raising=False)
+        (store / "store-binding.json").write_text('{"store": "global"}', encoding="utf-8")
+        data = tmp_path / ".canon" / source.name
+        data.mkdir(parents=True)
+        (data / "remote.json").write_text(
+            '{"backend": "turso", "sync_url": "libsql://example.com"}', encoding="utf-8"
+        )
     deployment = Deployment(source, source, state, tmp_path / "units", 8765)
     uv_calls: list[tuple[str, ...]] = []
 
@@ -313,14 +326,9 @@ def test_build_installs_the_turso_extra_in_the_release_environment(
 
     release = deployment.build(Git(source), "a" * 40)
     assert release.startswith(f"{'a' * 40}-")
-    assert (
-        "sync",
-        "--locked",
-        "--no-dev",
-        "--no-install-project",
-        "--extra",
-        "turso",
-    ) in uv_calls
+    assert [args for args in uv_calls if args[0] == "sync"] == [
+        ("sync", "--locked", "--no-dev", "--no-install-project", *extras)
+    ]
 
 
 def test_rollback_requires_a_previous_release(local_deployment: tuple[Deployment, Git]) -> None:

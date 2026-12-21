@@ -17,8 +17,10 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.request import urlopen
 
+from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import CANON_STORE_ENV
+from orchestra.canon.turso_backend import TursoBackend
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV, Access, StoreNotReady, Workspace
 from orchestra.tools import CliTool, Git, JsonValue, ToolError, ToolTimeoutError
 
@@ -278,12 +280,15 @@ WantedBy=timers.target
             candidate = self.build(git, sha)
             self.probe_candidate(candidate)
             self.activate(candidate, releases)
-        except (DeployError, OSError, ToolError):
+        except (DeployError, OSError, StoreError, ToolError):
             _write(failed, f"{sha}\n")
             raise
         failed.unlink(missing_ok=True)
 
     def build(self, git: Git, sha: str) -> str:
+        store = Path((self.state / "store").read_text(encoding="utf-8"))
+        backend = open_backend(store, read_only=True)
+        extras = ("--extra", "turso") if isinstance(backend, TursoBackend) else ()
         releases = self.state / "versions"
         releases.mkdir(exist_ok=True)
         release = Path(tempfile.mkdtemp(prefix=f"{sha}-", dir=releases))
@@ -310,8 +315,7 @@ WantedBy=timers.target
                         "--locked",
                         "--no-dev",
                         "--no-install-project",
-                        "--extra",
-                        "turso",
+                        *extras,
                     )
                     out = Path(temporary) / "wheel"
                     uv.run("build", "--wheel", "--out-dir", str(out))
