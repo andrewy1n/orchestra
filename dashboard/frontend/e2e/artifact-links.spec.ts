@@ -51,6 +51,7 @@ for (const kind of ["idea", "effort"] as const) {
 			.getByRole("link");
 		await expect(links).toHaveText(["Plan update"]);
 		const libraryHref = await page
+			.locator(`[data-linked-artifacts="${kind}"]`)
 			.getByRole("link", { name: "View in artifact library" })
 			.getAttribute("href");
 		expect(libraryHref).toContain(`context=${kind}&subject=`);

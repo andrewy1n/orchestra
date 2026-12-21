@@ -177,6 +177,13 @@ def seed(
     create("composer:area", AREA, {"title": "E2E area"}, AREA_SECTIONS)
     create("score:effort", EFFORT, {"goal": "Exercise the packaged dashboard", "kind": "deliver"})
     create("composer:placement", EFFORT, {"area": AREA})
+    if work_walkthrough:
+        create(
+            "composer:idea",
+            "work-walkthrough",
+            {"status": "open", "kind": "deliver", "area": AREA},
+            body="Package the dashboard.",
+        )
     phase_body = (
         "\n\n".join(f"## {name}\n\nE2E {name}." for name in PHASE_SECTIONS) + "\n\n" + SPEC_BODY
     )
@@ -307,12 +314,6 @@ def seed(
             PHASE_SECTIONS,
         )
         transition("score:phase", "e2e-beta-phase", "in_progress")
-        create(
-            "composer:idea",
-            "work-walkthrough",
-            {"status": "open", "kind": "deliver", "area": AREA},
-            body="Package the dashboard.",
-        )
 
 
 class Create(Protocol):
@@ -347,7 +348,7 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
     create(
         "composer:idea",
         "other-artifact-review",
-        {"status": "open", "kind": "deliver", "effort": EFFORT},
+        {"status": "open", "kind": "evaluate"},
         body="Review a different artifact.",
     )
     publish(
@@ -355,7 +356,6 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
         "other-plan",
         Path("other-plan.txt"),
         b"Different artifact bytes.",
-        effort=EFFORT,
         idea="other-artifact-review",
     )
     for extension, source in (
