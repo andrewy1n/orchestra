@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import type { ArtifactHistoryRevision } from "../src/api-types.js";
 import {
 	imageDecoded,
 	openPreviews,
@@ -84,5 +85,67 @@ for (const thumbnail of [false, true]) {
 		expect(new URL(page.url()).pathname).toBe("/artifact-preview-fixture");
 		expect(tokenRequests).toEqual([]);
 		expect(dialogs).toEqual([]);
+	});
+}
+
+for (const extension of ["html", "md", "svg", "mmd"]) {
+	test(`isolates stored ${extension} artifacts in side-by-side comparisons`, async ({
+		page,
+	}) => {
+		const subject = `fixture-${extension}`;
+		const response = await page.request.get("/api/artifacts/history", {
+			params: { subject },
+		});
+		await expect(response).toBeOK();
+		const revisions: ArtifactHistoryRevision[] = await response.json();
+		expect(revisions).toHaveLength(2);
+		const hash = `#/artifacts/${subject}/compare/${revisions[1].summary.id}/${revisions[0].summary.id}`;
+		const artifacts = page.locator("section").filter({
+			has: page.getByRole("heading", {
+				name: new RegExp(`^${subject}, r[12]$`),
+			}),
+		});
+		const tokenRequests: string[] = [];
+		page.on("request", (request) => {
+			if (new URL(request.url()).pathname === "/api/token")
+				tokenRequests.push(request.url());
+		});
+		const dialogs: string[] = [];
+		page.on("dialog", (dialog) => {
+			dialogs.push(dialog.message());
+			void dialog.dismiss();
+		});
+		await page.goto(`/${hash}`);
+		await page.getByRole("button", { name: "Side by side" }).click();
+		await expect(artifacts).toHaveCount(2);
+		for (const view of await artifacts.all()) {
+			if (extension === "html") {
+				await expect(view.locator("iframe")).toHaveAttribute(
+					"sandbox",
+					"allow-scripts",
+				);
+				await expect(view.frameLocator("iframe").locator("#out")).toHaveText(
+					"BLOCKED TypeError",
+				);
+			} else if (extension === "md") {
+				await expect(view).toContainText("<img src=x");
+				await expect(view.locator("img")).toHaveCount(0);
+			} else {
+				await expect
+					.poll(() =>
+						view
+							.locator("img")
+							.evaluate((image: HTMLImageElement) => image.naturalWidth),
+					)
+					.toBeGreaterThan(0);
+				await expect(
+					view.locator("svg", { has: page.locator("rect") }),
+				).toHaveCount(0);
+			}
+		}
+		expect(dialogs).toEqual([]);
+		expect(tokenRequests).toEqual([]);
+		await expect(page).toHaveTitle("Orchestra dashboard");
+		expect(new URL(page.url()).hash).toBe(hash);
 	});
 }

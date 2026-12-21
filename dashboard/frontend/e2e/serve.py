@@ -9,10 +9,23 @@ import socket
 import subprocess
 import sys
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from typing import Protocol
 
+import uvicorn
+from fastapi import HTTPException
+from PIL import Image
+
+from dashboard.backend.server.app import create_app
+from dashboard.backend.server.pull_requests import PullRequestCache
+from orchestra.canon.backend import open_backend
+from orchestra.canon.project import Project, open_store
 from orchestra.canon.sections import body_sections
+from orchestra.canon.sync import init_store
+from orchestra.canon.types import JsonObject
+from orchestra.canon.workspace import Access, Workspace
+from orchestra.score.planning.artifact_records import current_artifacts, publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
 
@@ -24,6 +37,8 @@ CHAIN_PHASE = "e2e-chain"
 WIDE_PHASE = "e2e-wide"
 DONE_PHASE = "e2e-done"
 AREA = "e2e-area"
+ARTIFACT_IDEA = "artifact-review"
+LIVE_SUBJECTS = ("gallery-live", "history-live")
 BP_EFFORT = "e2e-bp"
 BP_MILESTONE = "bp-m1"
 BP_OLD = "bp-old"
@@ -104,16 +119,6 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def check(result: subprocess.CompletedProcess[str]) -> None:
-    if result.returncode != 0:
-        sys.stderr.write(result.stdout + result.stderr)
-        raise SystemExit(result.returncode)
-
-
-def run(command: list[str], cwd: Path, env: dict[str, str]) -> None:
-    check(subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True))
-
-
 def seed(
     store_root: Path,
     env: dict[str, str],
@@ -132,32 +137,21 @@ def seed(
         if result.returncode != 0:
             sys.stderr.write(result.stdout + result.stderr)
             raise SystemExit(result.returncode)
-    canon = [sys.executable, "-m", "orchestra.canon", "--root", str(store_root)]
+    store = store_root / ".canon"
+    init_store(open_backend(store), ["score", "conductor", "tuner", "composer"])
+    project = open_store(store_root, store=store)
 
     def create(
         record_type: str,
         subject: str,
-        payload: dict[str, object],
+        payload: JsonObject,
         sections: tuple[str, ...] = (),
         body: str = "",
     ) -> None:
-        command = [
-            *canon,
-            "create",
-            "--type",
-            record_type,
-            "--subject",
-            subject,
-            "--payload",
-            json.dumps(payload),
-        ]
         if sections:
             body = "\n\n".join(f"## {name}\n\nE2E {name}." for name in sections)
-        if body:
-            command.extend(["--body", body])
-        run(command, REPO_ROOT, env)
+        project.create(record_type=record_type, subject=subject, payload=payload, body=body or None)
 
-    run([*canon, "init", "--schemas", "score,conductor,tuner,composer"], REPO_ROOT, env)
     create("composer:area", AREA, {"title": "E2E area"}, AREA_SECTIONS)
     create("score:effort", EFFORT, {"goal": "Exercise the packaged dashboard", "kind": "deliver"})
     create("composer:placement", EFFORT, {"area": AREA})
@@ -169,6 +163,25 @@ def seed(
         PHASE,
         {"title": "E2E phase", "ordinal": 1, "effort": EFFORT, "weight": "light"},
         body=phase_body,
+    )
+    approved = b"Approved artifact bytes.\r\n"
+    pin = seed_artifacts(project, create, approved)
+    create(
+        "score:blueprint",
+        "artifact-contract",
+        {
+            "phase": "artifact-contract",
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifact_pins": [pin],
+            "protected_paths": [],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(
+                body_sections(BLUEPRINT_BODY)["Contract"], pinned_contents={pin: approved}
+            ),
+        },
+        body=BLUEPRINT_BODY,
     )
     create(
         "score:blueprint",
@@ -207,7 +220,7 @@ def seed(
         )
 
     def create_task(subject: str, title: str, phase: str, depends_on: tuple[str, ...] = ()) -> None:
-        payload: dict[str, object] = {
+        payload: JsonObject = {
             "title": title,
             "phase": phase,
             "kind": "deliver",
@@ -221,21 +234,13 @@ def seed(
         create("score:work-item", subject, payload, ("Description",))
 
     def transition(record_type: str, subject: str, *states: str) -> None:
+        if not states:
+            return
+        record = project.find(record_type, subject)
+        if record is None:
+            raise RuntimeError(f"Missing {record_type} fixture {subject}")
         for state in states:
-            run(
-                [
-                    *canon,
-                    "update",
-                    "--type",
-                    record_type,
-                    "--subject",
-                    subject,
-                    "--transition",
-                    state,
-                ],
-                REPO_ROOT,
-                env,
-            )
+            project.update(record["id"], record_type=record_type, transition=state)
 
     for subject, title in (
         (TASK, "E2E task"),
@@ -293,7 +298,7 @@ class Create(Protocol):
         self,
         record_type: str,
         subject: str,
-        payload: dict[str, object],
+        payload: JsonObject,
         sections: tuple[str, ...] = (),
         body: str = "",
     ) -> None: ...
@@ -301,6 +306,97 @@ class Create(Protocol):
 
 class Transition(Protocol):
     def __call__(self, record_type: str, subject: str, *states: str) -> None: ...
+
+
+def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
+    create(
+        "score:phase",
+        "artifact-contract",
+        {"title": "Artifact contract", "ordinal": 5, "effort": EFFORT},
+        PHASE_SECTIONS,
+    )
+    create(
+        "composer:idea",
+        ARTIFACT_IDEA,
+        {"status": "open", "kind": "deliver", "area": AREA, "effort": EFFORT},
+        body="Review the approved artifact.",
+    )
+    for extension, source in (
+        ("md", '# Fixture Markdown\n\n<img src=x onerror="alert(1)">\n'),
+        (
+            "html",
+            PAGE_HTML.replace(
+                "fetch('/api/token')",
+                "try { top.document.title = 'Artifact script ran'; } catch {} "
+                "try { top.location = '/artifact-navigation'; } catch {} "
+                "fetch('/api/token')",
+            ),
+        ),
+        (
+            "mmd",
+            'graph TD\nA["<img src=x onerror=alert(1)>"] --> B\nclick A "javascript:alert(1)"\n',
+        ),
+        ("json", '{"count":1}\n'),
+        ("txt", "Plain artifact text.\n"),
+        (
+            "svg",
+            '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
+            '<script>alert(1)</script><rect width="16" height="16"/></svg>',
+        ),
+    ):
+        subject = f"fixture-{extension}"
+        path = Path(f"{subject}.{extension}")
+        initial = publish(project, subject, path, source.encode())
+        if extension in {"md", "html", "mmd", "svg"}:
+            publish(project, subject, path, (source + "\n").encode(), supersedes=initial["id"])
+    for name in ("png", "jpeg", "webp"):
+        buffer = BytesIO()
+        Image.new("RGB", (16, 16), "blue").save(buffer, name.upper())
+        publish(project, f"fixture-{name}", Path(f"fixture-{name}.{name}"), buffer.getvalue())
+    for subject in LIVE_SUBJECTS:
+        publish(project, subject, Path(f"{subject}.txt"), b"draft", title=f"{subject} draft")
+
+    path = Path("plan.txt")
+    pinned = publish(
+        project,
+        "plan.v1",
+        path,
+        approved,
+        title="Plan draft",
+        effort=EFFORT,
+        phase="artifact-contract",
+        idea=ARTIFACT_IDEA,
+    )["id"]
+    publish(
+        project, "plan.v1", path, b"Newer artifact bytes.", title="Plan update", supersedes=pinned
+    )
+    return pinned
+
+
+def serve_seeded(port: int) -> None:
+    target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
+    app = create_app(target, PullRequestCache(target.project_root).current)
+
+    @app.post("/__e2e__/publish/{subject}")
+    def publish_fixture(subject: str, revision: str) -> dict[str, str]:
+        if subject not in LIVE_SUBJECTS:
+            raise HTTPException(status_code=404)
+        current = next(
+            record for record in current_artifacts(target) if record["subject"] == subject
+        )
+        if current["id"] != revision:
+            raise HTTPException(status_code=409)
+        created = publish(
+            target,
+            subject,
+            Path(f"{subject}.txt"),
+            b"update",
+            title=f"{subject} update",
+            supersedes=revision,
+        )
+        return {"revision": created["id"]}
+
+    uvicorn.run(app, host="127.0.0.1", port=port)
 
 
 def pull_request_row(
@@ -395,7 +491,7 @@ def seed_blueprints(
         milestone: str = "",
         depends_on: tuple[str, ...] = (),
     ) -> None:
-        payload: dict[str, object] = {"title": title, "ordinal": ordinal, "effort": BP_EFFORT}
+        payload: JsonObject = {"title": title, "ordinal": ordinal, "effort": BP_EFFORT}
         if milestone:
             payload["milestone"] = milestone
         if depends_on:
@@ -413,7 +509,7 @@ def seed_blueprints(
                 "effort": BP_EFFORT,
                 "domain": "general",
                 "requirements": ["R1", "R2"],
-                "artifacts": artifacts,
+                "artifacts": [*artifacts],
                 "protected_paths": [],
                 "template_version": 1,
                 "contract_sha256": compute_contract_sha256(body_sections(body)["Contract"]),
@@ -428,7 +524,7 @@ def seed_blueprints(
         *states: str,
         depends_on: tuple[str, ...] = (),
     ) -> None:
-        payload: dict[str, object] = {
+        payload: JsonObject = {
             "title": f"Work {subject}",
             "phase": phase_subject,
             "kind": "deliver",
@@ -615,7 +711,11 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--work-walkthrough", action="store_true")
     parser.add_argument("--blueprints", action="store_true")
+    parser.add_argument("--serve-seeded", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.serve_seeded:
+        serve_seeded(args.port)
+        return 0
     port = args.port or free_port()
 
     env = {
@@ -624,6 +724,9 @@ def main() -> int:
             filter(None, [str(REPO_ROOT), os.environ.get("PYTHONPATH", "")])
         ),
     }
+    for name in ("CANON_STORE", "ORCHESTRA_STORE", "CANON_READONLY"):
+        env.pop(name, None)
+        os.environ.pop(name, None)
     store_root = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
     bin_dir = Path(tempfile.mkdtemp(prefix="dashboard-e2e-bin-"))
     server: subprocess.Popen[bytes] | None = None
@@ -647,7 +750,7 @@ def main() -> int:
             seed(store_root, env)
         write_fake_gh(bin_dir)
         server = subprocess.Popen(
-            [sys.executable, "-m", "dashboard.backend.server", "--port", str(port)],
+            [sys.executable, __file__, "--serve-seeded", "--port", str(port)],
             cwd=store_root,
             env={**env, "PATH": os.pathsep.join([str(bin_dir), env.get("PATH", "")])},
         )

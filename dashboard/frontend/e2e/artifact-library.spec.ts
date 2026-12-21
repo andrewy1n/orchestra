@@ -1,111 +1,23 @@
 import { expect, type Page, test } from "@playwright/test";
-import type {
-	ArtifactCompareResponse,
-	ArtifactHistoryRevision,
-} from "../src/api-types.js";
+import type { ArtifactHistoryRevision } from "../src/api-types.js";
 
-const subject = "review.v1";
-const first: ArtifactHistoryRevision = {
-	summary: {
-		id: "rec-first",
-		title: "Review draft",
-		format: "text",
-		recorded_at: "2026-01-01T00:00:00Z",
-		digest: "sha256:first",
-		byte_count: 5,
-	},
-	ordinal: 1,
-	latest: true,
-	content_changed: true,
-	efforts: ["dashboard"],
-	phases: ["library"],
-	ideas: [],
-	pinned_by: [
-		{ effort: "dashboard", phase: "library", revisions: ["rec-first"] },
-	],
-};
-const second: ArtifactHistoryRevision = {
-	...first,
-	summary: {
-		...first.summary,
-		id: "rec-second",
-		title: "Review update",
-		digest: "sha256:second",
-		byte_count: 6,
-	},
-	ordinal: 2,
-	pinned_by: [],
-};
+async function initialRevision(page: Page, subject: string): Promise<string> {
+	const response = await page.request.get("/api/artifacts/history", {
+		params: { subject },
+	});
+	await expect(response).toBeOK();
+	const history: ArtifactHistoryRevision[] = await response.json();
+	expect(history).toHaveLength(1);
+	return history[0].summary.id;
+}
 
-async function fixtures(page: Page): Promise<() => void> {
-	let history = [first];
-	let token = "initial";
-	await page.route("**/api/events", (route) =>
-		route.fulfill({
-			contentType: "text/event-stream",
-			body: `retry: 100\ndata: ${token}\n\n`,
-		}),
-	);
-	await page.route("**/api/snapshot", (route) =>
-		route.fulfill({
-			json: { token, generated_at: "2026-01-01T00:00:00Z", efforts: [] },
-		}),
-	);
-	await page.route("**/api/artifacts", (route) =>
-		route.fulfill({
-			json: [
-				{
-					...first,
-					subject,
-					latest: history[0]?.summary,
-					revision_count: history.length,
-				},
-			],
-		}),
-	);
-	await page.route("**/api/artifacts/history?*", (route) => {
-		const requested = new URL(route.request().url()).searchParams.get(
-			"subject",
-		);
-		return requested === subject
-			? route.fulfill({ json: history })
-			: route.fulfill({ status: 404, json: { error: "Unknown artifact" } });
+async function publish(page: Page, subject: string, revision: string) {
+	const response = await page.request.post(`/__e2e__/publish/${subject}`, {
+		params: { revision },
 	});
-	await page.route("**/api/artifacts/content?*", (route) => {
-		const id = new URL(route.request().url()).searchParams.get("revision");
-		return route.fulfill({
-			contentType: "text/plain",
-			body: id === first.summary.id ? "draft" : "update",
-		});
-	});
-	const comparison: ArtifactCompareResponse = {
-		subject,
-		base: first.summary,
-		head: second.summary,
-		mode: "text",
-		identical: false,
-		added: 1,
-		removed: 1,
-		hunks: [
-			{
-				base_start: 1,
-				base_count: 1,
-				head_start: 1,
-				head_count: 1,
-				lines: [
-					{ kind: "remove", text: "draft" },
-					{ kind: "add", text: "update" },
-				],
-			},
-		],
-	};
-	await page.route("**/api/artifacts/compare?*", (route) =>
-		route.fulfill({ json: comparison }),
-	);
-	return () => {
-		history = [second, { ...first, latest: false }];
-		token = "published";
-	};
+	await expect(response).toBeOK();
+	const published: { revision: string } = await response.json();
+	return published.revision;
 }
 
 async function fitsViewport(page: Page): Promise<void> {
@@ -121,65 +33,80 @@ async function fitsViewport(page: Page): Promise<void> {
 test("library filters round trip in the hash and a publish refreshes the library", async ({
 	page,
 }) => {
-	const publish = await fixtures(page);
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.goto("/#/ideas");
 	await page.getByRole("link", { name: "Artifacts", exact: true }).click();
-	await expect(page.getByRole("link", { name: "Review draft" })).toBeVisible();
+	await expect(
+		page.getByRole("link", { name: "gallery-live draft" }),
+	).toBeVisible();
 	await fitsViewport(page);
-	await page.getByRole("searchbox").fill("dashboard");
+	await page.getByRole("searchbox").fill("gallery-live");
 	await page.getByLabel("Format").selectOption("text");
-	await page.getByLabel("Context").selectOption("pinned");
+	await page.getByLabel("Context").selectOption("unlinked");
 	await page.getByRole("button", { name: "List", exact: true }).click();
 	await expect(page).toHaveURL(
-		/#\/artifacts\?q=dashboard&format=text&context=pinned&view=list$/,
+		/#\/artifacts\?q=gallery-live&format=text&context=unlinked&view=list$/,
 	);
 	await page.reload();
-	await expect(page.getByRole("cell", { name: "Review draft" })).toBeVisible();
+	await expect(
+		page.getByRole("cell", { name: "gallery-live draft" }),
+	).toBeVisible();
 	await fitsViewport(page);
-	publish();
-	await expect(page.getByRole("link", { name: "Review update" })).toBeVisible();
+
+	await publish(
+		page,
+		"gallery-live",
+		await initialRevision(page, "gallery-live"),
+	);
+	await expect(
+		page.getByRole("link", { name: "gallery-live update" }),
+	).toBeVisible();
 	await expect(
 		page.getByRole("cell", { name: "2", exact: true }),
 	).toBeVisible();
-	await page.getByRole("link", { name: "Review update" }).click();
+	await page.getByRole("link", { name: "gallery-live update" }).click();
 	await expect(
-		page.getByRole("heading", { name: "Review update" }),
+		page.getByRole("heading", { name: "gallery-live update" }),
 	).toBeVisible();
-	await expect(page).toHaveURL(/#\/artifacts\/review\.v1$/);
+	await expect(page).toHaveURL(/#\/artifacts\/gallery-live$/);
 });
 
 test("an exact revision stays selected and can compare against a newly published revision", async ({
 	page,
 }) => {
-	const publish = await fixtures(page);
+	const first = await initialRevision(page, "history-live");
+	const exact = `#/artifacts/history-live/${first}`;
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/#/artifacts/review.v1/rec-first");
+	await page.goto(`/${exact}`);
 	await expect(
-		page.getByRole("heading", { name: "Review draft" }),
+		page.getByRole("heading", { name: "history-live draft" }),
 	).toBeVisible();
-	await expect(page.getByText("Pinned", { exact: true })).toBeVisible();
 	await expect(page.getByRole("heading", { name: "Used by" })).toBeVisible();
-	publish();
+
+	const latest = await publish(page, "history-live", first);
+	const comparison = `#/artifacts/history-live/compare/${first}/${latest}`;
 	await expect(
 		page.getByRole("link", { name: "Open latest r2" }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("heading", { name: "Review draft" }),
+		page.getByRole("link", { name: /Compare r1 with r2/ }),
+	).toHaveAttribute("href", comparison);
+	await expect(
+		page.getByRole("heading", { name: "history-live draft" }),
 	).toBeVisible();
-	await expect(page).toHaveURL(/\/rec-first$/);
+	expect(new URL(page.url()).hash).toBe(exact);
 	await fitsViewport(page);
 	await page.getByRole("checkbox", { name: "Compare r2" }).check();
 	await page.getByRole("checkbox", { name: "Compare r1" }).check();
 	await page.getByRole("link", { name: "Compare selected" }).click();
-	await expect(page).toHaveURL(/\/compare\/rec-first\/rec-second$/);
+	expect(new URL(page.url()).hash).toBe(comparison);
 	await expect(
 		page.getByRole("heading", { name: "Compare r1 with r2" }),
 	).toBeVisible();
 	await expect(page.getByText("+ update", { exact: true })).toBeVisible();
 	await page.getByRole("button", { name: "Side by side" }).click();
 	await expect(
-		page.getByRole("heading", { name: "Review update, r2" }),
+		page.getByRole("heading", { name: "history-live update, r2" }),
 	).toBeVisible();
 	await fitsViewport(page);
 });
@@ -187,14 +114,14 @@ test("an exact revision stays selected and can compare against a newly published
 test("unknown subjects and revisions retain the requested URL and name the missing item", async ({
 	page,
 }) => {
-	await fixtures(page);
 	await page.goto("/#/artifacts/missing-subject");
 	await expect(page.getByRole("alert")).toContainText("missing-subject");
 	await expect(page).toHaveURL(/\/missing-subject$/);
-	await page.goto("/#/artifacts/review.v1/missing-revision");
+	await page.goto("/#/artifacts/plan.v1/missing-revision");
 	await expect(page.getByRole("alert")).toContainText("missing-revision");
 	await expect(page).toHaveURL(/\/missing-revision$/);
-	await page.goto("/#/artifacts/review.v1/compare/rec-first/missing-head");
+	const base = await initialRevision(page, "fixture-json");
+	await page.goto(`/#/artifacts/fixture-json/compare/${base}/missing-head`);
 	await expect(page.getByRole("alert")).toContainText("missing-head");
 	await expect(page).toHaveURL(/\/missing-head$/);
 });

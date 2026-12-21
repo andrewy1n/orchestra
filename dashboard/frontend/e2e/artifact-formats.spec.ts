@@ -106,3 +106,66 @@ test("reports image and Mermaid failures on cards", async ({
 		"rec-fixture-2: Mermaid render failed",
 	);
 });
+
+const galleryFormats = [
+	"md",
+	"html",
+	"mmd",
+	"json",
+	"txt",
+	"svg",
+	"png",
+	"jpeg",
+	"webp",
+];
+
+for (const extension of galleryFormats) {
+	test(`opens the stored ${extension} thumbnail and preview`, async ({
+		page,
+	}) => {
+		const subject = `fixture-${extension}`;
+		await page.goto(`/#/artifacts?q=${subject}`);
+		const link = page.getByRole("link", { name: subject, exact: true });
+		const card = page.getByRole("article").filter({ has: link });
+		await card.scrollIntoViewIfNeeded();
+		if (extension === "html") {
+			await expect(card.frameLocator("iframe").locator("#out")).toHaveText(
+				"BLOCKED TypeError",
+			);
+		} else if (["md", "json", "txt"].includes(extension)) {
+			await expect(card.locator("pre")).not.toBeEmpty();
+		} else {
+			await expect
+				.poll(() =>
+					card
+						.locator("img")
+						.evaluate((image: HTMLImageElement) => image.naturalWidth),
+				)
+				.toBeGreaterThan(0);
+		}
+
+		await link.click();
+		await expect(
+			page.getByRole("heading", { name: subject, exact: true }),
+		).toBeVisible();
+		if (extension === "html") {
+			await expect(page.frameLocator("iframe").locator("#out")).toHaveText(
+				"BLOCKED TypeError",
+			);
+		} else if (extension === "md") {
+			await expect(
+				page.getByRole("heading", { name: "Fixture Markdown" }),
+			).toBeVisible();
+		} else if (["json", "txt"].includes(extension)) {
+			await expect(page.locator("main pre")).not.toBeEmpty();
+		} else {
+			await expect
+				.poll(() =>
+					page
+						.locator("main img")
+						.evaluate((image: HTMLImageElement) => image.naturalWidth),
+				)
+				.toBeGreaterThan(0);
+		}
+	});
+}
