@@ -20,7 +20,6 @@ from urllib.request import urlopen
 from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import CANON_STORE_ENV
-from orchestra.canon.turso_backend import TursoBackend
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV, Access, StoreNotReady, Workspace
 from orchestra.tools import CliTool, Git, JsonValue, ToolError, ToolTimeoutError
 
@@ -130,8 +129,8 @@ class Deployment:
         if self.source != self.project:
             raise DeployError(f"Run deploy install from the primary checkout at {self.project}.")
         git_path = _fetch_git_path() if git_fetch else None
-        if git_path is not None and Git(self.project).branch_or_none() is not None:
-            raise DeployError(_FETCH_HEAD_FIX)
+        if git_path is not None:
+            self.check_fetch_safe(Git(self.project, timeout=120))
         launcher = self.source / "dashboard" / "bin" / "deploy"
         if not launcher.is_file():
             raise DeployError(f"Dashboard deploy launcher is missing: {launcher}")
@@ -203,6 +202,38 @@ WantedBy=timers.target
             self.control("enable", "--now", self.timer)
         if git_path is not None:
             self.control("enable", "--now", self.fetch_timer)
+
+    def check_fetch_safe(self, git: Git) -> None:
+        if git.branch_or_none() is not None:
+            raise DeployError(_FETCH_HEAD_FIX)
+        fetched = f"refs/orchestra/dashboard/{self.port}/fetch-check"
+        git.text(
+            "fetch",
+            "--no-tags",
+            "--prune",
+            "--no-write-fetch-head",
+            "origin",
+            f"+refs/heads/main:{fetched}/main",
+            f"+refs/heads/phase/*:{fetched}/phase/*",
+        )
+        remote = git.ref_names(f"{fetched}/")
+        problems: list[str] = []
+        for ref, sha in sorted(git.ref_names("refs/heads/main", "refs/heads/phase/").items()):
+            branch = ref.removeprefix("refs/heads/")
+            upstream = remote.get(f"{fetched}/{branch}")
+            if upstream is None:
+                problems.append(f"{branch} is not on origin")
+            elif sha != upstream and not git.is_ancestor(sha, upstream):
+                problems.append(f"{branch} has commits that origin does not have")
+        for line in git.text("worktree", "list", "--porcelain").splitlines():
+            branch = line.removeprefix("branch refs/heads/")
+            if line.startswith("branch ") and (branch == "main" or branch.startswith("phase/")):
+                problems.append(f"{branch} is checked out in a worktree")
+        if problems:
+            raise DeployError(
+                "--git-fetch overwrites local main and phase/* branches with origin. "
+                "Push or delete these branches first: " + "; ".join(problems) + "."
+            )
 
     def _write_fetch_units(self, git_path: Path, working_directory: str, path: str) -> None:
         fetch_command = (
@@ -286,9 +317,14 @@ WantedBy=timers.target
         failed.unlink(missing_ok=True)
 
     def build(self, git: Git, sha: str) -> str:
-        store = Path((self.state / "store").read_text(encoding="utf-8"))
+        binding = self.state / "store"
+        if not binding.is_file():
+            raise DeployError(f"Store binding is missing: {binding}. Run deploy install again.")
+        store = Path(binding.read_text(encoding="utf-8").strip())
+        if not store.is_dir():
+            raise DeployError(f"Bound Canon store is missing: {store}. Run deploy install again.")
         backend = open_backend(store, read_only=True)
-        extras = ("--extra", "turso") if isinstance(backend, TursoBackend) else ()
+        extras = ("--extra", "turso") if backend.remote else ()
         releases = self.state / "versions"
         releases.mkdir(exist_ok=True)
         release = Path(tempfile.mkdtemp(prefix=f"{sha}-", dir=releases))

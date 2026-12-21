@@ -35,6 +35,11 @@ The fetch timer updates `refs/heads/main` and `refs/heads/phase/*`. Git refuses 
 update the checked-out branch, so detach first. `deploy install --git-fetch` also
 refuses to run on a branch.
 
+The timer force-updates those branches to match `origin`, so use this checkout only
+to view the dashboard. Install refuses when a local `main` or `phase/*` branch is
+missing on `origin`, has commits that `origin` lacks, or is checked out in a worktree.
+Push or delete such a branch, then run install again.
+
 ```bash
 git switch --detach
 ```
@@ -109,8 +114,9 @@ dashboard/bin/deploy status
 Add `--auto-update` to also deploy merged dashboard code. See
 [Local dashboard service](../../README.md#local-dashboard-service). Keep the service
 on loopback; do not pass any option that changes its bind address. View logs with
-`journalctl --user -u orchestra-dashboard-8765.service`. A failed replica sync is
-logged there, and the dashboard keeps serving the last replica.
+`journalctl --user -u orchestra-dashboard-8765.service`. Each failed replica sync is
+logged there. The dashboard keeps serving the last synced replica and shows
+"Store sync failed" in its status bar until a sync succeeds.
 
 To keep the user service running after you log out, run `loginctl enable-linger $USER`.
 

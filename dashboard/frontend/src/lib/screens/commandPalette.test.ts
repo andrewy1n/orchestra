@@ -54,6 +54,7 @@ const hub: HubResponse = {
 	needs_you: [],
 	active_phases: [],
 	generated_at: "2026-01-01T00:00:00Z",
+	sync_error: "",
 };
 
 const areas: AreasResponse = [

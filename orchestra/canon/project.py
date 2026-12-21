@@ -35,7 +35,6 @@ from orchestra.canon.modules import InstalledModule
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
-from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import (
     DerivedValues,
     JsonObject,
@@ -120,10 +119,7 @@ class Project:
     def sync(self) -> bool:
         """Sync a remote-backed store. Return `False` for a local store."""
         # Writable SQLite opens re-run schema initialization and take a write lock.
-        if (
-            not self.read_only
-            and type(open_backend(self.store_path, read_only=True)) is SqliteBackend
-        ):
+        if not open_backend(self.store_path, read_only=True).remote:
             return False
         return self._backend().sync()
 

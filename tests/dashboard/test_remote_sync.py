@@ -2,6 +2,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from dashboard.backend.server import app as server_app
 from dashboard.backend.server import service
@@ -53,7 +54,7 @@ def test_remote_sync_changes_the_events_token(store: Path, monkeypatch: pytest.M
     assert events == [f"data: {before}", "", f"data: {after}", ""]
 
 
-def test_failed_sync_logs_distinct_errors_and_events_continue(
+def test_failed_sync_logs_each_failure_and_marks_the_token(
     store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     attempts: list[float] = []
@@ -64,32 +65,46 @@ def test_failed_sync_logs_distinct_errors_and_events_continue(
         if len(attempts) <= 2:
             raise StoreError("offline")
         if len(attempts) == 3:
-            raise StoreError("busy")
-        if len(attempts) == 4:
             _create_record(target)
         return True
 
     monkeypatch.setattr(service, "monotonic", lambda: offset + server_app.monotonic())
     target = _project_with_sync(store, sync)
     before = target.change_token()
+    marked = service.api_token(before, "", "", "", "offline")
     app = server_app.create_app(target)
 
-    for start in (0.0, 9.0):
-        offset = start
-        assert _bounded_events(
-            app, monkeypatch, after_connect=_connected, refresh_each_read=True
-        ) == [f"data: {before}", ""]
+    assert _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True) == [
+        f"data: {marked}",
+        "",
+    ]
 
-    offset = 17.0
+    offset = 9.0
     events = _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True)
     after = target.change_token()
     assert after != before
-    assert events == [f"data: {after}", ""]
-    assert attempts == [0.0, 6.0, 12.0, 17.0, 23.0]
+    assert events == [f"data: {marked}", "", f"data: {after}", ""]
+    assert attempts == [0.0, 6.0, 12.0]
     assert capsys.readouterr().err.splitlines() == [
         "dashboard: store sync failed: offline",
-        "dashboard: store sync failed: busy",
+        "dashboard: store sync failed: offline",
     ]
+
+
+def test_sync_failure_is_reported_in_snapshot_and_hub(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def sync(_target: Project) -> bool:
+        raise StoreError("Turso sync failed: offline")
+
+    target = _project_with_sync(store, sync)
+    with TestClient(server_app.create_app(target)) as client:
+        token = client.get("/api/token").json()["token"]
+        snapshot = client.get("/api/snapshot").json()
+        hub = client.get("/api/hub").json()
+    assert snapshot["sync_error"] == "Turso sync failed: offline"
+    assert snapshot["token"] == token
+    assert hub["sync_error"] == "Turso sync failed: offline"
 
 
 def test_local_sync_is_probed_once_across_streams(

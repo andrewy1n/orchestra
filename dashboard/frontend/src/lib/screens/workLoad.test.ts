@@ -12,6 +12,7 @@ const snapshot: Snapshot = {
 	token: "tok-1",
 	generated_at: "2026-01-01T00:00:00Z",
 	store: "/test",
+	sync_error: "",
 	efforts: [
 		{
 			effort: "alpha",
@@ -100,6 +101,7 @@ const areas: AreasResponse = [
 function work(title = "Review caps"): HubResponse {
 	return {
 		generated_at: "2026-01-01T00:00:00Z",
+		sync_error: "",
 		work_next: [],
 		active_phases: [
 			{
@@ -167,11 +169,12 @@ function requests(fetcher: ReturnType<typeof vi.fn>): string[] {
 
 function stubRequests(
 	snapshotResponse: () => Promise<Response> = async () => json(snapshot),
+	hubBody: HubResponse = work(),
 ): ReturnType<typeof vi.fn> {
 	const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 		const url = String(input);
 		if (url === "/api/snapshot") return snapshotResponse();
-		if (url === "/api/hub") return json(work());
+		if (url === "/api/hub") return json(hubBody);
 		if (url === "/api/areas") return json(areas);
 		if (url.startsWith("/api/phase?")) {
 			return json({
@@ -272,6 +275,40 @@ describe("Work data loading", () => {
 		expect(FakeEventSource.instances.map((source) => source.url)).toEqual([
 			"/api/events",
 		]);
+	});
+
+	it("shows a store sync failure from the hub on Work", async () => {
+		stubRequests(undefined, { ...work(), sync_error: "Turso sync failed" });
+		await mountWork();
+		FakeEventSource.emit("tok-1");
+		await settle();
+		expect(document.querySelector("[data-hub]")?.textContent).toContain(
+			"Review caps",
+		);
+		expect(document.querySelector("[data-sync-error]")?.textContent).toContain(
+			"Store sync failed: Turso sync failed",
+		);
+	});
+
+	it("shows a store sync failure from the snapshot on an effort page", async () => {
+		stubRequests(async () =>
+			json({ ...snapshot, sync_error: "Turso sync failed" }),
+		);
+		await mountWork();
+		await navigate("#/effort/alpha");
+		FakeEventSource.emit("tok-1");
+		await settle();
+		expect(document.querySelector("[data-sync-error]")?.textContent).toContain(
+			"Store sync failed: Turso sync failed",
+		);
+	});
+
+	it("shows no sync banner when the store syncs", async () => {
+		stubRequests();
+		await mountWork();
+		FakeEventSource.emit("tok-1");
+		await settle();
+		expect(document.querySelector("[data-sync-error]")).toBeNull();
 	});
 
 	it("R7 keeps Work visible through a stream failure and reconnect", async () => {

@@ -163,6 +163,7 @@
         "updated_at": "<timestamp>"
       }
     ],
+    "sync_error": "",
     "work_next": [
       {
         "details": null,

@@ -351,12 +351,14 @@ class HubResponse(Model):
     needs_you: list[NeedsYouItem]
     active_phases: list[HubItem]
     generated_at: Timestamp
+    sync_error: str = ""
 
 
 class SnapshotResponse(Model):
     token: str
     generated_at: str
     store: str
+    sync_error: str = ""
     efforts: list[EffortSummary]
 
 

@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
 
-HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at"}
+HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at", "sync_error"}
 
 
 def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:
@@ -62,9 +62,10 @@ def test_r11_get_hub_returns_the_typed_shape(store, cli):
     assert response.status_code == 200, response.text
     body = response.json()
     assert set(body) == HUB_KEYS
-    for key in HUB_KEYS - {"generated_at"}:
+    for key in HUB_KEYS - {"generated_at", "sync_error"}:
         assert isinstance(body[key], list), body
     assert isinstance(body["generated_at"], str)
+    assert body["sync_error"] == ""
 
 
 def test_get_hub_counts_untriaged_ideas_in_one_item(store, cli):

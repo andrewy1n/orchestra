@@ -243,6 +243,7 @@ def test_git_fetch_install_preserves_default_service(
 
     git = Git(store)
     git.text("remote", "add", "origin", str(store))
+    git.text("branch", "-M", "main")
     git.text("switch", "--detach")
     git_path = shutil.which("git")
     assert git_path is not None
@@ -278,6 +279,75 @@ def test_git_fetch_install_preserves_default_service(
     monkeypatch.setattr(sys, "argv", ["deploy", "status"])
     assert deploy.main() == 0
     assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
+
+
+@pytest.fixture
+def fetch_checkout(tmp_path: Path) -> tuple[Deployment, Git, Git]:
+    origin = Git(tmp_path / "origin")
+    (tmp_path / "origin").mkdir()
+    origin.text("init", "-b", "main")
+    commit(origin, "Initial")
+    origin.text("branch", "phase/shared")
+    source = tmp_path / "source"
+    origin.text("clone", str(tmp_path / "origin"), str(source))
+    git = Git(source)
+    git.text("switch", "--detach")
+    git.text("branch", "phase/shared", "origin/phase/shared")
+    deployment = Deployment(source, source, tmp_path / "state", tmp_path / "units", 8765)
+    return deployment, git, origin
+
+
+def test_fetch_check_accepts_branches_that_match_or_trail_origin(
+    fetch_checkout: tuple[Deployment, Git, Git],
+) -> None:
+    deployment, git, origin = fetch_checkout
+    origin.text("switch", "phase/shared")
+    commit(origin, "Pushed from the laptop")
+    deployment.check_fetch_safe(git)
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ("local-only", "phase/local is not on origin"),
+        ("ahead", "phase/shared has commits that origin does not have"),
+        ("worktree", "phase/shared is checked out in a worktree"),
+    ],
+)
+def test_fetch_check_refuses_branches_that_fetch_would_overwrite(
+    fetch_checkout: tuple[Deployment, Git, Git], tmp_path: Path, change: str, problem: str
+) -> None:
+    deployment, git, _origin = fetch_checkout
+    if change == "local-only":
+        git.text("branch", "phase/local")
+    elif change == "ahead":
+        git.text("switch", "phase/shared")
+        commit(git, "Unpushed work")
+        git.text("switch", "--detach")
+    else:
+        git.text("worktree", "add", str(tmp_path / "phase-worktree"), "phase/shared")
+    with pytest.raises(DeployError, match="Push or delete these branches first") as error:
+        deployment.check_fetch_safe(git)
+    assert problem in str(error.value)
+
+
+def test_fetch_check_refuses_an_attached_head(
+    fetch_checkout: tuple[Deployment, Git, Git],
+) -> None:
+    deployment, git, _origin = fetch_checkout
+    git.text("switch", "main")
+    with pytest.raises(DeployError, match="git switch --detach"):
+        deployment.check_fetch_safe(git)
+
+
+def test_build_reports_a_missing_store_binding(tmp_path: Path) -> None:
+    deployment = Deployment(tmp_path, tmp_path, tmp_path / "state", tmp_path / "units", 8765)
+    (tmp_path / "state").mkdir()
+    with pytest.raises(DeployError, match="Store binding is missing"):
+        deployment.build(Git(tmp_path), "a" * 40)
+    (tmp_path / "state" / "store").write_text(str(tmp_path / "gone"), encoding="utf-8")
+    with pytest.raises(DeployError, match="Bound Canon store is missing"):
+        deployment.build(Git(tmp_path), "a" * 40)
 
 
 @pytest.mark.parametrize("extras", [(), ("--extra", "turso")], ids=["sqlite", "turso"])

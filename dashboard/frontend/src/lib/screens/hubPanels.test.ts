@@ -114,6 +114,7 @@ async function mountHub(hub: Partial<HubResponse>) {
 	const response: HubResponse = {
 		active_phases: [],
 		generated_at: "2026-01-01T00:00:00Z",
+		sync_error: "",
 		needs_you: [],
 
 		work_next: [],

@@ -317,6 +317,7 @@
     ],
     "generated_at": "<timestamp>",
     "store": "<store>/.canon",
+    "sync_error": "",
     "token": "<token>"
   },
   "status": 200
