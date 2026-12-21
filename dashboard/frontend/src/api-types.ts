@@ -748,6 +748,11 @@ export interface components {
             generated_at: string;
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouItem"][];
+            /**
+             * Sync Error
+             * @default
+             */
+            sync_error: string;
             /** Work Next */
             work_next: components["schemas"]["NeedsYouItem"][];
         };
@@ -1279,6 +1284,11 @@ export interface components {
             generated_at: string;
             /** Store */
             store: string;
+            /**
+             * Sync Error
+             * @default
+             */
+            sync_error: string;
             /** Token */
             token: string;
         };

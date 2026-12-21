@@ -401,6 +401,10 @@ class SqliteBackend:
 
     _db_errors: tuple[type[Exception], ...] = (sqlite3.Error,)
 
+    @property
+    def remote(self) -> bool:
+        return False
+
     def sync(self) -> bool:
         return False
 

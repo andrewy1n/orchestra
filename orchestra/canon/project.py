@@ -118,6 +118,9 @@ class Project:
 
     def sync(self) -> bool:
         """Sync a remote-backed store. Return `False` for a local store."""
+        # Writable SQLite opens re-run schema initialization and take a write lock.
+        if not open_backend(self.store_path, read_only=True).remote:
+            return False
         return self._backend().sync()
 
     def probe_records(self) -> None:

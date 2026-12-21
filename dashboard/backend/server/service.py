@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
+from time import monotonic
 from typing import TypeVar
 
 import orchestra.views.read.journal as journal
@@ -24,6 +26,7 @@ from dashboard.backend import (
 from dashboard.backend.artifact import ServedArtifact, load_artifact
 from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.agents.telemetry import (
@@ -75,8 +78,11 @@ def no_pull_requests() -> PullRequestListing:
     return ()
 
 
-def api_token(store_token: str, refs: str, pull_request_version: str, deliver: str = "") -> str:
-    return ".".join(filter(None, (store_token, refs, pull_request_version, deliver)))
+def api_token(
+    store_token: str, refs: str, pull_request_version: str, deliver: str = "", sync_error: str = ""
+) -> str:
+    sync = f"sync-{hashlib.sha256(sync_error.encode()).hexdigest()[:12]}" if sync_error else ""
+    return ".".join(filter(None, (store_token, refs, pull_request_version, deliver, sync)))
 
 
 def deliver_version(project_root: Path) -> str:
@@ -163,6 +169,33 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
     )
 
 
+class StoreSync:
+    def __init__(self, target: Project) -> None:
+        self.target = target
+        self.lock = threading.Lock()
+        self.local = False
+        self.next_attempt = float("-inf")
+        self.error = ""
+
+    def refresh(self) -> None:
+        if not self.lock.acquire(blocking=False):
+            return
+        try:
+            now = monotonic()
+            if self.local or now < self.next_attempt:
+                return
+            self.next_attempt = now + 5.0
+            try:
+                self.local = not self.target.sync()
+            except StoreError as error:
+                self.error = str(error)
+                print(f"dashboard: store sync failed: {self.error}", file=sys.stderr)
+            else:
+                self.error = ""
+        finally:
+            self.lock.release()
+
+
 class Cache:
     """Snapshot and detail cache keyed by the store change token and the pull request listing."""
 
@@ -172,6 +205,7 @@ class Cache:
         read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
     ) -> None:
         self.target = replace(target, read_only=True)
+        self.store_sync = StoreSync(target)
         self.read_pull_requests = read_pull_requests
         self.pull_requests: PullRequestListing = ()
         self.pull_request_version = ""
@@ -219,11 +253,16 @@ class Cache:
 
     def watch_token(self, refresh: bool) -> str:
         if refresh:
+            self.store_sync.refresh()
             self.sync_refs()
             self.sync_pull_requests()
         with self.lock:
             return api_token(
-                self._sync_store_token(), self.refs, self.pull_request_version, self.deliver
+                self._sync_store_token(),
+                self.refs,
+                self.pull_request_version,
+                self.deliver,
+                self.store_sync.error,
             )
 
     def _invalidate(self) -> None:
@@ -302,12 +341,18 @@ class Cache:
 
     def snapshot_payload(self) -> schemas.SnapshotResponse:
         snapshot, refs = self._current_with_refs()
+        sync_error = self.store_sync.error
         return schemas.SnapshotResponse(
             token=api_token(
-                snapshot.token, refs, listing_version(snapshot.pull_requests), self.deliver
+                snapshot.token,
+                refs,
+                listing_version(snapshot.pull_requests),
+                self.deliver,
+                sync_error,
             ),
             generated_at=snapshot.generated_at.isoformat(),
             store=str(self.target.store_path),
+            sync_error=sync_error,
             efforts=[effort_summary(view) for view in snapshot.efforts],
         )
 
@@ -448,7 +493,9 @@ class Reader:
         with self.cache.request():
             snapshot = self.cache.work_current(now)
         view = hub.build_hub(snapshot, now)
-        return schemas.HubResponse.model_validate(view)
+        return schemas.HubResponse.model_validate(view).model_copy(
+            update={"sync_error": self.cache.store_sync.error}
+        )
 
     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
         def load() -> schemas.PhaseResponse:

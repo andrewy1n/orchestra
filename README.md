@@ -839,6 +839,9 @@ When `[land].adapter` is `github-pr`, the server reads pull request states with
 one `gh pr list` call in the background and reuses the answer for 60 seconds.
 A failed or missing `gh` shows the state as unknown.
 
+To keep the dashboard on an always-on VM and reach it over Tailscale, follow
+[Private dashboard hosting](docs/guides/private-dashboard-hosting.md).
+
 ### Local dashboard service
 
 On Linux or WSL with a running systemd user manager, install the dashboard

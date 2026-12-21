@@ -113,6 +113,10 @@ class TursoBackend(SqliteBackend):
         except self._db_errors as exc:
             raise StoreError(f"Turso sync failed for {self.db_path}: {exc}") from exc
 
+    @property
+    def remote(self) -> bool:
+        return True
+
     def sync(self) -> bool:
         self._require_writable()
         if self._active is not None or self._read_connection.get() is not None:

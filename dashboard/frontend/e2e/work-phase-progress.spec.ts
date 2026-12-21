@@ -84,6 +84,7 @@ const hub: HubResponse = {
 	needs_you: [],
 	active_phases: [first, waiting],
 	generated_at: "2026-01-01T00:00:00+00:00",
+	sync_error: "",
 };
 
 async function openWork(page: Page, data: HubResponse = hub) {

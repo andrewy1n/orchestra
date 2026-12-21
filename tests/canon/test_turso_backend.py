@@ -14,6 +14,7 @@ import pytest
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
 from orchestra.canon.errors import JobWriteError, ReadOnlyStoreError, StoreError
+from orchestra.canon.project import Project
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.turso_backend import TursoBackend
@@ -244,6 +245,16 @@ def test_turso_backend_embedded_replica_contract(
     assert world.syncs == syncs_before + 2
     with sqlite3.connect(backup) as copy:
         assert copy.execute("SELECT COUNT(*) FROM records").fetchone() == (3,)
+
+
+def test_local_project_sync_does_not_initialize_sqlite(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def forbid(_backend: SqliteBackend) -> None:
+        raise AssertionError("local project sync initializes SQLite")
+
+    monkeypatch.setattr(SqliteBackend, "_initialize_database", forbid)
+    assert project.sync() is False
 
 
 def test_project_sync_delegates_to_backend(project, world: FakeWorld) -> None:
