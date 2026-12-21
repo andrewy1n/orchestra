@@ -7,10 +7,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from deliver_run_support import Call, FakeRunner, start_run, write_tasks
+from deliver_run_support import Call, FakeRunner, failed, start_run, write_tasks
 from deliver_support import git, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver import prompts
@@ -318,6 +319,41 @@ def test_an_outside_the_diff_phase_verify_stops_even_with_a_code_failure(
     ] == [("environment", "base-failure")]
     assert "repair" not in runner.roles()
     assert phase_repair_passes(project.records(), "ph") == []
+
+
+def test_a_base_failure_stop_is_recorded_when_a_later_merge_resolve_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_uv(tmp_path, monkeypatch)
+    config = TASK_CHECKS.replace("printf", "test ! -f close-fail.txt || { printf", 1).replace(
+        "exit 1'''", "exit 1; }'''", 1
+    )
+    project, repo, merge_base = _world(tmp_path, config, items={"a": (), "b": (), "c": ()})
+
+    def behave(call: Call) -> AgentResult | None:
+        if call.role == "resolve":
+            return failed("resolver crashed")
+        for task, root in call.tasks.items():
+            if task in {"a", "b"}:
+                (root / "base.txt").write_text(f"{task}\n", encoding="utf-8")
+            if task == "c":
+                (root / "close-fail.txt").write_text("x\n", encoding="utf-8")
+        return None
+
+    runner = FakeRunner(behave)
+
+    blocker = build(start_run(project, repo, runner))
+
+    _assert_stopped(blocker, merge_base)
+    assert [
+        (event.owner, event.fields["reason"])
+        for event in read_events(repo, "ph")
+        if event.kind == "BLOCKED"
+    ] == [("environment", "base-failure")]
+    assert "resolve" not in runner.roles()
+    assert project.resolve("score:work-item", "a")["lifecycle_state"] == "done"
+    assert project.resolve("score:work-item", "b")["lifecycle_state"] == "done"
+    assert project.resolve("score:work-item", "c")["lifecycle_state"] == "in_progress"
 
 
 def test_an_outside_the_diff_trial_merge_reports_the_attributed_owner(
