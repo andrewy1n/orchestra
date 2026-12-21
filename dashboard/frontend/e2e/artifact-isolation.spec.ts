@@ -49,6 +49,21 @@ for (const thumbnail of [false, true]) {
 			dialogs.push(dialog.message());
 			void dialog.dismiss();
 		});
+		await page.addInitScript(() => {
+			if (window !== window.top) return;
+			new MutationObserver((changes) => {
+				for (const change of changes) {
+					for (const node of change.addedNodes) {
+						if (
+							node instanceof Element &&
+							(node.matches("svg") || node.querySelector("svg"))
+						) {
+							document.documentElement.dataset.artifactSvgInserted = "true";
+						}
+					}
+				}
+			}).observe(document, { childList: true, subtree: true });
+		});
 		await openPreviews(page, previewOrigin, fixtures, thumbnail);
 		const sections = page.locator("[data-fixture]");
 		const assertIsolated = async (index: number) => {
@@ -81,6 +96,10 @@ for (const thumbnail of [false, true]) {
 				await expect(sections.nth(index).getByRole("dialog")).toHaveCount(0);
 			}
 		}
+		await expect(page.locator("html")).not.toHaveAttribute(
+			"data-artifact-svg-inserted",
+			"true",
+		);
 		await expect(page).toHaveTitle("Artifact preview fixtures");
 		expect(new URL(page.url()).pathname).toBe("/artifact-preview-fixture");
 		expect(tokenRequests).toEqual([]);

@@ -1063,6 +1063,10 @@
             "title": "Format",
             "type": "string"
           },
+          "latest_ordinal": {
+            "title": "Latest Ordinal",
+            "type": "integer"
+          },
           "latest_revision": {
             "title": "Latest Revision",
             "type": "string"
@@ -1085,7 +1089,8 @@
           "subject",
           "title",
           "format",
-          "latest_revision"
+          "latest_revision",
+          "latest_ordinal"
         ],
         "title": "BlueprintArtifactPin",
         "type": "object"

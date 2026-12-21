@@ -9,6 +9,14 @@
   let { entries, error }: { entries?: ArtifactLibraryResponse; error?: string } = $props();
 
   const filters = $derived(libraryFilters(navigation.route.raw));
+  const subjects = $derived([...new Set((entries ?? []).flatMap((entry) => {
+    switch (filters.context) {
+      case "idea": return entry.ideas;
+      case "effort": return entry.efforts;
+      case "phase": return entry.phases;
+      default: return [];
+    }
+  }))].sort());
   const visible = $derived(filterLibrary(entries ?? [], filters));
 
   function update(change: Partial<ReturnType<typeof libraryFilters>>, replace = false): void {
@@ -42,13 +50,26 @@
     </select>
   </label>
   <label class="flex items-center gap-2">Context
-    <select class="rounded-md border border-border bg-card p-2" value={filters.context} onchange={(event) => update({ context: event.currentTarget.value })}>
+    <select class="rounded-md border border-border bg-card p-2" value={filters.context} onchange={(event) => update({ context: event.currentTarget.value, contextSubject: "" })}>
       <option value="">Any context</option>
       {#each Object.entries(contextLabels) as [value, label] (value)}
         <option {value}>{label}</option>
       {/each}
     </select>
   </label>
+  {#if ["idea", "effort", "phase"].includes(filters.context)}
+    <label class="flex min-w-0 max-w-full items-center gap-2">Linked subject
+      <select class="min-w-0 rounded-md border border-border bg-card p-2" value={filters.contextSubject} onchange={(event) => update({ contextSubject: event.currentTarget.value })}>
+        <option value="">All subjects</option>
+        {#if filters.contextSubject && !subjects.includes(filters.contextSubject)}
+          <option value={filters.contextSubject}>{filters.contextSubject}</option>
+        {/if}
+        {#each subjects as subject (subject)}
+          <option value={subject}>{subject}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
 </div>
 
 {#if error}

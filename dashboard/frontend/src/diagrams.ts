@@ -19,21 +19,6 @@ export function hasDiagram(html: string): boolean {
 	return html.includes("data-mermaid");
 }
 
-export function currentTheme(
-	root: HTMLElement = document.documentElement,
-): Theme {
-	return root.dataset.theme === "dark" ? "dark" : "light";
-}
-
-export function observeTheme(
-	onChange: (theme: Theme) => void,
-	root: HTMLElement = document.documentElement,
-): () => void {
-	const observer = new MutationObserver(() => onChange(currentTheme(root)));
-	observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-	return () => observer.disconnect();
-}
-
 let counter = 0;
 
 export async function renderDiagrams(

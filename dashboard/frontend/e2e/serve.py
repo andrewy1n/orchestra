@@ -344,6 +344,20 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
         {"status": "open", "kind": "deliver", "effort": ARTIFACT_EFFORT},
         body="Review the approved artifact.",
     )
+    create(
+        "composer:idea",
+        "other-artifact-review",
+        {"status": "open", "kind": "deliver", "effort": EFFORT},
+        body="Review a different artifact.",
+    )
+    publish(
+        project,
+        "other-plan",
+        Path("other-plan.txt"),
+        b"Different artifact bytes.",
+        effort=EFFORT,
+        idea="other-artifact-review",
+    )
     for extension, source in (
         ("md", '# Fixture Markdown\n\n<img src=x onerror="alert(1)">\n'),
         (

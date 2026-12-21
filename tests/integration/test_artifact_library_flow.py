@@ -40,6 +40,7 @@ def _browse(client: TestClient, original: str, pinned: str, latest: str) -> None
             "title": SUBJECT,
             "format": "markdown",
             "latest_revision": latest,
+            "latest_ordinal": 3,
         }
     ]
     for response in (

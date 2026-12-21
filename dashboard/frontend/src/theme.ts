@@ -61,3 +61,18 @@ export function applyTheme(
 	root.dataset.theme = theme;
 	root.style.colorScheme = theme;
 }
+
+export function currentTheme(
+	root: HTMLElement = document.documentElement,
+): Theme {
+	return root.dataset.theme === "dark" ? "dark" : "light";
+}
+
+export function observeTheme(
+	onChange: (theme: Theme) => void,
+	root: HTMLElement = document.documentElement,
+): () => void {
+	const observer = new MutationObserver(() => onChange(currentTheme(root)));
+	observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+	return () => observer.disconnect();
+}

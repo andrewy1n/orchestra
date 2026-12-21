@@ -11,7 +11,31 @@ const target = process.env.DASHBOARD_API_TARGET ?? API_TARGET;
 
 // https://vite.dev/config/
 export default defineConfig({
-	plugins: [svelte(), tailwindcss()],
+	plugins: [
+		svelte(),
+		tailwindcss(),
+		{
+			name: "artifact-diagram-modules",
+			configureServer(server) {
+				server.middlewares.use((request, response, next) => {
+					const path = request.url ?? "";
+					if (
+						request.headers.origin === "null" &&
+						["/src/", "/node_modules/", "/@vite/", "/@id/", "/@fs/"].some(
+							(prefix) => path.startsWith(prefix),
+						)
+					)
+						response.setHeader("Access-Control-Allow-Origin", "null");
+					next();
+				});
+			},
+		},
+	],
+	build: {
+		rollupOptions: {
+			input: ["index.html", "artifact-diagram.html"],
+		},
+	},
 	server: {
 		host: "127.0.0.1",
 		// The Svelte app talks to a same-origin `/api`; the dev server forwards it

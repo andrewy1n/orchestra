@@ -1,4 +1,4 @@
-import { currentTheme } from "../../../diagrams";
+import { currentTheme } from "../../../theme";
 import type { ArtifactFormat } from "./formats";
 
 type PreviewContent =
@@ -7,42 +7,56 @@ type PreviewContent =
 	| { kind: "failed"; source: string; error: string }
 	| { kind: "image"; image: Blob; source?: string };
 
-let diagramId = 0;
-
-async function renderArtifactDiagram(
+function renderArtifactDiagram(
 	source: string,
 	signal: AbortSignal,
 ): Promise<string> {
-	const { default: mermaid } = await import("mermaid");
 	signal.throwIfAborted();
-	mermaid.initialize({
-		startOnLoad: false,
-		securityLevel: "strict",
-		htmlLabels: false,
-		suppressErrorRendering: true,
-		secure: [
-			...(mermaid.mermaidAPI.defaultConfig.secure ?? []),
-			"htmlLabels",
-			"themeCSS",
-			"themeVariables",
-			"suppressErrorRendering",
-		],
-		theme: currentTheme() === "dark" ? "dark" : "default",
+	return new Promise((resolve, reject) => {
+		const frame = document.createElement("iframe");
+		frame.style.cssText =
+			"position: fixed; visibility: hidden; pointer-events: none";
+		frame.tabIndex = -1;
+		frame.setAttribute("aria-hidden", "true");
+		frame.title = "Artifact diagram renderer";
+		frame.sandbox.add("allow-scripts");
+		frame.src = "/artifact-diagram.html";
+
+		const channel = new MessageChannel();
+		const timeout = window.setTimeout(() => {
+			cleanup();
+			reject(new Error("Diagram renderer timed out"));
+		}, 15000);
+		function cleanup(): void {
+			window.clearTimeout(timeout);
+			signal.removeEventListener("abort", abort);
+			channel.port1.close();
+			channel.port2.close();
+			frame.remove();
+		}
+		function abort(): void {
+			cleanup();
+			reject(signal.reason);
+		}
+
+		channel.port1.onmessage = (
+			event: MessageEvent<{ svg?: string; error?: string }>,
+		) => {
+			cleanup();
+			if (typeof event.data.svg === "string") resolve(event.data.svg);
+			else reject(new Error(event.data.error ?? "Diagram renderer failed"));
+		};
+		frame.onload = () => {
+			// The sandbox gives the renderer an opaque origin. Replies use the private port.
+			frame.contentWindow?.postMessage(
+				{ source, dark: currentTheme() === "dark" },
+				"*",
+				[channel.port2],
+			);
+		};
+		signal.addEventListener("abort", abort, { once: true });
+		document.body.append(frame);
 	});
-	const container = document.createElement("div");
-	container.style.cssText =
-		"position: absolute; visibility: hidden; pointer-events: none";
-	document.body.append(container);
-	try {
-		const { svg } = await mermaid.render(
-			`artifact-diagram-${++diagramId}`,
-			source,
-			container,
-		);
-		return svg;
-	} finally {
-		container.remove();
-	}
 }
 
 function decode(bytes: ArrayBuffer): string {

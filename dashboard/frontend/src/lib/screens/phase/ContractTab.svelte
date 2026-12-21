@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { artifactLibrary } from "$lib/state/artifacts.svelte";
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
   import ArtifactList from "./ArtifactList.svelte";
@@ -17,13 +16,7 @@
     $props();
 
   const model = $derived(contractModel(blueprint, effort, phase));
-  const library = artifactLibrary(() => blueprint.artifact_pins.length > 0);
-  const pins = $derived(
-    pinRows(
-      blueprint.artifact_pins,
-      new Map((library.data ?? []).map((entry) => [entry.subject, entry.revision_count])),
-    ),
-  );
+  const pins = $derived(pinRows(blueprint.artifact_pins));
   const tones = { ok: "text-[var(--done)] bg-[var(--ok-bg)]", run: "text-[var(--running)]", dim: "text-muted-foreground" };
 </script>
 

@@ -1,9 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { currentTheme, observeTheme } from "../../../diagrams";
   import type { RefContext } from "../../../links";
-  import { renderMarkdown } from "../../../markdown";
-  import type { Theme } from "../../../theme";
+  import { currentTheme, observeTheme, type Theme } from "../../../theme";
+  import ArtifactMarkdown from "./ArtifactMarkdown.svelte";
   import { loadContent, message } from "./content";
   import { artifactFormat, type PreviewArtifact, previewOptions } from "./formats";
 
@@ -114,7 +113,7 @@
     {#if thumbnail && (content.kind === "markdown" || content.kind === "text")}
       <pre>{content.source.split("\n", 6).join("\n")}</pre>
     {:else if content.kind === "markdown"}
-      <div class="md p-2 text-sm">{@html renderMarkdown(content.source.replace(/\r\n?/g, "\n"), linkCtx)}</div>
+      <ArtifactMarkdown source={content.source} {linkCtx} />
     {:else if content.kind === "text"}
       <pre>{content.preview}</pre>
     {:else if content.kind === "html"}

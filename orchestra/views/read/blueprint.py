@@ -73,6 +73,7 @@ class ArtifactPin:
     title: str
     format: str
     latest_revision: str
+    latest_ordinal: int
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,7 @@ def _artifact_pins(blueprint: Blueprint, records: Sequence[Record]) -> tuple[Art
         if not isinstance(title, str) or not isinstance(format_name, str):
             raise StoreError(f"{blueprint.phase} pins {pin}, which has no title or format")
         subject = record["subject"]
-        pins.append(ArtifactPin(pin, subject, title, format_name, latest[subject]))
+        pins.append(ArtifactPin(pin, subject, title, format_name, *latest[subject]))
     return tuple(pins)
 
 

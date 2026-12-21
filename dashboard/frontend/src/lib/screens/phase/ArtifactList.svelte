@@ -23,7 +23,7 @@
           <span class="text-xs uppercase text-muted-foreground">{pin.format}</span>
           {#if pin.newer}
             <span class="text-xs text-muted-foreground" data-pin-newer>
-              {pin.latestOrdinal === null ? "A newer revision exists" : `r${pin.latestOrdinal} is newer`}
+              r{pin.latestOrdinal} is newer
             </span>
             <a class="text-xs underline" href={pin.compareHref} data-pin-compare>Compare with latest</a>
           {/if}

@@ -175,9 +175,9 @@ def _chains(records: Sequence[Record]) -> dict[str, tuple[Record, ...]]:
     return chains
 
 
-def latest_revisions(records: Sequence[Record]) -> dict[str, str]:
-    """The latest revision id of each artifact subject."""
-    return {subject: chain[-1]["id"] for subject, chain in _chains(records).items()}
+def latest_revisions(records: Sequence[Record]) -> dict[str, tuple[str, int]]:
+    """The latest revision id and ordinal of each artifact subject."""
+    return {subject: (chain[-1]["id"], len(chain)) for subject, chain in _chains(records).items()}
 
 
 def _usage(
@@ -321,9 +321,9 @@ def _hunks(base: list[str], head: list[str]) -> tuple[tuple[Hunk, ...], int, int
         )
         hunks.append(
             Hunk(
-                base_from + 1,
+                base_from + int(base_to > base_from),
                 base_to - base_from,
-                head_from + 1,
+                head_from + int(head_to > head_from),
                 head_to - head_from,
                 tuple(lines),
             )
@@ -346,11 +346,10 @@ def compare(project: Project, base: str, head: str) -> Comparison:
     head_summary, head_data = _read(project, head_record)
     visual = base_summary.format in RASTER_FORMATS or head_summary.format in RASTER_FORMATS
     mode: CompareMode = "visual" if visual else "text"
-    if base_summary.digest == head_summary.digest:
-        return Comparison(subject, base_summary, head_summary, mode, True, 0, 0, ())
-    if visual:
-        return Comparison(subject, base_summary, head_summary, mode, False, 0, 0, ())
-    hunks, added, removed = _hunks(
-        _decode(base_summary, base_data), _decode(head_summary, head_data)
-    )
+    identical = base_summary.digest == head_summary.digest
+    base_lines = [] if base_summary.format in RASTER_FORMATS else _decode(base_summary, base_data)
+    head_lines = [] if head_summary.format in RASTER_FORMATS else _decode(head_summary, head_data)
+    if identical or visual:
+        return Comparison(subject, base_summary, head_summary, mode, identical, 0, 0, ())
+    hunks, added, removed = _hunks(base_lines, head_lines)
     return Comparison(subject, base_summary, head_summary, mode, False, added, removed, hunks)

@@ -19,21 +19,18 @@ export interface PinRow {
 	format: string;
 	href: string;
 	newer: boolean;
-	latestOrdinal: number | null;
+	latestOrdinal: number;
 	compareHref: string;
 }
 
-export function pinRows(
-	pins: BlueprintArtifactPin[],
-	revisionCounts: ReadonlyMap<string, number>,
-): PinRow[] {
+export function pinRows(pins: BlueprintArtifactPin[]): PinRow[] {
 	return pins.map((pin) => ({
 		revision: pin.revision,
 		title: pin.title,
 		format: pin.format,
 		href: artifactHref(pin.subject, pin.revision),
 		newer: pin.latest_revision !== pin.revision,
-		latestOrdinal: revisionCounts.get(pin.subject) ?? null,
+		latestOrdinal: pin.latest_ordinal,
 		compareHref: artifactHref(
 			pin.subject,
 			"compare",

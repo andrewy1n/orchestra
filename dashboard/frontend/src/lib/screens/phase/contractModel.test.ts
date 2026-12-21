@@ -160,10 +160,11 @@ describe("pin rows", () => {
 		title: "Page",
 		format: "markdown" as const,
 		latest_revision: "rec-3",
+		latest_ordinal: 3,
 	};
 
 	it("links the exact revision and compares with the latest", () => {
-		const [row] = pinRows([pin], new Map([["page.v1", 3]]));
+		const [row] = pinRows([pin]);
 		expect(row).toMatchObject({
 			href: "#/artifacts/page.v1/rec-1",
 			newer: true,
@@ -173,7 +174,9 @@ describe("pin rows", () => {
 	});
 
 	it("does not mark the latest revision as newer", () => {
-		const [row] = pinRows([{ ...pin, latest_revision: "rec-1" }], new Map());
+		const [row] = pinRows([
+			{ ...pin, latest_revision: "rec-1", latest_ordinal: 1 },
+		]);
 		expect(row?.newer).toBe(false);
 	});
 });

@@ -23,6 +23,7 @@ export function libraryFilters(raw: string) {
 		q: query.get("q") ?? "",
 		format: query.get("format") ?? "",
 		context: query.get("context") ?? "",
+		contextSubject: query.get("subject") ?? "",
 		view: query.get("view") === "list" ? "list" : "gallery",
 	};
 }
@@ -33,14 +34,14 @@ export function libraryHref(
 	const params = new URLSearchParams();
 	for (const [key, value] of Object.entries(filters)) {
 		if (value && !(key === "view" && value === "gallery"))
-			params.set(key, value);
+			params.set(key === "contextSubject" ? "subject" : key, value);
 	}
 	return params.size ? `#/artifacts?${params}` : "#/artifacts";
 }
 
 export function filterLibrary(
 	entries: ArtifactLibraryEntry[],
-	{ q, format, context }: ReturnType<typeof libraryFilters>,
+	{ q, format, context, contextSubject }: ReturnType<typeof libraryFilters>,
 ): ArtifactLibraryEntry[] {
 	const search = q.trim().toLowerCase();
 	return entries.filter(
@@ -57,7 +58,8 @@ export function filterLibrary(
 			const linked = Object.values(links).flat();
 			if (context === "unlinked" && linked.length) return false;
 			const selected = Object.entries(links).find(([key]) => key === context);
-			if (selected && !selected[1].length) return false;
+			if (selected && !matchesContext(selected[1], contextSubject || undefined))
+				return false;
 			return [
 				subject,
 				latest.title,
@@ -68,13 +70,17 @@ export function filterLibrary(
 	);
 }
 
+function matchesContext(links: string[], subject?: string): boolean {
+	return subject === undefined ? links.length > 0 : links.includes(subject);
+}
+
 export function linkedArtifacts(
 	entries: ArtifactLibraryEntry[],
 	kind: "effort" | "idea",
 	name: string,
 ): ArtifactLibraryEntry[] {
 	return entries.filter((entry) =>
-		(kind === "idea" ? entry.ideas : entry.efforts).includes(name),
+		matchesContext(kind === "idea" ? entry.ideas : entry.efforts, name),
 	);
 }
 

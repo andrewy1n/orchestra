@@ -640,6 +640,7 @@ class BlueprintArtifactPin(Model):
     title: str
     format: ArtifactFormat
     latest_revision: str
+    latest_ordinal: int
 
 
 class PhaseBlueprint(Model):

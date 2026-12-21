@@ -13,9 +13,11 @@ from PIL import Image
 from test_artifact_library import EFFORT, _edit_payload, _idea, _plan, _publish
 
 from dashboard.backend.server.app import create_app
+from dashboard.backend.server.service import Reader
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project
 from orchestra.score.planning.artifact_records import associate, export
+from orchestra.views.read.artifacts import RevisionContent
 
 
 @pytest.fixture
@@ -213,3 +215,41 @@ def test_compare_errors_name_subjects_and_revisions(project: Project, client: Te
     _edit_payload(project, head, "digest", digest)
     _edit_payload(project, head, "byte_count", len(invalid))
     _error(client.get(path, params={"base": base, "head": head}), 500, head)
+    _error(client.get(path, params={"base": head, "head": head}), 500, head)
+
+
+def test_content_sandboxes_unhandled_errors(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_reader: Reader, _revision: str) -> RevisionContent:
+        raise RuntimeError("unexpected read failure")
+
+    monkeypatch.setattr(Reader, "artifact_content", fail)
+    client = TestClient(create_app(project), raise_server_exceptions=False)
+    response = client.get("/api/artifacts/content", params={"revision": "rec-1"})
+    assert response.status_code == 500
+    _sandboxed(response)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "base_range", "head_range"),
+    [
+        (b"", b"line", (0, 0), (1, 1)),
+        (b"line", b"", (1, 1), (0, 0)),
+    ],
+)
+def test_compare_empty_revision(
+    project: Project,
+    client: TestClient,
+    old: bytes,
+    new: bytes,
+    base_range: tuple[int, int],
+    head_range: tuple[int, int],
+) -> None:
+    base = _publish(project, "page", "page.txt", old)
+    head = _publish(project, "page", "page.txt", new, supersedes=base)
+    response = client.get("/api/artifacts/compare", params={"base": base, "head": head})
+    assert response.status_code == 200
+    (hunk,) = response.json()["hunks"]
+    assert (hunk["base_start"], hunk["base_count"]) == base_range
+    assert (hunk["head_start"], hunk["head_count"]) == head_range

@@ -1,14 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-	currentTheme,
-	hasDiagram,
-	type MermaidApi,
-	observeTheme,
-	renderDiagrams,
-} from "./diagrams";
+import { hasDiagram, type MermaidApi, renderDiagrams } from "./diagrams";
 import { renderMarkdown } from "./markdown";
+import { currentTheme, observeTheme } from "./theme";
 
 function fakeMermaid() {
 	const api = {

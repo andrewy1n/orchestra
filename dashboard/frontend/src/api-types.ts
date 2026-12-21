@@ -730,6 +730,8 @@ export interface components {
              * @enum {string}
              */
             format: "markdown" | "html" | "mermaid" | "json" | "text" | "svg" | "png" | "jpeg" | "webp";
+            /** Latest Ordinal */
+            latest_ordinal: number;
             /** Latest Revision */
             latest_revision: string;
             /** Revision */

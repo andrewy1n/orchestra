@@ -4,6 +4,12 @@ test("a contract pin opens its approved bytes and compares with the latest", asy
 	page,
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
+	await page.route("**/api/artifacts", (route) =>
+		route.fulfill({
+			status: 500,
+			json: { error: "Unrelated artifact is corrupt" },
+		}),
+	);
 	await page.goto("/#/phase/e2e-artifacts/artifact-contract/tab/contract");
 	const row = page.locator("[data-artifact-pin]");
 	await expect(row.locator("[data-pin-newer]")).toHaveText("r2 is newer");
@@ -41,15 +47,20 @@ for (const kind of ["idea", "effort"] as const) {
 		}
 		const links = page
 			.locator(`[data-linked-artifacts="${kind}"]`)
+			.getByRole("list")
 			.getByRole("link");
 		await expect(links).toHaveText(["Plan update"]);
+		const libraryHref = await page
+			.getByRole("link", { name: "View in artifact library" })
+			.getAttribute("href");
+		expect(libraryHref).toContain(`context=${kind}&subject=`);
 		await links.first().click();
 		await expect(page).toHaveURL(/#\/artifacts\/plan\.v1$/);
 		await expect(
 			page.getByText("Newer artifact bytes.", { exact: true }),
 		).toBeVisible();
 
-		await page.goto(`/#/artifacts?context=${kind}&view=list`);
+		await page.goto(`/${libraryHref}`);
 		await expect(page.getByRole("row").nth(1).getByRole("link")).toHaveText(
 			"Plan update",
 		);

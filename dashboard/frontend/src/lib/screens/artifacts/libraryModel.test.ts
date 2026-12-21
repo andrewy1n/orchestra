@@ -74,5 +74,14 @@ describe("linked artifacts", () => {
 		expect(linkedArtifacts([linked], "idea", "idea-a")).toEqual([linked]);
 		expect(linkedArtifacts([linked], "effort", "effort-a")).toEqual([linked]);
 		expect(linkedArtifacts([linked], "idea", "effort-a")).toEqual([]);
+		for (const kind of ["idea", "effort"] as const) {
+			const filters = libraryFilters(
+				`#/artifacts?context=${kind}&subject=${kind}-a`,
+			);
+			expect(libraryFilters(libraryHref(filters))).toEqual(filters);
+			expect(filterLibrary([entry, linked], filters)).toEqual(
+				linkedArtifacts([entry, linked], kind, `${kind}-a`),
+			);
+		}
 	});
 });

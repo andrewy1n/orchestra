@@ -658,8 +658,8 @@ def test_pin_details_name_the_pinned_and_the_latest_revision(project: Project) -
     _pinned_blueprint(project, [pinned, current], {pinned: b"old", current: b"<svg/>"})
 
     assert _pin_details(project) == (
-        ArtifactPin(pinned, "page", "Page", "markdown", latest),
-        ArtifactPin(current, "shot", "Shot", "svg", current),
+        ArtifactPin(pinned, "page", "Page", "markdown", latest, 2),
+        ArtifactPin(current, "shot", "Shot", "svg", current, 1),
     )
 
 

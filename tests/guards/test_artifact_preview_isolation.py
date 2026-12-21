@@ -3,26 +3,46 @@
 import re
 from pathlib import Path
 
-SCREENS = Path(__file__).resolve().parents[2] / "dashboard/frontend/src/lib/screens"
-MARKUP_SINK = re.compile(r"\{@html\s+[^}]+\}|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcdoc)\b")
-ESCAPED_MARKDOWN = r'{@html renderMarkdown(content.source.replace(/\r\n?/g, "\n"), linkCtx)}'
+SRC = Path(__file__).resolve().parents[2] / "dashboard/frontend/src"
+SCREENS = SRC / "lib/screens"
+MARKUP_SINK = re.compile(
+    r"\{@html\b|\b(?:innerHTML|outerHTML|insertAdjacentHTML|srcdoc|createContextualFragment)\b"
+    r"|\bdocument\s*\.\s*write(?:ln)?\s*\("
+)
+IMPORTS = re.compile(r"\b(?:from\s+|import\s*(?:\(\s*)?)['\"]([^'\"]+)['\"]")
+
+
+def _local_import(path: Path, specifier: str) -> Path | None:
+    if specifier.startswith("$lib/"):
+        base = SRC / "lib" / specifier.removeprefix("$lib/")
+    elif specifier.startswith("."):
+        base = path.parent / specifier
+    elif specifier.startswith("/src/"):
+        base = SRC / specifier.removeprefix("/src/")
+    else:
+        return None
+    stem = base.with_suffix("") if base.suffix == ".js" else base
+    candidates = (
+        base,
+        *(Path(f"{stem}{suffix}") for suffix in (".ts", ".js", ".svelte")),
+        *(base / f"index{suffix}" for suffix in (".ts", ".js")),
+    )
+    return next((candidate.resolve() for candidate in candidates if candidate.is_file()), None)
 
 
 def test_artifact_preview_does_not_insert_live_markup() -> None:
     artifacts = SCREENS / "artifacts"
-    preview = artifacts / "ArtifactPreview.svelte"
-    sources = [
-        path
-        for path in artifacts.rglob("*")
-        if path.suffix in {".svelte", ".ts", ".js"} and not path.name.endswith(".test.ts")
-    ]
-    sources.extend((SCREENS / "phase").glob("Artifact*.svelte"))
-    sources.append(SCREENS / "phase/artifactModel.ts")
-    for path in sources:
+    pending = [*artifacts.glob("*.svelte"), *(SCREENS / "phase").glob("Artifact*.svelte")]
+    scanned: set[Path] = set()
+    while pending:
+        path = pending.pop()
+        if path in scanned:
+            continue
+        scanned.add(path)
         source = path.read_text()
-        sinks = MARKUP_SINK.findall(source)
-        if path == preview:
-            assert 'import { renderMarkdown } from "../../../markdown";' in source
-            assert sinks == [ESCAPED_MARKDOWN], (path, sinks)
-        else:
-            assert not sinks, (path, sinks)
+        assert not (sinks := MARKUP_SINK.findall(source)), (path, sinks)
+        for specifier in IMPORTS.findall(source):
+            assert specifier != "mermaid" and not specifier.startswith("mermaid/"), path
+            dependency = _local_import(path, specifier)
+            if dependency is not None:
+                pending.append(dependency)

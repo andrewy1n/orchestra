@@ -14,6 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import TypeAdapter
 from starlette.datastructures import MutableHeaders
+from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Send
 from starlette.types import Scope as ASGIScope
 
@@ -59,6 +60,11 @@ class ArtifactContentSandbox:
         await self.app(scope, receive, send_sandboxed)
 
 
+class DashboardApp(FastAPI):
+    def build_middleware_stack(self) -> ASGIApp:
+        return ArtifactContentSandbox(super().build_middleware_stack())
+
+
 def create_app(
     target: Project,
     read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
@@ -67,8 +73,7 @@ def create_app(
 
     The app reads no pull request unless the caller passes ``read_pull_requests``.
     """
-    app = FastAPI(title="orchestra dashboard")
-    app.add_middleware(ArtifactContentSandbox)
+    app = DashboardApp(title="orchestra dashboard")
     reader = Reader(target, read_pull_requests)
 
     @app.exception_handler(store.ModelError)
@@ -261,6 +266,12 @@ def create_app(
         return reader.write_backlog(body)
 
     if DIST.is_dir():
+        if (assets := DIST / "assets").is_dir():
+            app.mount(
+                "/assets",
+                CORSMiddleware(StaticFiles(directory=str(assets)), allow_origins=["null"]),
+                name="ui-assets",
+            )
         app.mount("/", StaticFiles(directory=str(DIST), html=True), name="ui")
     else:
 

@@ -145,6 +145,21 @@ export function resolveRef(token: string, ctx: RefContext): ResolvedRef | null {
 const TOKEN_RE =
 	/\b(rec-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|R\d+|[A-Za-z0-9][\w.-]*(?:\/[A-Za-z0-9][\w.-]*)?)\b/gi;
 
+export function referenceParts(
+	text: string,
+	ctx: RefContext,
+): (string | ResolvedRef)[] {
+	const parts: (string | ResolvedRef)[] = [];
+	let last = 0;
+	for (const match of text.matchAll(TOKEN_RE)) {
+		if (match.index > last) parts.push(text.slice(last, match.index));
+		parts.push(resolveRef(match[0], ctx) ?? match[0]);
+		last = match.index + match[0].length;
+	}
+	if (last < text.length) parts.push(text.slice(last));
+	return parts;
+}
+
 /**
  * Walk text and wrap resolved tokens in anchors. Unresolved text is escaped
  * by the caller when embedding; this returns HTML fragments with escaped
@@ -155,23 +170,10 @@ export function linkifyText(
 	ctx: RefContext,
 	escapeText: (s: string) => string = (s) => s,
 ): string {
-	const src = text || "";
-	let last = 0;
-	let out = "";
-	TOKEN_RE.lastIndex = 0;
-	for (let match = TOKEN_RE.exec(src); match; match = TOKEN_RE.exec(src)) {
-		const token = match[0];
-		const idx = match.index;
-		if (idx > last) out += escapeText(src.slice(last, idx));
-		const resolved = resolveRef(token, ctx);
-		if (resolved) {
-			const title = escapeText(resolved.token);
-			out += `<a href="${escapeText(resolved.href)}" data-ref="${escapeText(resolved.kind)}" title="${title}">${escapeText(resolved.label)}</a>`;
-		} else {
-			out += escapeText(token);
-		}
-		last = idx + token.length;
-	}
-	if (last < src.length) out += escapeText(src.slice(last));
-	return out;
+	return referenceParts(text || "", ctx)
+		.map((part) => {
+			if (typeof part === "string") return escapeText(part);
+			return `<a href="${escapeText(part.href)}" data-ref="${escapeText(part.kind)}" title="${escapeText(part.token)}">${escapeText(part.label)}</a>`;
+		})
+		.join("");
 }
