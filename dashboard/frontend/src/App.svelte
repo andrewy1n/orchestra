@@ -10,6 +10,7 @@
   import Hub from "$lib/screens/Hub.svelte";
   import Ideas from "$lib/screens/Ideas.svelte";
   import Journal from "$lib/screens/Journal.svelte";
+  import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
   import Rail from "$lib/screens/Rail.svelte";
@@ -123,6 +124,8 @@
         <AreasExplorer />
       {:else if onPhasePage}
         <PhasePage />
+      {:else if navigation.route.name === "milestone"}
+        <MilestonePage />
       {:else if navigation.route.name === "effort" && !effort}
         {#if polling.snapshot}
           <p class="empty-note">No effort named {effortName(navigation.route)}.</p>

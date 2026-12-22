@@ -53,7 +53,10 @@ export function handleKey(
 		openHash(leaveHref());
 		return;
 	}
-	if (current.name === "phase" && current.parts[1]) {
+	if (
+		(current.name === "phase" || current.name === "milestone") &&
+		current.parts[1]
+	) {
 		openHash(effortHref(current.parts[1]));
 	}
 }

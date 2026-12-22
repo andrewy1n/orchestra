@@ -593,6 +593,11 @@ body {
 	.area-phase-row {
 		min-height: 44px;
 	}
+
+	.fold-toggle {
+		width: 44px;
+		height: 44px;
+	}
 }
 
 .area-ideas-head {
@@ -1011,40 +1016,52 @@ a.idea-title:hover {
 
 .milestone-head {
 	display: flex;
-	gap: 8px;
+	gap: 6px;
 	align-items: center;
-	width: 100%;
-	padding: 8px 10px;
-	border: 0;
+	padding: 4px 10px 4px 4px;
 	background: var(--sunken);
 	color: var(--ink);
-	text-align: left;
-	cursor: pointer;
 	font-size: var(--text-sm);
-	font-weight: 600;
 }
 
-.milestone-head:hover {
+.fold-toggle {
+	display: grid;
+	flex: 0 0 auto;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.fold-toggle:hover {
 	background: color-mix(in srgb, var(--sunken) 70%, var(--line));
+	color: var(--ink);
 }
 
-.milestone-head:focus-visible {
+.fold-toggle:focus-visible {
 	outline: 2px solid var(--brand);
 	outline-offset: -2px;
 }
 
-.milestone-chevron {
-	flex: 0 0 auto;
-	width: 1em;
-	color: var(--text-muted);
-	font-size: var(--text-xs);
-	line-height: 1;
+.fold-toggle[aria-expanded="true"] svg {
+	transform: rotate(90deg);
 }
 
 .milestone-title {
 	flex: 1;
 	min-width: 0;
+	color: var(--ink);
 	font-weight: 600;
+	text-decoration: none;
+	overflow-wrap: anywhere;
+}
+
+a.milestone-title:hover {
+	text-decoration: underline;
 }
 
 .milestone-meta {
@@ -1054,6 +1071,81 @@ a.idea-title:hover {
 	font-weight: 500;
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+}
+
+.milestone-page {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
+	width: 100%;
+	max-width: 72rem;
+	margin-inline: auto;
+}
+
+.milestone-page .md,
+.milestone-page .crit {
+	max-width: 80ch;
+}
+
+.milestone-section {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 0 8px;
+	font-size: var(--text-base);
+	font-weight: 600;
+}
+
+.milestone-section .count {
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+.milestone-list {
+	border: 1px solid var(--line);
+	border-radius: var(--corner);
+	background: var(--panel);
+	overflow: hidden;
+}
+
+.milestone-entry {
+	display: flex;
+	align-items: center;
+	padding-left: 4px;
+}
+
+.milestone-entry:not(:first-child),
+.milestone-note:not(:first-child) {
+	border-top: 1px solid var(--line);
+}
+
+.milestone-entry .phase-row {
+	flex: 1;
+	min-width: 0;
+	padding-left: 6px;
+}
+
+.milestone-entry .phase-row:first-child {
+	padding-left: 34px;
+}
+
+.milestone-note {
+	padding: 8px 12px;
+	font-size: var(--text-sm);
+}
+
+.milestone-note summary {
+	cursor: pointer;
+	font-weight: 500;
+}
+
+.milestone-note .md {
+	margin-top: 6px;
+	padding-left: 16px;
+	color: var(--text-muted);
 }
 
 .milestone-phases {
@@ -1067,7 +1159,7 @@ a.idea-title:hover {
 	align-items: center;
 	gap: 10px;
 	width: 100%;
-	padding: 7px 10px 7px 28px;
+	padding: 7px 10px 7px 38px;
 	border: 0;
 	border-radius: 0;
 	background: transparent;
@@ -1215,33 +1307,6 @@ a.idea-title:hover {
 	}
 }
 
-.milestone-goal {
-	padding: 8px 10px;
-	border-top: 1px solid var(--line);
-	font-size: var(--text-sm);
-}
-
-.milestone-goal-label {
-	margin: 0 0 4px;
-	font-weight: 600;
-}
-
-.milestone-goal .md {
-	color: var(--text-muted);
-	overflow-wrap: anywhere;
-}
-
-.exit-criteria {
-	padding: 8px 10px;
-	border-top: 1px solid var(--line);
-	font-size: var(--text-sm);
-}
-
-.exit-criteria summary {
-	cursor: pointer;
-	font-weight: 600;
-}
-
 .crit {
 	display: grid;
 	grid-template-columns: 16px minmax(0, 1fr);
@@ -1261,13 +1326,18 @@ a.idea-title:hover {
 	color: var(--done);
 }
 
+.crit-text code {
+	font-family: var(--mono);
+	font-size: var(--text-xs);
+}
+
 .crit-text {
 	overflow-wrap: anywhere;
 }
 
 .phase-outcome {
 	margin: 0;
-	padding: 0 10px 8px 28px;
+	padding: 4px 10px 8px 38px;
 	color: var(--text-muted);
 	font-size: var(--text-sm);
 	overflow-wrap: anywhere;

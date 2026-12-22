@@ -1,5 +1,4 @@
 import type { MilestoneRow } from "./api-types";
-import { defaultPhase } from "./efforts";
 import type { EffortView, PhaseRow } from "./types";
 
 /** One milestone (or Ungrouped) bucket of phases for the Phases block. */
@@ -42,19 +41,105 @@ export function groupPhasesByMilestone(effort: EffortView): MilestoneGroup[] {
 	return groups;
 }
 
-/**
- * Milestone subjects that should start expanded.
- * Groups start collapsed; only the milestone that contains the default
- * phase opens.
- */
-export function initialExpandedMilestones(effort: EffortView): Set<string> {
-	const focus = defaultPhase(effort);
-	const expanded = new Set<string>();
-	if (focus) {
-		const phase = effort.phases.find((row) => row.subject === focus);
-		if (phase?.milestone) expanded.add(phase.milestone);
+/** Text beside a group title: state and phase count, or the count alone for Ungrouped. */
+export function groupMeta(group: MilestoneGroup): string {
+	const { milestone, phases } = group;
+	if (!milestone)
+		return `${phases.length} ${phases.length === 1 ? "phase" : "phases"}`;
+	const state = String(milestone.state || "").replaceAll("_", " ");
+	return [state, `${milestone.done}/${milestone.total}`]
+		.filter(Boolean)
+		.join(", ");
+}
+
+export function isFinished(group: MilestoneGroup): boolean {
+	return group.milestone?.state === "done";
+}
+
+/** Groups with open work. Ungrouped keeps only its unfinished phases. */
+export function unfinishedGroups(groups: MilestoneGroup[]): MilestoneGroup[] {
+	return groups
+		.filter((group) => !isFinished(group))
+		.map((group) =>
+			group.milestone
+				? group
+				: {
+						...group,
+						phases: group.phases.filter((phase) => phase.state !== "done"),
+					},
+		)
+		.filter((group) => group.milestone || group.phases.length > 0);
+}
+
+/** What `unfinishedGroups` leaves out, or an empty string for nothing. */
+export function finishedSummary(groups: MilestoneGroup[]): string {
+	const milestones = groups.filter(isFinished).length;
+	const phases = groups
+		.filter((group) => !group.milestone)
+		.flatMap((group) => group.phases)
+		.filter((phase) => phase.state === "done").length;
+	const parts = [
+		milestones &&
+			`${milestones} finished milestone${milestones === 1 ? "" : "s"}`,
+		phases && `${phases} ungrouped done phase${phases === 1 ? "" : "s"}`,
+	];
+	return parts.filter(Boolean).join(" and ");
+}
+
+export interface GoalItem {
+	title: string;
+	body: string;
+}
+
+export interface GoalSection {
+	title: string;
+	body: string;
+	/** One entry per list item, or null unless every item opens with a bold title. */
+	items: GoalItem[] | null;
+}
+
+function titledItems(body: string): GoalItem[] | null {
+	const items: string[][] = [];
+	for (const line of body.trim().split("\n")) {
+		const bullet = /^[-*]\s+(.*)$/.exec(line);
+		if (bullet) items.push([bullet[1] ?? ""]);
+		else if (items.length && (!line.trim() || /^\s/.test(line)))
+			items.at(-1)?.push(line.replace(/^ {1,2}/, ""));
+		else return null;
 	}
-	return expanded;
+	const titled: GoalItem[] = [];
+	for (const item of items) {
+		const match = /^\*\*(.+?)\*\*[.:]?\s*([\s\S]*)$/.exec(item.join("\n"));
+		if (!match) return null;
+		titled.push({
+			title: (match[1] ?? "").replace(/[.:]$/, ""),
+			body: (match[2] ?? "").trim(),
+		});
+	}
+	return titled;
+}
+
+/** Split a milestone goal into its opening text and its `###` sections. */
+export function goalView(goal: string): {
+	intro: string;
+	sections: GoalSection[];
+} {
+	const intro: string[] = [];
+	const sections: { title: string; lines: string[] }[] = [];
+	let fenced = false;
+	for (const line of goal.split("\n")) {
+		if (/^\s*```/.test(line)) fenced = !fenced;
+		const heading = fenced ? null : /^###\s+(.+)$/.exec(line);
+		if (heading) sections.push({ title: heading[1] ?? "", lines: [] });
+		else (sections.at(-1)?.lines ?? intro).push(line);
+	}
+	return {
+		intro: intro.join("\n").trim(),
+		sections: sections.map(({ title, lines }) => {
+			const body = lines.join("\n").trim();
+			return { title, body, items: titledItems(body) };
+		}),
+	};
 }
 
 export interface CriterionView {
@@ -83,7 +168,7 @@ export function exitCriteriaView(
 	return {
 		met,
 		total: criteria.length,
-		label: `Exit criteria, ${met} of ${criteria.length} recorded as met`,
+		label: `${met} of ${criteria.length} recorded as met`,
 		items: criteria.map((criterion) => ({
 			text: criterion.text,
 			met: criterion.met,

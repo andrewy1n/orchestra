@@ -2,16 +2,14 @@
  * Milestone grouping helpers for the web dashboard Phases block.
  *
  * R3: Phases with no milestone appear in an Ungrouped group after all milestone groups.
- * R7: A milestone whose state is done starts collapsed (omitted from the initial expand set).
- * R8: The milestone that contains the currently selected phase (or the default phase when following) starts expanded.
  */
 
 import { describe, expect, it } from "vitest";
 import type { MilestoneRow } from "./api-types";
 import {
 	exitCriteriaView,
+	goalView,
 	groupPhasesByMilestone,
-	initialExpandedMilestones,
 	milestonePhaseEntries,
 } from "./milestones";
 import type { DeepPartial, EffortView, PhaseRow } from "./types";
@@ -115,100 +113,38 @@ describe("groupPhasesByMilestone", () => {
 	});
 });
 
-describe("initialExpandedMilestones", () => {
-	it("R7: omits done milestones from the initial expand set", () => {
-		const view = effort({
-			effort: "demo",
-			milestones: [
-				milestone({
-					subject: "finished",
-					title: "Finished",
-					state: "done",
-					done: 2,
-					total: 2,
-				}),
-				milestone({
-					subject: "live",
-					title: "Live",
-					state: "in_progress",
-					done: 0,
-					total: 1,
-				}),
-			],
-			phases: [
-				phase({
-					subject: "old",
-					state: "done",
-					milestone: "finished",
-					milestone_title: "Finished",
-				}),
-				phase({
-					subject: "now",
-					state: "in_progress",
-					milestone: "live",
-					milestone_title: "Live",
-				}),
-			],
+describe("goalView", () => {
+	it("keeps a goal without subsections whole", () => {
+		expect(goalView("Ship it.\n\nThen rest.")).toEqual({
+			intro: "Ship it.\n\nThen rest.",
+			sections: [],
 		});
-
-		const expanded = initialExpandedMilestones(view);
-		expect(expanded.has("finished")).toBe(false);
-		expect(expanded.has("live")).toBe(true);
 	});
 
-	it("R7: non-focus milestones stay collapsed even when not done", () => {
-		const view = effort({
-			effort: "demo",
-			milestones: [
-				milestone({ subject: "a", title: "A", state: "planned" }),
-				milestone({ subject: "b", title: "B", state: "planned" }),
-			],
-			phases: [
-				phase({ subject: "p-a", milestone: "a", milestone_title: "A" }),
-				phase({
-					subject: "p-b",
-					state: "in_progress",
-					milestone: "b",
-					milestone_title: "B",
-				}),
-			],
-		});
-
-		const expanded = initialExpandedMilestones(view);
-		expect(expanded.has("b")).toBe(true);
-		expect(expanded.has("a")).toBe(false);
+	it("splits bold list items into titles and bodies", () => {
+		const view = goalView(
+			"Ship it.\n\n### Settled decisions\n- **Store cutover:** Add `x`.\n  More text.\n- **Plan decides.** Then build.",
+		);
+		expect(view.intro).toBe("Ship it.");
+		expect(view.sections[0]?.title).toBe("Settled decisions");
+		expect(view.sections[0]?.items).toEqual([
+			{ title: "Store cutover", body: "Add `x`.\nMore text." },
+			{ title: "Plan decides", body: "Then build." },
+		]);
 	});
 
-	it("R8: expands the default-phase milestone", () => {
-		const view = effort({
-			effort: "demo",
-			milestones: [
-				milestone({ subject: "done-ms", title: "Done", state: "done" }),
-				milestone({
-					subject: "active-ms",
-					title: "Active",
-					state: "in_progress",
-				}),
-			],
-			phases: [
-				phase({
-					subject: "past",
-					state: "done",
-					milestone: "done-ms",
-					milestone_title: "Done",
-				}),
-				phase({
-					subject: "current",
-					state: "in_progress",
-					milestone: "active-ms",
-					milestone_title: "Active",
-				}),
-			],
-		});
+	it.each([
+		["prose", "Not this."],
+		["a list with an untitled item", "- **A.** One.\n- Two."],
+		["a list followed by prose", "- **A.** One.\n\nTail."],
+	])("keeps %s whole", (_name, body) => {
+		const [section] = goalView(`Intro\n\n### Out of scope\n${body}`).sections;
+		expect(section).toEqual({ title: "Out of scope", body, items: null });
+	});
 
-		const expanded = initialExpandedMilestones(view);
-		expect(expanded.has("active-ms")).toBe(true);
-		expect(expanded.has("done-ms")).toBe(false);
+	it("does not split on a heading inside a code fence", () => {
+		const goal = "Intro\n\n```\n### not a heading\n```";
+		expect(goalView(goal)).toEqual({ intro: goal, sections: [] });
 	});
 });
 
@@ -223,7 +159,7 @@ describe("exitCriteriaView", () => {
 				],
 			}),
 		);
-		expect(view?.label).toBe("Exit criteria, 1 of 2 recorded as met");
+		expect(view?.label).toBe("1 of 2 recorded as met");
 		expect(view?.items.map((item) => item.mark)).toEqual([
 			"met",
 			"not recorded",

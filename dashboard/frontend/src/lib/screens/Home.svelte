@@ -1,17 +1,17 @@
 <script lang="ts">
-  import Circle from "@lucide/svelte/icons/circle";
-  import CircleCheck from "@lucide/svelte/icons/circle-check";
   import { untrack } from "svelte";
+  import { Button } from "$lib/components/ui/button";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { areaHref, backlogHref, journalHref, openHash, phaseHref } from "../../detail";
-  import { renderMarkdown } from "../../markdown";
-  import { exitCriteriaView, milestonePhaseEntries, NO_OUTCOME_NOTE } from "../../milestones";
+  import { areaHref, backlogHref, journalHref, openHash } from "../../detail";
+  import { finishedSummary, milestonePhaseEntries, unfinishedGroups } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
+  import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsRows from "./NeedsRows.svelte";
+  import PhaseLink from "./PhaseLink.svelte";
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
@@ -31,14 +31,15 @@
   );
   const query = $derived(phaseQuery.trim().toLowerCase());
 
-  function percent(phase: PhaseRow): number {
-    return phase.total > 0 ? Math.round((phase.done / phase.total) * 100) : 0;
-  }
-
-  function milestoneMeta(state: string, done: number, total: number): string {
-    const label = String(state || "").replace(/_/g, " ");
-    return [label, `${done}/${total}`].filter(Boolean).join(", ");
-  }
+  const finishedLabel = $derived(finishedSummary(polling.milestoneGroups));
+  const groups = $derived(
+    (query || polling.showFinishedMilestones
+      ? polling.milestoneGroups
+      : unfinishedGroups(polling.milestoneGroups)
+    )
+      .map((group) => ({ group, matched: group.phases.filter(matchesPhase) }))
+      .filter(({ matched }) => !query || matched.length > 0),
+  );
 
   function matchesPhase(phase: PhaseRow): boolean {
     if (!query) return true;
@@ -86,31 +87,7 @@
 
   <LinkedArtifacts kind="effort" name={effort.effort} />
 
-  {#snippet phaseRow(phase: PhaseRow)}
-    <a
-      class="phase-row"
-      class:done={phase.state === "done"}
-      class:live={phase.state === "in_progress"}
-      data-phase={phase.subject}
-      data-phase-row={phase.subject}
-      href={phaseHref(effort.effort, phase.subject)}
-    >
-      <span class="name">{phase.title || phase.subject}</span>
-      <span class="cnt">{phase.done}/{phase.total}</span>
-      <span
-        class="bar"
-        role="progressbar"
-        aria-label="{phase.title || phase.subject} progress"
-        aria-valuemin="0"
-        aria-valuemax="100"
-        aria-valuenow={percent(phase)}
-      >
-        <span class="bar-fill" style="width: {percent(phase)}%"></span>
-      </span>
-    </a>
-  {/snippet}
-
-  {#if effort.phases.length}
+  {#if hasMilestones || effort.phases.length}
     {#if hasMilestones}
       <section class="phases-block" data-phases-block>
         <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -125,87 +102,40 @@
             />
           {/if}
         </div>
-        {#each polling.milestoneGroups as group (group.key)}
-          {@const matched = group.phases.filter(matchesPhase)}
-          {#if !query || matched.length > 0}
-            {@const isOpen = query ? true : polling.expandedMilestones.has(group.key)}
-            <div
-              class="milestone"
-              class:open={isOpen}
-              data-milestone={group.key || "ungrouped"}
-            >
-              <button
-                type="button"
-                class="milestone-head"
-                aria-expanded={isOpen}
-                data-milestone-toggle={group.key || "ungrouped"}
-                onclick={() => polling.toggleMilestone(group.key)}
-              >
-                <span class="milestone-chevron" aria-hidden="true"
-                  >{isOpen ? "▼" : "▶"}</span
-                >
-                <span class="milestone-title">{group.title}</span>
-                {#if group.milestone}
-                  <span class="milestone-meta"
-                    >{milestoneMeta(
-                      group.milestone.state,
-                      group.milestone.done,
-                      group.milestone.total,
-                    )}</span
-                  >
+        {#each groups as { group, matched } (group.key)}
+          {@const isOpen = query ? true : polling.milestoneOpen(effort.effort, group)}
+          <div class="milestone" class:open={isOpen} data-milestone={group.key || "ungrouped"}>
+            <MilestoneHead
+              effort={effort.effort}
+              {group}
+              open={isOpen}
+              onToggle={() => polling.toggleMilestone(effort.effort, group)}
+            />
+            {#if isOpen}
+              <div class="milestone-phases">
+                {#each milestonePhaseEntries(group, matched) as { phase } (phase.subject)}
+                  <PhaseLink effort={effort.effort} {phase} />
                 {:else}
-                  <span class="milestone-meta"
-                    >{group.phases.length} phase{group.phases.length === 1
-                      ? ""
-                      : "s"}</span
-                  >
-                {/if}
-              </button>
-              {#if isOpen}
-                {@const goal = group.milestone?.goal ?? ""}
-                {@const criteria = exitCriteriaView(group.milestone)}
-                {#if goal}
-                  <div class="milestone-goal" data-milestone-goal>
-                    <p class="milestone-goal-label" data-milestone-goal-label>Goal</p>
-                    <div class="md">{@html renderMarkdown(goal)}</div>
-                  </div>
-                {/if}
-                {#if criteria}
-                  <details class="exit-criteria" data-exit-criteria>
-                    <summary data-exit-criteria-summary>{criteria.label}</summary>
-                    {#each criteria.items as item, index (index)}
-                      <div class="crit" data-criterion={item.mark}>
-                        <span class="crit-mark" class:met={item.met} title={item.mark}>
-                          {#if item.met}
-                            <CircleCheck size={16} aria-hidden="true" />
-                          {:else}
-                            <Circle size={16} aria-hidden="true" />
-                          {/if}
-                          <span class="sr-only">{item.mark}</span>
-                        </span>
-                        <span class="crit-text">{item.text}</span>
-                      </div>
-                    {/each}
-                  </details>
-                {/if}
-                <div class="milestone-phases">
-                  {#each milestonePhaseEntries(group, matched) as entry (entry.phase.subject)}
-                    {@render phaseRow(entry.phase)}
-                    {#if entry.landed}
-                      <div class="phase-outcome md" data-phase-landed={entry.phase.subject}>
-                        {@html renderMarkdown(entry.landed)}
-                      </div>
-                    {:else if entry.noOutcome}
-                      <p class="phase-outcome" data-phase-no-outcome={entry.phase.subject}>
-                        {NO_OUTCOME_NOTE}
-                      </p>
-                    {/if}
-                  {/each}
-                </div>
-              {/if}
-            </div>
-          {/if}
+                  <p class="phase-outcome">No phases yet.</p>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {:else}
+          {#if query}<p class="empty-note">No matching phases.</p>{/if}
         {/each}
+        {#if finishedLabel && !query}
+          <Button
+            variant="outline"
+            size="xs"
+            class="mt-1 aria-pressed:bg-muted pointer-coarse:min-h-11"
+            data-act="show-finished-milestones"
+            aria-pressed={polling.showFinishedMilestones}
+            onclick={() => (polling.showFinishedMilestones = !polling.showFinishedMilestones)}
+          >
+            {polling.showFinishedMilestones ? "Hide finished" : `Show ${finishedLabel}`}
+          </Button>
+        {/if}
       </section>
     {:else}
       <section class="phases-block" data-phases-list>
@@ -224,7 +154,7 @@
           .slice()
           .sort((a, b) => a.ordinal - b.ordinal)
           .filter(matchesPhase) as phase (phase.subject)}
-          {@render phaseRow(phase)}
+          <PhaseLink effort={effort.effort} {phase} />
         {/each}
       </section>
     {/if}

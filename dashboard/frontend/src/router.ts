@@ -89,9 +89,11 @@ export function areaSubject(route: Route): string {
 	return route.name === "area" ? (route.parts[1] ?? "") : "";
 }
 
-/** Name of an `#/effort/<name>` route, or an empty string. */
+/** Effort name of an effort or milestone route, or an empty string. */
 export function effortName(route: Route): string {
-	return route.name === "effort" ? (route.parts[1] ?? "") : "";
+	return route.name === "effort" || route.name === "milestone"
+		? (route.parts[1] ?? "")
+		: "";
 }
 
 export type ArtifactRoute =

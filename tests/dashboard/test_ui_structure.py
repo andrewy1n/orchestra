@@ -25,7 +25,7 @@ SCREENS = (
 )
 RUNE = re.compile(r"\$(state|derived)\b")
 LINK_TEST_HASHES = {
-    "deepLinks.test.ts": "abc1e5f0595df744a9ebd5bcb18e4b900f38862e10113e59718c883b20cb8fd7",
+    "deepLinks.test.ts": "e89f69e359978df2f0cfcfc42cf0431c945ad8601c245781bca3018d4f640473",
     "links.test.ts": "cb0929c454fe0238078a8d1135e1a3e4659eb9f82f27f5a06380389c5583191c",
 }
 JSONC_TOKEN = re.compile(r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/', re.DOTALL)

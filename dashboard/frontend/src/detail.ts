@@ -105,6 +105,11 @@ export function phaseHref(effort: string, phase: string, tab?: string): string {
 	return tab ? `${base}/tab/${enc(tab)}` : base;
 }
 
+/** Hash href that opens a milestone page. */
+export function milestoneHref(effort: string, milestone: string): string {
+	return `#/milestone/${enc(effort)}/${enc(milestone)}`;
+}
+
 /** Hash href that opens a task overlay. */
 export function taskHref(id: string): string {
 	return `#/task/${enc(id)}`;
