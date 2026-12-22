@@ -517,7 +517,8 @@ def seed_blueprints(
         "score:milestone",
         BP_MILESTONE,
         {"title": "Blueprint views", "ordinal": 1, "effort": BP_EFFORT},
-        body="## Goal\n\nShow every blueprint state.\n\n## Exit criteria\n\n"
+        body="## Goal\n\nShow every blueprint state.\n\n### Settled decisions\n\n"
+        "- **One page per phase.** Tabs split the detail.\n\n## Exit criteria\n\n"
         + "\n".join(f"- {text}" for text in EXIT_CRITERIA),
     )
 

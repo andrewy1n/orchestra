@@ -9,6 +9,7 @@
   import type { EffortView, PhaseRow } from "../../types";
   import Area from "./Area.svelte";
   import KindBadge from "./KindBadge.svelte";
+  import MilestoneHead from "./MilestoneHead.svelte";
   import ProductOverview from "./ProductOverview.svelte";
 
   let phaseQuery = $state("");
@@ -276,24 +277,12 @@
                       {#if (!query && !activeOnly) || matched.length > 0}
                         {@const isOpen = query || activeOnly ? true : milestoneOpen(effort.effort, group.key, defaultMilestoneOpen(group.phases))}
                         <div class="milestone" class:open={isOpen}>
-                          <button
-                            type="button"
-                            class="milestone-head"
-                            aria-expanded={isOpen}
-                            onclick={() => toggleMilestone(effort.effort, group.key, isOpen)}
-                          >
-                            <span class="milestone-chevron" aria-hidden="true">{isOpen ? "▼" : "▶"}</span>
-                            <span class="milestone-title">{group.title}</span>
-                            {#if group.milestone}
-                              <span class="milestone-meta">
-                                {String(group.milestone.state || "").replace(/_/g, " ")}, {group.milestone.done}/{group.milestone.total}
-                              </span>
-                            {:else}
-                              <span class="milestone-meta">
-                                {group.phases.length} {group.phases.length === 1 ? "phase" : "phases"}
-                              </span>
-                            {/if}
-                          </button>
+                          <MilestoneHead
+                            effort={effort.effort}
+                            {group}
+                            open={isOpen}
+                            onToggle={() => toggleMilestone(effort.effort, group.key, isOpen)}
+                          />
                           {#if isOpen}
                             <div class="milestone-phases">
                               {#each matched as phase (phase.subject)}

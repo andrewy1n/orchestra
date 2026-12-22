@@ -5,7 +5,7 @@
  * R1: task id control opens task overlay.
  * R2: phase subject reference opens phase overlay.
  * R3: requirement id with context opens requirement overlay.
- * R5: milestone subject expands that milestone group.
+ * R5: milestone subject opens that milestone page.
  * R6: markdown bodies linkify standalone reference tokens.
  */
 
@@ -207,9 +207,6 @@ describe("deep-links-wire", () => {
 	it("wires linkify into App markdown", () => {
 		expect(appSource).toMatch(/md\(section\.body\)|renderMarkdown\(.*linkCtx/);
 		expect(markdownSource).toMatch(/linkifyText/);
-		expect(appSource).toMatch(
-			/route\.name !== "milestone"|name !== "milestone"/,
-		);
 	});
 
 	it("R1: activating a task id reference opens the task overlay", async () => {
@@ -258,16 +255,16 @@ describe("deep-links-wire", () => {
 		expect(document.querySelector('[data-detail="phase"]')).toBeTruthy();
 	});
 
-	it("R5: a milestone subject reference expands that milestone group", async () => {
+	it("R5: a milestone subject reference opens that milestone page", async () => {
 		stubFetch(makeSnapshot([demo]));
 		await mountDashboard();
-		// Collapse first by toggling if open, then navigate via milestone hash.
 		window.location.hash = "#/milestone/dashboard/web-calm";
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		await vi.advanceTimersByTimeAsync(0);
 		flushSync();
-		const group = document.querySelector('[data-milestone="web-calm"]');
-		expect(group?.classList.contains("open")).toBe(true);
+		expect(
+			document.querySelector('[data-milestone-page="web-calm"]'),
+		).toBeTruthy();
 	});
 
 	it("R6: rendered markdown linkifies standalone reference tokens", () => {

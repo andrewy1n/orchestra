@@ -69,11 +69,13 @@ for (const width of [1280, 390]) {
 				await expectNoHorizontalScroll(page);
 			}
 			await page.goto(`/#/effort/${EFFORT}`);
-			const toggle = page.locator('[data-milestone-toggle="bp-m1"]');
-			await expect(toggle).toBeVisible();
-			if ((await toggle.getAttribute("aria-expanded")) !== "true")
-				await toggle.click();
-			await page.locator("[data-exit-criteria-summary]").click();
+			await page.locator('[data-act="show-finished-milestones"]').click();
+			await page.locator('[data-milestone-toggle="bp-m1"]').click();
+			await expect(page.locator('[data-phase-row="bp-done"]')).toBeVisible();
+			await expectNoHorizontalScroll(page);
+			await page.locator('[data-milestone-link="bp-m1"]').click();
+			for (const phase of ["bp-done", "bp-old"])
+				await page.locator(`[data-outcome-toggle="${phase}"]`).click();
 			await expect(page.locator("[data-criterion]").first()).toBeVisible();
 			await expectNoHorizontalScroll(page);
 		});

@@ -2,7 +2,7 @@
  * Resolve known reference tokens to overlay / milestone hash links.
  */
 
-import { phaseHref, recordHref, taskHref } from "./detail";
+import { milestoneHref, phaseHref, recordHref, taskHref } from "./detail";
 import type { EffortView, Snapshot } from "./types";
 
 export type RefKind = "task" | "phase" | "requirement" | "record" | "milestone";
@@ -114,7 +114,7 @@ export function resolveRef(token: string, ctx: RefContext): ResolvedRef | null {
 		if (milestone) {
 			return {
 				kind: "milestone",
-				href: `#/milestone/${encodeURIComponent(view.effort)}/${encodeURIComponent(milestone.subject)}`,
+				href: milestoneHref(view.effort, milestone.subject),
 				label: labelFor(milestone.title || milestone.subject, raw),
 				token: raw,
 			};

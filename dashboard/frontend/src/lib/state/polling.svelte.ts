@@ -3,7 +3,8 @@ import { effortHref, phaseHref } from "../../detail";
 import { visibleEfforts } from "../../efforts";
 import {
 	groupPhasesByMilestone,
-	initialExpandedMilestones,
+	isFinished,
+	type MilestoneGroup,
 } from "../../milestones";
 import { startTokenStream } from "../../poll";
 import { effortName } from "../../router";
@@ -25,10 +26,9 @@ class Polling {
 
 	selectedEffort = $state("");
 	showFinished = $state(false);
-	/** Milestone subjects currently expanded in the Phases block. */
-	expandedMilestones: Set<string> = $state(new Set());
-	/** Effort name that `expandedMilestones` was initialized for. */
-	expandedForEffort = $state("");
+	showFinishedMilestones = $state(false);
+	/** Folds the user changed, keyed by effort and milestone. */
+	private milestoneFolds: Record<string, boolean> = $state({});
 
 	rail = $derived(
 		this.snapshot
@@ -73,8 +73,8 @@ class Polling {
 		this.pollError = "";
 		this.selectedEffort = "";
 		this.showFinished = false;
-		this.expandedMilestones = new Set();
-		this.expandedForEffort = "";
+		this.showFinishedMilestones = false;
+		this.milestoneFolds = {};
 	}
 
 	applyToken = (token: string): void => {
@@ -99,11 +99,15 @@ class Polling {
 		this.selectedEffort = name;
 	}
 
-	toggleMilestone(key: string) {
-		const next = new Set(this.expandedMilestones);
-		if (next.has(key)) next.delete(key);
-		else next.add(key);
-		this.expandedMilestones = next;
+	milestoneOpen(effort: string, group: MilestoneGroup): boolean {
+		return this.milestoneFolds[`${effort}/${group.key}`] ?? !isFinished(group);
+	}
+
+	toggleMilestone(effort: string, group: MilestoneGroup) {
+		this.milestoneFolds[`${effort}/${group.key}`] = !this.milestoneOpen(
+			effort,
+			group,
+		);
 	}
 
 	start(fetchSnapshot = true): () => void {
@@ -161,42 +165,8 @@ export function bindPolling() {
 	navigation.reset();
 
 	$effect(() => {
-		const current = polling.effort;
-		if (!current?.milestones?.length) {
-			polling.expandedForEffort = "";
-			polling.expandedMilestones = new Set();
-			return;
-		}
-		if (polling.expandedForEffort === current.effort) return;
-		polling.expandedForEffort = current.effort;
-		polling.expandedMilestones = initialExpandedMilestones(current);
-	});
-
-	$effect(() => {
 		const name = effortName(navigation.route);
 		if (name && untrack(() => polling.selectedEffort) !== name)
 			polling.selectEffort(name);
-	});
-
-	$effect(() => {
-		const route = navigation.route;
-		if (route.name !== "milestone") return;
-		const effortName = route.parts[1] ?? "";
-		const milestoneKey = route.parts[2] ?? "";
-		const snapshot = polling.snapshot;
-		if (!effortName || !milestoneKey || !snapshot) return;
-		if (polling.selectedEffort !== effortName)
-			polling.selectedEffort = effortName;
-		const view = snapshot.efforts.find((row) => row.effort === effortName);
-		if (!view) return;
-		if (
-			polling.expandedForEffort !== effortName ||
-			!polling.expandedMilestones.has(milestoneKey)
-		) {
-			polling.expandedForEffort = effortName;
-			const next = new Set(polling.expandedMilestones);
-			next.add(milestoneKey);
-			polling.expandedMilestones = next;
-		}
 	});
 }

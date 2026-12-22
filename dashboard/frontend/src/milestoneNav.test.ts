@@ -20,11 +20,8 @@ import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilestoneRow, TaskRow } from "./api-types";
 import { appSource } from "./appSource";
-import { effortHref, phaseHref } from "./detail";
-import {
-	groupPhasesByMilestone,
-	initialExpandedMilestones,
-} from "./milestones";
+import { effortHref, milestoneHref, phaseHref } from "./detail";
+import { groupPhasesByMilestone } from "./milestones";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, PhaseRow, Snapshot } from "./types";
 
@@ -259,10 +256,8 @@ const flatEffort = effort({
 describe("milestone-nav Phases block", () => {
 	it("R1: When an effort's snapshot includes one or more milestones, the main pane shows a Phases block that groups that effort's phases under those milestones instead of the flat phase stepper.", async () => {
 		expect(appSource).toMatch(/groupPhasesByMilestone/);
-		expect(appSource).toMatch(/initialExpandedMilestones/);
 		expect(appSource).toMatch(/milestones-heading/);
 		expect(appSource).toMatch(/>Milestones</);
-		expect(appSource).toMatch(/milestone-chevron/);
 		expect(appSource).toMatch(/data-phases-block/);
 		expect(appSource).toMatch(/hasMilestones/);
 		expect(appSource).toMatch(/\{#if hasMilestones\}/);
@@ -280,16 +275,12 @@ describe("milestone-nav Phases block", () => {
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
 		expect(document.querySelector("[data-phases-block]")).toBeTruthy();
-		expect(document.querySelector('[data-milestone="cutover"]')).toBeTruthy();
+		expect(document.querySelector('[data-milestone="cutover"]')).toBeNull();
 		expect(document.querySelector('[data-milestone="harden"]')).toBeTruthy();
 		expect(document.querySelector('[data-phase="p-hard"]')).toBeTruthy();
 	});
 
 	it("R2: Each milestone group header shows the milestone title (else subject), its state, and its done/total counts from the snapshot milestone row.", async () => {
-		expect(appSource).toMatch(/milestoneMeta/);
-		expect(appSource).toMatch(/group\.milestone\.state/);
-		expect(appSource).toMatch(/group\.milestone\.done/);
-		expect(appSource).toMatch(/group\.milestone\.total/);
 		expect(appSource).toMatch(/group\.title/);
 
 		const groups = groupPhasesByMilestone(milestoneEffort);
@@ -311,6 +302,7 @@ describe("milestone-nav Phases block", () => {
 
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
+		click('[data-act="show-finished-milestones"]');
 		const harden = document.querySelector('[data-milestone="harden"]');
 		expect(harden?.textContent).toContain("Harden");
 		expect(harden?.textContent).toMatch(/in progress/);
@@ -360,13 +352,10 @@ describe("milestone-nav Phases block", () => {
 		expect(untitled.title || untitled.subject).toBe("p-hard-2");
 		expect(`${untitled.done}/${untitled.total}`).toBe("1/3");
 
-		// Done milestones start collapsed; selected/default phase's milestone expands.
-		const expanded = initialExpandedMilestones(milestoneEffort);
-		expect(expanded.has("cutover")).toBe(false);
-		expect(expanded.has("harden")).toBe(true);
-
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
+		click('[data-act="show-finished-milestones"]');
+		expect(document.querySelector('[data-phase="p-cut"]')).toBeNull();
 		click('[data-milestone-toggle="cutover"]');
 		const cutRow = document.querySelector('[data-phase="p-cut"]');
 		expect(cutRow?.textContent).toContain("Cut phase");
@@ -376,184 +365,206 @@ describe("milestone-nav Phases block", () => {
 		expect(hard2?.textContent).toContain("1/3");
 	});
 
-	it("renders every Exit criterion when two share identical text", async () => {
-		const duplicated = effort({
+	it("opens every unfinished milestone and hides finished ones until asked", async () => {
+		const two = effort({
 			...milestoneEffort,
 			effort: "dashboard",
 			milestones: [
-				milestone({
-					subject: "harden",
-					title: "Harden",
-					exit_criteria: [
-						{ text: "Ships", met: true },
-						{ text: "Ships", met: false },
-					],
-				}),
+				...(milestoneEffort.milestones ?? []),
+				milestone({ subject: "later", title: "Later", ordinal: 3 }),
 			],
 			phases: [
-				phase({
-					subject: "p-old",
-					ordinal: 1,
-					state: "done",
-					milestone: "harden",
-				}),
+				...milestoneEffort.phases,
+				phase({ subject: "p-later", ordinal: 4, milestone: "later" }),
+				phase({ subject: "p-loose", ordinal: 5 }),
+				phase({ subject: "p-loose-done", ordinal: 6, state: "done" }),
 			],
 		});
-		stubFetch(makeSnapshot([duplicated]));
-		await expect(mountDashboard()).resolves.not.toThrow();
+		stubFetch(makeSnapshot([two]));
+		await mountDashboard();
+		expect(phaseRows()).toEqual(["p-hard-2", "p-hard", "p-later", "p-loose"]);
+		const toggle = document.querySelector(
+			'[data-act="show-finished-milestones"]',
+		);
+		expect(toggle?.textContent?.trim()).toBe(
+			"Show 1 finished milestone and 1 ungrouped done phase",
+		);
 		click('[data-milestone-toggle="harden"]');
-		const root = document.querySelector('[data-milestone="harden"]')!;
-		expect(
-			[...root.querySelectorAll("[data-criterion]")].map((el) =>
-				el.textContent?.trim(),
-			),
-		).toEqual(["met Ships", "not recorded Ships"]);
+		expect(phaseRows()).toEqual(["p-later", "p-loose"]);
+		click('[data-act="show-finished-milestones"]');
+		expect(phaseRows()).toEqual(["p-later", "p-loose-done", "p-loose"]);
 	});
 
-	it("shows Exit criteria marks, a met count, and Outcome text under a milestone", async () => {
-		const withOutcomes = effort({
+	it("finds phases of finished milestones with the filter", async () => {
+		const many = effort({
 			...milestoneEffort,
 			effort: "dashboard",
-			milestones: [
-				milestone({
-					subject: "harden",
-					title: "Harden",
-					exit_criteria: [
-						{ text: "Ships", met: true },
-						{ text: "Scales", met: false },
-					],
-					phases: [
-						{
-							subject: "p-old",
-							title: "Old",
-							ordinal: 1,
-							state: "done",
-							outcome: null,
-						},
-						{
-							subject: "p-new",
-							title: "New",
-							ordinal: 2,
-							state: "done",
-							outcome: {
-								landed: "Added `blueprint check`.",
-								deviations: "",
-								deferred: "",
-								met_exit_criteria: "",
-							},
-						},
-					],
-				}),
-			],
 			phases: [
-				phase({
-					subject: "p-old",
-					ordinal: 1,
-					state: "done",
-					milestone: "harden",
-				}),
-				phase({
-					subject: "p-new",
-					ordinal: 2,
-					state: "done",
-					milestone: "harden",
-				}),
+				...milestoneEffort.phases,
+				...Array.from({ length: 6 }, (_, index) =>
+					phase({ subject: `extra-${index}`, milestone: "harden" }),
+				),
 			],
 		});
-		stubFetch(makeSnapshot([withOutcomes]));
+		stubFetch(makeSnapshot([many]));
 		await mountDashboard();
+		const filter = document.querySelector<HTMLInputElement>(
+			'input[aria-label="Filter phases"]',
+		)!;
+		filter.value = "cut phase";
+		filter.dispatchEvent(new Event("input", { bubbles: true }));
+		flushSync();
+		expect(phaseRows()).toEqual(["p-cut"]);
+	});
+
+	it("keeps goal, criteria, and Outcome text off the effort page", async () => {
+		stubFetch(makeSnapshot([detailedEffort]));
+		await mountDashboard();
+		click('[data-act="show-finished-milestones"]');
 		click('[data-milestone-toggle="harden"]');
-		const root = document.querySelector('[data-milestone="harden"]')!;
+		expect(phaseRows()).toEqual(["p-new", "p-old"]);
+		const text = document.querySelector("main")?.textContent;
+		expect(text).not.toContain("Carry the milestone purpose.");
+		expect(text).not.toContain("Ships");
+		expect(text).not.toContain("blueprint check");
 		expect(
-			root.querySelector("[data-exit-criteria-summary]")?.textContent,
-		).toBe("Exit criteria, 1 of 2 recorded as met");
+			document
+				.querySelector('[data-milestone-link="harden"]')
+				?.getAttribute("href"),
+		).toBe("#/milestone/dashboard/harden");
+	});
+});
+
+function phaseRows(): (string | null)[] {
+	return [...document.querySelectorAll("main [data-phase-row]")].map((el) =>
+		el.getAttribute("data-phase-row"),
+	);
+}
+
+const detailedEffort = effort({
+	effort: "dashboard",
+	milestones: [
+		milestone({
+			subject: "harden",
+			title: "Harden",
+			state: "done",
+			done: 2,
+			total: 2,
+			goal: "Carry the milestone purpose.\n\n### Settled decisions\n- **Store cutover:** Refuse old writes.\n\n### Out of scope\nHooks.",
+			exit_criteria: [
+				{ text: "Ships `x`", met: true },
+				{ text: "Ships `x`", met: false },
+			],
+			phases: [
+				{
+					subject: "p-old",
+					title: "Old",
+					ordinal: 1,
+					state: "done",
+					outcome: null,
+				},
+				{
+					subject: "p-new",
+					title: "New",
+					ordinal: 2,
+					state: "done",
+					outcome: {
+						landed: "Added `blueprint check`.",
+						deviations: "",
+						deferred: "",
+						met_exit_criteria: "",
+					},
+				},
+			],
+		}),
+	],
+	phases: [
+		phase({ subject: "p-old", ordinal: 1, state: "done", milestone: "harden" }),
+		phase({ subject: "p-new", ordinal: 2, state: "done", milestone: "harden" }),
+	],
+});
+
+describe("milestone page", () => {
+	async function open(subject = "harden", effortName = "dashboard") {
+		stubFetch(makeSnapshot([flatEffort, detailedEffort]));
+		window.location.hash = milestoneHref(effortName, subject);
+		await mountDashboard();
+	}
+
+	it("shows the goal, phases, and exit criteria of the milestone", async () => {
+		await open();
 		expect(
-			[...root.querySelectorAll("[data-criterion]")].map((el) =>
-				el.textContent?.trim(),
-			),
-		).toEqual(["met Ships", "not recorded Scales"]);
+			document.querySelector("[data-milestone-title]")?.textContent?.trim(),
+		).toBe("Harden");
 		expect(
-			[...root.querySelectorAll("[data-phase-row]")].map((el) =>
-				el.getAttribute("data-phase-row"),
-			),
-		).toEqual(["p-new", "p-old"]);
-		expect(root.querySelector("[data-phase-landed] code")?.textContent).toBe(
-			"blueprint check",
-		);
+			document.querySelector("[data-milestone-goal]")?.textContent,
+		).toContain("Carry the milestone purpose.");
+		expect(phaseRows()).toEqual(["p-new", "p-old"]);
 		expect(
-			root
+			document.querySelector("[data-exit-criteria-summary]")?.textContent,
+		).toBe("1 of 2 recorded as met");
+		const criteria = [...document.querySelectorAll("[data-criterion]")];
+		expect(criteria.map((el) => el.getAttribute("data-criterion"))).toEqual([
+			"met",
+			"not recorded",
+		]);
+		expect(criteria[0]?.querySelector("code")?.textContent).toBe("x");
+	});
+
+	it("opens Outcome text one phase at a time on request", async () => {
+		await open();
+		expect(document.querySelector("[data-phase-landed]")).toBeNull();
+		click('[data-outcome-toggle="p-new"]');
+		expect(
+			document.querySelector('[data-phase-landed="p-new"] code')?.textContent,
+		).toBe("blueprint check");
+		expect(document.querySelector("[data-phase-no-outcome]")).toBeNull();
+		click('[data-outcome-toggle="p-old"]');
+		expect(
+			document
 				.querySelector('[data-phase-no-outcome="p-old"]')
 				?.textContent?.trim(),
 		).toBe("No Outcome. This phase closed before Outcomes existed.");
 	});
 
-	it("shows milestone Goal beside the phase Outcome", async () => {
-		expect(appSource).toMatch(/data-milestone-goal/);
-		expect(appSource).toMatch(/data-milestone-goal-label/);
-		const withGoal = effort({
-			...milestoneEffort,
-			effort: "dashboard",
-			milestones: [
-				milestone({
-					subject: "harden",
-					title: "Harden",
-					goal: "Carry the milestone purpose.",
-					phases: [
-						{
-							subject: "p-old",
-							title: "Old",
-							ordinal: 1,
-							state: "done",
-							outcome: null,
-						},
-						{
-							subject: "p-new",
-							title: "New",
-							ordinal: 2,
-							state: "done",
-							outcome: {
-								landed: "Phase landed separately.",
-								deviations: "",
-								deferred: "",
-								met_exit_criteria: "",
-							},
-						},
-					],
-				}),
-			],
-			phases: [
-				phase({
-					subject: "p-old",
-					ordinal: 1,
-					state: "done",
-					milestone: "harden",
-				}),
-				phase({
-					subject: "p-new",
-					ordinal: 2,
-					state: "done",
-					milestone: "harden",
-				}),
-			],
-		});
-		stubFetch(makeSnapshot([withGoal]));
-		await mountDashboard();
-		click('[data-milestone-toggle="harden"]');
-		const root = document.querySelector('[data-milestone="harden"]')!;
+	it("shows goal subsections as closed notes", async () => {
+		await open();
+		const notes = [
+			...document.querySelectorAll<HTMLDetailsElement>(
+				"details.milestone-note",
+			),
+		];
 		expect(
-			root.querySelector("[data-milestone-goal-label]")?.textContent?.trim(),
-		).toBe("Goal");
-		expect(root.querySelector("[data-milestone-goal]")?.textContent).toContain(
-			"Carry the milestone purpose.",
-		);
+			notes.map((el) => el.querySelector("summary")?.textContent?.trim()),
+		).toEqual(["Store cutover", "Out of scope"]);
+		expect(notes.every((el) => !el.open)).toBe(true);
+	});
+
+	it("selects the effort in the rail and ends the breadcrumb on the milestone", async () => {
+		await open();
 		expect(
-			root.querySelector("[data-milestone-goal]")?.textContent,
-		).not.toContain("Phase landed separately.");
+			document
+				.querySelector('[data-rail-item="dashboard"]')
+				?.getAttribute("aria-current"),
+		).toBe("page");
 		expect(
-			root.querySelector('[data-phase-landed="p-new"]')?.textContent,
-		).toContain("Phase landed separately.");
+			document.querySelector("[data-breadcrumb] [aria-current]")?.textContent,
+		).toBe("Harden");
+	});
+
+	it("returns to the effort page on Escape", async () => {
+		await open();
+		window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+		expect(window.location.hash).toBe("#/effort/dashboard");
+	});
+
+	it.each([
+		["ghost", "dashboard"],
+		["harden", "nowhere"],
+	])("names a missing milestone %s in effort %s", async (subject, name) => {
+		await open(subject, name);
 		expect(
-			root.querySelector('[data-phase-no-outcome="p-old"]')?.textContent,
-		).toContain("No Outcome.");
+			document.querySelector("[data-milestone-missing]")?.textContent,
+		).toMatch(new RegExp(`${subject} in effort ${name}`));
 	});
 });

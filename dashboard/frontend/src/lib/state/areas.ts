@@ -1,5 +1,6 @@
 import type { AreaView } from "../../api-types";
 import { areaHref, effortHref, phaseHref } from "../../detail";
+import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
 import { areaSubject, type Route } from "../../router";
 import type { EffortView, Snapshot } from "../../types";
 
@@ -111,6 +112,24 @@ export function routePhase(
 	const effort = efforts.find((view) => view.effort === effortName);
 	const phase = effort?.phases.find((row) => row.subject === phaseName);
 	return effort && phase ? { effort, phase } : null;
+}
+
+export interface RouteMilestone {
+	effort: EffortView;
+	group: MilestoneGroup;
+}
+
+export function routeMilestone(
+	route: Route,
+	efforts: EffortView[],
+): RouteMilestone | null {
+	if (route.name !== "milestone") return null;
+	const effort = efforts.find((view) => view.effort === route.parts[1]);
+	if (!effort) return null;
+	const group = groupPhasesByMilestone(effort).find(
+		(item) => item.milestone && item.key === route.parts[2],
+	);
+	return group ? { effort, group } : null;
 }
 
 export function railItems(
@@ -231,5 +250,7 @@ export function breadcrumbParts(
 	const onPhase = routePhase(route, snapshot?.efforts ?? []);
 	if (onPhase)
 		parts.push({ label: onPhase.phase.title || onPhase.phase.subject });
+	const onMilestone = routeMilestone(route, snapshot?.efforts ?? []);
+	if (onMilestone) parts.push({ label: onMilestone.group.title });
 	return finish(parts);
 }
