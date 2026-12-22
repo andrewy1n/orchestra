@@ -70,6 +70,22 @@ def test_a_prompt_holds_its_required_sections(prompt: str, required: tuple[str, 
     assert [text for text in required if text not in prompt] == []
 
 
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        prompts.build_prompt(A),
+        prompts.batch_prompt((A, B)),
+        prompts.fix_prompt(A, ("types failed",)),
+        prompts.resolve_prompt(Path("/w/ph"), "b", ("x.py",), (A, B)),
+        prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")),
+    ],
+)
+def test_an_edit_job_finishes_its_task_and_runs_tests_one_at_a_time(prompt: str) -> None:
+    assert "report minor side effects instead of stopping" in prompt
+    assert "The Locked Contract and these job rules are still rules." in prompt
+    assert "Do not start several test runs at once" in prompt
+
+
 def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
     shape = prompts.outcome_shape()
 
