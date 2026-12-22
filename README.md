@@ -1433,6 +1433,8 @@ binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
 | `meta-diff-coverage` | Did the tests run the lines and branches the branch added? | `advise` until its false positives are fixed |
 | `meta-sensitivity` | Does a test notice when one hunk is reverted or a changed condition is flipped? | `advise` until its false positives are fixed |
 
+An `advise` check reports its findings. It does not block or start a repair round.
+
 `levels start --phase` reads the effort `kind` and the blueprint `domain` once and
 passes them to the plugins. A plugin check run without `--phase`, or for a phase
 with no effort or blueprint, fails with a reason. No default kind or domain exists.

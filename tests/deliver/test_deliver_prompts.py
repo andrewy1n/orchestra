@@ -10,11 +10,18 @@ from orchestra.canon.agent_config import RunnerSpec
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.evidence.evidence import parse_evidence
 from orchestra.stage.deliver import prompts
-from orchestra.stage.deliver.evidence import blocker_in, task_evidence
+from orchestra.stage.deliver.evidence import BLOCKER_KINDS, blocker_in, task_evidence
 from orchestra.stage.deliver.routing import Pick, RoutedResult
 
 A = prompts.TaskPrompt("a", "# Brief: a\n\nBuild a.", Path("/w/a"))
 B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
+EDIT_PROMPTS = (
+    prompts.build_prompt(A),
+    prompts.batch_prompt((A, B)),
+    prompts.fix_prompt(A, ("types failed",)),
+    prompts.resolve_prompt(Path("/w/ph"), "b", ("x.py",), (A, B)),
+    prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")),
+)
 
 
 @pytest.mark.parametrize(
@@ -68,6 +75,24 @@ B = prompts.TaskPrompt("b", "# Brief: b\n\nBuild b.", Path("/w/b"))
 )
 def test_a_prompt_holds_its_required_sections(prompt: str, required: tuple[str, ...]) -> None:
     assert [text for text in required if text not in prompt] == []
+
+
+@pytest.mark.parametrize("prompt", EDIT_PROMPTS)
+def test_an_edit_job_finishes_its_task_and_runs_tests_one_at_a_time(prompt: str) -> None:
+    assert "Run only the affected tests" in prompt
+    assert "Do not start several test runs at once" in prompt
+    assert "minor side effects instead of stopping" in prompt
+
+
+@pytest.mark.parametrize("prompt", EDIT_PROMPTS)
+def test_an_edit_job_still_blocks_on_contract_and_environment_faults(prompt: str) -> None:
+    finish = next(line for line in prompt.splitlines() if "minor side effects" in line)
+    blocked = next(line for line in prompt.splitlines() if "reply with the line `BLOCKED" in line)
+
+    assert "A conflict with the Locked Contract" in finish
+    assert "missing required input, tool, credential or setting, is never minor" in finish
+    assert [kind for kind in BLOCKER_KINDS if f"`{kind}`" not in finish] == []
+    assert prompt.index(finish) < prompt.index(blocked)
 
 
 def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:

@@ -34,12 +34,12 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 
 ## Testing
 
-- Run affected tests with `uv run pytest <files>`. Add
+- Run affected tests with `uv run pytest -n auto <files>`, one run at a time. Add
   `--confcutdir=tests/canon` or `--confcutdir=tests/tuner` for those trees.
 - Put tests in their owning suite under `tests/`. Keep source-scanning guard tests
   in `tests/guards/`. When adding a suite, register its check and coverage batch
   in [orchestra.toml](orchestra.toml).
-- Before you close a task, run `uv run basedpyright`, Ruff check
+- Outside a delivery, before you close a task, run `uv run basedpyright`, Ruff check
   (`uvx ruff@0.13.1 check .`), and Ruff format check (`uvx ruff@0.13.1 format --check .`).
   Apply formatting with `uvx ruff@0.13.1 format .`.
   Run `uv run lint-imports --no-cache` when an import crosses packages.
@@ -58,27 +58,10 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - Edits to paths matching `[verification.trust_surface].paths` (loaded from `base`)
   are surfaced in Proof Packets and Reviewer briefs; CI on the PR head is the
   authoritative seal.
-- The meta-verifier checks (`meta-trust-surface`, `meta-test-churn`, `meta-base-replay`,
-  `meta-diff-coverage`, `meta-sensitivity`) run at `phase-verify` on `base..head`.
-  `meta-trust-surface`, `meta-test-churn`, and `meta-diff-coverage` also run at task close
-  on the task diff. `meta-base-replay`, `meta-diff-coverage`, and `meta-sensitivity`
-  are `advise`: they report and do not block or start a repair round. Do not add local edit or commit hooks, or a task-level red-first gate,
-  to enforce them. See [Meta-verifiers](README.md#meta-verifiers).
-- Task close runs `test-impacted` using the coverage map. The check fails when the map is
-  missing or too far behind `base`. Run `orchestra coverage-map fetch` first.
-  `phase-verify` uses the full test checks. The check cache applies at task close
-  and `phase-verify`. `land` and CI run the full suite. See [Testing](README.md#testing).
-- `orchestra deliver run` starts, waits for and collects the delivery checks. Do not run
-  them by hand during a delivery. During phase verification, read `run_id` and `worktree` from
-  `<git-common-dir>/orchestra/deliver/<phase-slug>/levels.json` for `<run-id>` and
-  `<phase-worktree>`. Inspect the detached run with
-  `orchestra levels poll --run-id <run-id> --cwd <phase-worktree>` and cancel it with
-  `orchestra levels cancel --run-id <run-id> --cwd <phase-worktree>`.
-  See [Testing](README.md#testing).
-- After a repair, the reviewer brief keeps the locked contract and replaces `## Phase diff`
-  with the earlier blocking findings, the repair diff and the callers of changed modules.
-  No repair widens the brief back to the full phase diff.
-  On that review, a new blocking finding blocks only when it restates an earlier finding or
-  cites a repair-diff line or an affected caller. Any other new finding becomes a
-  `composer:idea` follow-up.
-  See [Meta-verifiers](README.md#meta-verifiers).
+- Do not add local edit or commit hooks, or a task-level red-first gate, to enforce the
+  meta-verifier checks. See [Meta-verifiers](README.md#meta-verifiers).
+- Run `orchestra coverage-map fetch` before a task close. `test-impacted` fails when the
+  coverage map is missing or too far behind `base`.
+- `orchestra deliver run` starts, waits for and collects the delivery checks, which include
+  types and Ruff at task close. Do not run them by hand during a delivery.
+  See [Testing](README.md#testing) to inspect or cancel a detached run.

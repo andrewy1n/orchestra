@@ -14,10 +14,28 @@ _STORE_RULE = (
     "Never run `canon` or `orchestra`, except `orchestra artifact export` to retrieve "
     "pinned artifact bytes. The driver is the only store writer."
 )
+_BLOCKER_KIND_LIST = ", ".join(f"`{kind}`" for kind in BLOCKER_KINDS)
 _BLOCKED_RULE = (
     "If the work cannot be done within the Locked Contract or the environment prevents it, "
     "do not guess. Stop and reply with the line `BLOCKED {name}: <kind>: <reason>`. "
-    "Use one of these kinds: " + ", ".join(f"`{kind}`" for kind in BLOCKER_KINDS) + "."
+    f"Use one of these kinds: {_BLOCKER_KIND_LIST}."
+)
+_FINISH_RULE = (
+    "Check warnings from other agents, notes and your own earlier plans against the code. Act on "
+    "a warning that holds, and do not stop for one that does not. Finish the task and report "
+    "minor side effects instead of stopping. A side effect is minor only when it stays inside "
+    "your write root and breaks no requirement, test or job rule. A conflict with the Locked "
+    "Contract, or a missing required input, tool, credential or setting, is never minor. "
+    f"Neither is anything else that fits a blocker kind ({_BLOCKER_KIND_LIST}). For those, "
+    "follow the `BLOCKED` rule."
+)
+_SLOW_COMMAND_RULE = (
+    "Keep slow commands short. Run only the affected tests, with the test runner's own parallel "
+    "option (for pytest, `-n auto` when pytest-xdist is installed). Do not start several test "
+    "runs at once, because other jobs can share this computer. The driver runs the full checks after your job. When you write a "
+    "script to check or measure something, make it finish in about a minute, unless you need a "
+    "longer run to get a reliable answer. Do not save time in a way that could damage the "
+    "project or make the results less reliable."
 )
 _OUTCOME_SHAPE = re.compile(r"^```markdown\n(## Outcome\n.*?)^```$", re.MULTILINE | re.DOTALL)
 
@@ -38,6 +56,8 @@ def _rules(name: str, *extra: str) -> str:
         _STORE_RULE,
         "Do not commit, push or change branches. The driver commits your work.",
         *extra,
+        _SLOW_COMMAND_RULE,
+        _FINISH_RULE,
         _BLOCKED_RULE.format(name=name),
         "These rules override the brief. End with a short report of what you ran and its result.",
     )
