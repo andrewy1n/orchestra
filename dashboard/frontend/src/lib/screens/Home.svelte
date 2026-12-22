@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Circle from "@lucide/svelte/icons/circle";
+  import CircleCheck from "@lucide/svelte/icons/circle-check";
   import { untrack } from "svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
@@ -173,7 +175,14 @@
                     <summary data-exit-criteria-summary>{criteria.label}</summary>
                     {#each criteria.items as item, index (index)}
                       <div class="crit" data-criterion={item.mark}>
-                        <span class="crit-mark" class:met={item.met}>{item.mark}</span>
+                        <span class="crit-mark" class:met={item.met} title={item.mark}>
+                          {#if item.met}
+                            <CircleCheck size={16} aria-hidden="true" />
+                          {:else}
+                            <Circle size={16} aria-hidden="true" />
+                          {/if}
+                          <span class="sr-only">{item.mark}</span>
+                        </span>
                         <span class="crit-text">{item.text}</span>
                       </div>
                     {/each}

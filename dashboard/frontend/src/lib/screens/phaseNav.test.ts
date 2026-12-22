@@ -194,6 +194,24 @@ describe("phase page navigation", () => {
 		]);
 	});
 
+	it("the left rail marks only done phases with a check", async () => {
+		await mountApp("#/phase/ledger/l4");
+		document
+			.querySelector<HTMLButtonElement>(
+				'nav.rail [data-act="show-done-phases"]',
+			)!
+			.click();
+		await settle();
+		const done = railItems().filter((el) =>
+			el.querySelector("[data-rail-done]"),
+		);
+		expect(done.map((el) => el.getAttribute("data-rail-item"))).toEqual([
+			"l1",
+			"l2",
+			"l3",
+		]);
+	});
+
 	it("R20 the left rail folds older done phases behind a button that shows them", async () => {
 		await mountApp("#/phase/ledger/l4");
 		const button = document.querySelector<HTMLButtonElement>(

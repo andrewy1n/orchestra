@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
   import { Button } from "$lib/components/ui/button";
   import { railItems, routePhase } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
@@ -67,7 +68,7 @@
     {#if rail.level === "area"}
       <a
         class={[
-          "mb-3 grid w-full grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+          "mb-3 flex w-full items-baseline rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
           onProductOverview &&
             "bg-accent text-[var(--brand)]",
         ]}
@@ -76,12 +77,6 @@
         onclick={followLink}
         aria-current={onProductOverview ? "page" : undefined}
       >
-        <span
-          class={[
-            "mt-1 size-2 rounded-full",
-            onProductOverview ? "bg-[var(--brand)]" : "bg-[var(--faint)]",
-          ]}
-        ></span>
         <span class={["name block text-sm", onProductOverview ? "font-semibold" : "font-medium"]}>
           Product overview
         </span>
@@ -96,7 +91,7 @@
       {#each shown as item (item.key)}
         <a
           class={[
-            "grid w-full grid-cols-[10px_minmax(0,1fr)] items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+            "flex w-full items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
             item.current &&
               "bg-accent text-[var(--brand)]",
             item.finished && !item.current && "text-muted-foreground",
@@ -106,17 +101,7 @@
           onclick={followLink}
           aria-current={item.current ? "page" : undefined}
         >
-          <span
-            class={[
-              "mt-1 size-2 rounded-full",
-              item.needs
-                ? "bg-[var(--warn)]"
-                : item.finished
-                  ? "bg-[var(--faint)]"
-                  : "bg-[var(--brand)]",
-            ]}
-          ></span>
-          <span>
+          <span class="min-w-0 flex-1">
             <span class={["name block text-sm", item.current ? "font-semibold" : "font-medium"]}>
               {item.label}
             </span>
@@ -126,14 +111,21 @@
                 {#if kind}<KindBadge {kind} />{/if}
                 {#if item.finished}<span>finished</span>{/if}
                 {#if item.dormant}<span>dormant</span>{/if}
-                {#if item.needs}<span class="text-[var(--warn)]">{item.needs} needs you</span>{/if}
-              </span>
-            {:else if item.needs > 0}
-              <span class="block text-xs leading-snug text-[var(--warn)]">
-                {item.needs} needs you
               </span>
             {/if}
           </span>
+          {#if item.needs > 0}
+            <span
+              class="shrink-0 rounded-full border border-[var(--line)] bg-[var(--warn-bg)] px-1.5 text-xs font-semibold tabular-nums text-[var(--warn)]"
+              title="{item.needs} needs you"
+              data-rail-needs
+            >{item.needs}<span class="sr-only">{" needs you"}</span></span>
+          {/if}
+          {#if rail.level === "phase" && item.finished}
+            <span class="shrink-0 self-center text-[var(--done)]" title="Done" data-rail-done>
+              <Check size={14} aria-hidden="true" /><span class="sr-only">Done</span>
+            </span>
+          {/if}
         </a>
       {/each}
       {#if rail.level === "effort" && (hiddenKeys.size > 0 || polling.showFinished)}
