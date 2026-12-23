@@ -274,12 +274,11 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     return None
 
 
-class _VisualCaptureBlocked(Exception):
-    """The capture retry failed as a blocking check."""
+def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
+    """Read the capture at `head`; after a refusal, run the capture check once and read again.
 
-
-def _visual_evidence(run: Run, head: str) -> VisualEvidence:
-    """Read the capture at `head`; after a refusal, run the capture check once and read again."""
+    Return None when that capture run fails as a blocking check.
+    """
     place = run.ready.place
     config = load_project_config(place.worktree)
     visual = config.review.visual
@@ -292,7 +291,7 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence:
         return evidence
     run.progress.event(f"review: no usable capture at {head[:12]}; running {visual.check}")
     if _run_levels(run, head, [visual.check]):
-        raise _VisualCaptureBlocked
+        return None
     try:
         return read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     except VisualEvidenceError as error:
@@ -301,12 +300,10 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence:
         ) from error
 
 
-def _visual_brief(run: Run, head: str) -> VisualBrief | None:
+def _visual_applies(run: Run, head: str) -> bool:
     place = run.ready.place
     config = load_project_config(place.worktree)
-    if not visual_applies(place.worktree, config, base=place.base, phase_head=head):
-        return None
-    return visual_brief(place.worktree, _visual_evidence(run, head))
+    return visual_applies(place.worktree, config, base=place.base, phase_head=head)
 
 
 def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
@@ -322,13 +319,23 @@ def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
     return route
 
 
-def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) -> tuple[bool, str]:
-    """Return whether the review passed, and the blocker when only a human can settle it."""
+def _review(
+    run: Run, head: str, check_id: str, response: ResponseScope | None
+) -> tuple[bool, str] | None:
+    """Return whether the review passed, and the blocker when only a human can settle it.
+
+    Return None when the visual capture check blocks, so the caller repairs first.
+    """
     recorded = _runs_at(run, head).get(check_id)
     if recorded is None:
         place = run.ready.place
         since = _passed_revision(run, head, check_id) if response else None
-        visual = _visual_brief(run, head)
+        visual: VisualBrief | None = None
+        if _visual_applies(run, head):
+            evidence = _visual_evidence(run, head)
+            if evidence is None:
+                return None
+            visual = visual_brief(place.worktree, evidence)
         brief = build_review_brief(
             run.project,
             place.worktree,
@@ -685,11 +692,9 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
-            try:
-                outcomes = [_review(run, head, check_id, response) for check_id in reviews]
-            except _VisualCaptureBlocked:
-                outcomes = []
-            else:
+            results = [_review(run, head, check_id, response) for check_id in reviews]
+            outcomes = [outcome for outcome in results if outcome is not None]
+            if len(outcomes) == len(results):
                 if all(passed for passed, _ in outcomes):
                     _record_surface(run, head)
                     return None
