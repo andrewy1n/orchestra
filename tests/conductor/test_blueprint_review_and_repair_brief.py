@@ -747,6 +747,53 @@ def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
     assert section.splitlines() == expected
 
 
+def test_repository_rules_reach_first_and_repeat_blueprint_reviews(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    config = root / "orchestra.toml"
+    with config.open("a", encoding="utf-8") as stream:
+        stream.write('\n[review]\nrules = "rules/repository.toml"\n')
+    _write(
+        root,
+        "rules/repository.toml",
+        '[[rule]]\nname = "preserve records"\ndescription = "Keep saved records."\n',
+    )
+    project = open_store(root)
+
+    def render() -> str:
+        return build_review_brief(
+            project,
+            root,
+            base=base,
+            phase_head=head,
+            phase=PHASE,
+            architecture_context=lambda _records, _paths: ("", frozenset[str]()),
+        )
+
+    first = render()
+    create(
+        project,
+        "tuner:check-run",
+        f"{PHASE}-review",
+        {
+            "criterion_id": f"{PHASE}-review",
+            "phase": PHASE,
+            "revision": base,
+            "result": "fail",
+            "effort": EFFORT,
+            "method": "review",
+            "signed_by": "",
+            "evidence_kind": "review",
+        },
+        PRIOR_REVIEW_BODY,
+    )
+    repeat = render()
+    assert "## Prior review" in repeat
+    for brief in (first, repeat):
+        assert "## Repository rules\n\n- `preserve records` — Keep saved records." in brief
+
+
 def test_requested_comments_reach_a_blueprint_review(
     blueprint_phase: tuple[Path, str, str],
 ) -> None:

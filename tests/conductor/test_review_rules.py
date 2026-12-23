@@ -13,7 +13,10 @@ from orchestra.canon.project_config import (
 )
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import validate_reviewer_output
+from orchestra.conductor.verification.review.reviewer import (
+    parse_recorded_review,
+    validate_reviewer_output,
+)
 from orchestra.tools import Git
 
 RULE = '[[rule]]\nname = "keep records"\ndescription = "Keep saved records."\n'
@@ -119,12 +122,11 @@ def test_review_judges_rule_names_before_follow_up_routing(tmp_path: Path, repea
     accepted, _ = judge_review(project, tmp_path, "p1", head, FINDING)
     assert validate_reviewer_output(accepted)["verdict"] == "NEEDS_WORK"
     unknown = FINDING.replace("requirement: keep records", "requirement: invented rule")
-    parsed = validate_reviewer_output(unknown, rule_names={"keep records"})
-    assert parsed["demoted"] == ["phase:repo-rule"]
     judged, follow_ups = judge_review(project, tmp_path, "p1", head, unknown)
     result = validate_reviewer_output(judged)
     assert result["verdict"] == "PASS"
     assert result["demoted"] == ["phase:repo-rule"]
+    assert parse_recorded_review(judged) == result
     assert follow_ups == {}
 
 

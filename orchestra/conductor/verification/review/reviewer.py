@@ -442,6 +442,12 @@ def parse_recorded_review(text: str) -> ParsedReviewerOutput:
             "recorded review is not canonical: blocking findings "
             f"{', '.join(parsed['demoted'])} lack a basis or locations; review the phase again"
         )
+    return _with_recorded_demotions(parsed, _strip_fence(text))
+
+
+def _with_recorded_demotions(parsed: ParsedReviewerOutput, text: str) -> ParsedReviewerOutput:
+    prior_demotions = re.findall(r"(?m)^demoted:[ \t]*(\S[^\n]*)$", text)
+    parsed["demoted"] = [*prior_demotions, *parsed["demoted"]]
     return parsed
 
 
@@ -499,9 +505,7 @@ def validate_reviewer_output(
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
         for entry in finding.get("locations") or []:
             _validate_location(entry)
-    prior_demotions = re.findall(r"(?m)^demoted:[ 	]*(\S[^\n]*)$", raw)
-    parsed["demoted"] = [*prior_demotions, *parsed["demoted"]]
-    return parsed
+    return _with_recorded_demotions(parsed, raw)
 
 
 def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
