@@ -32,10 +32,11 @@ export function plainReasons(
 			requirements += 1;
 		} else if (check) {
 			const [, name, detail = ""] = check;
+			const failure = detail ? `: ${detail}` : "";
 			reasons.push({
 				text: /^no .*check-run/.test(detail)
 					? `The ${name} check has not run on the latest commit`
-					: `The ${name} check does not pass: ${detail}`,
+					: `The ${name} check does not pass${failure}`,
 				items: [],
 			});
 		} else if (line.startsWith("missing reviewer-pass-at-head")) {
