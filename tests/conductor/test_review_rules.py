@@ -107,10 +107,13 @@ def test_first_and_repeat_briefs_render_repository_rules(tmp_path: Path) -> None
         ('[[rule]]\nname = "incomplete"\n', "description"),
     ],
 )
-def test_invalid_catalog_stops_the_brief(tmp_path: Path, table: str | None, message: str) -> None:
+def test_invalid_catalog_stops_review(tmp_path: Path, table: str | None, message: str) -> None:
     project, base, head = _repo(tmp_path, table)
     with pytest.raises(ProjectConfigError, match=message) as exc:
         _render(project, tmp_path, base, head)
+    assert str(tmp_path / "rules.toml") in str(exc.value)
+    with pytest.raises(ProjectConfigError, match=message) as exc:
+        judge_review(project, tmp_path, "p1", head, FINDING)
     assert str(tmp_path / "rules.toml") in str(exc.value)
 
 
