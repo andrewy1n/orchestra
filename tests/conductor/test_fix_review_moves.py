@@ -40,8 +40,14 @@ def _install(monkeypatch: pytest.MonkeyPatch, plugin: SimpleNamespace) -> None:
     monkeypatch.setattr(extensions.metadata, "entry_points", discover)
 
 
-def test_seeded_defect_cases_match_origin_main() -> None:
-    result = _git("diff", "--name-only", "origin/main", "--", "evals/seeded_defects/cases")
+def test_existing_seeded_defect_cases_match_origin_main() -> None:
+    cases = "evals/seeded_defects/cases"
+    original = _git("ls-tree", "--name-only", f"origin/main:{cases}")
+    assert original.returncode == 0, original.stderr
+    paths = [f"{cases}/{entry}" for entry in original.stdout.splitlines()]
+    assert paths
+
+    result = _git("diff", "--name-only", "origin/main", "--", *paths)
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == []

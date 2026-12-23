@@ -548,7 +548,7 @@ kind = "dynamic"
 dimension = "invariant"
 fidelity = "system"
 disposition = "block"
-command = "uv run canon validate"
+command = "uv run --extra turso canon validate"
 scope = [".canon/**", "orchestra/canon/**", "orchestra/*/schemas/**"]
 
 [checks.wheel-smoke]
