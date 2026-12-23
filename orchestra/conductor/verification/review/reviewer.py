@@ -52,11 +52,15 @@ def finding_fingerprint(finding: ReviewerFinding) -> str:
     return hashlib.sha256(identity.encode()).hexdigest()[:12]
 
 
-class IntegrationFields(TypedDict):
+class _IntegrationBasis(TypedDict):
     interfaces: str
     assumptions: str
     invariants: str
     conflicts: str
+
+
+class IntegrationFields(_IntegrationBasis, total=False):
+    visual: str
 
 
 class ParsedReviewerOutput(TypedDict):
@@ -422,6 +426,9 @@ def parse_reviewer_output(
             km = re.search(rf"(?im)^\s*{key}:\s*(.*)$", block)
             if km:
                 integration[key] = km.group(1).strip()
+        visual = re.search(r"(?im)^[ \t]*visual:[ \t]*(.*)$", block)
+        if visual:
+            integration["visual"] = visual.group(1).strip()
 
     classified, demoted = classify_findings(findings, rule_names=rule_names)
     if verdict in {"PASS", "NEEDS_WORK"}:
@@ -459,10 +466,26 @@ def canonical_review(
     return parsed, render_reviewer_output(parsed)
 
 
+def _require_visual_line(visual: str, screens: Collection[str]) -> None:
+    missing = [
+        screen
+        for screen in sorted(screens)
+        if re.search(rf"(?<![\w.-]){re.escape(screen)}(?![\w-]|\.\w)", visual) is None
+    ]
+    if missing:
+        raise ValueError(
+            "reviewer integration visual must name every listed screen; "
+            f"missing: {', '.join(missing)}"
+        )
+
+
 def validate_reviewer_output(
-    text: str, *, rule_names: Collection[str] | None = None
+    text: str, *, rule_names: Collection[str] | None = None, screens: Collection[str] = ()
 ) -> ParsedReviewerOutput:
-    """Require a complete, internally consistent host reviewer response."""
+    """Require a complete, internally consistent host reviewer response.
+
+    Listed `screens` also require an `integration.visual` line that names each of them.
+    """
     raw = _strip_fence(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:
@@ -489,6 +512,11 @@ def validate_reviewer_output(
             raise ValueError(f"reviewer integration must contain exactly one {field_name}: field")
         if field_name != "conflicts" and not parsed["integration"][field_name].strip():
             raise ValueError(f"reviewer integration {field_name} must not be empty")
+    visual_lines = len(re.findall(r"(?im)^[ \t]*visual:", integration))
+    if visual_lines > 1 or (screens and visual_lines != 1):
+        raise ValueError("reviewer integration must contain exactly one visual: field")
+    if screens:
+        _require_visual_line(parsed["integration"].get("visual", ""), screens)
     for finding in parsed["findings"]:
         if "blocking" not in finding:
             raise ValueError("reviewer findings must include blocking: true or false")
@@ -536,6 +564,8 @@ def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
     lines.append("integration:")
     for key in ("interfaces", "assumptions", "invariants", "conflicts"):
         lines.append(f"  {key}: {integration[key]}")
+    if visual := integration.get("visual"):
+        lines.append(f"  visual: {visual}")
     return "\n".join(lines) + "\n"
 
 

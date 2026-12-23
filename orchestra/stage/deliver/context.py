@@ -51,6 +51,7 @@ from orchestra.stage.deliver.routing import (
     NoRunner,
     RoutedResult,
     Router,
+    can_serve,
     moved_up,
     role_route,
     task_route,
@@ -96,8 +97,15 @@ class Run:
     def task_route(self, item: WorkItem) -> JobRoute:
         return task_route(self.router.settings, item)
 
-    def role_route(self, role: Literal["repair", "review", "outcome", "triage"]) -> JobRoute:
-        return role_route(self.router.settings, role)
+    def role_route(
+        self,
+        role: Literal["repair", "review", "outcome", "triage"],
+        needs: frozenset[str] = frozenset(),
+    ) -> JobRoute:
+        return role_route(self.router.settings, role, needs)
+
+    def can_serve(self, route: JobRoute) -> bool:
+        return can_serve(self.router.settings, route, self.router.flags)
 
     def moved_up(self, route: JobRoute, reason: str) -> JobRoute:
         return moved_up(self.router.settings, route, reason, self.router.flags)

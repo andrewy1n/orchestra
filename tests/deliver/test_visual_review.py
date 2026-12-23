@@ -1,0 +1,372 @@
+from __future__ import annotations
+
+import json
+import re
+import shlex
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from deliver_run_support import Call, FakeRunner, needs_work, start_run, write_tasks
+from deliver_support import git, make_world
+from PIL import Image
+
+from orchestra.canon.project import Project
+from orchestra.conductor.verification.review.reviewer import (
+    parse_recorded_review,
+    validate_reviewer_output,
+)
+from orchestra.stage.deliver.build_loop import build
+from orchestra.stage.deliver.context import JobFailed, Run
+from orchestra.stage.deliver.verify_loop import verify
+from orchestra.tools.pinned_code import PIN_ENV
+
+
+@pytest.fixture(autouse=True)
+def _levels_worker_runs_this_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(PIN_ENV, raising=False)
+
+
+STALE = "0" * 40
+SCREENS = ("changed-1280.png", "changed-390.png", "new-1280.png", "new-390.png")
+PASS = "verdict: PASS\nfindings: []\nintegration:\n  interfaces: a\n  assumptions: b\n  invariants: c\n  conflicts: none\n"
+
+CAPTURE = """set -eu
+echo "$(git rev-parse HEAD)" >> CALLS
+if [ -e a.txt ]; then set=head; else set=base; fi
+if [ "$set" = base ] && [ FAIL_BASE = 1 ]; then
+  echo "capture unavailable" >&2
+  exit 3
+fi
+rm -rf .suite/capture
+mkdir -p .suite/capture
+cp templates/$set/*.png .suite/capture/
+echo video > .suite/capture/walkthrough.webm
+revision=$(git rev-parse HEAD)
+if [ "${1:-}" = stale ]; then revision=STALE; fi
+sed "s/REVISION/$revision/" templates/$set/manifest.json > .suite/capture/manifest.json
+"""
+
+
+def _config(*, scope: str = "a.txt", mode: str = "", tag: str | None = None) -> str:
+    return f"""
+[deliver]
+poll_interval_s = 1
+
+[checks.clean]
+kind = "static"
+command = "test ! -e BROKEN"
+
+[checks.capture]
+kind = "dynamic"
+command = "sh capture.sh {mode}"
+disposition = "surface"
+scope = ["{scope}"]
+
+[checks.review]
+kind = "review"
+plugin = "review"
+gate = "block"
+
+[levels.phase]
+trigger = "phase-verify"
+budget = 120
+checks = ["clean", "capture", "review"]
+
+[review.visual]
+check = "capture"
+output_dir = ".suite/capture"
+{f'runner_tag = "{tag}"' if tag else ""}
+"""
+
+
+def _agents(*, tagged: bool) -> str:
+    tags = 'tags = ["vision"]\n' if tagged else ""
+    return (
+        '\n[agents]\ntier_order = ["base", "top"]\n'
+        '[agents.runners.base]\nadapter = "claude-cli"\nmodel = "base-model"\n'
+        f'[agents.runners.top]\nadapter = "claude-cli"\nmodel = "top-model"\n{tags}'
+        '[agents.tiers.base]\npool = ["base"]\npolicy = "preference"\n'
+        '[agents.tiers.top]\npool = ["top"]\npolicy = "preference"\n'
+        '[agents.sizes]\nXS = "base"\nS = "base"\nM = "base"\nL = "base"\nXL = "base"\n'
+        '[agents.roles]\nrepair = "base"\nreview = "base"\n'
+    )
+
+
+def _write_set(path: Path, screens: dict[str, str]) -> None:
+    path.mkdir(parents=True)
+    names: list[str] = []
+    for screen, color in screens.items():
+        for width in (390, 1280):
+            name = f"{screen}-{width}.png"
+            with Image.new("RGB", (width, 1), color) as image:
+                image.save(path / name)
+            names.append(name)
+    (path / "manifest.json").write_text(
+        json.dumps({"revision": "REVISION", "images": names, "video": "walkthrough.webm"}),
+        encoding="utf-8",
+    )
+
+
+def _built(
+    tmp_path: Path,
+    behave: Callable[[Call], str | None],
+    config: str,
+    *,
+    fail_base: bool = False,
+    head_screens: dict[str, str] | None = None,
+) -> tuple[Project, Run, FakeRunner, Path]:
+    project, repo = make_world(tmp_path, config=config)
+    calls = tmp_path / "calls"
+    _write_set(repo / "templates" / "base", {"equal": "red", "changed": "blue"})
+    _write_set(
+        repo / "templates" / "head",
+        head_screens or {"equal": "red", "changed": "red", "new": "red"},
+    )
+    script = (
+        CAPTURE.replace("CALLS", shlex.quote(str(calls)))
+        .replace("FAIL_BASE", "1" if fail_base else "0")
+        .replace("STALE", STALE)
+    )
+    (repo / "capture.sh").write_text(script, encoding="utf-8")
+    with (repo / ".gitignore").open("a", encoding="utf-8") as handle:
+        handle.write(".suite/\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "capture")
+    runner = FakeRunner(behave)
+    run = start_run(project, repo, runner)
+    assert build(run) is None
+    return project, run, runner, calls
+
+
+def _listed(prompt: str) -> list[str]:
+    return re.findall(r"^- `([^`]+\.png)`$", prompt, re.MULTILINE)
+
+
+def _reviewer(*replies: str, omit: str | None = None) -> Callable[[Call], str | None]:
+    queue = list(replies or (PASS,))
+
+    def behave(call: Call) -> str | None:
+        if call.role == "review":
+            reply = queue.pop(0) if len(queue) > 1 else queue[0]
+            names = [name for name in _listed(call.prompt) if name != omit]
+            if not names:
+                return reply
+            seen = f"{', '.join(names)} render cleanly"
+            return reply.replace("  conflicts: none\n", f"  conflicts: none\n  visual: {seen}\n")
+        if call.role == "repair":
+            (call.cwd / "greeting.txt").write_text("hi\n")
+            return None
+        write_tasks(call)
+        return None
+
+    return behave
+
+
+def _runs(calls: Path) -> list[str]:
+    return calls.read_text(encoding="utf-8").splitlines()
+
+
+def _review_bodies(project: Project) -> list[str]:
+    return [
+        str(record.get("body") or "")
+        for record in project.list("tuner:check-run")
+        if record["payload"]["check"] == "review"
+    ]
+
+
+def test_the_review_lists_changed_screens_with_their_before_images(tmp_path: Path) -> None:
+    project, run, runner, calls = _built(tmp_path, _reviewer(), _config())
+    tree = run.ready.place.worktree
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert _listed(prompt) == list(SCREENS)
+    assert "equal-390.png" not in prompt
+    assert "  - after: `.suite/capture/changed-1280.png`" in prompt
+    assert "  - before: `.suite/capture-base/changed-1280.png`" in prompt
+    assert "  - before: none, new screen, the merge base has no image" in prompt
+    assert sorted(path.name for path in (tree / ".suite/capture-base").iterdir()) == [
+        "changed-1280.png",
+        "changed-390.png",
+    ]
+    with Image.open(tree / ".suite/capture-base/changed-390.png") as before:
+        assert before.getpixel((0, 0)) == (0, 0, 255)
+    (body,) = _review_bodies(project)
+    visual = parse_recorded_review(body)["integration"].get("visual", "")
+    assert all(screen in visual for screen in SCREENS)
+    assert len(_runs(calls)) == 2
+
+
+def test_absent_output_runs_the_capture_check_once_through_the_levels(tmp_path: Path) -> None:
+    _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
+    tree = run.ready.place.worktree
+    assert not (tree / ".suite/capture").exists()
+
+    assert verify(run) is None
+
+    head = git(tree, "rev-parse", "HEAD")
+    assert _runs(calls).count(head) == 1
+    assert runner.roles() == ["build", "review"]
+    assert json.loads((tree / ".suite/capture/manifest.json").read_text())["revision"] == head
+
+
+def test_a_stale_manifest_is_replaced_by_one_capture_run(tmp_path: Path) -> None:
+    _, run, _, calls = _built(tmp_path, _reviewer(), _config())
+    tree = run.ready.place.worktree
+    _write_set(tree / ".suite/capture", {"changed": "red"})
+    manifest = tree / ".suite/capture/manifest.json"
+    manifest.write_text(manifest.read_text().replace("REVISION", STALE))
+    (tree / ".suite/capture/walkthrough.webm").write_bytes(b"video")
+
+    assert verify(run) is None
+
+    head = git(tree, "rev-parse", "HEAD")
+    assert _runs(calls).count(head) == 1
+
+
+def test_output_that_stays_stale_after_one_run_stops_before_the_review(tmp_path: Path) -> None:
+    project, run, runner, calls = _built(tmp_path, _reviewer(), _config(mode="stale"))
+
+    with pytest.raises(JobFailed, match=r"no usable capture at .* after one capture run.*stale"):
+        verify(run)
+
+    assert runner.roles() == ["build"]
+    assert _review_bodies(project) == []
+    assert len(_runs(calls)) == 1
+
+
+def test_a_missing_before_image_states_the_reason(tmp_path: Path) -> None:
+    _, run, runner, _ = _built(tmp_path, _reviewer(), _config(), fail_base=True)
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert _listed(prompt) == [
+        "changed-1280.png",
+        "changed-390.png",
+        "equal-1280.png",
+        "equal-390.png",
+        "new-1280.png",
+        "new-390.png",
+    ]
+    reason = "No before image exists for any screen. The reason: merge-base capture unavailable"
+    assert reason in prompt
+    assert "exited 3: capture unavailable" in prompt
+    assert "  - before: none, see the reason above" in prompt
+    assert not any((run.ready.place.worktree / ".suite/capture-base").iterdir())
+
+
+def test_a_review_that_omits_a_listed_screen_is_invalid(tmp_path: Path) -> None:
+    project, run, _, _ = _built(tmp_path, _reviewer(omit="new-390.png"), _config())
+
+    with pytest.raises(ValueError, match=r"visual must name every listed screen; missing: new-390"):
+        verify(run)
+
+    assert _review_bodies(project) == []
+
+
+def test_a_review_without_a_visual_line_is_invalid_when_screens_are_listed(
+    tmp_path: Path,
+) -> None:
+    def behave(call: Call) -> str | None:
+        if call.role == "review":
+            return PASS
+        write_tasks(call)
+        return None
+
+    project, run, _, _ = _built(tmp_path, behave, _config())
+
+    with pytest.raises(ValueError, match="exactly one visual: field"):
+        verify(run)
+
+    assert _review_bodies(project) == []
+
+
+def test_a_diff_outside_the_check_scope_gets_no_visual_section(tmp_path: Path) -> None:
+    config = _config(scope="ui/**", tag="vision") + _agents(tagged=False)
+    project, run, runner, calls = _built(tmp_path, _reviewer(), config)
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert "\n## Visual evidence" not in prompt
+    assert not calls.exists()
+    assert not (run.ready.place.worktree / ".suite/capture-base").exists()
+    (body,) = _review_bodies(project)
+    assert "visual" not in parse_recorded_review(body)["integration"]
+
+
+def test_a_diff_with_no_changed_screen_needs_no_visual_line(tmp_path: Path) -> None:
+    config = _config(tag="vision") + _agents(tagged=False)
+    equal = {"equal": "red", "changed": "blue"}
+    project, run, runner, _ = _built(tmp_path, _reviewer(), config, head_screens=equal)
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert "No rendered screen differs from the merge base." in prompt
+    assert _listed(prompt) == []
+    assert len(_review_bodies(project)) == 1
+
+
+def test_the_repeat_review_brief_lists_the_screens_again(tmp_path: Path) -> None:
+    _, run, runner, calls = _built(tmp_path, _reviewer(needs_work(), PASS), _config())
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    first, second = (call.prompt for call in runner.calls if call.role == "review")
+    assert _listed(first) == _listed(second) == list(SCREENS)
+    assert "## Prior review" in second
+    assert "## Visual evidence" in second
+    assert len(_runs(calls)) == 3
+
+
+def test_a_tagged_runner_takes_the_review_of_listed_screens(tmp_path: Path) -> None:
+    config = _config(tag="vision") + _agents(tagged=True)
+    _, run, runner, _ = _built(tmp_path, _reviewer(), config)
+
+    assert verify(run) is None
+
+    build_call, review_call = runner.calls
+    assert (build_call.role, build_call.model) == ("build", "base-model")
+    assert (review_call.role, review_call.model) == ("review", "top-model")
+
+
+def test_an_untagged_pool_stops_the_review_with_an_error_that_names_the_tag(
+    tmp_path: Path,
+) -> None:
+    config = _config(tag="vision") + _agents(tagged=False)
+    _, run, runner, _ = _built(tmp_path, _reviewer(), config)
+
+    with pytest.raises(JobFailed, match="tag 'vision'"):
+        verify(run)
+
+    assert runner.roles() == ["build"]
+
+
+@pytest.mark.parametrize(
+    ("visual", "message"),
+    [
+        ("", "exactly one visual: field"),
+        ("new-1280.png only", "missing: changed-1280.png"),
+        ("xchanged-1280.png and new-1280.png", "missing: changed-1280.png"),
+        ("changed-1280.png.bak and new-1280.png", "missing: changed-1280.png"),
+    ],
+)
+def test_the_visual_line_must_name_each_listed_screen(visual: str, message: str) -> None:
+    text = PASS + (f"  visual: {visual}\n" if visual else "")
+    with pytest.raises(ValueError, match=message):
+        validate_reviewer_output(text, screens=["changed-1280.png", "new-1280.png"])
+
+
+def test_the_visual_line_passes_when_it_names_every_screen() -> None:
+    text = PASS + "  visual: changed-1280.png, then new-1280.png.\n"
+    parsed = validate_reviewer_output(text, screens=["changed-1280.png", "new-1280.png"])
+    assert parsed["integration"].get("visual") == "changed-1280.png, then new-1280.png."
+
+
+def test_a_visual_line_is_optional_without_listed_screens() -> None:
+    assert "visual" not in validate_reviewer_output(PASS)["integration"]
