@@ -15,8 +15,10 @@ BASIS = {
 }
 
 
-def _review(kind: str, fields: tuple[str, ...]) -> reviewer.ParsedReviewerOutput:
-    basis = "".join(f"    {field}: {BASIS[field]}\n" for field in fields)
+def _review(
+    kind: str, fields: tuple[str, ...], *, blank: str | None = None
+) -> reviewer.ParsedReviewerOutput:
+    basis = "".join(f"    {field}: {'' if field == blank else BASIS[field]}\n" for field in fields)
     return reviewer.validate_reviewer_output(
         f"""verdict: NEEDS_WORK
 findings:
@@ -53,10 +55,13 @@ def test_blocking_kinds_require_their_full_basis(kind: str, fields: tuple[str, .
     assert complete["verdict"] == "NEEDS_WORK"
     assert complete["demoted"] == []
     for missing in fields:
-        incomplete = _review(kind, tuple(field for field in fields if field != missing))
-        assert incomplete["verdict"] == "PASS", missing
-        assert incomplete["findings"][0].get("blocking") is False
-        assert incomplete["demoted"] == [f"phase:{kind}"]
+        for incomplete in (
+            _review(kind, tuple(field for field in fields if field != missing)),
+            _review(kind, fields, blank=missing),
+        ):
+            assert incomplete["verdict"] == "PASS", missing
+            assert incomplete["findings"][0].get("blocking") is False
+            assert incomplete["demoted"] == [f"phase:{kind}"]
 
 
 def test_fingerprint_uses_file_paths_when_requirement_is_absent() -> None:
