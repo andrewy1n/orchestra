@@ -87,15 +87,21 @@ def _blocking(config: ProjectConfig) -> dict[str, frozenset[str]]:
     return {check_id: frozenset(found) for check_id, found in triggers.items()}
 
 
-def _summary(runs: Sequence[LevelRun], catches: _Catches) -> CheckStats:
-    durations = [run.duration_s for run in runs if run.duration_s is not None]
+def flaky_revisions(runs: Sequence[LevelRun], *, include_retries: bool = True) -> set[str]:
     results: dict[str, set[CheckResult]] = {}
+    flaky: set[str] = set()
     for run in runs:
         results.setdefault(run.revision, set()).add(run.result)
-    flaky = sum(
-        (run.result == "pass" and run.flaky) or {"pass", "fail"} <= results[run.revision]
-        for run in runs
-    )
+        if include_retries and run.result == "pass" and run.flaky:
+            flaky.add(run.revision)
+    flaky.update(revision for revision, outcomes in results.items() if {"pass", "fail"} <= outcomes)
+    return flaky
+
+
+def _summary(runs: Sequence[LevelRun], catches: _Catches) -> CheckStats:
+    durations = [run.duration_s for run in runs if run.duration_s is not None]
+    mixed = flaky_revisions(runs, include_retries=False)
+    flaky = sum((run.result == "pass" and run.flaky) or run.revision in mixed for run in runs)
     return CheckStats(
         runs=len(runs),
         median_s=median(durations) if durations else None,
