@@ -142,3 +142,9 @@ the unreadable path and exits 1.
 `orchestra score migrate-artifacts` collects an artifact, mapping or store error from one historical blueprint or from the planning-system milestone as an unresolved or conflicting item in the report.
 The other items are still inventoried, and the report is not `ok`, so apply refuses and prints the items.
 An unreadable or corrupt backup file fails the command with its path.
+
+## Visual evidence continues without before images
+
+When the capture at the merge base fails, `read_visual_evidence` returns every after image with no before image, and the cause.
+The review brief and the visual report state that cause.
+A missing, partial or stale capture of the phase revision still raises an error.

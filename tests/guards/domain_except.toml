@@ -1017,3 +1017,11 @@ function = "TursoBackend._open_connection"
 catches = ["_db_errors"]
 index = 0
 reason = "retries a locked replica for up to 10 seconds and raises for any other error"
+
+[[handler]]
+path = "orchestra/conductor/verification/review/visual_evidence.py"
+function = "read_visual_evidence"
+catches = ["OSError", "ToolError", "RunTimeout", "VisualEvidenceError"]
+index = 0
+reason = "continues with after images only when the merge-base capture fails, and returns the cause for the brief and the report"
+contract = "docs/guides/failure-contracts.md#Visual evidence continues without before images"
