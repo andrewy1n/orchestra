@@ -248,7 +248,8 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
     if not evidence.pairs:
         section = (
             "## Visual evidence\n\n"
-            "No rendered screen differs from the merge base. The review needs no `visual:` line."
+            "No rendered screen differs from the merge base. Add one `visual:` line under "
+            "`integration:` that says so."
         )
         return VisualBrief(section, ())
     staged.mkdir(parents=True)

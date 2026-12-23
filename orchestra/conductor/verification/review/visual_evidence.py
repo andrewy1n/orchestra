@@ -42,7 +42,7 @@ class VisualEvidence:
     pairs: tuple[ImagePair, ...]
     video: Path
     before_reason: str | None
-    unchanged_widths: tuple[ImagePair, ...] = ()
+    unchanged: tuple[ImagePair, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -158,10 +158,6 @@ def _base_capture(
             return _Capture(captured.images, cache / captured.video.name)
 
 
-def _screen(name: str) -> str:
-    return name.rpartition("-")[0]
-
-
 def read_visual_evidence(
     worktree: Path, config: ProjectConfig, base: str, log_dir: Path
 ) -> VisualEvidence:
@@ -187,15 +183,10 @@ def read_visual_evidence(
         before_images = base_capture.images
     except (OSError, ToolError, RunTimeout, VisualEvidenceError) as error:
         reason = f"merge-base capture unavailable: {error}"
-    changed = {
-        _screen(name) for name, pixels in after.images.items() if before_images.get(name) != pixels
-    }
     pairs: list[ImagePair] = []
-    unchanged_widths: list[ImagePair] = []
+    unchanged: list[ImagePair] = []
     for name, pixels in sorted(after.images.items()):
-        if _screen(name) not in changed:
-            continue
         before = before_dir / name if before_dir is not None and name in before_images else None
-        group = unchanged_widths if before_images.get(name) == pixels else pairs
+        group = unchanged if before_images.get(name) == pixels else pairs
         group.append(ImagePair(before, output / name))
-    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged_widths))
+    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged))

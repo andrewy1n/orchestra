@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Sequence
@@ -36,7 +37,7 @@ from orchestra.conductor.verification.review.review_brief import (
     visual_brief,
 )
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import parse_recorded_review, unnamed_screens
+from orchestra.conductor.verification.review.reviewer import parse_recorded_review
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     VisualEvidenceError,
@@ -57,6 +58,7 @@ TRIGGER = "phase-verify"
 OUTPUT_LIMIT = 6000
 _LEVELS_STATE = "levels.json"
 _REPAIR_STATE = "repair.json"
+_VISUAL_STATE = "visual-review.json"
 
 
 @dataclass(frozen=True)
@@ -274,10 +276,10 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     return None
 
 
-def _visual_evidence(run: Run, head: str) -> tuple[VisualEvidence, bool] | None:
+def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
     """Read the capture at `head`; after a refusal, run the capture check once and read again.
 
-    The flag is true after such a run. Return None when that capture run fails as a blocking check.
+    Return None when that capture run fails as a blocking check.
     """
     place = run.ready.place
     config = load_project_config(place.worktree)
@@ -288,24 +290,26 @@ def _visual_evidence(run: Run, head: str) -> tuple[VisualEvidence, bool] | None:
     with suppress(VisualEvidenceError):
         evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     if evidence is not None:
-        return evidence, False
+        return evidence
     run.progress.event(f"review: no usable capture at {head[:12]}; running {visual.check}")
     if _run_levels(run, head, [visual.check]):
         return None
     try:
-        evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
-        return evidence, True
+        return read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     except VisualEvidenceError as error:
         raise JobFailed(
             f"visual review: no usable capture at {head[:12]} after one {visual.check} run: {error}"
         ) from error
 
 
-def _reviewed(recorded: CheckRun, evidence: VisualEvidence) -> bool:
-    """True when the recorded review names every screen of `evidence`."""
-    review = parse_recorded_review(recorded.record.get("body") or "")
-    screens = [pair.after.name for pair in evidence.pairs]
-    return not unnamed_screens(review["integration"].get("visual", ""), screens)
+def _visual_digest(evidence: VisualEvidence) -> str:
+    digest = hashlib.sha256()
+    for pair in evidence.pairs:
+        digest.update(f"{pair.after.name}\n".encode())
+        for path in (pair.before, pair.after):
+            content = path.read_bytes() if path is not None else b""
+            digest.update(hashlib.sha256(content).digest())
+    return digest.hexdigest()
 
 
 def _visual_applies(run: Run, head: str) -> bool:
@@ -337,12 +341,14 @@ def _review(
     recorded = _runs_at(run, head).get(check_id)
     place = run.ready.place
     evidence: VisualEvidence | None = None
+    visual_path = run.progress.directory / _VISUAL_STATE
+    visual_state: dict[str, object] | None = None
     if (recorded is None or recorded.result == "pass") and _visual_applies(run, head):
-        captured = _visual_evidence(run, head)
-        if captured is None:
+        evidence = _visual_evidence(run, head)
+        if evidence is None:
             return None
-        evidence, recaptured = captured
-        if recorded is not None and (recaptured or not _reviewed(recorded, evidence)):
+        visual_state = {"revision": head, "digest": _visual_digest(evidence)}
+        if recorded is not None and _read_state(visual_path) != visual_state:
             run.progress.event("review: the recorded pass does not cover the current capture")
             recorded = None
     if recorded is None:
@@ -371,7 +377,7 @@ def _review(
             head,
             result.final_text,
             since=since,
-            screens=visual.screens if visual else (),
+            screens=visual.screens if visual else None,
         )
         for subject, finding in follow_ups.items():
             if run.project.find(IDEA, subject) is None:
@@ -404,6 +410,8 @@ def _review(
             effort=run.ready.phase.effort,
             open_project=lambda: run.project,
         )
+        if visual_state is not None:
+            visual_path.write_text(json.dumps(visual_state), encoding="utf-8")
         passed = outcome.passed
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""

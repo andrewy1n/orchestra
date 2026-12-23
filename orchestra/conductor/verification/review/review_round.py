@@ -70,7 +70,7 @@ def judge_review(
     text: str,
     *,
     since: str | None = None,
-    screens: Collection[str] = (),
+    screens: Collection[str] | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
     rules = load_review_rules(work, load_project_config(work).review.rules)
     parsed = validate_reviewer_output(text, rule_names=rules, screens=screens)

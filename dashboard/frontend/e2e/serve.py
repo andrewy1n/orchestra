@@ -369,7 +369,7 @@ _WALKTHROUGH_WEBM = base64.b64decode(
 
 
 def seed_visual_report(project: Project, store_root: Path) -> None:
-    revision = Git(store_root).head()
+    revision = "e2e0" * 10
     capture = store_root / ".e2e-visual-report"
     capture.mkdir()
     pairs: list[ImagePair] = []

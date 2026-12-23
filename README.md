@@ -701,8 +701,8 @@ A phase gets a visual review when its diff touches a path in the `scope` of
 
 The capture writes each screen at 390 and 1280 pixels wide. Orchestra pairs
 each after image with the image from the merge base. The review gets only the
-images whose pixels changed and the new images. The report shows both widths of
-each of those screens. It runs the check once at the merge
+images whose pixels changed and the new images. The report shows every
+screen at both widths, with the changed screens first. It runs the check once at the merge
 base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
 result under the delivery log directory by merge-base SHA. When that capture
 fails, the screens have no before image. The brief states the reason.
@@ -714,15 +714,15 @@ phase worktree, so the review job reads both sets from its own directory. The
 review job reads images, not the video.
 
 Before the review, and before it reuses a recorded pass, Orchestra reads
-`output_dir` at the phase head. A recorded pass does not cover a new capture or a
-screen that it does not name, so Orchestra runs the review again. When the
+`output_dir` at the phase head. A recorded pass covers only the images that
+the reviewer got. When they differ, Orchestra runs the review again. When the
 output is absent, or its manifest names another revision, Orchestra runs `check`
 once through the phase-verify level run and reads the output again. When it is
 still unusable, the delivery stops with an error and no review passes.
 
 A review of listed screens must carry an `integration.visual` line that names
 each listed screen by its image file name. A review that omits a listed screen
-is invalid. A phase with no changed screen needs no such line.
+is invalid. When no screen changed, the line says so.
 Without `runner_tag`, any runner can take the review. With it, a pool in which
 no runner has the tag stops the review with an error that names the tag. Tag a
 runner only after it has read one image successfully. With no `[agents]` table,

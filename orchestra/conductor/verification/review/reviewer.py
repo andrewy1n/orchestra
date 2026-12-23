@@ -466,16 +466,14 @@ def canonical_review(
     return parsed, render_reviewer_output(parsed)
 
 
-def unnamed_screens(visual: str, screens: Collection[str]) -> list[str]:
-    return [
+def _require_visual_line(visual: str, screens: Collection[str]) -> None:
+    if not visual:
+        raise ValueError("reviewer integration visual must not be empty")
+    missing = [
         screen
         for screen in sorted(screens)
         if re.search(rf"(?<![\w.-]){re.escape(screen)}(?![\w-]|\.\w)", visual) is None
     ]
-
-
-def _require_visual_line(visual: str, screens: Collection[str]) -> None:
-    missing = unnamed_screens(visual, screens)
     if missing:
         raise ValueError(
             "reviewer integration visual must name every listed screen; "
@@ -484,11 +482,12 @@ def _require_visual_line(visual: str, screens: Collection[str]) -> None:
 
 
 def validate_reviewer_output(
-    text: str, *, rule_names: Collection[str] | None = None, screens: Collection[str] = ()
+    text: str, *, rule_names: Collection[str] | None = None, screens: Collection[str] | None = None
 ) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response.
 
-    Listed `screens` also require an `integration.visual` line that names each of them.
+    A visual review passes `screens`, possibly empty. It requires an `integration.visual`
+    line that names each of them.
     """
     raw = _strip_fence(text)
     for section in ("verdict", "findings", "integration"):
@@ -517,9 +516,9 @@ def validate_reviewer_output(
         if field_name != "conflicts" and not parsed["integration"][field_name].strip():
             raise ValueError(f"reviewer integration {field_name} must not be empty")
     visual_lines = len(re.findall(r"(?im)^[ \t]*visual:", integration))
-    if visual_lines > 1 or (screens and visual_lines != 1):
+    if visual_lines > 1 or (screens is not None and visual_lines != 1):
         raise ValueError("reviewer integration must contain exactly one visual: field")
-    if screens:
+    if screens is not None:
         _require_visual_line(parsed["integration"].get("visual", ""), screens)
     for finding in parsed["findings"]:
         if "blocking" not in finding:

@@ -49,7 +49,7 @@ The brief holds:
   phase head, and the signals to audit
 - `git diff <base>..<phase-head>`
 - Configured repository rules when present
-- A `## Visual evidence` section when the phase changes rendered screens: the
+- A `## Visual evidence` section when the phase touches the UI scope: the
   path of each changed or new image after the change, with its before image
 - Prior findings and the repair diff, on a repeat review
 
@@ -121,7 +121,7 @@ integration:
   assumptions: <assumptions you relied on>
   invariants: <invariant checks performed and outcome>
   conflicts: <conflicts or empty>
-  visual: <only when the brief lists screens: each screen file name and what you saw>
+  visual: <only when the brief has Visual evidence: each screen file name and what you saw>
 ```
 
 Rules:
@@ -148,6 +148,7 @@ Rules:
 - When `## Visual evidence` lists screens, open each image with the Read tool,
   after and before. Write one `visual:` line that names every listed screen by
   its file name and states what you saw. Orchestra rejects a review that omits a
-  listed screen. Do not describe an image that you did not open. Without listed
-  screens, write no `visual:` line.
+  listed screen. Do not describe an image that you did not open. When the
+  section lists no screen, the line says that no screen changed. Without that
+  section, write no `visual:` line.
 - Do not invent check-run or store record IDs. Do not write records yourself.

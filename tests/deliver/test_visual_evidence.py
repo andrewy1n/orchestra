@@ -115,12 +115,18 @@ def test_a_screen_that_changes_at_one_width_keeps_its_equal_width_apart(tmp_path
     evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
 
     assert [pair.after.name for pair in evidence.pairs] == ["changed-390.png"]
-    assert [pair.after.name for pair in evidence.unchanged_widths] == ["changed-1280.png"]
-    assert evidence.unchanged_widths[0].before is not None
+    assert [pair.after.name for pair in evidence.unchanged] == [
+        "changed-1280.png",
+        "equal-1280.png",
+        "equal-390.png",
+    ]
     report = build_visual_report("p1", Git(root).head(), evidence).decode()
-    for name in ("changed-390.png", "changed-1280.png"):
-        assert f'alt="Before {name}"' in report and f'alt="After {name}"' in report
-    assert "equal-390.png" not in report
+    assert 'alt="Before changed-390.png"' in report and 'alt="After changed-390.png"' in report
+    changed, unchanged = report.split("Unchanged screens")
+    assert 'alt="Before and after changed-1280.png"' in changed
+    assert "equal-" not in changed
+    for width in (390, 1280):
+        assert f'alt="Before and after equal-{width}.png"' in unchanged
 
 
 def test_failed_base_capture_keeps_head_and_reports_reason(tmp_path: Path) -> None:

@@ -170,9 +170,9 @@ def _reviewer(*replies: str, omit: str | None = None) -> Callable[[Call], str | 
         if call.role == "review":
             reply = queue.pop(0) if len(queue) > 1 else queue[0]
             names = [name for name in _listed(call.prompt) if name != omit]
-            if not names:
+            if "\n## Visual evidence" not in call.prompt:
                 return reply
-            seen = f"{', '.join(names)} render cleanly"
+            seen = f"{', '.join(names) or 'no screen changed;'} render cleanly"
             return reply.replace("  conflicts: none\n", f"  conflicts: none\n  visual: {seen}\n")
         if call.role == "repair":
             (call.cwd / "greeting.txt").write_text("hi\n")
@@ -367,7 +367,7 @@ def test_a_diff_outside_the_check_scope_gets_no_visual_section(tmp_path: Path) -
     assert "visual" not in parse_recorded_review(body)["integration"]
 
 
-def test_a_diff_with_no_changed_screen_needs_no_visual_line(tmp_path: Path) -> None:
+def test_a_diff_with_no_changed_screen_still_needs_a_visual_line(tmp_path: Path) -> None:
     config = _config(tag="vision") + _agents(tagged=True)
     equal = {"equal": "red", "changed": "blue"}
     project, run, runner, _ = _built(tmp_path, _reviewer(), config, head_screens=equal)
@@ -391,7 +391,7 @@ def test_unchanged_screens_still_need_a_tagged_runner(tmp_path: Path) -> None:
     assert runner.roles() == ["build"]
 
 
-def test_a_new_capture_after_a_recorded_pass_gets_a_new_review(tmp_path: Path) -> None:
+def test_an_equal_capture_after_a_recorded_pass_keeps_the_pass(tmp_path: Path) -> None:
     _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
     tree = run.ready.place.worktree
     assert verify(run) is None
@@ -402,22 +402,23 @@ def test_a_new_capture_after_a_recorded_pass_gets_a_new_review(tmp_path: Path) -
     head = git(tree, "rev-parse", "HEAD")
     assert _runs(calls).count(head) == 2
     assert json.loads((tree / ".suite/capture/manifest.json").read_text())["revision"] == head
-    assert runner.roles() == ["build", "review", "review"]
+    assert runner.roles() == ["build", "review"]
 
 
-def test_a_recorded_pass_covers_only_the_screens_it_names(tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", ["equal-390.png", "changed-390.png"])
+def test_a_recorded_pass_covers_only_the_images_it_reviewed(tmp_path: Path, name: str) -> None:
     _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
     capture = run.ready.place.worktree / ".suite/capture"
     assert verify(run) is None
     assert verify(run) is None
     assert runner.roles() == ["build", "review"]
     with Image.new("RGB", (390, 1), "green") as image:
-        image.save(capture / "equal-390.png")
+        image.save(capture / name)
 
     assert verify(run) is None
 
     assert runner.roles() == ["build", "review", "review"]
-    assert "equal-390.png" in _listed(runner.calls[-1].prompt)
+    assert name in _listed(runner.calls[-1].prompt)
     assert len(_runs(calls)) == 2
 
 
@@ -470,6 +471,13 @@ def test_the_visual_line_must_name_each_listed_screen(visual: str, message: str)
     text = PASS + (f"  visual: {visual}\n" if visual else "")
     with pytest.raises(ValueError, match=message):
         validate_reviewer_output(text, screens=["changed-1280.png", "new-1280.png"])
+
+
+def test_a_visual_review_without_listed_screens_needs_a_visual_line() -> None:
+    with pytest.raises(ValueError, match="exactly one visual: field"):
+        validate_reviewer_output(PASS, screens=())
+    parsed = validate_reviewer_output(PASS + "  visual: no screen changed\n", screens=())
+    assert parsed["integration"].get("visual") == "no screen changed"
 
 
 def test_the_visual_line_passes_when_it_names_every_screen() -> None:

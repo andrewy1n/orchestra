@@ -54,6 +54,12 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 	await expect(history).toBeOK();
 	const revisions: ArtifactHistoryRevision[] = await history.json();
 	expect(revisions).toHaveLength(1);
+	const compared = await request.get("/api/artifacts/history", {
+		params: { subject: "fixture-md" },
+	});
+	await expect(compared).toBeOK();
+	const versions: ArtifactHistoryRevision[] = await compared.json();
+	expect(versions).toHaveLength(2);
 	await waitForPullRequests(request);
 
 	const images: string[] = [];
@@ -121,6 +127,11 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 					"artifact-revision",
 					`/#/artifacts/history-live/${revisions[0].summary.id}`,
 					'main h1:has-text("history-live draft")',
+				],
+				[
+					"artifact-compare",
+					`/#/artifacts/fixture-md/compare/${versions[1].summary.id}/${versions[0].summary.id}`,
+					'main h1:has-text("Compare r1 with r2")',
 				],
 			]) {
 				await page.goto(route);

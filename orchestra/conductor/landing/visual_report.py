@@ -42,6 +42,20 @@ def _webp_data(path: Path) -> str:
     return f"data:image/webp;base64,{encoded}"
 
 
+def _screen(pair: ImagePair) -> str:
+    return pair.after.name.rpartition("-")[0]
+
+
+def _equal_html(pair: ImagePair) -> str:
+    name = html.escape(pair.after.name)
+    source = html.escape(_webp_data(pair.after), quote=True)
+    return (
+        f"<section><h2>{name}</h2><figure>"
+        "<figcaption>Before and after are equal</figcaption>"
+        f'<img alt="Before and after {name}" src="{source}"></figure></section>'
+    )
+
+
 def _pair_html(pair: ImagePair, before_reason: str | None) -> str:
     name = html.escape(pair.after.name)
     after = html.escape(_webp_data(pair.after), quote=True)
@@ -74,13 +88,22 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
     ]
     if evidence.before_reason:
         parts.append(f"<p>{html.escape(evidence.before_reason)}</p>")
-    if evidence.pairs:
-        pairs = sorted(
-            (*evidence.pairs, *evidence.unchanged_widths), key=lambda pair: pair.after.name
-        )
-        parts.extend(_pair_html(pair, evidence.before_reason) for pair in pairs)
+    sections = {
+        pair.after.name: _pair_html(pair, evidence.before_reason) for pair in evidence.pairs
+    }
+    changed = {_screen(pair) for pair in evidence.pairs}
+    rest: list[str] = []
+    for pair in evidence.unchanged:
+        if _screen(pair) in changed:
+            sections[pair.after.name] = _equal_html(pair)
+        else:
+            rest.append(_equal_html(pair))
+    if sections:
+        parts.extend(section for _, section in sorted(sections.items()))
     else:
         parts.append("<p>No screens changed.</p>")
+    if rest:
+        parts.append(f"<h1>Unchanged screens</h1>{''.join(rest)}")
     video = base64.b64encode(evidence.video.read_bytes()).decode("ascii")
     parts.append(
         f'<video controls src="data:video/webm;base64,{html.escape(video, quote=True)}"></video>'
