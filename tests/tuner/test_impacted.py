@@ -621,9 +621,16 @@ def test_full_suite_reports_each_failure(tmp_path: Path) -> None:
     )
 
 
-@pytest.mark.parametrize("shared_root", [False, True])
+@pytest.mark.parametrize(
+    ("first_command", "second_command", "shared_root"),
+    [
+        ("echo canon", "echo tuner", False),
+        ("cd suite_a && pytest --rootdir=..", "cd . && cd 'suite_b' && pytest --rootdir=..", True),
+        ("(cd suite_a && pytest --rootdir=..)", "{ cd suite_b && pytest --rootdir=..; }", True),
+    ],
+)
 def test_full_suite_keeps_failures_from_different_directories(
-    tmp_path: Path, shared_root: bool
+    tmp_path: Path, first_command: str, second_command: str, shared_root: bool
 ) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
@@ -632,13 +639,9 @@ def test_full_suite_keeps_failures_from_different_directories(
     _write(repo.root / "suite_b" / "test_other.py", "def test_two():\n    assert True\n")
     shared = "test_sample.py::test_one"
     later = "test_other.py::test_two"
-    first_command = "echo canon"
-    second_command = "echo tuner"
     first_root = repo.root / "suite_a"
     second_root = repo.root / "suite_b"
     if shared_root:
-        first_command = "cd suite_a && pytest --rootdir=.."
-        second_command = "cd . && cd 'suite_b' && pytest --rootdir=.."
         first_root = second_root = repo.root
         checks = {
             **repo.config.checks,
@@ -680,6 +683,22 @@ def test_full_suite_keeps_failures_from_different_directories(
     summary = str(result.output["summary"])
     assert f"command exited 1 ({first_command}); failed: {shared}" in summary
     assert f"command exited 2 ({second_command}); failed: {shared}, {later}" in summary
+
+
+def test_full_suite_keeps_same_named_failures_it_cannot_locate(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
+    node = "test_sample.py::test_one"
+    failure = RunResult(1, f"rootdir: {repo.root}\nFAILED {node}", "")
+
+    result, _ = _run(
+        repo,
+        "phase/ph",
+        head,
+        command_results={"echo canon": failure, "echo tuner": failure},
+    )
+
+    assert result.output["failed_tests"] == [node, node]
 
 
 def _without_tests_as_source(repo: Repo) -> Repo:

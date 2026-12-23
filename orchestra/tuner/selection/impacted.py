@@ -45,7 +45,7 @@ _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 _TAIL_LINES = 40
 _SUMMARY_IDS = 10
-_LEADING_CD = re.compile(r"""\s*cd\s+(?:'([^']+)'|"([^"]+)"|([^\s'"\\;&|]+))\s*&&""")
+_LEADING_CD = re.compile(r"""[\s({]*cd\s+(?:'([^']+)'|"([^"]+)"|([^\s'"\\;&|]+))\s*&&""")
 
 Runner = Callable[[Path, Sequence[str]], "RunResult"]
 
@@ -578,14 +578,15 @@ def _aggregate_failed_tests(
         invocation_dir, reported_root, tests = parsed[0]
         return tests, reported_root if invocation_dir == cwd else invocation_dir
 
-    failed_tests: dict[str, None] = {}
+    failed_tests: list[str] = []
     for invocation_dir, reported_root, tests in parsed:
         # Pytest renders short-summary paths relative to its invocation directory.
         fallback = reported_root if invocation_dir == cwd else invocation_dir
         for node in tests:
             file, suffix = _node_file(node, invocation_dir, fallback)
             reported = f"{Path(os.path.relpath(file, cwd)).as_posix()}{suffix}"
-            failed_tests[reported] = None
+            if reported not in failed_tests or not file.is_file():
+                failed_tests.append(reported)
     return tuple(failed_tests), cwd
 
 
