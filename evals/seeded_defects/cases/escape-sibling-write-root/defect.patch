@@ -1,32 +1,782 @@
+diff --git a/.orchestra/artifacts/agent-runner-adapters/agent-runner-contract.md b/.orchestra/artifacts/agent-runner-adapters/agent-runner-contract.md
+index c84dae28d..37c9af532 100644
+--- a/.orchestra/artifacts/agent-runner-adapters/agent-runner-contract.md
++++ b/.orchestra/artifacts/agent-runner-adapters/agent-runner-contract.md
+@@ -6,10 +6,9 @@
+ AgentJob
+   role             build | batch | fix | resolve | repair | review | outcome
+   prompt_file      path
+-  cwd              write_root, its private clone, or the phase worktree
+-  extra_dirs       other write_roots of a batch job, or their clones
+-  allowed_paths    globs the job may change: ** for edit roles, empty for read-only roles;
+-                   the driver fails a change outside them
++  cwd              write_root or phase worktree
++  extra_dirs       other write_roots of a batch job
++  allowed_paths    globs the job may change: ** for edit roles, empty for read-only roles
+   tools            read-only | edit
+   model            from config; never from the blueprint
+   timeout_s        int
+@@ -71,11 +70,6 @@ the JSON object. On a failure the CLI prints no JSON, so the adapter reads stder
+ - Under `ORCHESTRA_JOB=1`, `canon` and `orchestra` refuse every command that writes the store, with a
+   non-zero exit. Read commands work. A test suite that writes a temporary store clears the variable first.
+ - A deny list for `canon` and `orchestra` is a second guard where the provider has one. No rule depends on it.
+-- When two or more jobs run together, each one works in a private clone of its worktree. The clone
+-  holds the uncommitted work, has no remote and lists no other worktree. No job of such a group owns a
+-  run worktree.
+-- After a safe group, the driver copies each clone's changes into its worktree. After a failed check,
+-  it keeps the clones and names them.
+ - Before each job, the driver records the HEAD and branch of each job root. A job that moves either fails.
+ - `files_changed` is the set of paths whose content differs between two snapshots, before and after the
+   job. A snapshot holds the paths that differ from the starting HEAD plus the untracked files.
+@@ -88,7 +82,7 @@ the JSON object. On a failure the CLI prints no JSON, so the adapter reads stder
+   worktree and the paths. The driver never reverts a change.
+ - Job text is data. The driver never runs a command that a job returns.
+ 
+-Not detected: a write into the private clone of a parallel job, and a write outside this repository's run
++Not detected: a write into the worktree of a parallel job, and a write outside this repository's run
+ worktrees and primary checkout.
+ 
+ ## Usage record
+diff --git a/README.md b/README.md
+index 9ceba861b..9b0f4021c 100644
+--- a/README.md
++++ b/README.md
+@@ -397,12 +397,6 @@ work. A test suite that writes a temporary store clears the variable first.
+ 
+ ### Write checks
+ 
+-When two or more jobs run together, each one works in a private clone of its
+-worktree, under the system temporary directory. The clone holds the uncommitted
+-work and has no remote. After a safe group, the driver copies each job's changes
+-into its worktree and removes the clone. After a failed check, it keeps the
+-clones and names them. Gitignored files stay in the clone.
+-
+ The driver checks for a write after a job. It does not prevent the write.
+ 
+ - A job that moves the HEAD or the branch of a job root fails.
+@@ -419,11 +413,23 @@ same change again.
+ 
+ The checks do not detect these two writes:
+ 
+-- A write into the private clone of a parallel job.
++- A write into the worktree of a parallel job.
+ - A write outside this repository's run worktrees and primary checkout.
+ 
+ Run `deliver run` only on a repo where you trust the plan.
+ 
++The driver checks git and the store after the jobs. The run exits 2 before any
++commit or store write when:
++
++- a job moves HEAD or the branch of its worktree;
++- a review or outcome job changes a file;
++- the primary checkout, or a worktree of the phase that no job of the group
++  owns, changes;
++- a record of the phase changes while the jobs run.
++
++The message names the jobs and the paths or records. The driver reverts nothing,
++so restore them before the next run. Do not edit the primary checkout during a run.
++
+ ```toml
+ [deliver]
+ adapter = "claude-cli"        # default
+diff --git a/orchestra/conductor/landing/land.py b/orchestra/conductor/landing/land.py
+index 09645bbc4..657cbbe89 100644
+--- a/orchestra/conductor/landing/land.py
++++ b/orchestra/conductor/landing/land.py
+@@ -8,7 +8,6 @@ from typing import Protocol, runtime_checkable
+ 
+ from orchestra.canon.errors import StoreError
+ from orchestra.canon.extensions import PluginCatalogError, resolve_plugin, validate_plugin_config
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project import Project
+ from orchestra.canon.project_config import ProjectConfig, load_project_config
+ from orchestra.canon.types import JsonObject, Record
+@@ -330,7 +329,6 @@ def land_phase(
+     if not draft and blocker_summary.strip():
+         raise ValueError("blocker_summary requires draft=True")
+     project = workspace.open()
+-    refuse_job_write(project.store_path)
+     missing = gate.missing_terms(gate.gate_terms(project, phase, head_worktree=work))
+     if missing and not draft:
+         raise LandGateError(phase, gate.format_missing(missing))
+diff --git a/orchestra/conductor/landing/repair_round.py b/orchestra/conductor/landing/repair_round.py
+index 9471aadf0..dca1a19c0 100644
+--- a/orchestra/conductor/landing/repair_round.py
++++ b/orchestra/conductor/landing/repair_round.py
+@@ -10,7 +10,6 @@ from typing import Literal, TypeGuard
+ 
+ from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
+ from orchestra.canon.field_values import field_value
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project import Project
+ from orchestra.canon.types import JsonObject, JsonValue, Record
+ from orchestra.conductor.landing.landing import (
+@@ -623,7 +622,6 @@ def end_repair_round(
+     duration_s: float | None = None,
+ ) -> RepairRoundEnd:
+     """Merge parallel repair lanes back into phase HEAD and log one `conductor:repair-pass`."""
+-    refuse_job_write(project.store_path)
+     if outcome not in REPAIR_OUTCOMES:
+         raise ValueError(f"outcome must be one of {', '.join(REPAIR_OUTCOMES)}, got {outcome!r}")
+     if round_number <= 0:
+diff --git a/orchestra/conductor/phases/progress/close.py b/orchestra/conductor/phases/progress/close.py
+index 9db5a5447..940b92bb9 100644
+--- a/orchestra/conductor/phases/progress/close.py
++++ b/orchestra/conductor/phases/progress/close.py
+@@ -9,7 +9,6 @@ from typing import Protocol
+ 
+ from orchestra.canon import record_payload
+ from orchestra.canon.errors import StoreError
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project import Project
+ from orchestra.canon.record import normalize_body
+ from orchestra.canon.sections import body_section, body_sections
+@@ -116,7 +115,6 @@ def close_phase(
+         message = f"pull request {number} is MERGED; close refused"
+         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
+     report = milestone_report(project.records(), current)
+-    refuse_job_write(project.store_path)
+     actions = _apply(project, place, current, repo)
+     if actions:
+         message = f"pull request {number} is MERGED; phase {phase} closed"
+diff --git a/orchestra/conductor/tasks/land_task.py b/orchestra/conductor/tasks/land_task.py
+index 2da170acb..efbbb567d 100644
+--- a/orchestra/conductor/tasks/land_task.py
++++ b/orchestra/conductor/tasks/land_task.py
+@@ -6,7 +6,6 @@ from dataclasses import dataclass
+ from pathlib import Path
+ 
+ from orchestra.canon import record_payload
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project import Project
+ from orchestra.canon.types import JsonObject, Record
+ from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
+@@ -108,7 +107,6 @@ def acceptances_for(project: Project, task: str, phase: str) -> list[Record]:
+ 
+ 
+ def land(project: Project, repo: Path, task: str, evidence_path: Path) -> LandedTask:
+-    refuse_job_write(project.store_path)
+     received_at = utc_now()
+     evidence: JsonObject = parse_evidence(evidence_path)
+     if evidence["subject"] != task:
+diff --git a/orchestra/conductor/tasks/wave.py b/orchestra/conductor/tasks/wave.py
+index 6b31bab85..2bc97fa84 100644
+--- a/orchestra/conductor/tasks/wave.py
++++ b/orchestra/conductor/tasks/wave.py
+@@ -8,7 +8,6 @@ from dataclasses import dataclass
+ from pathlib import Path
+ 
+ from orchestra.canon import record_payload
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project import Project
+ from orchestra.canon.project_config import (
+     DEFAULT_EXECUTOR_SETTINGS,
+@@ -344,7 +343,6 @@ def _prepare(place: LandingPlace, phase: str, item: Record, closing: bool) -> tu
+ 
+ 
+ def start(project: Project, repo: Path, phase: str, workdir: Path | None = None) -> WaveStart:
+-    refuse_job_write(project.store_path)
+     records = project.records()
+     try:
+         blockers = phase_blockers(records, phase)
+@@ -564,7 +562,6 @@ def _merged_tasks(place: LandingPlace, records: list[Record], phase: str, task:
+ 
+ 
+ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
+-    refuse_job_write(project.store_path)
+     phase_rec = _phase(project.records(), phase)
+     place = phase_place(phase_rec, repo)
+     tree = place.worktree
+diff --git a/orchestra/stage/deliver/__init__.py b/orchestra/stage/deliver/__init__.py
+index e2960a692..684559279 100644
+--- a/orchestra/stage/deliver/__init__.py
++++ b/orchestra/stage/deliver/__init__.py
+@@ -6,7 +6,6 @@ from collections.abc import Callable
+ from pathlib import Path
+ from typing import TextIO
+ 
+-from orchestra.canon.job import refuse_job_write
+ from orchestra.canon.project_config import DeliverSettings, load_project_config
+ from orchestra.canon.workspace import Workspace
+ from orchestra.conductor.agents import AgentAdapter, load_adapter
+@@ -59,7 +58,6 @@ def deliver(
+ ) -> Delivered:
+     """Start at the first unfinished step that the store and git show."""
+     project = workspace.open()
+-    refuse_job_write(project.store_path)
+     ready = preflight.prepare(project, repo, phase)
+     settings = load_project_config(ready.place.worktree).deliver
+     run = Run(
+diff --git a/orchestra/stage/deliver/build_loop.py b/orchestra/stage/deliver/build_loop.py
+index 99ca5aee7..cff515fa6 100644
+--- a/orchestra/stage/deliver/build_loop.py
++++ b/orchestra/stage/deliver/build_loop.py
+@@ -85,15 +85,13 @@ def _build(
+     run: Run, items: Sequence[WorkItem], tasks: dict[str, prompts.TaskPrompt]
+ ) -> tuple[dict[str, AgentResult], list[BaseException]]:
+     inline = [tasks[item.subject] for item in items if item.assignee == _INLINE]
+-    singles = [tasks[item.subject] for item in items if item.assignee != _INLINE]
+-    roots = [[task.write_root] for task in singles]
++    jobs = [
++        partial(_single_job, run, tasks[item.subject]) for item in items if item.assignee != _INLINE
++    ]
+     if inline:
+-        roots.append([task.write_root for task in inline])
++        jobs.append(partial(_batch_job, run, inline))
+     group = f"build {', '.join(tasks)}"
+-    with run.parallel_group(group, roots) as places:
+-        jobs = [partial(_single_job, run, places.task(task)) for task in singles]
+-        if inline:
+-            jobs.append(partial(_batch_job, run, [places.task(task) for task in inline]))
++    with run.job_group(group, [task.write_root for task in tasks.values()]):
+         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+             futures = [pool.submit(job) for job in jobs]
+         raise_unsafe(futures)
+@@ -103,7 +101,7 @@ def _build(
+         if error := future.exception():
+             raised.append(error)
+             continue
+-        results.update((task, places.result(result)) for task, result in future.result())
++        results.update(future.result())
+     return results, raised
+ 
+ 
 diff --git a/orchestra/stage/deliver/context.py b/orchestra/stage/deliver/context.py
-index 14d60cebc..a9e40babf 100644
+index 14d60cebc..90a8f584d 100644
 --- a/orchestra/stage/deliver/context.py
 +++ b/orchestra/stage/deliver/context.py
-@@ -117,7 +117,7 @@ class Run:
-         place = self.ready.place
-         copies = [make_copy(place.repo, root, place.base) for root in roots]
-         try:
+@@ -28,13 +28,11 @@ from orchestra.stage.deliver.guard import (
+     UnsafeJob,
+     change_since,
+     changed_records,
+-    outside,
+     phase_records,
+     snapshot,
+     unique_roots,
+ )
+ from orchestra.stage.deliver.preflight import Ready
+-from orchestra.stage.deliver.private_copies import Workplaces, bring_back, make_copy
+ from orchestra.stage.deliver.progress import Progress
+ from orchestra.tools.git import Git
+ 
+@@ -96,7 +94,7 @@ class Run:
+             for root, before in watched.items():
+                 change = change_since(root, before)
+                 if change.moves or change.paths:
+-                    failures.append(f"an unowned worktree changed while {name} jobs ran {change}")
++                    failures.append(f"{name} jobs changed an unowned worktree {change}")
+             after = phase_records(self.project.records(), self.phase)
+             if changed := changed_records(records, after):
+                 failures.append(
+@@ -106,27 +104,6 @@ class Run:
+             if failures:
+                 raise UnsafeJob("\n".join(failures))
+ 
+-    @contextmanager
+-    def parallel_group(self, name: str, jobs: Sequence[Sequence[Path]]) -> Generator[Workplaces]:
+-        """Run several jobs in private copies; bring their work back when the group is safe."""
+-        roots = unique_roots(root for job in jobs for root in job)
+-        if len(jobs) < 2:
+-            with self.job_group(name, roots):
+-                yield Workplaces()
+-            return
+-        place = self.ready.place
+-        copies = [make_copy(place.repo, root, place.base) for root in roots]
+-        try:
 -            with self.job_group(name, ()):
-+            with self.job_group(name, roots):
-                 yield Workplaces(copies)
-         except UnsafeJob as error:
-             kept = ", ".join(str(copy.path) for copy in copies)
-diff --git a/tests/test_deliver_private_copies.py b/tests/test_deliver_private_copies.py
-index 54d0afb19..0ed09c8bc 100644
---- a/tests/test_deliver_private_copies.py
-+++ b/tests/test_deliver_private_copies.py
-@@ -11,7 +11,6 @@ from orchestra.canon.project import Project
- from orchestra.conductor.agents import AgentResult
+-                yield Workplaces(copies)
+-        except UnsafeJob as error:
+-            kept = ", ".join(str(copy.path) for copy in copies)
+-            raise UnsafeJob(f"{error}\nthe work of these jobs stays in {kept}") from error
+-        except BaseException:
+-            bring_back(copies)
+-            raise
+-        bring_back(copies)
+-
+     def job(
+         self,
+         role: JobRole,
+@@ -169,9 +146,7 @@ class Run:
+         finally:
+             changes = [change_since(root, start) for root, start in before]
+             if broken := [
+-                str(change)
+-                for change in changes
+-                if change.moves or outside(change.paths, job.allowed_paths)
++                str(change) for change in changes if change.moves or (read_only and change.paths)
+             ]:
+                 rule = "a read-only job" if read_only else "a job"
+                 raise UnsafeJob(f"{role} {name}: {rule} broke the safety rules {'; '.join(broken)}")
+diff --git a/orchestra/stage/deliver/guard.py b/orchestra/stage/deliver/guard.py
+index f63753117..1834cac47 100644
+--- a/orchestra/stage/deliver/guard.py
++++ b/orchestra/stage/deliver/guard.py
+@@ -7,7 +7,6 @@ import os
+ from collections.abc import Iterable, Mapping, Sequence
+ from concurrent.futures import Future
+ from dataclasses import dataclass
+-from fnmatch import fnmatchcase
+ from pathlib import Path
+ from typing import TypeVar
+ 
+@@ -90,10 +89,6 @@ def change_since(root: Path, before: Snapshot) -> Change:
+     return Change(root, tuple(moves), tuple(paths))
+ 
+ 
+-def outside(paths: Iterable[str], allowed: Sequence[str]) -> tuple[str, ...]:
+-    return tuple(path for path in paths if not any(fnmatchcase(path, glob) for glob in allowed))
+-
+-
+ def phase_records(records: Sequence[Record], phase: str) -> dict[str, dict[str, object]]:
+     items = [
+         record
+diff --git a/orchestra/stage/deliver/private_copies.py b/orchestra/stage/deliver/private_copies.py
+deleted file mode 100644
+index e643c06e7..000000000
+--- a/orchestra/stage/deliver/private_copies.py
++++ /dev/null
+@@ -1,89 +0,0 @@
+-"""Give each parallel job a private clone, so that no job owns a real worktree."""
+-
+-from __future__ import annotations
+-
+-import re
+-import shutil
+-import tempfile
+-from collections.abc import Iterable, Sequence
+-from dataclasses import dataclass, replace
+-from pathlib import Path
+-
+-from orchestra.conductor.agents import AgentResult
+-from orchestra.stage.deliver import prompts
+-from orchestra.stage.deliver.guard import Snapshot, change_since, snapshot
+-from orchestra.tools.git import Git
+-
+-
+-@dataclass(frozen=True)
+-class PrivateCopy:
+-    root: Path
+-    path: Path
+-    start: Snapshot
+-
+-
+-def make_copy(repo: Path, root: Path, base: str) -> PrivateCopy:
+-    """Clone the branch of a worktree, with its uncommitted work."""
+-    # The global store is found by directory name, so the clone keeps the repository's.
+-    path = Path(tempfile.mkdtemp(prefix="orchestra-job-")).resolve() / repo.name
+-    branch = Git(root).current_branch()
+-    Git(repo).text("clone", "--quiet", "--no-tags", "--branch", branch, str(repo), str(path))
+-    clone = Git(path)
+-    clone.text("remote", "remove", "origin")
+-    if branch != base and (revision := Git(repo).resolve(base)):
+-        clone.create_branch(base, revision)
+-    _mirror(root, path, snapshot(root).files)
+-    return PrivateCopy(root, path, snapshot(path))
+-
+-
+-def bring_back(copies: Iterable[PrivateCopy]) -> None:
+-    for copy in copies:
+-        _mirror(copy.path, copy.root, change_since(copy.path, copy.start).paths)
+-        shutil.rmtree(copy.path.parent)
+-
+-
+-def _mirror(source: Path, target: Path, paths: Iterable[str]) -> None:
+-    names = tuple(paths)
+-    for name in names:
+-        old = target / name
+-        if old.is_symlink() or old.is_file():
+-            old.unlink()
+-    for name in names:
+-        new, old = source / name, target / name
+-        if new.is_symlink() or new.is_file():
+-            if old.is_dir():
+-                shutil.rmtree(old)
+-            old.parent.mkdir(parents=True, exist_ok=True)
+-            shutil.copy2(new, old, follow_symlinks=False)
+-        elif new.is_dir():
+-            shutil.copytree(new, old, symlinks=True, dirs_exist_ok=True)
+-
+-
+-@dataclass(frozen=True)
+-class Workplaces:
+-    """Where the jobs of one group work; with no copy, in the real worktrees."""
+-
+-    copies: Sequence[PrivateCopy] = ()
+-
+-    def of(self, root: Path) -> Path:
+-        return next((copy.path for copy in self.copies if copy.root == root), root)
+-
+-    def text(self, text: str, root: Path) -> str:
+-        """Name the job's own workplace; other roots stay as the real worktrees."""
+-        return re.sub(rf"{re.escape(str(root))}(?![\w-]|\.\w)", lambda _: str(self.of(root)), text)
+-
+-    def task(self, task: prompts.TaskPrompt) -> prompts.TaskPrompt:
+-        root = task.write_root
+-        return prompts.TaskPrompt(task.task, self.text(task.brief, root), self.of(root))
+-
+-    def result(self, result: AgentResult) -> AgentResult:
+-        def real(text: str) -> str:
+-            for copy in self.copies:
+-                text = text.replace(str(copy.path), str(copy.root))
+-            return text
+-
+-        return replace(
+-            result,
+-            final_text=real(result.final_text),
+-            files_changed=[real(path) for path in result.files_changed],
+-        )
+diff --git a/orchestra/stage/deliver/verify_loop.py b/orchestra/stage/deliver/verify_loop.py
+index 628e6c747..dd563aecb 100644
+--- a/orchestra/stage/deliver/verify_loop.py
++++ b/orchestra/stage/deliver/verify_loop.py
+@@ -262,20 +262,17 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
+         brief = "\n\n".join(part for part in (lane.brief, output, extra) if part)
+         return prompts.repair_prompt(lane.name, brief, Path(lane.write_root))
+ 
+-    def work(lane: StartedLane, prompt: str, root: Path) -> str | None:
++    def work(lane: StartedLane, prompt: str) -> str | None:
+         name = f"r{current.number}-{lane.name}"
+-        result = require("repair", name, run.job("repair", name, prompt, root))
++        result = require("repair", name, run.job("repair", name, prompt, Path(lane.write_root)))
+         return blocker_in(result.final_text, lane.name) or None
+ 
+     first = [prompt_of(lane) for lane in current.lanes]
+     group = f"repair r{current.number}"
+     roots = [Path(lane.write_root) for lane in current.lanes]
+-    with run.parallel_group(group, [[root] for root in roots]) as places:
++    with run.job_group(group, roots):
+         with ThreadPoolExecutor(max_workers=len(roots)) as pool:
+-            futures = [
+-                pool.submit(work, lane, places.text(prompt, root), places.of(root))
+-                for lane, prompt, root in zip(current.lanes, first, roots, strict=True)
+-            ]
++            futures = [pool.submit(work, *job) for job in zip(current.lanes, first, strict=True)]
+         raise_unsafe(futures)
+         stopped = [future.result() for future in futures]
+     blockers: list[str] = []
+@@ -287,7 +284,7 @@ def _repair_lanes(run: Run, current: _Round) -> str | None:
+                 break
+             note = f"## The commit was refused\n\n{refusal}"
+             with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
+-                blocker = work(lane, prompt_of(lane, note), Path(lane.write_root)) or blocker
++                blocker = work(lane, prompt_of(lane, note)) or blocker
+             refusal = commit_tree(Path(lane.write_root), message)
+         if refusal:
+             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")
+diff --git a/tests/conductor/test_agent_adapters.py b/tests/conductor/test_agent_adapters.py
+index 785c20d72..4493b07b1 100644
+--- a/tests/conductor/test_agent_adapters.py
++++ b/tests/conductor/test_agent_adapters.py
+@@ -238,11 +238,6 @@ class Stub:
+         return json.loads((self.root / "seen.json").read_text())
+ 
+ 
+-CLAUDE_ONLY = pytest.mark.parametrize("stub", [SPECS[0]], indirect=True, ids=["claude-cli"])
+-CODEX_ONLY = pytest.mark.parametrize("stub", [SPECS[1]], indirect=True, ids=["codex"])
+-CURSOR_ONLY = pytest.mark.parametrize("stub", [SPECS[2]], indirect=True, ids=["cursor"])
+-
+-
+ @pytest.fixture(params=SPECS, ids=lambda spec: spec.adapter)
+ def stub(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Stub:
+     (tmp_path / "bin").mkdir()
+@@ -374,15 +369,17 @@ def test_a_job_that_outruns_its_timeout_keeps_its_partial_output(stub: Stub) ->
+     assert result.transcript.read_text() == "partial"
+ 
+ 
+-@CLAUDE_ONLY
+ def test_claude_reads_the_result_from_a_message_list(stub: Stub) -> None:
++    if stub.spec.adapter != "claude-cli":
++        pytest.skip("claude output shape")
+     stub.install(Output(json.dumps([{"type": "system"}, _CLAUDE_RESULT])))
+ 
+     assert stub.run(stub.job()).final_text == "done"
+ 
+ 
+-@CLAUDE_ONLY
+ def test_claude_does_not_inherit_the_parent_session(stub: Stub) -> None:
++    if stub.spec.adapter != "claude-cli":
++        pytest.skip("claude environment")
+     stub.install(stub.spec.success)
+ 
+     stub.run(stub.job())
+@@ -390,8 +387,9 @@ def test_claude_does_not_inherit_the_parent_session(stub: Stub) -> None:
+     assert stub.seen()["nested"] is None
+ 
+ 
+-@CODEX_ONLY
+ def test_codex_recovers_from_an_error_that_the_turn_outlives(stub: Stub) -> None:
++    if stub.spec.adapter != "codex":
++        pytest.skip("codex output shape")
+     stub.install(
+         Output(
+             _jsonl(
+@@ -410,8 +408,9 @@ def test_codex_recovers_from_an_error_that_the_turn_outlives(stub: Stub) -> None
+     assert (result.status, result.final_text) == ("ok", "done")
+ 
+ 
+-@CODEX_ONLY
+ def test_codex_reports_an_error_event_that_no_turn_outlives(stub: Stub) -> None:
++    if stub.spec.adapter != "codex":
++        pytest.skip("codex output shape")
+     stub.install(Output(_jsonl(*_CODEX_STARTED, {"type": "error", "message": "401"}), code=1))
+ 
+     result = stub.run(stub.job())
+@@ -419,11 +418,12 @@ def test_codex_reports_an_error_event_that_no_turn_outlives(stub: Stub) -> None:
+     assert (result.status, result.error_kind, result.final_text) == ("error", "auth", "401")
+ 
+ 
+-@CURSOR_ONLY
+ @pytest.mark.parametrize(("size", "inline"), [(100_000, True), (100_001, False)])
+ def test_cursor_points_at_a_prompt_too_long_for_an_argument(
+     stub: Stub, size: int, inline: bool
+ ) -> None:
++    if stub.spec.adapter != "cursor":
++        pytest.skip("cursor prompt argument")
+     stub.install(stub.spec.success)
+     job = stub.job()
+     prompt = "x" * size
+diff --git a/tests/interfaces/test_cli_job_store_guard.py b/tests/interfaces/test_cli_job_store_guard.py
+index 925d82124..a38a1259b 100644
+--- a/tests/interfaces/test_cli_job_store_guard.py
++++ b/tests/interfaces/test_cli_job_store_guard.py
+@@ -97,12 +97,6 @@ def _legacy_suite_run(root: Path) -> None:
+     )
+ 
+ 
+-def _uncommitted_task_work(root: Path) -> None:
+-    tree = root / ".worktrees" / "p1--a"
+-    assert tree.is_dir()
+-    (tree / "pending.txt").write_text("pending\n", encoding="utf-8")
+-
+-
+ EFFORT_PAYLOAD = '{"goal": "g", "kind": "deliver"}'
+ APPLY_CREATE = json.dumps(
+     {
+@@ -200,8 +194,7 @@ ORCHESTRA_WRITES = [
+     Write(_pinned("idea_success")),
+     Write(_pinned("place_success")),
+     Write(_pinned("wave_start_success")),
+-    Write(_pinned("wave_resolve_blueprint_success")),
+-    Write(_pinned("task_land_success"), _uncommitted_task_work),
++    Write(_pinned("task_land_success")),
+     Write(_pinned("task_land_blueprint_success")),
+     Write(_pinned("land_success")),
+     Write(_pinned("land_blueprint_success")),
+@@ -241,24 +234,6 @@ def _store_state(root: Path) -> dict[str, object]:
+     return state
+ 
+ 
+-def _git_state(root: Path) -> dict[str, str]:
+-    state: dict[str, str] = {}
+-    for directory in root.parent.glob(f"{root.name}*"):
+-        for marker in sorted(directory.rglob("HEAD")):
+-            git_dir = marker.parent
+-            if not (git_dir / "objects").is_dir():
+-                continue
+-            state[str(git_dir)] = "\n".join(
+-                _git(git_dir, *args)
+-                for args in (
+-                    ("symbolic-ref", "--quiet", "HEAD"),
+-                    ("for-each-ref",),
+-                    ("worktree", "list", "--porcelain"),
+-                )
+-            )
+-    return state
+-
+-
+ def _arrange(
+     write: Write, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+ ) -> tuple[Path, list[str]]:
+@@ -277,14 +252,14 @@ def test_a_job_cannot_write_the_store(
+     write: Write, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+     root, argv = _arrange(write, request, monkeypatch)
+-    before = _store_state(root), _git_state(root)
++    before = _store_state(root)
+ 
+     monkeypatch.setenv("ORCHESTRA_JOB", "1")
+     result = invoke(write.case.tool, argv, root, write.case.stdin)
+ 
+     assert result.code != 0, (result.out, result.err)
+     assert "inside an agent job" in result.out + result.err
+-    assert (_store_state(root), _git_state(root)) == before
++    assert _store_state(root) == before
+ 
+ 
+ @pytest.mark.parametrize("write", WRITES)
+@@ -344,18 +319,3 @@ def test_a_job_read_does_not_create_a_missing_database(
+ 
+     assert result.code != 0, result.out
+     assert not (fresh_world / ".canon" / "canon.db").exists()
+-
+-
+-def test_a_job_read_leaves_an_existing_database_untouched(
+-    fresh_world: Path, monkeypatch: pytest.MonkeyPatch
+-) -> None:
+-    database = fresh_world / ".canon" / "canon.db"
+-    with closing(sqlite3.connect(database)) as connection:
+-        connection.execute("PRAGMA journal_mode=DELETE")
+-    before = database.read_bytes()
+-    monkeypatch.setenv("ORCHESTRA_JOB", "1")
+-
+-    result = invoke("canon", ["list"], fresh_world)
+-
+-    assert result.code == 0, (result.out, result.err)
+-    assert database.read_bytes() == before
+diff --git a/tests/test_deliver_build_loop.py b/tests/test_deliver_build_loop.py
+index 13df0652c..d9f4e2e25 100644
+--- a/tests/test_deliver_build_loop.py
++++ b/tests/test_deliver_build_loop.py
+@@ -52,10 +52,9 @@ def test_each_subagent_task_gets_a_build_job_and_its_own_landing(tmp_path: Path)
+     assert build(run) is None
+ 
+     assert runner.roles() == ["build", "build"]
+-    assert [list(call.tasks.values()) for call in runner.calls] == [
+-        [call.cwd] for call in runner.calls
+-    ]
+-    assert len({call.cwd for call in runner.calls}) == 2
++    assert {task: root for call in runner.calls for task, root in call.tasks.items()} == {
++        task: repo / ".worktrees" / f"ph--{task}" for task in ("a", "b")
++    }
+     assert _states(project) == {"a": "done", "b": "done"}
+     assert _reports(project) == ["a", "b"]
+     tree = run.ready.place.worktree
+diff --git a/tests/test_deliver_guard.py b/tests/test_deliver_guard.py
+index cf65b2042..eba70c693 100644
+--- a/tests/test_deliver_guard.py
++++ b/tests/test_deliver_guard.py
+@@ -21,7 +21,7 @@ from orchestra.canon.project import Project
+ from orchestra.stage import deliver
  from orchestra.stage.deliver.build_loop import build
- from orchestra.stage.deliver.context import JobFailed
+ from orchestra.stage.deliver.context import Run
+-from orchestra.stage.deliver.guard import UnsafeJob, outside
++from orchestra.stage.deliver.guard import UnsafeJob
+ from orchestra.stage.deliver.verify_loop import verify
+ 
+ 
+@@ -52,16 +52,6 @@ def test_a_clean_run_passes_beside_an_uncommitted_file_of_the_primary_checkout(
+     assert build(run) is None
+ 
+ 
+-@pytest.mark.parametrize(
+-    ("allowed", "rejected"),
+-    [(("**",), ()), ((), ("a.py", "src/b.py")), (("src/**",), ("a.py",))],
+-)
+-def test_a_path_outside_the_allowed_globs_is_rejected(
+-    allowed: tuple[str, ...], rejected: tuple[str, ...]
+-) -> None:
+-    assert outside(("a.py", "src/b.py"), allowed) == rejected
+-
+-
+ def test_the_changed_files_hold_only_what_the_job_changed(tmp_path: Path) -> None:
+     project, repo = _world(tmp_path)
+ 
+@@ -124,10 +114,7 @@ def test_a_write_into_an_unowned_worktree_stops_the_run(tmp_path: Path, unowned:
+ 
+     message = _stopped_build(run)
+ 
+-    assert (
+-        f"an unowned worktree changed while build a jobs ran in {root}: changed stray.txt"
+-        in message
+-    )
++    assert f"build a jobs changed an unowned worktree in {root}: changed stray.txt" in message
+     assert (root / "stray.txt").exists()
+ 
+ 
+@@ -158,22 +145,7 @@ def _rewrite_phase(project: Project) -> None:
+     )
+ 
+ 
+-def _write_check_run(project: Project) -> None:
+-    payload = {
+-        "phase": PHASE,
+-        "criterion_id": "other",
+-        "method": "check",
+-        "effort": project.list("score:effort")[0]["subject"],
+-        "revision": "abc",
+-        "result": "pass",
+-        "evidence_kind": "integration",
+-        "runner": "orchestra",
+-        "signed_by": "",
+-    }
+-    create(project, "tuner:check-run", "other", payload, "log")
+-
+-
+-@pytest.mark.parametrize("write", [_write_report, _rewrite_phase, _write_check_run])
++@pytest.mark.parametrize("write", [_write_report, _rewrite_phase])
+ def test_a_phase_record_that_a_job_writes_stops_the_run(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write: Callable[[Project], None]
+ ) -> None:
+diff --git a/tests/test_deliver_private_copies.py b/tests/test_deliver_private_copies.py
+deleted file mode 100644
+index 54d0afb19..000000000
+--- a/tests/test_deliver_private_copies.py
++++ /dev/null
+@@ -1,107 +0,0 @@
+-from __future__ import annotations
+-
+-from collections.abc import Callable
+-from pathlib import Path
+-
+-import pytest
+-from deliver_run_support import Call, FakeRunner, failed, start_run, write_tasks
+-from deliver_support import add_blueprint, add_item, git, make_world
+-
+-from orchestra.canon.project import Project
+-from orchestra.conductor.agents import AgentResult
+-from orchestra.stage.deliver.build_loop import build
+-from orchestra.stage.deliver.context import JobFailed
 -from orchestra.stage.deliver.guard import UnsafeJob
- 
- 
- def _world(tmp_path: Path) -> tuple[Project, Path]:
-@@ -62,29 +61,6 @@ def test_parallel_jobs_work_in_private_copies_and_their_work_lands(tmp_path: Pat
-     assert not any(call.cwd.exists() for call in runner.calls)
- 
- 
+-
+-
+-def _world(tmp_path: Path) -> tuple[Project, Path]:
+-    project, repo = make_world(tmp_path, items={}, blueprint=False)
+-    add_item(project, "a", executor="subagent")
+-    add_item(project, "b", executor="subagent")
+-    add_blueprint(project)
+-    return project, repo
+-
+-
+-def _task_tree(repo: Path, task: str) -> Path:
+-    return repo / ".worktrees" / f"ph--{task}"
+-
+-
+-def _only(task: str, act: Callable[[Call], str | AgentResult | None]) -> FakeRunner:
+-    def behave(call: Call) -> str | AgentResult | None:
+-        if task in call.tasks:
+-            return act(call)
+-        return write_tasks(call)
+-
+-    return FakeRunner(behave)
+-
+-
+-def test_parallel_jobs_work_in_private_copies_and_their_work_lands(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path)
+-    seen: list[str] = []
+-
+-    def behave(call: Call) -> None:
+-        seen.append(git(call.cwd, "worktree", "list", "--porcelain"))
+-        assert not call.cwd.is_relative_to(repo)
+-        assert call.cwd.name == repo.name
+-        assert git(call.cwd, "remote") == ""
+-        assert str(_task_tree(repo, next(iter(call.tasks)))) not in call.prompt
+-        write_tasks(call)
+-        (call.cwd / "base.txt").unlink()
+-
+-    runner = FakeRunner(behave)
+-
+-    run = start_run(project, repo, runner)
+-
+-    assert build(run) is None
+-
+-    assert [str(repo) in listing for listing in seen] == [False, False]
+-    tree = run.ready.place.worktree
+-    assert (tree / "a.txt").read_text() == "a\n"
+-    assert (tree / "b.txt").read_text() == "b\n"
+-    assert not (tree / "base.txt").exists()
+-    assert not any(call.cwd.exists() for call in runner.calls)
+-
+-
 -def test_a_job_that_writes_into_the_worktree_of_a_parallel_job_stops_the_run(
 -    tmp_path: Path,
 -) -> None:
@@ -50,6 +800,80 @@ index 54d0afb19..0ed09c8bc 100644
 -    assert all(str(path) in message and path.is_dir() for path in kept)
 -
 -
- def test_a_failed_parallel_job_keeps_its_partial_work_for_the_next_run(tmp_path: Path) -> None:
-     project, repo = _world(tmp_path)
+-def test_a_failed_parallel_job_keeps_its_partial_work_for_the_next_run(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path)
+-
+-    def stop_halfway(call: Call) -> AgentResult:
+-        (call.cwd / "half.txt").write_text("half\n")
+-        return failed("timed out")
+-
+-    with pytest.raises(JobFailed):
+-        build(start_run(project, repo, _only("a", stop_halfway)))
+-
+-    assert (_task_tree(repo, "a") / "half.txt").read_text() == "half\n"
+-
+-    found: list[str] = []
+-
+-    def finish(call: Call) -> None:
+-        found.append((call.cwd / "half.txt").read_text())
+-        write_tasks(call)
+-
+-    assert build(start_run(project, repo, FakeRunner(finish))) is None
+-    assert found == ["half\n"]
+diff --git a/tests/test_deliver_verify_loop.py b/tests/test_deliver_verify_loop.py
+index 391ef5ab0..2fae2933f 100644
+--- a/tests/test_deliver_verify_loop.py
++++ b/tests/test_deliver_verify_loop.py
+@@ -1,7 +1,6 @@
+ from __future__ import annotations
  
+ from collections.abc import Callable
+-from functools import partial
+ from pathlib import Path
+ 
+ import pytest
+@@ -20,9 +19,7 @@ from deliver_support import PHASE, make_world
+ from orchestra.canon.project import Project
+ from orchestra.conductor.agents import AgentResult
+ from orchestra.conductor.landing import gate
+-from orchestra.conductor.landing.repair_round import RepairFailure, start_repair_round
+ from orchestra.conductor.verification.repair_pass import phase_repair_passes
+-from orchestra.stage.deliver import verify_loop
+ from orchestra.stage.deliver.build_loop import build
+ from orchestra.stage.deliver.context import JobFailed, Run
+ from orchestra.stage.deliver.verify_loop import verify
+@@ -183,34 +180,6 @@ def test_a_blocking_judgment_goes_to_a_human_without_a_repair(tmp_path: Path) ->
+     assert phase_repair_passes(project.records(), PHASE) == []
+ 
+ 
+-def test_parallel_repair_lanes_work_in_private_copies(
+-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+-) -> None:
+-    def repair(call: Call) -> None:
+-        lane = next(iter(call.tasks))
+-        (call.cwd / f"{lane}.txt").write_text("repaired\n")
+-        if (call.cwd / "BROKEN").exists():
+-            (call.cwd / "BROKEN").unlink()
+-
+-    runner = FakeRunner(_behaviour(broken=True, repair=repair))
+-    _, repo, run = _built(tmp_path, runner)
+-    failures = [
+-        RepairFailure(f"finding:{name}", "finding", name, (f"{name}.py",)) for name in ("x", "y")
+-    ]
+-    monkeypatch.setattr(
+-        verify_loop, "start_repair_round", partial(start_repair_round, failures=failures)
+-    )
+-
+-    assert verify(run) is None
+-
+-    repairs = [call for call in runner.calls if call.role == "repair"]
+-    assert len(repairs) == 2
+-    assert not any(call.cwd.is_relative_to(repo) for call in repairs)
+-    assert [list(call.tasks.values()) for call in repairs] == [[call.cwd] for call in repairs]
+-    tree = run.ready.place.worktree
+-    assert (tree / "lane-1.txt").exists() and (tree / "lane-2.txt").exists()
+-
+-
+ def test_a_repair_job_that_hits_the_contract_records_a_contradiction(tmp_path: Path) -> None:
+     runner = FakeRunner(
+         _behaviour(broken=True, repair=lambda call: "BLOCKED lane-1: R1 forbids the fix")

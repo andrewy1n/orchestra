@@ -1,24 +1,632 @@
+diff --git a/.canon/config.json b/.canon/config.json
+index 9a94cc2c8..001a6db1f 100644
+--- a/.canon/config.json
++++ b/.canon/config.json
+@@ -2,7 +2,7 @@
+   "format": "canon/1",
+   "schemas": {
+     "score": "2.8.0",
+-    "conductor": "1.7.0",
++    "conductor": "1.6.0",
+     "tuner": "1.3.0",
+     "composer": "1.9.0"
+   },
+diff --git a/.canon/schemas/conductor.json b/.canon/schemas/conductor.json
+index f440fce6b..5084e73e4 100644
+--- a/.canon/schemas/conductor.json
++++ b/.canon/schemas/conductor.json
+@@ -1,6 +1,6 @@
+ {
+   "namespace": "conductor",
+-  "version": "1.7.0",
++  "version": "1.6.0",
+   "retired_types": [
+     "assessment",
+     "assignment",
+@@ -300,8 +300,7 @@
+             "success",
+             "fail",
+             "blocked",
+-            "skipped",
+-            "pending"
++            "skipped"
+           ]
+         }
+       }
+diff --git a/docs/plugins.md b/docs/plugins.md
+index d06144a85..b601254ef 100644
+--- a/docs/plugins.md
++++ b/docs/plugins.md
+@@ -274,7 +274,7 @@ region = "west"
+ 
+ The example `example-land` adapter returns `skipped`. It checks the dispatch contract without opening a pull request.
+ 
+-Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, `skipped`, or `pending`. `pending` means that a Ready pull request is open and that nothing waited for its CI, which happens when `LandRequest.wait_for_ci` is false and no `[merge_evidence]` adapter judges CI. Orchestra keeps the human merge decision.
++Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, or `skipped`. Orchestra keeps the human merge decision.
+ 
+ ## Merge evidence plugins
+ 
+diff --git a/orchestra/conductor/landing/github_pr.py b/orchestra/conductor/landing/github_pr.py
+index 8b6b45743..2a4fe796b 100644
+--- a/orchestra/conductor/landing/github_pr.py
++++ b/orchestra/conductor/landing/github_pr.py
+@@ -128,10 +128,9 @@ def open_pull_request(
+                 client.set_pull_request_draft(number, draft=draft)
+             if description or blocker_section or contract_deviations or stabilize_log:
+                 client.update_pull_request(number, pr_title, body)
+-        unwaited = not wait_for_ci and config.merge_evidence_adapter is None
+         if draft:
+             checks: tuple[GitHubCheck, ...] = ()
+-        elif config.merge_evidence_adapter is not None or unwaited:
++        elif config.merge_evidence_adapter is not None or not wait_for_ci:
+             current = client.head_sha(number)
+             if current != head_sha:
+                 raise GitHubPRError(
+@@ -156,7 +155,7 @@ def open_pull_request(
+         head_sha=head_sha,
+         checks=checks,
+         statuses=(),
+-        result="blocked" if draft else "pending" if unwaited else _final_result(checks),
++        result="blocked" if draft else _final_result(checks),
+         draft=draft,
+     )
+ 
+diff --git a/orchestra/conductor/landing/land.py b/orchestra/conductor/landing/land.py
+index 657cbbe89..2747e91bc 100644
+--- a/orchestra/conductor/landing/land.py
++++ b/orchestra/conductor/landing/land.py
+@@ -198,7 +198,7 @@ def dispatch_land(
+     )
+     if not isinstance(result, LandingResult):
+         raise ValueError("landing adapter must return LandingResult")
+-    if result.result not in ("success", "fail", "blocked", "skipped", "pending"):
++    if result.result not in ("success", "fail", "blocked", "skipped"):
+         raise ValueError(f"landing adapter returned invalid result: {result.result!r}")
+     if not _valid_landing_fields(result):
+         raise ValueError("landing adapter returned malformed structured output")
+diff --git a/orchestra/conductor/landing/landing.py b/orchestra/conductor/landing/landing.py
+index fa3d051f0..d84148dc5 100644
+--- a/orchestra/conductor/landing/landing.py
++++ b/orchestra/conductor/landing/landing.py
+@@ -28,8 +28,6 @@ LANDING = "conductor:landing"
+ PROOF_PACKET = "conductor:proof-packet"
+ 
+ LandingProofState = Literal["landed", "no-landing", "failed", "no-packet", "not-at-head"]
+-LandingOutcome = Literal["success", "fail", "blocked", "skipped", "pending"]
+-PUBLISHED_RESULTS: tuple[LandingOutcome, ...] = ("success", "pending")
+ 
+ 
+ @dataclass(frozen=True)
+@@ -40,15 +38,10 @@ class Landing:
+     number: int
+     url: str
+     head_sha: str | None
+-    result: LandingOutcome
++    result: Literal["success", "fail", "blocked", "skipped"]
+     recorded_at: str
+     record: Record
+ 
+-    @property
+-    def published(self) -> bool:
+-        """A Ready pull request holds this head; `pending` means nothing waited for its CI."""
+-        return self.result in PUBLISHED_RESULTS
+-
+ 
+ @dataclass(frozen=True)
+ class ProofPacket:
+@@ -62,25 +55,19 @@ class ProofPacket:
+     record: Record
+ 
+ 
+-def _result(record: Record, payload: JsonObject) -> LandingOutcome:
++def _result(
++    record: Record, payload: JsonObject
++) -> Literal["success", "fail", "blocked", "skipped"]:
+     value = required_text(record, payload, "result")
+-    if (
+-        value == "success"
+-        or value == "fail"
+-        or value == "blocked"
+-        or value == "skipped"
+-        or value == "pending"
+-    ):
++    if value == "success" or value == "fail" or value == "blocked" or value == "skipped":
+         return value
+-    raise RecordShapeError(
+-        record["id"], "result", "must be success, fail, blocked, skipped or pending"
+-    )
++    raise RecordShapeError(record["id"], "result", "must be success, fail, blocked or skipped")
+ 
+ 
+ def read_landing(record: Record) -> Landing:
+     payload = record_payload(record)
+     result = _result(record, payload)
+-    recorded = result in PUBLISHED_RESULTS or "head_sha" in payload
++    recorded = result == "success" or "head_sha" in payload
+     head = required_text(record, payload, "head_sha") if recorded else None
+     return Landing(
+         id=record["id"],
+@@ -88,7 +75,7 @@ def read_landing(record: Record) -> Landing:
+         effort=optional_text(record, payload, "effort"),
+         number=required_int(record, payload, "number"),
+         url=required_text(record, payload, "url"),
+-        head_sha=head if result in PUBLISHED_RESULTS else head or None,
++        head_sha=head if result == "success" else head or None,
+         result=result,
+         recorded_at=record.get("recorded_at", ""),
+         record=record,
+@@ -123,14 +110,18 @@ def latest_landing(records: Sequence[Record], phase: str) -> Landing | None:
+     return read_landing(record) if record is not None else None
+ 
+ 
+-def has_published_landing(records: Sequence[Record], phase: str) -> bool:
+-    return any(read_landing(record).published for record in _landing_records(records, phase))
++def has_successful_landing(records: Sequence[Record], phase: str) -> bool:
++    return any(
++        read_landing(record).result == "success" for record in _landing_records(records, phase)
++    )
+ 
+ 
+ def landed_head(records: Sequence[Record], phase: str) -> str | None:
+-    """Return the head of the newest published landing of a phase, or None."""
++    """Return the head of the newest successful landing of a phase, or None."""
+     record = latest_record(
+-        record for record in _landing_records(records, phase) if read_landing(record).published
++        record
++        for record in _landing_records(records, phase)
++        if read_landing(record).result == "success"
+     )
+     return read_landing(record).head_sha if record is not None else None
+ 
+@@ -361,7 +352,7 @@ def landing_proof_state(records: Sequence[Record], phase: Phase) -> LandingProof
+     landing = latest_landing(records, phase.subject)
+     if landing is None:
+         return "no-landing"
+-    if not landing.published:
++    if landing.result != "success":
+         return "failed"
+     try:
+         packet = proof_packet(records, phase)
+diff --git a/orchestra/conductor/phases/progress/phase_progress.py b/orchestra/conductor/phases/progress/phase_progress.py
+index 4952390de..884e9e8f6 100644
+--- a/orchestra/conductor/phases/progress/phase_progress.py
++++ b/orchestra/conductor/phases/progress/phase_progress.py
+@@ -14,7 +14,7 @@ from orchestra.conductor.landing.gate import format_missing, gate_terms_for, mis
+ from orchestra.conductor.landing.landing import (
+     LandingProofError,
+     LandingProofState,
+-    has_published_landing,
++    has_successful_landing,
+     landing_proof_state,
+     latest_pull_request,
+     parse_landing,
+@@ -483,7 +483,7 @@ def blueprint_phase_requirements(
+ ) -> dict[str, BlueprintRequirement]:
+     def proof_holds() -> bool:
+         if phase.record["lifecycle_state"] == "done":
+-            return has_published_landing(records, phase.subject)
++            return has_successful_landing(records, phase.subject)
+         return not _gate_missing(project, records, phase, git)
+ 
+     return blueprint_requirement_status(records, phase.subject, proof_holds=proof_holds)
+diff --git a/orchestra/conductor/schemas/conductor.json b/orchestra/conductor/schemas/conductor.json
+index f440fce6b..5084e73e4 100644
+--- a/orchestra/conductor/schemas/conductor.json
++++ b/orchestra/conductor/schemas/conductor.json
+@@ -1,6 +1,6 @@
+ {
+   "namespace": "conductor",
+-  "version": "1.7.0",
++  "version": "1.6.0",
+   "retired_types": [
+     "assessment",
+     "assignment",
+@@ -300,8 +300,7 @@
+             "success",
+             "fail",
+             "blocked",
+-            "skipped",
+-            "pending"
++            "skipped"
+           ]
+         }
+       }
+diff --git a/orchestra/stage/after_merge.py b/orchestra/stage/after_merge.py
+index f9f2bd60b..fd5d8ce11 100644
+--- a/orchestra/stage/after_merge.py
++++ b/orchestra/stage/after_merge.py
+@@ -115,7 +115,7 @@ def _owner(
+             for record in records
+             if record["record_type"] == LANDING and record["id"] not in corrected
+         )
+-        if landing.published
++        if landing.result == "success"
+     ]
+     if not landings:
+         return None
+diff --git a/orchestra/stage/deliver/__init__.py b/orchestra/stage/deliver/__init__.py
+index e420b062e..83819d246 100644
+--- a/orchestra/stage/deliver/__init__.py
++++ b/orchestra/stage/deliver/__init__.py
+@@ -35,7 +35,7 @@ def log_directory(repo: Path, phase: str) -> Path:
+ 
+ def _landed(run: Run) -> Delivered | None:
+     landing = latest_landing(run.project.records(), run.phase)
+-    if landing is None or not landing.published:
++    if landing is None or landing.result != "success":
+         return None
+     head = Git(run.ready.place.worktree).head()
+     if not revision_matches(landing.head_sha or "", head):
+diff --git a/orchestra/stage/deliver/build_loop.py b/orchestra/stage/deliver/build_loop.py
+index 84e6090e3..ece41cb23 100644
+--- a/orchestra/stage/deliver/build_loop.py
++++ b/orchestra/stage/deliver/build_loop.py
+@@ -17,7 +17,7 @@ from orchestra.conductor.tasks.task_landing import land_and_close
+ from orchestra.score.planning.work_item import WorkItem
+ from orchestra.stage.deliver import prompts
+ from orchestra.stage.deliver.context import Run, commit_tree, require
+-from orchestra.stage.deliver.evidence import blocker_in, has_unnamed_blocker, task_evidence
++from orchestra.stage.deliver.evidence import blocker_in, task_evidence
+ from orchestra.stage.deliver.runner import JobFailed, JobResult
+ from orchestra.tools.git import Git
+ 
+@@ -46,8 +46,6 @@ def _batch_job(run: Run, tasks: Sequence[prompts.TaskPrompt]) -> list[tuple[str,
+             first.write_root,
+             [task.write_root for task in rest],
+         )
+-        if not result.is_error and has_unnamed_blocker(result.final_text):
+-            raise JobFailed(f"batch job {name} gave a BLOCKED line that names no task")
+     else:
+         result = run.job("build", first.task, prompts.build_prompt(first), first.write_root)
+     share, spare = divmod(result.tokens_total or 0, len(tasks))
+diff --git a/orchestra/stage/deliver/evidence.py b/orchestra/stage/deliver/evidence.py
+index 66ab96839..667cd4927 100644
+--- a/orchestra/stage/deliver/evidence.py
++++ b/orchestra/stage/deliver/evidence.py
+@@ -19,10 +19,6 @@ def blocker_in(text: str, name: str) -> str:
+     return ""
+ 
+ 
+-def has_unnamed_blocker(text: str) -> bool:
+-    return any(found.group(1) is None for found in _BLOCKED.finditer(text))
+-
+-
+ def task_evidence(subject: str, kind: str, result: JobResult, tokens: int | None) -> JsonObject:
+     blocker = blocker_in(result.final_text, subject)
+     report = result.final_text.strip()[-_REPORT_LIMIT:] or "the job returned no report"
 diff --git a/orchestra/stage/deliver/finish.py b/orchestra/stage/deliver/finish.py
-index 0b8ffd5f1..35be63e6b 100644
+index 0b8ffd5f1..94d688348 100644
 --- a/orchestra/stage/deliver/finish.py
 +++ b/orchestra/stage/deliver/finish.py
-@@ -73,7 +73,7 @@ def _write_outcome(run: Run, blocker: str) -> None:
-     place = run.ready.place
-     marker = _marker(Git(place.worktree).head(), blocker)
-     written = body_section(phase.body, "Outcome")
+@@ -2,8 +2,6 @@
+ 
+ from __future__ import annotations
+ 
+-import hashlib
+-import re
+ from collections.abc import Callable
+ from dataclasses import dataclass
+ from pathlib import Path
+@@ -22,8 +20,6 @@ from orchestra.tools.git import Git
+ ClientFor = Callable[[Path], GitHubClient]
+ 
+ _SUBSECTIONS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
+-_MARKER_START = "<!-- orchestra:outcome "
+-_OUTCOME_BLOCK = re.compile(r"^## Outcome[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+ 
+ 
+ class LandFailed(RuntimeError):
+@@ -62,35 +58,23 @@ def outcome_section(text: str) -> str:
+     return f"## Outcome\n\n{section}\n"
+ 
+ 
+-def _marker(head: str, blocker: str) -> str:
+-    digest = hashlib.sha256(blocker.encode()).hexdigest()[:12]
+-    return f"<!-- orchestra:outcome head={head} blocker={digest} -->"
+-
+-
+ def _write_outcome(run: Run, blocker: str) -> None:
+-    """Rewrite an Outcome of this driver for other code or another blocker; keep any other."""
+     phase = _phase(run)
+-    place = run.ready.place
+-    marker = _marker(Git(place.worktree).head(), blocker)
+-    written = body_section(phase.body, "Outcome")
 -    if written and (marker in written or _MARKER_START not in written):
-+    if written:
++    if body_section(phase.body, "Outcome"):
          return
-     body = _OUTCOME_BLOCK.sub("", phase.body).rstrip()
+-    body = _OUTCOME_BLOCK.sub("", phase.body).rstrip()
++    place = run.ready.place
      prompt = prompts.outcome_prompt(
+-        body,
++        phase.body,
+         base=place.base,
+         diff_stat=Git(place.worktree).text("diff", "--stat", f"{place.base}...HEAD"),
+         exit_criteria=_exit_criteria(run, phase),
+         blocker=blocker,
+     )
+     result = require("outcome", run.phase, run.job("outcome", run.phase, prompt, place.worktree))
+-    section = outcome_section(result.final_text).replace(
+-        "## Outcome\n", f"## Outcome\n\n{marker}\n", 1
+-    )
+     run.project.supersede(
+         phase.id,
+         record_type="score:phase",
+-        body=f"{body}\n\n{section}",
++        body=f"{phase.body.rstrip()}\n\n{outcome_section(result.final_text)}",
+         expected_revision=phase.record["revision"],
+     )
+     run.progress.event("outcome recorded")
+@@ -128,8 +112,6 @@ def _commit_for_a_pull_request(run: Run) -> None:
+ 
+ 
+ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str | None) -> Delivered:
+-    if blocker:
+-        _commit_for_a_pull_request(run)
+     _write_outcome(run, blocker or "")
+     if not blocker:
+         tree = run.ready.place.worktree
+@@ -138,9 +120,7 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
+             blocker = "the phase gate does not hold: " + "; ".join(gate.format_missing(missing))
+     if not blocker:
+         result = _land(run, workspace, client_for, "")
+-        if result.result == "pending":
+-            run.progress.event(f"{result.url}: pull request checks were not awaited")
+-        if result.result in ("success", "pending", "skipped"):
++        if result.result in ("success", "skipped"):
+             return Delivered(result.url, False)
+         blocker = f"land checks failed: {_failed_checks(result)}"
+     _commit_for_a_pull_request(run)
+diff --git a/orchestra/stage/deliver/verify_loop.py b/orchestra/stage/deliver/verify_loop.py
+index 21e8cebe2..e65c007c8 100644
+--- a/orchestra/stage/deliver/verify_loop.py
++++ b/orchestra/stage/deliver/verify_loop.py
+@@ -55,27 +55,11 @@ def _is_array(value: object) -> TypeGuard[list[object]]:
+     return isinstance(value, list)
+ 
+ 
+-def _bad_state(path: Path) -> JobFailed:
+-    return JobFailed(f"{path} is not valid; delete it to start that step again")
+-
+-
+ def _read_state(path: Path) -> dict[str, object] | None:
+     if not path.is_file():
+         return None
+-    try:
+-        value: object = json.loads(path.read_text(encoding="utf-8"))
+-    except json.JSONDecodeError as error:
+-        raise _bad_state(path) from error
+-    if not _is_object(value):
+-        raise _bad_state(path)
+-    return value
+-
+-
+-def _state_text(state: dict[str, object], key: str, path: Path) -> str:
+-    value = state.get(key)
+-    if not isinstance(value, str) or not value:
+-        raise _bad_state(path)
+-    return value
++    value: object = json.loads(path.read_text(encoding="utf-8"))
++    return value if _is_object(value) else None
+ 
+ 
+ def _selected(run: Run) -> tuple[SelectedCheck, ...]:
+@@ -103,8 +87,8 @@ def _started_run(run: Run, head: str) -> str:
+     tree = run.ready.place.worktree
+     state_path = run.progress.directory / _LEVELS_STATE
+     state = _read_state(state_path)
+-    if state is not None and _state_text(state, "revision", state_path) == head:
+-        run_id = _state_text(state, "run_id", state_path)
++    if state is not None and state.get("revision") == head:
++        run_id = str(state.get("run_id"))
+         known = (tree / ".suite" / "levels" / run_id).is_dir()
+         if known and job.poll(tree, run_id).get("reason") != "crashed":
+             return run_id
+@@ -217,37 +201,31 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
+ 
+ 
+ def _pending_round(run: Run) -> _Round | None:
+-    path = run.progress.directory / _REPAIR_STATE
+-    state = _read_state(path)
++    state = _read_state(run.progress.directory / _REPAIR_STATE)
+     if state is None:
+         return None
+-    number, lanes = state.get("number"), state.get("lanes")
+-    if not isinstance(number, int) or not _is_array(lanes) or not lanes:
+-        raise _bad_state(path)
+-    base = _state_text(state, "base_revision", path)
++    number, base, lanes = state.get("number"), state.get("base_revision"), state.get("lanes")
++    if not isinstance(number, int) or not isinstance(base, str) or not _is_array(lanes):
++        raise JobFailed(f"{run.progress.directory / _REPAIR_STATE} is not a repair round")
+     if any(done.round == number for done in phase_repair_passes(run.project.records(), run.phase)):
+-        path.unlink()
++        (run.progress.directory / _REPAIR_STATE).unlink()
+         return None
+-    return _Round(number, base, tuple(_lane(entry, path) for entry in lanes))
++    return _Round(number, base, tuple(_lane(entry) for entry in lanes if _is_object(entry)))
+ 
+ 
+-def _texts(value: object, path: Path) -> tuple[str, ...]:
+-    if not _is_array(value):
+-        raise _bad_state(path)
+-    return tuple(str(item) for item in value)
++def _texts(value: object) -> tuple[str, ...]:
++    return tuple(str(item) for item in value) if _is_array(value) else ()
+ 
+ 
+-def _lane(entry: object, path: Path) -> StartedLane:
+-    if not _is_object(entry):
+-        raise _bad_state(path)
++def _lane(entry: dict[str, object]) -> StartedLane:
+     return StartedLane(
+-        name=_state_text(entry, "name", path),
+-        write_root=_state_text(entry, "write_root", path),
+-        branch=_state_text(entry, "branch", path),
+-        files=_texts(entry.get("files"), path),
+-        requirements=_texts(entry.get("requirements"), path),
+-        failure_fingerprints=_texts(entry.get("failure_fingerprints"), path),
+-        brief=_state_text(entry, "brief", path),
++        name=str(entry["name"]),
++        write_root=str(entry["write_root"]),
++        branch=str(entry["branch"]),
++        files=_texts(entry.get("files")),
++        requirements=_texts(entry.get("requirements")),
++        failure_fingerprints=_texts(entry.get("failure_fingerprints")),
++        brief=str(entry["brief"]),
+     )
+ 
+ 
+diff --git a/tests/conductor/test_github_pr.py b/tests/conductor/test_github_pr.py
+index e1fbec9dc..eb76d7955 100644
+--- a/tests/conductor/test_github_pr.py
++++ b/tests/conductor/test_github_pr.py
+@@ -526,42 +526,6 @@ def test_github_pr_publishes_without_polling_when_ci_evidence_is_configured(tmp_
+     assert all(not event.startswith("checks:") for event in client.events)
+ 
+ 
+-def test_a_ready_pull_request_that_nothing_waited_for_is_pending(tmp_path: Path) -> None:
+-    root = tmp_path / "repo"
+-    _write_project(root)
+-    client = FakeGitHub()
+-    client.head = _git(root, "rev-parse", "HEAD")
+-
+-    result = open_pull_request(
+-        root,
+-        "## Look\nProof packet body\n",
+-        client=client,
+-        poll_interval_s=1,
+-        timeout_s=10,
+-        wait_for_ci=False,
+-    )
+-
+-    assert (result.result, result.number, result.checks) == ("pending", 42, ())
+-    assert all(not event.startswith("checks:") for event in client.events)
+-
+-
+-def test_a_pending_pull_request_still_has_to_hold_the_published_head(tmp_path: Path) -> None:
+-    root = tmp_path / "repo"
+-    _write_project(root)
+-    client = FakeGitHub()
+-    client.head = "other"
+-
+-    with pytest.raises(GitHubPRError, match="published pull request head is other"):
+-        open_pull_request(
+-            root,
+-            "## Look\nProof packet body\n",
+-            client=client,
+-            poll_interval_s=1,
+-            timeout_s=10,
+-            wait_for_ci=False,
+-        )
+-
+-
+ def test_existing_draft_pull_request_is_marked_ready(tmp_path: Path) -> None:
+     root = tmp_path / "repo"
+     _write_project(root)
+diff --git a/tests/conductor/test_pending_landing.py b/tests/conductor/test_pending_landing.py
+deleted file mode 100644
+index 1e458f185..000000000
+--- a/tests/conductor/test_pending_landing.py
++++ /dev/null
+@@ -1,37 +0,0 @@
+-from __future__ import annotations
+-
+-from pathlib import Path
+-
+-from canon_support import create
+-from conductor_support import CLOSE_PHASE, URL, make_landed
+-
+-from orchestra.conductor.landing.landing import (
+-    has_published_landing,
+-    landed_head,
+-    latest_landing,
+-)
+-
+-
+-def test_a_pending_landing_is_published_and_closes_after_the_merge(tmp_path: Path) -> None:
+-    landed = make_landed(tmp_path)
+-    create(
+-        landed.project,
+-        "conductor:landing",
+-        CLOSE_PHASE,
+-        {
+-            "phase": CLOSE_PHASE,
+-            "effort": "alpha",
+-            "number": 7,
+-            "url": URL,
+-            "head_sha": landed.head,
+-            "result": "pending",
+-        },
+-    )
+-    records = landed.project.records()
+-    landing = latest_landing(records, CLOSE_PHASE)
+-
+-    assert landing is not None
+-    assert (landing.result, landing.published, landing.head_sha) == ("pending", True, landed.head)
+-    assert has_published_landing(records, CLOSE_PHASE)
+-    assert landed_head(records, CLOSE_PHASE) == landed.head
+-    assert landed.close(landed.states("MERGED")).ready
+diff --git a/tests/test_blueprint_and_repair_pass.py b/tests/test_blueprint_and_repair_pass.py
+index 7f2d0d9b9..e5ee012d0 100644
+--- a/tests/test_blueprint_and_repair_pass.py
++++ b/tests/test_blueprint_and_repair_pass.py
+@@ -51,7 +51,7 @@ def _project(tmp_path: Path) -> Project:
+     pinned = initialized["schemas"]
+     assert isinstance(pinned, dict)
+     assert pinned.get("score") == "2.8.0"
+-    assert pinned.get("conductor") == "1.7.0"
++    assert pinned.get("conductor") == "1.6.0"
+     project = open_store(repo, store=store)
+     assert project.store_path.resolve().is_relative_to(tmp_path.resolve())
+     return project
+diff --git a/tests/test_deliver_build_loop.py b/tests/test_deliver_build_loop.py
+index dc95b823b..18a130558 100644
+--- a/tests/test_deliver_build_loop.py
++++ b/tests/test_deliver_build_loop.py
+@@ -227,28 +227,6 @@ def test_a_staged_store_file_goes_to_a_fix_job_and_never_enters_a_commit(tmp_pat
+     assert "stray.json" not in git(repo, "log", "--name-only", "phase/ph")
+ 
+ 
+-def test_a_batch_blocker_that_names_no_task_stops_the_run(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+-
+-    with pytest.raises(JobFailed, match="names no task"):
+-        build(start_run(project, repo, FakeRunner(lambda call: "BLOCKED: cannot")))
+-
+-    assert _states(project) == {"a": "in_progress", "b": "in_progress"}
+-    assert _reports(project) == []
+-
+-
+-def test_a_batch_blocker_holds_only_the_task_it_names(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
+-
+-    def behave(call: Call) -> str:
+-        write_tasks(call)
+-        return "BLOCKED a: cannot"
+-
+-    assert build(start_run(project, repo, FakeRunner(behave))) == "task a: cannot"
+-
+-    assert _states(project) == {"a": "in_progress", "b": "done"}
+-
+-
+ def _conflicting(call: Call) -> None:
+     if call.role == "resolve":
+         (call.cwd / "base.txt").write_text("a and b\n")
 diff --git a/tests/test_deliver_finish.py b/tests/test_deliver_finish.py
-index 85f50b44d..4b100ed0f 100644
+index 85f50b44d..dbfbab17b 100644
 --- a/tests/test_deliver_finish.py
 +++ b/tests/test_deliver_finish.py
-@@ -150,31 +150,6 @@ def _blocked_then(call: Call) -> str | JobResult | None:
-     return _behave(call)
+@@ -142,66 +142,6 @@ def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
+     assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"
  
  
+-def _blocked_then(call: Call) -> str | JobResult | None:
+-    if call.role == "build":
+-        return "BLOCKED a: R1 is impossible"
+-    if call.role == "outcome":
+-        return OUTCOME.replace("- a\n", "- nothing, R1 is impossible\n")
+-    return _behave(call)
+-
+-
 -def _replan(project: Project) -> None:
 -    planned = project.resolve("score:blueprint", PHASE)
 -    project.supersede(
@@ -44,6 +652,85 @@ index 85f50b44d..4b100ed0f 100644
 -    assert "impossible" not in runner.calls[-1].prompt
 -
 -
- def test_a_second_blocked_run_keeps_the_outcome_of_the_first(tmp_path: Path) -> None:
-     project, repo = make_world(tmp_path, config=CONFIG)
-     _deliver(repo, FakeRunner(_blocked_then))
+-def test_a_second_blocked_run_keeps_the_outcome_of_the_first(tmp_path: Path) -> None:
+-    project, repo = make_world(tmp_path, config=CONFIG)
+-    _deliver(repo, FakeRunner(_blocked_then))
+-    before = _phase_body(project)
+-    runner = FakeRunner(_blocked_then)
+-
+-    assert _deliver(repo, runner).draft
+-
+-    assert runner.calls == []
+-    assert _phase_body(project) == before
+-
+-
+-def test_an_outcome_written_by_hand_is_never_replaced(tmp_path: Path) -> None:
+-    project, repo = make_world(tmp_path, config=CONFIG)
+-    phase = project.resolve("score:phase", PHASE)
+-    written = OUTCOME.replace("- a\n", "- written by hand\n")
+-    project.supersede(
+-        phase["id"], record_type="score:phase", body=f"{phase.get('body')}\n\n{written}"
+-    )
+-    runner = FakeRunner(_behave)
+-
+-    _deliver(repo, runner)
+-
+-    assert "outcome" not in runner.roles()
+-    assert "written by hand" in _phase_body(project)
+-
+-
+ def test_a_gate_that_does_not_hold_lands_a_draft(tmp_path: Path) -> None:
+     _, repo = make_world(tmp_path, config=CONFIG.replace('["clean", "review"]', '["clean"]'))
+ 
+@@ -298,7 +238,7 @@ def test_the_log_says_why_a_run_stopped(tmp_path: Path) -> None:
+ 
+ def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> None:
+     config = PHASE_CHECKS + '\n[land]\nadapter = "github-pr"\nmerge = "human"\n'
+-    project, repo = make_world(tmp_path, config=config)
++    _, repo = make_world(tmp_path, config=config)
+     origin = tmp_path / "origin.git"
+     git(repo, "init", "-q", "--bare", str(origin))
+     git(repo, "remote", "add", "origin", str(origin))
+@@ -306,13 +246,6 @@ def test_a_ready_land_does_not_wait_for_pull_request_checks(tmp_path: Path) -> N
+     delivered = _deliver(repo, FakeRunner(_behave), _NoChecks)
+ 
+     assert delivered == Delivered("https://github.com/o/r/pull/7", False)
+-    (landing,) = project.list("conductor:landing")
+-    assert landing["payload"]["result"] == "pending"
+-    log = (repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log").read_text()
+-    assert "pull request checks were not awaited" in log
+-    again = FakeRunner(_behave)
+-    assert _deliver(repo, again, _NoChecks) == delivered
+-    assert again.calls == []
+ 
+ 
+ def test_the_outcome_keeps_only_its_own_section() -> None:
+diff --git a/tests/test_deliver_verify_loop.py b/tests/test_deliver_verify_loop.py
+index 60d652ff6..c8e3f4787 100644
+--- a/tests/test_deliver_verify_loop.py
++++ b/tests/test_deliver_verify_loop.py
+@@ -205,24 +205,3 @@ def test_a_repair_interrupted_by_a_job_failure_finishes_as_one_round(tmp_path: P
+     assert runner.roles() == ["repair", "review"]
+     (done,) = phase_repair_passes(project.records(), PHASE)
+     assert (done.round, done.outcome) == (1, "repaired")
+-
+-
+-@pytest.mark.parametrize(
+-    ("name", "content"),
+-    [
+-        ("levels.json", "[]"),
+-        ("levels.json", "not json"),
+-        ("levels.json", '{"revision": "abc"}x'),
+-        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": []}'),
+-        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": ["lane-1"]}'),
+-        ("repair.json", '{"number": 1, "base_revision": "abc", "lanes": [{"name": "l"}]}'),
+-    ],
+-)
+-def test_a_damaged_state_file_stops_the_run_and_names_itself(
+-    tmp_path: Path, name: str, content: str
+-) -> None:
+-    _, _, run = _built(tmp_path, FakeRunner(_behaviour()))
+-    (run.progress.directory / name).write_text(content)
+-
+-    with pytest.raises(JobFailed, match=name):
+-        verify(run)

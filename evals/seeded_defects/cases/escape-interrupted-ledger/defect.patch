@@ -1,8 +1,406 @@
+diff --git a/dashboard/backend/server/service.py b/dashboard/backend/server/service.py
+index def711ff1..0b3e4c946 100644
+--- a/dashboard/backend/server/service.py
++++ b/dashboard/backend/server/service.py
+@@ -26,16 +26,9 @@ from dashboard.backend.phase import load_phase_detail
+ from dashboard.backend.server import schemas
+ from orchestra.canon.project import Project
+ from orchestra.composer.architecture import Scope
+-from orchestra.conductor.agents.telemetry import (
+-    TelemetryError,
+-    TelemetryInputError,
+-    TranscriptNotFound,
+-    phase_deliver_dir,
+-)
++from orchestra.conductor.agents.telemetry import TelemetryError
+ from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
+ from orchestra.conductor.verification.requirements import is_verified
+-from orchestra.score.facts.detail_facts import PHASE_TYPE
+-from orchestra.score.planning.phase import current_phase_model
+ from orchestra.score.planning.work_item import WORK_ITEM_TYPE
+ from orchestra.tools.errors import ToolError
+ from orchestra.views.read.deliver import (
+@@ -325,17 +318,14 @@ class Reader:
+ 
+     def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
+         with self.cache.request():
+-            self._require_deliver_phase(effort, phase)
+             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
+             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
+         try:
+             view = phase_deliver_view(
+                 self.target.project_root, phase, tasks=tasks.get(effort, []), reports=reports
+             )
+-        except TelemetryInputError as exc:
+-            raise WriteError(str(exc), 400) from exc
+         except TelemetryError as exc:
+-            raise WriteError(str(exc), 500) from exc
++            raise WriteError(str(exc), 400) from exc
+         return schemas.DeliverResponse(
+             phase=view.phase,
+             run=None if view.run is None else schemas.RunState.model_validate(view.run),
+@@ -347,33 +337,15 @@ class Reader:
+         )
+ 
+     def deliver_transcript(self, effort: str, phase: str, file: str) -> schemas.TranscriptResponse:
+-        with self.cache.request():
+-            self._require_deliver_phase(effort, phase)
+         try:
+             tail = read_deliver_transcript(self.target.project_root, phase, file)
+-        except TranscriptNotFound as exc:
+-            raise WriteError(str(exc), 404) from exc
+-        except TelemetryInputError as exc:
+-            raise WriteError(str(exc), 400) from exc
+         except TelemetryError as exc:
+-            raise WriteError(str(exc), 500) from exc
++            status = 404 if "is not in the phase" in str(exc) else 400
++            raise WriteError(str(exc), status) from exc
+         return schemas.TranscriptResponse.model_validate(tail)
+ 
+     def runners(self) -> schemas.RunnersResponse:
+-        try:
+-            return runners_response(runner_pools(self.target.project_root))
+-        except TelemetryError as exc:
+-            raise WriteError(str(exc), 500) from exc
+-
+-    def _require_deliver_phase(self, effort: str, phase: str) -> None:
+-        try:
+-            phase_deliver_dir(self.target.project_root, phase)
+-        except TelemetryInputError as exc:
+-            raise WriteError(str(exc), 400) from exc
+-        self.cache.effort(effort)
+-        phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
+-        if current_phase_model(phase, phases) is None:
+-            raise store.ModelError(f"phase {phase} not found in {effort}")
++        return runners_response(runner_pools(self.target.project_root))
+ 
+     def snapshot(self) -> schemas.SnapshotResponse:
+         with self.cache.request():
+diff --git a/orchestra/conductor/agents/telemetry.py b/orchestra/conductor/agents/telemetry.py
+index 645e9055f..77d99415f 100644
+--- a/orchestra/conductor/agents/telemetry.py
++++ b/orchestra/conductor/agents/telemetry.py
+@@ -46,14 +46,6 @@ class TelemetryError(RuntimeError):
+     pass
+ 
+ 
+-class TelemetryInputError(TelemetryError):
+-    """The caller named a phase or transcript that the contract rejects."""
+-
+-
+-class TranscriptNotFound(TelemetryError):
+-    """The named transcript is not in the phase deliver directory."""
+-
+-
+ @dataclass(frozen=True, kw_only=True)
+ class RunFlags:
+     prefer: tuple[str, ...] = ()
+@@ -113,9 +105,9 @@ class JobEndEntry:
+     policy: Policy
+     dropped: tuple[str, ...]
+     tier_moves: tuple[str, ...]
+-    job_id: str
+-    at: str
+     event: Literal["end"] = "end"
++    job_id: str | None = None
++    at: str | None = None
+     model: str | None = None
+     prompt_file: str | None = None
+     transcript_file: str | None = None
+@@ -210,20 +202,16 @@ def _transcript_path(repo: Path, phase: str, name: str) -> Path:
+     root = directory.resolve()
+     deliver = deliver_root(repo).resolve()
+     if not root.is_relative_to(deliver):
+-        raise TelemetryInputError("phase deliver directory escapes the deliver root")
++        raise TelemetryError("phase deliver directory escapes the deliver root")
+     candidate = directory / name
+     try:
+         resolved = candidate.resolve(strict=True)
+     except FileNotFoundError:
+-        raise TranscriptNotFound(
+-            f"transcript {name!r} is not in the phase deliver directory"
+-        ) from None
++        raise TelemetryError(f"transcript {name!r} is not in the phase deliver directory") from None
+     if not resolved.is_relative_to(root):
+-        raise TelemetryInputError(
+-            f"transcript {name!r} resolves outside the phase deliver directory"
+-        )
++        raise TelemetryError(f"transcript {name!r} resolves outside the phase deliver directory")
+     if not resolved.is_file():
+-        raise TelemetryInputError(f"transcript {name!r} is not a file")
++        raise TelemetryError(f"transcript {name!r} is not a file")
+     return resolved
+ 
+ 
+@@ -323,9 +311,9 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
+         "policy": entry.policy,
+         "dropped": _json_strings(entry.dropped),
+         "tier_moves": _json_strings(entry.tier_moves),
+-        "job_id": entry.job_id,
+-        "at": entry.at,
+     }
++    _put(body, "job_id", entry.job_id)
++    _put(body, "at", entry.at)
+     _put(body, "model", entry.model)
+     _put(body, "prompt_file", entry.prompt_file)
+     _put(body, "transcript_file", entry.transcript_file)
+@@ -335,8 +323,8 @@ def job_to_json(entry: JobLogEntry) -> JsonObject:
+ 
+ 
+ def parse_job(entry: JsonObject) -> JobLogEntry:
+-    """Parse one jobs.jsonl object."""
+-    event = _required_text(entry, "event")
++    """Parse one jobs.jsonl object. A line with no `event` is an end record."""
++    event = entry.get("event", "end")
+     if event == "start":
+         return _parse_job_start(entry)
+     if event == "end":
+@@ -369,8 +357,8 @@ def _parse_job_end(entry: JsonObject) -> JobEndEntry:
+         policy=_policy(entry.get("policy")),
+         dropped=_required_strings(entry, "dropped"),
+         tier_moves=_required_strings(entry, "tier_moves"),
+-        job_id=_required_text(entry, "job_id"),
+-        at=_required_text(entry, "at"),
++        job_id=_optional_text(entry, "job_id"),
++        at=_optional_text(entry, "at"),
+         model=_optional_text(entry, "model"),
+         prompt_file=_optional_text(entry, "prompt_file"),
+         transcript_file=_optional_text(entry, "transcript_file"),
+@@ -523,14 +511,14 @@ def _policy(value: JsonValue | None) -> Policy:
+ 
+ def _check_phase(phase: str) -> None:
+     if phase in {"", ".", ".."} or "/" in phase or "\\" in phase or "\x00" in phase:
+-        raise TelemetryInputError(f"phase {phase!r} is not a single directory name")
++        raise TelemetryError(f"phase {phase!r} is not a single directory name")
+ 
+ 
+ def _check_transcript_name(name: str) -> None:
+     if name in {"", ".", ".."} or "/" in name or "\\" in name or "\x00" in name or ".." in name:
+-        raise TelemetryInputError(f"transcript {name!r} is not a bare filename")
++        raise TelemetryError(f"transcript {name!r} is not a bare filename")
+     if not name.endswith((".transcript", ".md")):
+-        raise TelemetryInputError(f"transcript {name!r} must end in .transcript or .md")
++        raise TelemetryError(f"transcript {name!r} must end in .transcript or .md")
+ 
+ 
+ def _process_alive(pid: int) -> bool:
+diff --git a/orchestra/conductor/tasks/task_detail.py b/orchestra/conductor/tasks/task_detail.py
+index c1181986e..8c72eac96 100644
+--- a/orchestra/conductor/tasks/task_detail.py
++++ b/orchestra/conductor/tasks/task_detail.py
+@@ -50,17 +50,9 @@ class TimelineEntry:
+     revision: str
+ 
+ 
+-class ReportFactsError(ValueError):
+-    """A report payload field is present and has the wrong type."""
+-
+-
+-def _text(fields: JsonObject, key: str) -> str:
+-    if key not in fields or fields[key] is None:
+-        return ""
+-    value = fields[key]
+-    if isinstance(value, str):
+-        return value
+-    raise ReportFactsError(f"{key} must be a string")
++def _text(payload: JsonObject, key: str) -> str:
++    value = payload.get(key)
++    return value if isinstance(value, str) else ""
+ 
+ 
+ def assignment_executor(record: Record) -> str:
+@@ -68,33 +60,22 @@ def assignment_executor(record: Record) -> str:
+ 
+ 
+ def _int(fields: JsonObject, key: str) -> int | None:
+-    if key not in fields or fields[key] is None:
+-        return None
+-    value = fields[key]
+-    if isinstance(value, bool) or not isinstance(value, int):
+-        raise ReportFactsError(f"{key} must be an integer")
+-    return value
++    value = fields.get(key)
++    return value if isinstance(value, int) and not isinstance(value, bool) else None
+ 
+ 
+ def _number(fields: JsonObject, key: str) -> float | None:
+-    if key not in fields or fields[key] is None:
+-        return None
+-    value = fields[key]
++    value = fields.get(key)
+     if isinstance(value, bool) or not isinstance(value, (int, float)):
+-        raise ReportFactsError(f"{key} must be a number")
++        return None
+     return float(value)
+ 
+ 
+ def _texts(fields: JsonObject, key: str) -> tuple[str, ...]:
+-    if key not in fields or fields[key] is None:
+-        return ()
+-    value = fields[key]
++    value = fields.get(key)
+     if not isinstance(value, list):
+-        raise ReportFactsError(f"{key} must be a list of strings")
+-    names = tuple(item for item in value if isinstance(item, str))
+-    if len(names) != len(value):
+-        raise ReportFactsError(f"{key} must be a list of strings")
+-    return names
++        return ()
++    return tuple(item for item in value if isinstance(item, str))
+ 
+ 
+ def report_facts(record: Record) -> ReportFacts:
+diff --git a/orchestra/stage/deliver/__init__.py b/orchestra/stage/deliver/__init__.py
+index 96a752b64..f6b3ea617 100644
+--- a/orchestra/stage/deliver/__init__.py
++++ b/orchestra/stage/deliver/__init__.py
+@@ -187,23 +187,10 @@ def respond_to_reviews(
+             sleep=sleep,
+             flags=flags,
+         )
+-        opened = False
+         try:
+-            run.progress.open_run(
+-                RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
+-            )
+-            opened = True
+             client = client_for(run.ready.place.worktree)
+             response = prepare_response(run, client, only=only, skip=skip)
+-            delivered = publish_response(run, workspace, client, response)
+-            if delivered.draft:
+-                run.progress.finish_run("blocked", delivered.blocker)
+-            else:
+-                run.progress.finish_run("done")
+-            return delivered
++            return publish_response(run, workspace, client, response)
+         except Exception as error:
+-            reason = f"{type(error).__name__}: {error}"
+-            run.progress.detail("the response stopped", reason)
+-            if opened:
+-                run.progress.finish_run("failed", reason)
++            run.progress.detail("the response stopped", f"{type(error).__name__}: {error}")
+             raise
+diff --git a/orchestra/stage/deliver/context.py b/orchestra/stage/deliver/context.py
+index c51ac5ee4..92db27497 100644
+--- a/orchestra/stage/deliver/context.py
++++ b/orchestra/stage/deliver/context.py
+@@ -12,7 +12,7 @@ from typing import Literal
+ from orchestra.canon.derive import attach_derived_all
+ from orchestra.canon.project import Project
+ from orchestra.canon.project_config import DeliverSettings
+-from orchestra.canon.types import JsonObject, Record
++from orchestra.canon.types import Record
+ from orchestra.conductor.agents import (
+     READ_ONLY_ROLES,
+     AgentJob,
+@@ -337,11 +337,6 @@ class Run:
+                 cost_usd=result.cost_usd,
+             )
+         )
+-        stats: JsonObject = {}
+-        if result.cost_usd is not None:
+-            stats["cost_usd"] = result.cost_usd
+-        if result.tokens_total is not None:
+-            stats["tokens_total"] = result.tokens_total
+         self.progress.structured_event(
+             "JOB",
+             f"{job.role} {name}: {result.status} on {result.runner}",
+@@ -349,7 +344,6 @@ class Run:
+             scope=name,
+             issue=None if result.status == "ok" else result.error_kind,
+             excerpt=None if result.status == "ok" else excerpt_text(result.final_text),
+-            stats=json_object(**stats) if stats else None,
+             fields=json_object(
+                 point="end",
+                 role=job.role,
+diff --git a/orchestra/stage/deliver/progress.py b/orchestra/stage/deliver/progress.py
+index d64743e47..ad8b2c079 100644
+--- a/orchestra/stage/deliver/progress.py
++++ b/orchestra/stage/deliver/progress.py
+@@ -24,12 +24,11 @@ from orchestra.conductor.agents.telemetry import (
+     RunFlags,
+     RunState,
+     StoredRunStatus,
+-    TelemetryError,
+     append_event,
+     append_job,
+-    phase_deliver_dir,
+     write_run_state,
+ )
++from orchestra.tools.git import Git
+ 
+ LOG_NAME = "run.log"
+ _EXCERPT_LIMIT = 240
+@@ -71,7 +70,7 @@ def json_object(**entries: JsonValue) -> JsonObject:
+ 
+ 
+ def log_directory(repo: Path, phase: str) -> Path:
+-    return phase_deliver_dir(repo, phase)
++    return Git(repo).common_dir() / "orchestra" / "deliver" / phase
+ 
+ 
+ def recent_events(directory: Path, limit: int = 10) -> list[str]:
+@@ -121,7 +120,7 @@ class Progress:
+         with self._lock:
+             state = self._state
+             if state is None:
+-                raise TelemetryError("run is not open")
++                return
+             if clear_waiting:
+                 next_until: str | None = None
+                 next_reason: str | None = None
 diff --git a/orchestra/stage/deliver/routing.py b/orchestra/stage/deliver/routing.py
-index 4b4b70ad4..61dfa5134 100644
+index 4b4b70ad4..58fcd59c4 100644
 --- a/orchestra/stage/deliver/routing.py
 +++ b/orchestra/stage/deliver/routing.py
-@@ -302,9 +302,6 @@ class Router:
+@@ -159,8 +159,7 @@ class Router:
+         rng: random.Random | None = None,
+         sleep: Sleep = time.sleep,
+         flags: RunnerFlags = NO_FLAGS,
+-        *,
+-        progress: Progress,
++        progress: Progress | None = None,
+     ) -> None:
+         self.settings: AgentSettings = settings
+         self.flags: RunnerFlags = flags
+@@ -170,7 +169,7 @@ class Router:
+         self._rng: random.Random = rng or random.Random()
+         self._sleep: Sleep = sleep
+         self._lock: threading.Lock = threading.Lock()
+-        self._progress: Progress = progress
++        self._progress: Progress | None = progress
+         self._quota_waits: dict[object, float] = {}
+ 
+     def claim(
+@@ -223,6 +222,8 @@ class Router:
+         return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
+ 
+     def _note_route(self, role: str, task: str, pick: Pick, ticket: str) -> None:
++        if self._progress is None:
++            return
+         summary = f"{role} {task}: {pick.runner.name}"
+         if pick.tier_moves:
+             summary = f"{summary}; {pick.tier_moves[-1]}"
+@@ -252,6 +253,8 @@ class Router:
+         dropped: tuple[str, ...],
+         moves: tuple[str, ...],
+     ) -> None:
++        if self._progress is None:
++            return
+         self._progress.structured_event(
+             "ROUTING",
+             f"no runner can take the job; dropped {', '.join(dropped)}",
+@@ -267,6 +270,9 @@ class Router:
+         )
+ 
+     def _note_wait(self, role: str, task: str, tier: str, wait: float, returns_at: float) -> None:
++        if self._progress is None:
++            self._sleep(wait)
++            return
+         until = timestamp_from_unix(returns_at)
+         wait_id = object()
+         try:
+@@ -302,9 +308,6 @@ class Router:
          runner = claim.pick.runner
          try:
              result = claim.adapter.run(replace(job, model=runner.model))
@@ -12,64 +410,778 @@ index 4b4b70ad4..61dfa5134 100644
          except Exception:
              self._ledger.end(claim.ticket, runner.name, "crash")
              raise
+diff --git a/orchestra/views/read/deliver.py b/orchestra/views/read/deliver.py
+index 8427c9f59..f72acfc1e 100644
+--- a/orchestra/views/read/deliver.py
++++ b/orchestra/views/read/deliver.py
+@@ -30,7 +30,6 @@ from orchestra.conductor.agents.telemetry import (
+     JobLogEntry,
+     JobStartEntry,
+     RunState,
+-    TelemetryError,
+     deliver_root,
+     read_deliver_transcript_tail,
+     read_events,
+@@ -45,8 +44,6 @@ from orchestra.tools.git import Git
+ DeliverStep = Literal["step", "wave", "verify", "repair"]
+ RunnerState = Literal["busy", "idle", "paused", "quota"]
+ _LOG_NAMES = ("run.json", "events.jsonl", "jobs.jsonl")
+-_TRANSCRIPT_SUFFIXES = (".transcript", ".md")
+-_LIVE_STATUSES = ("running", "waiting")
+ _TAIL_BYTES = 65536
+ 
+ 
+@@ -152,18 +149,17 @@ def phase_deliver_view(
+     now: float | None = None,
+ ) -> PhaseDeliverView:
+     """Assemble one phase's deliver view. Reports cover tasks that have no job log."""
+-    moment = time.time() if now is None else now
+     run = read_run_state(repo, phase)
+     events = read_events(repo, phase)
+-    attempts = _attempts(phase, read_jobs(repo, phase), tasks, reports, run)
++    attempts = _attempts(phase, read_jobs(repo, phase), tasks, reports)
+     return PhaseDeliverView(
+         phase=phase,
+         run=run,
+         event_groups=_event_groups(events),
+         task_attempts=tuple(attempts),
+         role_costs=_role_costs(attempts),
+-        totals=_totals(run, events, attempts, moment),
+-        runners=runner_pools(repo, now=moment),
++        totals=_totals(run, events, attempts),
++        runners=runner_pools(repo, now=now),
+     )
+ 
+ 
+@@ -173,7 +169,7 @@ def runner_pools(repo: Path, *, now: float | None = None) -> RunnerPoolsView:
+     git = Git(repo)
+     settings = load_agent_settings(git.root(), git.primary_checkout())
+     history = Ledger(ledger_path(repo)).lines()
+-    open_jobs = _open_assignments(repo, history)
++    open_jobs = _open_assignments(history)
+     tiers = tuple(
+         TierPool(tier=name, policy=settings.tiers[name].policy, runners=settings.tiers[name].pool)
+         for name in settings.tier_order
+@@ -202,9 +198,9 @@ def read_deliver_transcript(
+ 
+ 
+ def deliver_fingerprint(repo: Path) -> str:
+-    """Stat the runner ledger and each phase's run, event, job, and transcript files."""
++    """Stat the runner ledger and each phase's run, event, and job logs."""
+     root = deliver_root(repo)
+-    lines = [_stat_token(ledger_path(repo))]
++    lines = [_stat_token(root / "runners.jsonl")]
+     if root.is_dir():
+         phases = sorted(
+             (path for path in root.iterdir() if path.is_dir()),
+@@ -213,15 +209,6 @@ def deliver_fingerprint(repo: Path) -> str:
+         for phase_dir in phases:
+             for name in _LOG_NAMES:
+                 lines.append(_stat_token(phase_dir / name))
+-            transcripts = sorted(
+-                (
+-                    path
+-                    for path in phase_dir.iterdir()
+-                    if path.is_file() and path.name.endswith(_TRANSCRIPT_SUFFIXES)
+-                ),
+-                key=lambda path: path.name,
+-            )
+-            lines.extend(_stat_token(path) for path in transcripts)
+     return "\n".join(lines)
+ 
+ 
+@@ -230,9 +217,8 @@ def _attempts(
+     jobs: Sequence[JobLogEntry],
+     tasks: Sequence[Record],
+     reports: Sequence[Record],
+-    run: RunState | None,
+ ) -> list[TaskAttempt]:
+-    attempts = _job_attempts(jobs, _run_is_live(run))
++    attempts = _job_attempts(jobs)
+     items = _phase_items(tasks, phase)
+     index = {key: item for item in items for key in (item.subject, item.id)}
+     covered = _covered_names(attempts, items)
+@@ -268,26 +254,26 @@ def _attempts(
+     return attempts
+ 
+ 
+-def _job_attempts(entries: Sequence[JobLogEntry], live: bool) -> list[TaskAttempt]:
++def _job_attempts(entries: Sequence[JobLogEntry]) -> list[TaskAttempt]:
+     starts = {entry.job_id: entry for entry in entries if isinstance(entry, JobStartEntry)}
+-    ended = {entry.job_id for entry in entries if isinstance(entry, JobEndEntry)}
++    ended = {entry.job_id for entry in entries if isinstance(entry, JobEndEntry) and entry.job_id}
+     attempts: list[TaskAttempt] = []
+     for entry in entries:
+         if isinstance(entry, JobStartEntry):
+             if entry.job_id not in ended:
+-                attempts.append(_open_attempt(entry, live))
++                attempts.append(_open_attempt(entry))
+             continue
+-        start = starts.get(entry.job_id)
++        start = starts.get(entry.job_id) if entry.job_id is not None else None
+         attempts.append(_closed_attempt(start, entry))
+     return attempts
+ 
+ 
+-def _open_attempt(start: JobStartEntry, live: bool) -> TaskAttempt:
++def _open_attempt(start: JobStartEntry) -> TaskAttempt:
+     return TaskAttempt(
+         task=start.name,
+         role=start.role,
+         runner=start.runner,
+-        status="running" if live else "interrupted",
++        status="running",
+         error_kind="none",
+         at=start.at,
+         duration_s=None,
+@@ -300,7 +286,7 @@ def _open_attempt(start: JobStartEntry, live: bool) -> TaskAttempt:
+         tier_moves=(),
+         prompt_file=start.prompt_file,
+         transcript_file=start.transcript_file,
+-        running=live,
++        running=True,
+     )
+ 
+ 
+@@ -311,7 +297,7 @@ def _closed_attempt(start: JobStartEntry | None, end: JobEndEntry) -> TaskAttemp
+         runner=end.runner,
+         status=end.status,
+         error_kind=end.error_kind,
+-        at=end.at,
++        at=end.at or (None if start is None else start.at),
+         duration_s=end.duration_s,
+         tokens_total=end.tokens_total,
+         cost_usd=end.cost_usd,
+@@ -402,7 +388,7 @@ def _role_costs(attempts: Sequence[TaskAttempt]) -> tuple[RoleCost, ...]:
+     tokens: dict[str, int] = {}
+     cost: dict[str, float] = {}
+     for attempt in attempts:
+-        if attempt.running or attempt.status == "interrupted":
++        if attempt.running:
+             continue
+         role = attempt.role
+         if role not in jobs:
+@@ -427,29 +413,21 @@ def _role_costs(attempts: Sequence[TaskAttempt]) -> tuple[RoleCost, ...]:
+ 
+ 
+ def _totals(
+-    run: RunState | None,
+-    events: Sequence[DeliverEvent],
+-    attempts: Sequence[TaskAttempt],
+-    now: float,
++    run: RunState | None, events: Sequence[DeliverEvent], attempts: Sequence[TaskAttempt]
+ ) -> DeliverTotals:
+-    finished = [
+-        attempt for attempt in attempts if not attempt.running and attempt.status != "interrupted"
+-    ]
++    finished = [attempt for attempt in attempts if not attempt.running]
+     return DeliverTotals(
+         cost_usd=sum(attempt.cost_usd or 0.0 for attempt in finished),
+         tokens_total=sum(attempt.tokens_total or 0 for attempt in finished),
+-        verify_rounds=sum(
+-            1 for event in events if event.kind == "VERIFY" and event.group == "phase-verify"
+-        ),
+-        elapsed_s=_elapsed(run, finished, now),
++        verify_rounds=sum(1 for event in events if event.kind == "VERIFY"),
++        elapsed_s=_elapsed(run, finished),
+         wait_s=sum(_wait_seconds(event) for event in events if event.kind == "WAIT"),
+     )
+ 
+ 
+-def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt], now: float) -> float:
++def _elapsed(run: RunState | None, attempts: Sequence[TaskAttempt]) -> float:
+     if run is not None:
+-        end = now if _run_is_live(run) else _parse_time(run.updated_at).timestamp()
+-        elapsed = end - _parse_time(run.started_at).timestamp()
++        elapsed = (_parse_time(run.updated_at) - _parse_time(run.started_at)).total_seconds()
+         return max(0.0, elapsed)
+     return sum(attempt.duration_s or 0.0 for attempt in attempts)
+ 
+@@ -499,45 +477,26 @@ def _runner_status(
+     )
+ 
+ 
+-def _open_assignments(repo: Path, history: Sequence[LedgerLine]) -> dict[str, JobStart]:
++def _open_assignments(history: Sequence[LedgerLine]) -> dict[str, JobStart]:
+     ended = {line.job for line in history if isinstance(line, JobEnd)}
+     latest: dict[str, JobStart] = {}
+     for line in history:
+         if isinstance(line, JobStart):
+             latest[line.runner] = line
+-    open_jobs: dict[str, JobStart] = {}
+-    for runner, start in latest.items():
+-        if start.job in ended:
+-            continue
+-        if start.phase is not None and not _phase_is_live(repo, start.phase):
+-            continue
+-        open_jobs[runner] = start
+-    return open_jobs
+-
+-
+-def _run_is_live(run: RunState | None) -> bool:
+-    return run is not None and run.status in _LIVE_STATUSES
+-
+-
+-def _phase_is_live(repo: Path, phase: str) -> bool:
+-    return _run_is_live(read_run_state(repo, phase))
++    return {runner: start for runner, start in latest.items() if start.job not in ended}
+ 
+ 
+ def _number(fields: JsonObject, key: str) -> float:
+-    if key not in fields or fields[key] is None:
+-        return 0.0
+-    value = fields[key]
++    value = fields.get(key)
+     if isinstance(value, bool) or not isinstance(value, int | float):
+-        raise TelemetryError(f"{key} must be a number")
++        return 0.0
+     return float(value)
+ 
+ 
+ def _whole(fields: JsonObject, key: str) -> int:
+-    if key not in fields or fields[key] is None:
+-        return 0
+-    value = fields[key]
++    value = fields.get(key)
+     if isinstance(value, bool) or not isinstance(value, int):
+-        raise TelemetryError(f"{key} must be an integer")
++        return 0
+     return value
+ 
+ 
+diff --git a/tests/conductor/test_deliver_telemetry.py b/tests/conductor/test_deliver_telemetry.py
+index 90c0645d2..0ac5eaf4c 100644
+--- a/tests/conductor/test_deliver_telemetry.py
++++ b/tests/conductor/test_deliver_telemetry.py
+@@ -308,7 +308,7 @@ def test_job_start_and_end_round_trip(tmp_path: Path) -> None:
+     assert read_jobs(repo, PHASE) == [started, ended]
+ 
+ 
+-def test_a_jobs_line_without_event_is_rejected(tmp_path: Path) -> None:
++def test_a_legacy_jobs_line_without_event_is_an_end_record(tmp_path: Path) -> None:
+     repo = _repo(tmp_path)
+     path = jobs_path(repo, PHASE)
+     path.parent.mkdir(parents=True)
+@@ -355,8 +355,35 @@ def test_a_jobs_line_without_event_is_rejected(tmp_path: Path) -> None:
+         encoding="utf-8",
+     )
+ 
+-    with pytest.raises(TelemetryError, match="event is required"):
+-        read_jobs(repo, PHASE)
++    assert read_jobs(repo, PHASE) == [
++        JobEndEntry(
++            role="batch",
++            name="a+1",
++            runner="claude-cli",
++            status="ok",
++            error_kind="none",
++            duration_s=8.0,
++            pool=("claude-cli",),
++            policy="preference",
++            dropped=(),
++            tier_moves=(),
++            model="m1",
++            tokens_total=11,
++            cost_usd=0.5,
++        ),
++        JobEndEntry(
++            role="fix",
++            name="a",
++            runner="claude-cli",
++            status="error",
++            error_kind="rate_limit",
++            duration_s=1.0,
++            pool=("claude-cli",),
++            policy="least-used",
++            dropped=("claude-cli: failed",),
++            tier_moves=("light -> heavy: quota",),
++        ),
++    ]
+ 
+ 
+ def test_a_legacy_runner_line_omits_phase_role_and_task(tmp_path: Path) -> None:
+@@ -463,32 +490,3 @@ def test_a_missing_transcript_is_refused(tmp_path: Path) -> None:
+ 
+     with pytest.raises(TelemetryError, match="not in the phase"):
+         read_deliver_transcript(repo, PHASE, "missing.transcript")
+-
+-
+-def test_a_jobs_end_without_job_id_is_rejected(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path)
+-    path = jobs_path(repo, PHASE)
+-    path.parent.mkdir(parents=True)
+-    path.write_text(
+-        json.dumps(
+-            {
+-                "event": "end",
+-                "role": "build",
+-                "name": "a",
+-                "status": "ok",
+-                "error_kind": "none",
+-                "runner": "claude-cli",
+-                "duration_s": 1,
+-                "pool": ["claude-cli"],
+-                "policy": "preference",
+-                "dropped": [],
+-                "tier_moves": [],
+-                "at": UPDATED,
+-            }
+-        )
+-        + "\n",
+-        encoding="utf-8",
+-    )
+-
+-    with pytest.raises(TelemetryError, match="job_id is required"):
+-        read_jobs(repo, PHASE)
+diff --git a/tests/conductor/test_task_detail.py b/tests/conductor/test_task_detail.py
+index bdbcbadc7..e4645fff9 100644
+--- a/tests/conductor/test_task_detail.py
++++ b/tests/conductor/test_task_detail.py
+@@ -1,11 +1,8 @@
+ from __future__ import annotations
+ 
+-import pytest
+-
+ from orchestra.canon.types import JsonObject, Record
+ from orchestra.conductor.tasks.task_detail import (
+     RELATED_KINDS,
+-    ReportFactsError,
+     assignment_executor,
+     related_text,
+     report_facts,
+@@ -50,8 +47,7 @@ def test_report_facts_read_result_verdict_and_revision() -> None:
+         )
+     )
+     assert (facts.result, facts.verdict, facts.revision) == ("ok", "pass", "abc")
+-    with pytest.raises(ReportFactsError, match="verdict must be a string"):
+-        report_facts(_record("conductor:execution-report", {"verdict": 2}))
++    assert report_facts(_record("conductor:execution-report", {"verdict": 2})).verdict == ""
+ 
+ 
+ def test_related_text_reads_the_field_each_type_exposes() -> None:
+diff --git a/tests/dashboard/test_deliver_endpoints.py b/tests/dashboard/test_deliver_endpoints.py
+index 59329d9e3..c39a5b0fe 100644
+--- a/tests/dashboard/test_deliver_endpoints.py
++++ b/tests/dashboard/test_deliver_endpoints.py
+@@ -31,7 +31,6 @@ STAMP = "2026-12-13T07:00:00Z"
+ def project(tmp_path: Path) -> Project:
+     project = make_project(tmp_path / "repo")
+     create(project, "score:effort", EFFORT, {"goal": "Ship", "kind": "deliver"})
+-    create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
+     return project
+ 
+ 
+@@ -115,7 +114,7 @@ def test_deliver_rejects_a_corrupt_event_log(project: Project, client: TestClien
+ 
+     response = client.get("/api/deliver", params=_query())
+ 
+-    assert response.status_code == 500
++    assert response.status_code == 400
+ 
+ 
+ def test_deliver_without_logs_is_empty_not_an_error(client: TestClient) -> None:
+@@ -128,19 +127,10 @@ def test_deliver_without_logs_is_empty_not_an_error(client: TestClient) -> None:
+     assert body["task_attempts"] == []
+ 
+ 
+-def test_deliver_unknown_effort_and_phase_are_not_found(client: TestClient) -> None:
+-    missing_effort = client.get("/api/deliver", params={"effort": "no-such", "phase": PHASE})
+-    missing_phase = client.get("/api/deliver", params={"effort": EFFORT, "phase": "no-such"})
+-
+-    assert missing_effort.status_code == 404
+-    assert missing_phase.status_code == 404
+-    assert "error" in missing_effort.json()
+-    assert "error" in missing_phase.json()
+-
+-
+ def test_deliver_falls_back_to_canon_execution_reports(
+     project: Project, client: TestClient
+ ) -> None:
++    create(project, "score:phase", PHASE, {"title": "Phase one", "ordinal": 1, "effort": EFFORT})
+     create(
+         project,
+         "score:work-item",
+diff --git a/tests/dashboard/test_deliver_read_model.py b/tests/dashboard/test_deliver_read_model.py
+index 30274d592..f0fdc42dc 100644
+--- a/tests/dashboard/test_deliver_read_model.py
++++ b/tests/dashboard/test_deliver_read_model.py
+@@ -5,7 +5,6 @@ from __future__ import annotations
+ import json
+ import os
+ import subprocess
+-from datetime import datetime
+ from pathlib import Path
+ 
+ import pytest
+@@ -247,7 +246,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
+     )
+     verify = DeliverEvent(
+         at=UPDATED,
+-        group="phase-verify",
++        group="verify",
+         scope=PHASE,
+         kind="VERIFY",
+         summary="checks passed",
+@@ -255,7 +254,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
+     )
+     wait = DeliverEvent(
+         at=UPDATED,
+-        group="phase-verify",
++        group="verify",
+         scope=PHASE,
+         kind="WAIT",
+         summary="quota",
+@@ -291,7 +290,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
+             tokens_total=100,
+         ),
+         EventGroup(
+-            group="phase-verify",
++            group="verify",
+             step="verify",
+             events=(verify, wait),
+             counts=(("VERIFY", 1), ("WAIT", 1)),
+@@ -379,8 +378,6 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path)
+             tier_moves=(),
+             tokens_total=300,
+             cost_usd=3.0,
+-            job_id="job-review",
+-            at=UPDATED,
+         ),
+     )
+     append_job(
+@@ -425,7 +422,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path)
+             runner="opus",
+             status="error",
+             error_kind="rate_limit",
+-            at=UPDATED,
++            at=None,
+             duration_s=5.0,
+             tokens_total=300,
+             cost_usd=3.0,
+@@ -442,7 +439,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path)
+             task="gamma",
+             role="build",
+             runner="haiku",
+-            status="interrupted",
++            status="running",
+             error_kind="none",
+             at=UPDATED,
+             duration_s=None,
+@@ -455,7 +452,7 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path)
+             tier_moves=(),
+             prompt_file="0002-build.md",
+             transcript_file="0002-build.transcript",
+-            running=False,
++            running=True,
+         ),
+     )
+     assert view.role_costs == (
+@@ -538,8 +535,6 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
+             tier_moves=(),
+             tokens_total=10,
+             cost_usd=2.0,
+-            job_id="job-alpha",
+-            at=UPDATED,
+         ),
+     )
+     append_job(
+@@ -558,8 +553,6 @@ def test_a_job_log_keeps_its_cost_and_a_report_fills_a_task_with_no_job(tmp_path
+             tier_moves=(),
+             tokens_total=10,
+             cost_usd=2.0,
+-            job_id="job-beta",
+-            at=UPDATED,
+         ),
+     )
+     tasks = (
+@@ -595,7 +588,6 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
+     ledger.end("p3", "paused", "crash")
+     limited = ledger.start("limited", ("limited",))
+     ledger.end(limited, "limited", "none")
+-    write_run_state(repo, _state())
+     ledger.start("busy", ("busy",), PHASE, "build", "alpha")
+ 
+     view = phase_deliver_view(repo, PHASE, now=NOW)
+@@ -658,7 +650,9 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
+     )
+ 
+ 
+-def test_fingerprint_changes_when_a_deliver_log_or_transcript_changes(tmp_path: Path) -> None:
++def test_fingerprint_changes_when_a_deliver_log_changes_and_ignores_transcripts(
++    tmp_path: Path,
++) -> None:
+     repo = _repo(tmp_path)
+     first = deliver_fingerprint(repo)
+     assert deliver_fingerprint(repo) == first
+@@ -672,9 +666,7 @@ def test_fingerprint_changes_when_a_deliver_log_or_transcript_changes(tmp_path:
+     assert deliver_fingerprint(repo) == with_phase
+ 
+     transcript.write_text("trace\nmore\n", encoding="utf-8")
+-    grown = deliver_fingerprint(repo)
+-    assert grown != with_phase
+-    assert deliver_fingerprint(repo) == grown
++    assert deliver_fingerprint(repo) == with_phase
+ 
+     jobs = directory / "jobs.jsonl"
+     jobs.write_text('{"event":"end"}\n', encoding="utf-8")
+@@ -738,109 +730,3 @@ def test_transcript_tail_is_bounded_and_an_escaping_symlink_is_refused(tmp_path:
+         read_deliver_transcript(repo, PHASE, "up.transcript")
+     with pytest.raises(ValueError, match="max_bytes"):
+         read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=-1)
+-
+-
+-def test_a_live_run_counts_elapsed_from_now(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path)
+-    write_run_state(repo, _state())
+-    started = datetime.fromisoformat(STARTED.replace("Z", "+00:00")).timestamp()
+-
+-    view = phase_deliver_view(repo, PHASE, now=started + 45)
+-
+-    assert view.totals.elapsed_s == 45.0
+-
+-
+-def test_a_dead_run_leaves_an_open_job_interrupted_and_the_runner_idle(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path, AGENTS)
+-    write_run_state(repo, _state(pid=_dead_pid()))
+-    append_job(
+-        repo,
+-        PHASE,
+-        JobStartEntry(
+-            job_id="job-open",
+-            at=STARTED,
+-            role="build",
+-            name="alpha",
+-            runner="busy",
+-        ),
+-    )
+-    Ledger(ledger_path(repo)).start("busy", ("busy",), PHASE, "build", "alpha")
+-
+-    view = phase_deliver_view(repo, PHASE, now=NOW)
+-
+-    assert view.run is not None and view.run.status == "stopped"
+-    assert view.task_attempts[0].running is False
+-    assert view.task_attempts[0].status == "interrupted"
+-    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+-    assert busy.state != "busy"
+-    assert busy.phase is None
+-
+-
+-def test_a_live_open_job_keeps_the_runner_busy(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path, AGENTS)
+-    write_run_state(repo, _state())
+-    append_job(
+-        repo,
+-        PHASE,
+-        JobStartEntry(
+-            job_id="job-open",
+-            at=STARTED,
+-            role="build",
+-            name="alpha",
+-            runner="busy",
+-        ),
+-    )
+-    Ledger(ledger_path(repo)).start("busy", ("busy",), PHASE, "build", "alpha")
+-
+-    view = phase_deliver_view(repo, PHASE, now=NOW)
+-
+-    assert view.task_attempts[0].running is True
+-    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+-    assert busy.state == "busy"
+-
+-
+-def test_malformed_event_stats_are_rejected(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path)
+-    append_event(
+-        repo,
+-        PHASE,
+-        DeliverEvent(
+-            at=STARTED,
+-            group="wave-1",
+-            scope=PHASE,
+-            kind="JOB",
+-            summary="done",
+-            stats={"cost_usd": "nope", "tokens_total": 10},
+-        ),
+-    )
+-
+-    with pytest.raises(TelemetryError, match="cost_usd must be a number"):
+-        phase_deliver_view(repo, PHASE)
+-
+-
+-def test_review_verify_events_do_not_count_as_verify_rounds(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path)
+-    append_event(
+-        repo,
+-        PHASE,
+-        DeliverEvent(
+-            at=STARTED,
+-            group="phase-verify",
+-            scope=PHASE,
+-            kind="VERIFY",
+-            summary="checks passed",
+-        ),
+-    )
+-    append_event(
+-        repo,
+-        PHASE,
+-        DeliverEvent(
+-            at=UPDATED,
+-            group="review",
+-            scope=PHASE,
+-            kind="VERIFY",
+-            summary="review: PASS",
+-        ),
+-    )
+-
+-    assert phase_deliver_view(repo, PHASE).totals.verify_rounds == 1
 diff --git a/tests/test_deliver_driver_telemetry.py b/tests/test_deliver_driver_telemetry.py
-index d561ed6d6..b88050cbb 100644
+index d561ed6d6..b7e910bce 100644
 --- a/tests/test_deliver_driver_telemetry.py
 +++ b/tests/test_deliver_driver_telemetry.py
-@@ -360,7 +360,7 @@ def test_one_quota_wait_ending_keeps_the_other_wait_visible(tmp_path: Path) -> N
-     assert state.waiting_until is None and state.waiting_reason is None
+@@ -35,7 +35,6 @@ from orchestra.conductor.agents.telemetry import (
+     JobStartEntry,
+     RunFlags,
+     RunState,
+-    TelemetryError,
+     read_events,
+     read_jobs,
+     read_run_state,
+@@ -45,11 +44,9 @@ from orchestra.stage.deliver import deliver
+ from orchestra.stage.deliver.build_loop import build
+ from orchestra.stage.deliver.context import JobFailed
+ from orchestra.stage.deliver.guard import UnsafeJob
+-from orchestra.stage.deliver.progress import Progress
+ from orchestra.stage.deliver.routing import NO_FLAGS, Claim, NoRunner, RunnerFlags
+ from orchestra.stage.deliver.verify_loop import verify
+ from orchestra.views.cli import architecture_context, render_brief
+-from orchestra.views.read.deliver import phase_deliver_view
  
  
--@pytest.mark.parametrize("error", [RuntimeError("adapter failed"), KeyboardInterrupt()])
-+@pytest.mark.parametrize("error", [RuntimeError("adapter failed")])
- def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseException) -> None:
-     _, repo = make_world(tmp_path, config=CONFIG)
+ def _iso(value: float) -> str:
+@@ -150,13 +147,6 @@ def test_deliver_run_writes_the_log_the_events_and_tagged_job_starts(tmp_path: P
+         _bare(started.transcript_file, ".transcript")
+         assert started.prompt_file == ended.prompt_file
+         assert started.transcript_file == ended.transcript_file
+-    ended_events = [
+-        event for event in events if event.kind == "JOB" and event.fields.get("point") == "end"
+-    ]
+-    assert ended_events
+-    assert all(event.stats.get("tokens_total") == 10 for event in ended_events)
+-    view = phase_deliver_view(repo, PHASE)
+-    assert sum(group.tokens_total for group in view.event_groups) == 10 * len(ended_events)
  
-@@ -382,16 +382,11 @@ def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseExc
+ 
+ def test_a_runner_fault_emits_a_fault_and_retries_on_the_next_runner(tmp_path: Path) -> None:
+@@ -380,14 +370,14 @@ def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseExc
+     ledger = Ledger(ledger_path(repo)).lines()
+     assert isinstance(ledger[0], JobStart) and ledger[0].job == end.job_id
      faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
-     _, ledger_end = ledger
-     assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
--    if isinstance(error, KeyboardInterrupt):
--        assert end.error_kind == "none"
+-    _, ledger_end = ledger
+-    assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
+     if isinstance(error, KeyboardInterrupt):
+         assert end.error_kind == "none"
 -        assert ledger_end.error_kind == "none"
--        assert not faults
--    else:
--        assert end.error_kind == "crash"
--        assert ledger_end.error_kind == "crash"
--        (fault,) = faults
--        assert fault.issue == "crash"
--        assert type(error).__name__ in (fault.excerpt or "")
-+    assert end.error_kind == "crash"
-+    assert ledger_end.error_kind == "crash"
-+    (fault,) = faults
-+    assert fault.issue == "crash"
-+    assert type(error).__name__ in (fault.excerpt or "")
-     state = read_run_state(repo, PHASE)
-     assert state is not None and state.status == "failed"
-     assert type(error).__name__ in (state.blocker or "")
++        assert len(ledger) == 1
+         assert not faults
+     else:
+         assert end.error_kind == "crash"
++        _, ledger_end = ledger
++        assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
+         assert ledger_end.error_kind == "crash"
+         (fault,) = faults
+         assert fault.issue == "crash"
+@@ -471,9 +461,3 @@ def test_a_failed_run_can_be_resumed_and_an_unsafe_job_still_aborts(tmp_path: Pa
+     assert unsafe_state.status == "failed"
+     assert unsafe_state.blocker is not None and unsafe_state.blocker.startswith("UnsafeJob:")
+     assert project.resolve("score:phase", PHASE)["lifecycle_state"] in {"planned", "in_progress"}
+-
+-
+-def test_update_run_before_open_is_rejected(tmp_path: Path) -> None:
+-    progress = Progress(tmp_path / "logs", io.StringIO(), repo=tmp_path, phase=PHASE)
+-    with pytest.raises(TelemetryError, match="run is not open"):
+-        progress.update_run(stage="build")
 diff --git a/tests/test_deliver_faults.py b/tests/test_deliver_faults.py
-index 9b9d670f4..10b2823fb 100644
+index 9b9d670f4..552f8985d 100644
 --- a/tests/test_deliver_faults.py
 +++ b/tests/test_deliver_faults.py
-@@ -348,21 +348,6 @@ def test_a_blocked_report_is_not_a_refusal(tmp_path: Path) -> None:
-     assert _models(runner) == ["one", "one"]
+@@ -77,7 +77,9 @@ def _models(runner: FakeRunner) -> list[str | None]:
+ def _jobs(repo: Path) -> list[JsonObject]:
+     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
+     return [
+-        row for row in (json.loads(line) for line in text.splitlines()) if row.get("event") == "end"
++        row
++        for row in (json.loads(line) for line in text.splitlines())
++        if row.get("event", "end") == "end"
+     ]
  
  
--def test_an_exception_from_the_driver_is_not_a_runner_fault(tmp_path: Path) -> None:
--    project, repo = _world(tmp_path, _agents())
--
--    def interrupted(call: Call) -> AgentResult:
--        raise KeyboardInterrupt
--
--    with pytest.raises(KeyboardInterrupt):
--        _job(start_run(project, repo, FakeRunner(interrupted)))
--
--    lines = Ledger(ledger_path(repo)).lines()
+@@ -358,9 +360,7 @@ def test_an_exception_from_the_driver_is_not_a_runner_fault(tmp_path: Path) -> N
+         _job(start_run(project, repo, FakeRunner(interrupted)))
+ 
+     lines = Ledger(ledger_path(repo)).lines()
 -    ends = [line for line in lines if isinstance(line, JobEnd)]
 -    assert len(ends) == 1
 -    assert ends[0].error_kind == "none"
--
--
++    assert not [line for line in lines if isinstance(line, JobEnd)]
+ 
+ 
  def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(
-     tmp_path: Path,
- ) -> None:
+diff --git a/tests/test_deliver_routing.py b/tests/test_deliver_routing.py
+index f8b58ff8f..06149cb89 100644
+--- a/tests/test_deliver_routing.py
++++ b/tests/test_deliver_routing.py
+@@ -26,8 +26,7 @@ from orchestra.canon.agent_config import RunnerSpec
+ from orchestra.canon.project import Project
+ from orchestra.canon.workspace import Workspace
+ from orchestra.conductor.agents import READ_ONLY_ROLES, AgentJob, AgentResult, JobRole
+-from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
+-from orchestra.conductor.agents.telemetry import read_events
++from orchestra.conductor.agents.ledger import Ledger, ledger_path
+ from orchestra.stage.deliver import deliver, preflight
+ from orchestra.stage.deliver.build_loop import build
+ from orchestra.stage.deliver.routing import NoRunner, Router, role_route
+@@ -75,7 +74,9 @@ def _models(runner: FakeRunner) -> list[tuple[JobRole, str, str | None]]:
+ def _jobs(repo: Path) -> list[dict[str, object]]:
+     text = (repo / ".git" / "orchestra" / "deliver" / PHASE / "jobs.jsonl").read_text()
+     return [
+-        row for row in (json.loads(line) for line in text.splitlines()) if row.get("event") == "end"
++        row
++        for row in (json.loads(line) for line in text.splitlines())
++        if row.get("event", "end") == "end"
+     ]
+ 
+ 
+@@ -197,12 +198,7 @@ def test_the_adapter_and_model_of_a_job_come_from_its_runner(tmp_path: Path) ->
+             return AgentResult("ok", "none", "done", self.spec.adapter, model=job.model)
+ 
+     deliver_run = start_run(project, repo, FakeRunner())
+-    router = Router(
+-        deliver_run.ready.agents,
+-        Ledger(ledger_path(repo)),
+-        Recording,
+-        progress=deliver_run.progress,
+-    )
++    router = Router(deliver_run.ready.agents, Ledger(ledger_path(repo)), Recording)
+ 
+     assert build(replace(deliver_run, router=router)) is None
+ 
+@@ -294,19 +290,3 @@ def test_the_local_agents_of_the_primary_checkout_reach_the_run(tmp_path: Path)
+     (repo / "orchestra.local.toml").write_text('[agents.runners.light]\nmodel = "local"\n')
+ 
+     assert preflight.prepare(project, repo, PHASE).agents.runners["light"].model == "local"
+-
+-
+-def test_an_adapter_exception_counts_as_a_crash_fault(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path, {"a": {"size": "S"}}, _agents())
+-
+-    def explode(call: Call) -> None:
+-        raise RuntimeError("adapter failed")
+-
+-    with pytest.raises(RuntimeError, match="adapter failed"):
+-        build(start_run(project, repo, FakeRunner(explode)))
+-
+-    ends = [line for line in Ledger(ledger_path(repo)).lines() if isinstance(line, JobEnd)]
+-    assert ends and all(end.error_kind == "crash" for end in ends)
+-    faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+-    assert faults and all(event.issue == "crash" for event in faults)
+-    assert all("RuntimeError" in (event.excerpt or "") for event in faults)

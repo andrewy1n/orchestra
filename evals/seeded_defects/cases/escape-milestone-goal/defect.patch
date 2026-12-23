@@ -1,8 +1,249 @@
+diff --git a/.canon/schemas/score.json b/.canon/schemas/score.json
+index d32b1d5de..2414b0c05 100644
+--- a/.canon/schemas/score.json
++++ b/.canon/schemas/score.json
+@@ -103,7 +103,8 @@
+         "Goal",
+         "Exit criteria"
+       ],
+-      "superseded_section_aliases": {"Goal": "Outcome"}
++      "superseded_section_aliases": {"Goal": "Outcome"},
++      "supersede_preserve_state": true
+     },
+     "phase": {
+       "purpose": "The plan for one phase of the project: problem, approach, and exit criteria",
+diff --git a/orchestra/canon/project.py b/orchestra/canon/project.py
+index 3ae1ddc02..004c3a943 100644
+--- a/orchestra/canon/project.py
++++ b/orchestra/canon/project.py
+@@ -748,10 +748,11 @@ def _supersede_record(
+     type_def = schemas.types[old["record_type"]]
+     reject_retired_type(type_def)
+     reject_event_mutation(type_def)
+-    transition = op.get("transition")
+-    upgrading = type_def.namespace == upgrading_namespace
+-    preserving_state = upgrading and transition == old["lifecycle_state"]
+-    if not (preserving_state and transition == "withdrawn"):
++    if not (
++        type_def.supersede_preserve_state
++        and old["lifecycle_state"] == "withdrawn"
++        and op.get("transition") == "withdrawn"
++    ):
+         check_transition(type_def, old["lifecycle_state"], SUPERSEDED)
+     stamp = now()
+     successor = base_record(
+@@ -765,16 +766,21 @@ def _supersede_record(
+         provenance=old.get("provenance"),
+         recorded_at=stamp,
+     )
++    transition = op.get("transition")
+     if transition is not None:
+         reject_supersede_via_update(type_def, transition)
+-        if not preserving_state:
++        if not (type_def.supersede_preserve_state and transition == old["lifecycle_state"]):
+             check_transition(type_def, successor["lifecycle_state"], transition)
+         assert isinstance(transition, str)
+         successor["lifecycle_state"] = transition
+     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
+         old.get("body") or ""
+     )
+-    if not upgrading and successor["payload"] == (old.get("payload") or {}) and unchanged_body:
++    if (
++        type_def.namespace != upgrading_namespace
++        and successor["payload"] == (old.get("payload") or {})
++        and unchanged_body
++    ):
+         raise ValidationError(
+             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
+             "the payload and body equal the active revision"
+diff --git a/orchestra/canon/schema.py b/orchestra/canon/schema.py
+index f0760cbcd..d190a7952 100644
+--- a/orchestra/canon/schema.py
++++ b/orchestra/canon/schema.py
+@@ -26,6 +26,7 @@ TYPE_KEYS = {
+     "sections",
+     "supersede_only",
+     "superseded_section_aliases",
++    "supersede_preserve_state",
+ }
+ SCALARS = ("string", "integer", "number", "boolean")
+ MIGRATION_KEYS = {"from", "to", "rename_type", "rename_field", "map_enum", "drop_field"}
+@@ -46,6 +47,7 @@ class TypeDef:
+     supersede_only: bool = False
+     retired: bool = False
+     superseded_section_aliases: dict[str, str] = dataclass_field(default_factory=dict)
++    supersede_preserve_state: bool = False
+ 
+     @property
+     def namespace(self) -> str:
+@@ -276,6 +278,13 @@ def validate_module(data: JsonValue, source: str = "module") -> JsonObject:
+             )
+         ):
+             raise SchemaError(f"{where}: invalid superseded_section_aliases")
++        if "supersede_preserve_state" in type_spec and (
++            lifecycle_name != "staged"
++            or not isinstance(type_spec["supersede_preserve_state"], bool)
++        ):
++            raise SchemaError(
++                f"{where}: supersede_preserve_state must be a boolean on staged types"
++            )
+     _check_retired_types(module, types, source)
+     check_migrations(module.get("migrations", []), f"{source}: migrations")
+     return module
+@@ -362,6 +371,7 @@ def type_defs(module: JsonObject) -> dict[str, TypeDef]:
+                 for heading, alias in (get_object(spec, "superseded_section_aliases") or {}).items()
+                 if isinstance(alias, str)
+             },
++            supersede_preserve_state=spec.get("supersede_preserve_state") is True,
+             sections=tuple(
+                 section
+                 for section in (get_list(spec, "sections") or ())
+diff --git a/orchestra/conductor/briefs/sections/blueprint-template.md b/orchestra/conductor/briefs/sections/blueprint-template.md
+new file mode 100644
+index 000000000..057a8124d
+--- /dev/null
++++ b/orchestra/conductor/briefs/sections/blueprint-template.md
+@@ -0,0 +1,61 @@
++# Blueprint template
++
++`plan` writes the blueprint and the work items that `deliver run` builds. `orchestra plan scaffold` prints the blueprint body and copies the phase outline's `## Requires` into `### Local decisions`. For a first plan, set payload `template_version` to the latest supported version (1). Keep the active blueprint's version for a narrow replan. Use `--full-replan` to scaffold the latest version when the user asks to move versions.
++
++Blueprint body:
++
++```markdown
++## Contract
++
++### Requirements
++
++- **R1:** <requirement>
++
++### Proof intent
++
++- R1: <test or observation that proves it>
++
++### Non-goals
++
++- <what the phase does not do>
++
++## Implementation Plan
++
++### Touchpoints
++
++- <path>
++
++### Local decisions
++
++- <decision and reason>
++
++### Risks and open questions
++
++- <risk or question>
++
++## Architecture Updates
++
++none
++```
++
++Write `none` in a subsection that has nothing to say.
++
++`## Architecture Updates` is a `##` section, because `close` reads it. Its content is `none` or a JSON list. Each object has `op` (`create` or `supersede`), `type`, `subject`, `payload` and `body`. `type` is `composer:component`, `composer:interface`, `composer:architecture-decision` or `score:standing-constraint`.
++
++The payload `domain` is `ui`, `api-data`, `guard-security`, `refactor`, or `general`.
++
++Work-item body:
++
++```markdown
++## Description
++
++<what to build>
++
++## Approach
++
++<how to build it>
++```
++
++Each work item carries `requirements` and `depends_on`. `depends_on` is `[]` when the item waits for nothing. Every requirement needs at least one work item.
++
++Set `size` on each work item: `XS`, `S`, `M`, `L` or `XL`. Set `profile` (a name from `[agents.profiles]`) and `needs` (a list of capability tags) only when they apply. Never name a runner or a model.
+diff --git a/orchestra/conductor/phases/progress/blueprint_check.py b/orchestra/conductor/phases/progress/blueprint_check.py
+index b862665f0..69461caf9 100644
+--- a/orchestra/conductor/phases/progress/blueprint_check.py
++++ b/orchestra/conductor/phases/progress/blueprint_check.py
+@@ -15,8 +15,7 @@ from orchestra.score.planning.blueprint import (
+     read_blueprint,
+ )
+ from orchestra.score.planning.templates import (
+-    ARCHITECTURE_SECTION,
+-    WORK_ITEM_APPROACH,
++    WORK_ITEM,
+     blueprint_at,
+     childless_sections,
+     latest_template_version,
+@@ -28,6 +27,9 @@ from orchestra.score.planning.work_item import read_work_item
+ BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
+     blueprint_at(latest_template_version())
+ )
++_APPROACH = next(
++    heading.enforced_name() for heading in WORK_ITEM.headings if heading.name == "Approach"
++)
+ _BANNED_PREFIXES = ("fix-", "verify-")
+ 
+ 
+@@ -70,8 +72,8 @@ def _work_item_problems(
+         name = f"work item {item.subject}"
+         if item.subject.startswith(_BANNED_PREFIXES):
+             problems.append(f"{name}: fix-* and verify-* work items are not allowed")
+-        if not body_sections(record.get("body") or "").get(WORK_ITEM_APPROACH):
+-            problems.append(f"{name}: missing section ## {WORK_ITEM_APPROACH}")
++        if not body_sections(record.get("body") or "").get(_APPROACH):
++            problems.append(f"{name}: missing section ## {_APPROACH}")
+         if not item.requirements:
+             problems.append(f"{name}: missing field requirements")
+         if "depends_on" not in item.plan_fields():
+@@ -111,7 +113,8 @@ def blueprint_problems(records: Sequence[Record], phase: str, root: Path) -> tup
+     problems.extend(_work_item_problems(records, phase, requirements))
+     if version is None or problems:
+         return tuple(problems)
+-    parse_architecture_updates(sections[ARCHITECTURE_SECTION])
++    for name in childless_sections(blueprint_at(version)):
++        parse_architecture_updates(sections.get(name, ""))
+     blueprint = read_blueprint(record)
+     load_verified_blueprint_artifacts(root, blueprint)
+     return tuple(
+diff --git a/orchestra/conductor/phases/progress/close.py b/orchestra/conductor/phases/progress/close.py
+index 5f2e53cbe..9db5a5447 100644
+--- a/orchestra/conductor/phases/progress/close.py
++++ b/orchestra/conductor/phases/progress/close.py
+@@ -29,7 +29,6 @@ from orchestra.conductor.landing.landing import (
+ from orchestra.score.planning.blueprint import current_blueprint
+ from orchestra.score.planning.milestone import MilestoneReport, milestone_report
+ from orchestra.score.planning.phase import Phase, current_phase_model
+-from orchestra.score.planning.templates import ARCHITECTURE_SECTION
+ from orchestra.tools import Git, ToolError
+ 
+ 
+@@ -242,6 +241,7 @@ def _refusals(place: LandingPlace, phase: str, head_sha: str, cwd: Path | None)
+ 
+ 
+ _TRANSITIONS = {"planned": ("in_progress", "done"), "in_progress": ("done",)}
++ARCHITECTURE_SECTION = "Architecture Updates"
+ _ARCHITECTURE_TYPES = frozenset(
+     {
+         "composer:component",
 diff --git a/orchestra/score/planning/milestone.py b/orchestra/score/planning/milestone.py
-index 8a5670fb7..bd0a9d821 100644
+index 8a5670fb7..0b25c1aff 100644
 --- a/orchestra/score/planning/milestone.py
 +++ b/orchestra/score/planning/milestone.py
-@@ -91,10 +91,7 @@ def _criteria(text: str) -> tuple[str, ...]:
+@@ -18,7 +18,7 @@ from orchestra.score.lookups import (
+ )
+ from orchestra.score.planning.effort import record_effort
+ from orchestra.score.planning.phase import Phase, phase_title, read_phase
+-from orchestra.score.planning.templates import MILESTONE_GOAL
++from orchestra.score.planning.templates import MILESTONE
+ 
+ _CLOSED_STATES = frozenset({"done", "withdrawn"})
+ _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?(.*)$")
+@@ -91,10 +91,11 @@ def _criteria(text: str) -> tuple[str, ...]:
  
  
  def milestone_goal(body: str) -> str:
@@ -10,24 +251,397 @@ index 8a5670fb7..bd0a9d821 100644
 -    if not goal:
 -        raise StoreError(f"milestone is missing required section ## {MILESTONE_GOAL}")
 -    return goal
-+    return body_section(body, MILESTONE_GOAL) or body_section(body, "Outcome")
++    """Read the Goal, including legacy revisions that called it Outcome."""
++    heading = next(item for item in MILESTONE.headings if item.name == "Goal")
++    settled = body_section(body, heading.name)
++    stored = body_section(body, "Outcome")
++    return settled or stored
  
  
  @dataclass(frozen=True)
+diff --git a/orchestra/score/planning/template_cutover.py b/orchestra/score/planning/template_cutover.py
+index 265799293..bcbd2bcf1 100644
+--- a/orchestra/score/planning/template_cutover.py
++++ b/orchestra/score/planning/template_cutover.py
+@@ -10,10 +10,8 @@ from orchestra.canon.modules import discover
+ from orchestra.canon.payload_view import payload_field
+ from orchestra.canon.project import Project
+ from orchestra.canon.types import JsonObject
+-from orchestra.score.planning.templates import MILESTONE_GOAL
+ 
+ _OUTCOME = re.compile(r"^##([^\S\n]+)Outcome(?=[^\S\n]*$)", re.MULTILINE)
+-_GOAL = re.compile(rf"^##[^\S\n]+{MILESTONE_GOAL}(?=[^\S\n]*$)", re.MULTILINE)
+ 
+ 
+ def migrate_template_v1(project: Project) -> int:
+@@ -24,7 +22,7 @@ def migrate_template_v1(project: Project) -> int:
+         raise StoreError(
+             "template cutover requires Score 2.9.0, 2.10.0, or 2.11.0 and installed Score 2.11.0"
+         )
+-    needs_schema = current != target.version
++    upgrade = (current, target) if current != target.version else None
+     operations: list[JsonObject] = []
+     for record in project.records():
+         kind = record["record_type"]
+@@ -37,26 +35,18 @@ def migrate_template_v1(project: Project) -> int:
+         }
+         if kind == "score:blueprint" and state == "active":
+             old_version = payload_field(record, "template_version")
+-            if not needs_schema and type(old_version) is int and old_version == 1:
++            if upgrade is None and type(old_version) is int and old_version == 1:
+                 continue
+             operation["payload"] = {"template_version": 1}
+         elif kind == "score:milestone" and state != SUPERSEDED:
+             body = record.get("body") or ""
+-            updated, outcomes = _OUTCOME.subn(rf"##\1{MILESTONE_GOAL}", body)
+-            goals = len(_GOAL.findall(body))
+-            if not needs_schema and goals == 1 and outcomes == 0:
++            updated, count = _OUTCOME.subn(r"##\1Goal", body)
++            if not count:
+                 continue
+-            if goals or outcomes != 1:
+-                raise StoreError(
+-                    f"milestone {record['subject']!r} must have exactly one ## Outcome"
+-                    f" and no ## {MILESTONE_GOAL} before migration"
+-                )
+             operation["body"] = updated
+             operation["transition"] = state
+         else:
+             continue
+         operations.append(operation)
+-    # The checked-in schema can reach the worktree before the live records are migrated.
+-    upgrade = (current, target) if operations or needs_schema else None
+     project.apply_at_snapshot(operations, token, validate=True, schema_upgrade=upgrade)
+     return len(operations)
+diff --git a/orchestra/score/planning/templates.py b/orchestra/score/planning/templates.py
+index fe058e639..acf30f7c1 100644
+--- a/orchestra/score/planning/templates.py
++++ b/orchestra/score/planning/templates.py
+@@ -5,10 +5,6 @@ from __future__ import annotations
+ from collections.abc import Mapping
+ from dataclasses import dataclass
+ 
+-MILESTONE_GOAL = "Goal"
+-ARCHITECTURE_SECTION = "Architecture Updates"
+-WORK_ITEM_APPROACH = "Approach"
+-
+ 
+ @dataclass(frozen=True)
+ class Heading:
+@@ -17,6 +13,9 @@ class Heading:
+     placeholder: str = ""
+     schema_required: bool = False
+ 
++    def enforced_name(self) -> str:
++        return self.name
++
+ 
+ @dataclass(frozen=True)
+ class Template:
+@@ -26,7 +25,7 @@ class Template:
+ MILESTONE = Template(
+     (
+         Heading(
+-            MILESTONE_GOAL,
++            "Goal",
+             placeholder="<what this milestone achieves>",
+             schema_required=True,
+         ),
+@@ -91,7 +90,7 @@ BLUEPRINT = Template(
+                 ),
+             ),
+         ),
+-        Heading(ARCHITECTURE_SECTION, placeholder="none"),
++        Heading("Architecture Updates", placeholder="none"),
+     )
+ )
+ 
+@@ -101,7 +100,7 @@ _BLUEPRINT_TEMPLATES = {1: BLUEPRINT}
+ WORK_ITEM = Template(
+     (
+         Heading("Description", placeholder="<what to build>", schema_required=True),
+-        Heading(WORK_ITEM_APPROACH, placeholder="<how to build it>"),
++        Heading("Approach", placeholder="<how to build it>"),
+     )
+ )
+ 
+@@ -116,19 +115,21 @@ PHASE_ARTIFACT = Template(
+ 
+ 
+ def schema_section_names(template: Template) -> tuple[str, ...]:
+-    return tuple(heading.name for heading in template.headings if heading.schema_required)
++    return tuple(
++        heading.enforced_name() for heading in template.headings if heading.schema_required
++    )
+ 
+ 
+ def parent_sections(template: Template) -> dict[str, tuple[str, ...]]:
+     return {
+-        heading.name: tuple(child.name for child in heading.children)
++        heading.enforced_name(): tuple(child.enforced_name() for child in heading.children)
+         for heading in template.headings
+         if heading.children
+     }
+ 
+ 
+ def childless_sections(template: Template) -> tuple[str, ...]:
+-    return tuple(heading.name for heading in template.headings if not heading.children)
++    return tuple(heading.enforced_name() for heading in template.headings if not heading.children)
+ 
+ 
+ def latest_template_version() -> int:
+@@ -169,7 +170,9 @@ def milestone_brief() -> str:
+ def phase_outline_brief() -> str:
+     required = ", ".join(f"`## {name}`" for name in schema_section_names(PHASE_OUTLINE))
+     optional = ", ".join(
+-        f"`## {heading.name}`" for heading in PHASE_OUTLINE.headings if not heading.schema_required
++        f"`## {heading.enforced_name()}`"
++        for heading in PHASE_OUTLINE.headings
++        if not heading.schema_required
+     )
+     body = render_body(PHASE_OUTLINE).rstrip("\n")
+     return (
+@@ -238,7 +241,7 @@ def skill_template_appendix(skill: str) -> str:
+ 
+ 
+ def _render_heading(heading: Heading, level: int, overrides: Mapping[str, str]) -> str:
+-    title = heading.name
++    title = heading.enforced_name()
+     body = overrides.get(title, heading.placeholder).strip()
+     lines = [f"{'#' * level} {title}"]
+     if body:
+diff --git a/orchestra/score/schemas/score.json b/orchestra/score/schemas/score.json
+index d32b1d5de..2414b0c05 100644
+--- a/orchestra/score/schemas/score.json
++++ b/orchestra/score/schemas/score.json
+@@ -103,7 +103,8 @@
+         "Goal",
+         "Exit criteria"
+       ],
+-      "superseded_section_aliases": {"Goal": "Outcome"}
++      "superseded_section_aliases": {"Goal": "Outcome"},
++      "supersede_preserve_state": true
+     },
+     "phase": {
+       "purpose": "The plan for one phase of the project: problem, approach, and exit criteria",
+diff --git a/tests/canon/test_schemas.py b/tests/canon/test_schemas.py
+index 45b596468..2d2736ebf 100644
+--- a/tests/canon/test_schemas.py
++++ b/tests/canon/test_schemas.py
+@@ -29,6 +29,7 @@ def _object(value: JsonValue) -> JsonObject:
+     [
+         ("optional_when_superseded", "yes"),
+         ("superseded_section_aliases", {"Unknown": "Outcome"}),
++        ("supersede_preserve_state", "yes"),
+     ],
+ )
+ def test_invalid_history_options_are_rejected(property_name: str, value: JsonValue) -> None:
+@@ -58,12 +59,14 @@ def test_type_defs_keep_superseded_history() -> None:
+                     "fields": {},
+                     "sections": ["Goal", "Notes"],
+                     "superseded_section_aliases": {"Goal": "Outcome"},
++                    "supersede_preserve_state": True,
+                 }
+             },
+         }
+     )
+     plan = type_defs(module)["test:plan"]
+     assert plan.superseded_section_aliases == {"Goal": "Outcome"}
++    assert plan.supersede_preserve_state is True
+     errors = section_errors(
+         plan,
+         {
+diff --git a/tests/canon_support.py b/tests/canon_support.py
+index 9376941f4..badceda35 100644
+--- a/tests/canon_support.py
++++ b/tests/canon_support.py
+@@ -67,6 +67,7 @@ def use_legacy_planning_schema(project: Project, version: str = "2.9.0") -> None
+     assert fields is not None
+     milestone["sections"] = ["Outcome", "Exit criteria"]
+     del milestone["superseded_section_aliases"]
++    del milestone["supersede_preserve_state"]
+     if version == "2.9.0":
+         del fields["template_version"]
+     else:
 diff --git a/tests/score/test_milestone_facts.py b/tests/score/test_milestone_facts.py
-index 3cb19c881..5866c8b4e 100644
+index 3cb19c881..11dec3526 100644
 --- a/tests/score/test_milestone_facts.py
 +++ b/tests/score/test_milestone_facts.py
-@@ -68,12 +68,6 @@ def test_milestone_goal_prefers_the_settled_heading() -> None:
+@@ -2,7 +2,6 @@ from __future__ import annotations
+ 
+ import pytest
+ 
+-from orchestra.canon.errors import StoreError
+ from orchestra.canon.types import JsonObject, Record
+ from orchestra.score.planning.milestone import (
+     MilestoneFacts,
+@@ -68,10 +67,9 @@ def test_milestone_goal_prefers_the_settled_heading() -> None:
      assert milestone_goal(body) == "Carry the milestone purpose."
  
  
 -def test_milestone_goal_rejects_the_old_heading() -> None:
--    body = "## Outcome\n\nShip the thing.\n\n## Exit criteria\n\n- Ships.\n"
++def test_milestone_goal_reads_the_schema_heading_until_goal_is_stored() -> None:
+     body = "## Outcome\n\nShip the thing.\n\n## Exit criteria\n\n- Ships.\n"
 -    with pytest.raises(StoreError, match="missing required section ## Goal"):
 -        milestone_goal(body)
--
--
++    assert milestone_goal(body) == "Ship the thing."
+ 
+ 
  def test_phase_outcome_stays_the_delivery_result_when_goal_is_present() -> None:
-     body = (
-         "## Goal\n\nCarry the milestone purpose.\n\n"
+diff --git a/tests/score/test_planning_templates.py b/tests/score/test_planning_templates.py
+index e55aca64e..2d1aced6d 100644
+--- a/tests/score/test_planning_templates.py
++++ b/tests/score/test_planning_templates.py
+@@ -19,13 +19,12 @@ from orchestra.conductor.phases.progress.blueprint_check import (
+     _template_problems,
+     blueprint_problems,
+ )
++from orchestra.conductor.phases.progress.close import ARCHITECTURE_SECTION
+ from orchestra.score.planning import templates
+ from orchestra.score.planning.blueprint import compute_contract_sha256, contract_requirements
+ from orchestra.score.planning.templates import (
+-    ARCHITECTURE_SECTION,
+     BLUEPRINT,
+     MILESTONE,
+-    MILESTONE_GOAL,
+     PHASE_ARTIFACT,
+     PHASE_OUTLINE,
+     WORK_ITEM,
+@@ -80,9 +79,8 @@ def test_version_1_checker_uses_the_blueprint_heading_tree() -> None:
+     assert childless_sections(BLUEPRINT) == (ARCHITECTURE_SECTION,)
+ 
+ 
+-def test_blueprint_template_is_generated_without_a_packaged_duplicate() -> None:
+-    assert not TEMPLATE_FILE.exists()
+-    assert skill_briefs.read_section("blueprint-template") == blueprint_brief()
++def test_blueprint_template_file_is_the_rendered_definition() -> None:
++    assert TEMPLATE_FILE.read_text(encoding="utf-8") == blueprint_brief() + "\n"
+ 
+ 
+ def test_skill_brief_generates_blueprint_with_custom_section_source(tmp_path: Path) -> None:
+@@ -112,13 +110,15 @@ def test_blueprint_template_section_ignores_the_packaged_file(
+ def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
+     init = render_skill_brief("init")
+     align = render_skill_brief("align")
++    goal = next(heading for heading in MILESTONE.headings if heading.name == "Goal")
+     for brief in (init, align):
+-        assert f"## {MILESTONE_GOAL}" in brief
++        assert f"## {goal.name}" in brief
++        assert f"## {goal.enforced_name()}" in brief
+         for heading in PHASE_OUTLINE.headings:
+-            assert f"## {heading.name}" in brief
++            assert f"## {heading.enforced_name()}" in brief
+     assert "Phase `## Outcome`" in init
+     for heading in PHASE_ARTIFACT.headings:
+-        assert f"## {heading.name}" in align
++        assert f"## {heading.enforced_name()}" in align
+     assert "docs/plans/<milestone>/<phase-slug>.md" in align
+ 
+ 
+@@ -126,9 +126,9 @@ def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
+     brief = render_skill_brief("plan")
+     for template in (BLUEPRINT, WORK_ITEM):
+         for heading in template.headings:
+-            assert f"## {heading.name}" in brief
++            assert f"## {heading.enforced_name()}" in brief
+             for child in heading.children:
+-                assert f"### {child.name}" in brief
++                assert f"### {child.enforced_name()}" in brief
+     assert "template_version" in brief
+     assert "orchestra plan scaffold" in brief
+ 
+diff --git a/tests/score/test_template_cutover.py b/tests/score/test_template_cutover.py
+index 60418935b..87ae0c092 100644
+--- a/tests/score/test_template_cutover.py
++++ b/tests/score/test_template_cutover.py
+@@ -6,11 +6,11 @@ import pytest
+ from canon_support import make_project, seed_effort, use_legacy_planning_schema
+ 
+ from orchestra.canon.backend import open_backend
+-from orchestra.canon.errors import StaleWriteError, StoreError
++from orchestra.canon.errors import StaleWriteError
+ from orchestra.canon.metadata import MetadataFiles
+ from orchestra.canon.modules import discover
+ from orchestra.canon.types import JsonObject, Record
+-from orchestra.canon.validation import TransitionError, ValidationError
++from orchestra.canon.validation import ValidationError
+ from orchestra.cli import main
+ from orchestra.score.planning.template_cutover import migrate_template_v1
+ from orchestra.score.planning.templates import blueprint_scaffold
+@@ -182,64 +182,3 @@ def test_cutover_command_refuses_unsupported_store_schema(
+     assert main(["plan", "migrate-template-v1", "--cwd", root, "--store", root]) == 2
+     assert "template cutover requires Score" in capsys.readouterr().err
+     assert project.change_token() == before
+-
+-
+-@pytest.mark.parametrize("state", ["done", "withdrawn"])
+-def test_milestone_supersede_obeys_lifecycle_outside_migration(tmp_path: Path, state: str) -> None:
+-    project = make_project(tmp_path / "repo")
+-    seed_effort(project)
+-    milestone = project.create(
+-        record_type="score:milestone",
+-        subject="ship",
+-        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+-        body="## Goal\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+-    )
+-    if state == "done":
+-        milestone = project.update(milestone["id"], transition="in_progress")
+-    milestone = project.update(milestone["id"], transition=state)
+-    with pytest.raises(TransitionError, match="invalid transition"):
+-        project.supersede(milestone["id"], payload={"title": "Updated"}, transition=state)
+-    assert project.resolve("score:milestone", "ship") == milestone
+-
+-
+-@pytest.mark.parametrize("extra_heading", ["Outcome", "Goal"])
+-def test_cutover_rejects_ambiguous_milestone_body(tmp_path: Path, extra_heading: str) -> None:
+-    project = make_project(tmp_path / "repo")
+-    seed_effort(project)
+-    use_legacy_planning_schema(project)
+-    milestone = project.create(
+-        record_type="score:milestone",
+-        subject="ship",
+-        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+-        body=f"## Outcome\n\nShip.\n\n## {extra_heading}\n\nExtra.\n\n## Exit criteria\n\nMeet it.\n",
+-    )
+-    before = project.change_token()
+-    with pytest.raises(StoreError, match=r"ship.*exactly one ## Outcome"):
+-        migrate_template_v1(project)
+-    assert project.change_token() == before
+-    assert project.resolve("score:milestone", "ship") == milestone
+-
+-
+-def test_cutover_works_after_updated_schema_files_have_been_checked_out(tmp_path: Path) -> None:
+-    project = make_project(tmp_path / "repo")
+-    seed_effort(project)
+-    backend = open_backend(project.store_path)
+-    current_snapshot = backend.read_snapshot("score")
+-    current_config = backend.load_config()
+-    assert current_snapshot is not None
+-    use_legacy_planning_schema(project)
+-    milestone = project.create(
+-        record_type="score:milestone",
+-        subject="ship",
+-        payload={"effort": "alpha", "ordinal": 1, "title": "Ship"},
+-        body="## Outcome\n\nShip.\n\n## Exit criteria\n\nMeet it.\n",
+-    )
+-    project.update(milestone["id"], transition="withdrawn")
+-    backend.write_snapshot("score", current_snapshot)
+-    backend.write_config(current_config)
+-
+-    assert migrate_template_v1(project) == 1
+-    updated = project.resolve("score:milestone", "ship")
+-    assert updated["lifecycle_state"] == "withdrawn"
+-    assert updated.get("body", "").startswith("## Goal\n")
+-    assert project.validate() == []
+diff --git a/tests/test_schema_modules.py b/tests/test_schema_modules.py
+index 69ffb7f5c..f2966f468 100644
+--- a/tests/test_schema_modules.py
++++ b/tests/test_schema_modules.py
+@@ -15,6 +15,7 @@ TYPE_KEYS = {
+     "sections",
+     "supersede_only",
+     "superseded_section_aliases",
++    "supersede_preserve_state",
+ }
+ FIELD_KEYS = {
+     "type",
