@@ -21,6 +21,8 @@ function recordedFor(url: URL): Recorded | undefined {
 	switch (url.pathname) {
 		case "/api/snapshot":
 			return RECORDED.snapshot;
+		case "/api/projects":
+			return { status: 200, body: [] };
 		case "/api/artifacts":
 			return { status: 200, body: [] };
 		case "/api/areas":

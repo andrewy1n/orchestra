@@ -147,6 +147,7 @@ STORE_RESOLUTION_EXEMPT: dict[str, str] = {
     "orchestra/canon/sqlite_backend.py": "derives the global database path",
     "orchestra/canon/store_commands.py": "store ensure bootstraps a store that does not exist yet",
     "orchestra/canon/cli.py": "canon init bootstraps stores and --store names a store directory",
+    "orchestra/canon/registry.py": ".canon holds the registry file, not a store",
     "orchestra/conductor/landing/work_commit.py": ".canon is a git pathspec, not store resolution",
     "orchestra/tuner/authoring/audit.py": ".canon is a path prefix, not store resolution",
     "scripts/api_schema.py": "builds an unbound Project for schema generation",

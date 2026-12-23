@@ -1,11 +1,10 @@
 <script lang="ts">
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import PanelLeft from "@lucide/svelte/icons/panel-left";
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
+  import ContextRail from "$lib/screens/ContextRail.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
   import Ideas from "$lib/screens/Ideas.svelte";
@@ -13,7 +12,6 @@
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
-  import Rail from "$lib/screens/Rail.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
   import { railItems, routePhase } from "$lib/state/areas";
@@ -28,7 +26,7 @@
   import { bindPolling, bindSnapshotPolling, polling } from "$lib/state/polling.svelte";
   import { bindProduct } from "$lib/state/product.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import { effortName } from "./router";
+  import { artifactRoute, effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
   let theme: Theme = $state(loadTheme());
@@ -57,9 +55,10 @@
   const railLevel = $derived(
     railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
-  const railLabel = $derived(
-    railLevel === "area" ? "Areas" : railLevel === "phase" ? "Phases" : "Efforts",
+  const onArtifactSubject = $derived(
+    onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
   );
+  const hasRail = $derived(onArtifactSubject || (!onArtifacts && railLevel !== "product"));
 
   $effect(() => {
     applyTheme(theme);
@@ -93,22 +92,12 @@
 
   <div
     class="layout"
-    class:no-rail={onArtifacts || railLevel === "product"}
+    class:no-rail={!hasRail}
     class:rail-open={railOpen}
   >
-    {#if !onArtifacts && railLevel !== "product"}
-      <button
-        class="rail-disclosure"
-        type="button"
-        aria-controls="context-navigation"
-        aria-expanded={railOpen}
-        onclick={() => (railOpen = !railOpen)}
-      >
-        <PanelLeft size={16} aria-hidden="true" />
-        <span>{railLabel}</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
-      <Rail onNavigate={onRailNavigate} />
+    {#if hasRail}
+      <ContextRail artifacts={onArtifacts} level={railLevel} open={railOpen}
+        onToggle={() => (railOpen = !railOpen)} onNavigate={onRailNavigate} />
     {/if}
 
     <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>

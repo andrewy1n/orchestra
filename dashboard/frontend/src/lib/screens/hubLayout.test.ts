@@ -4,6 +4,7 @@ import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubItem, HubResponse, NeedsYouItem } from "../../api-types";
 import { need } from "../../testing/need";
+import { preview } from "../../testing/preview";
 import type { Snapshot } from "../../types";
 
 type Progress = NonNullable<HubItem["progress"]>;
@@ -60,6 +61,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 		area: "",
 		area_title: "Unassigned",
 		effort_kind: "",
+		preview: preview(),
 
 		kind: "phase",
 		reason: "Updated recently",

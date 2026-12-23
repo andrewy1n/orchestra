@@ -1,7 +1,6 @@
-import { getJson } from "./api";
+import { apiUrl, getJson } from "./api";
 import type { Snapshot } from "./types";
 
-export const EVENTS_URL = "/api/events";
 export const RETRY_MS = 2000;
 export const TICK_MS = 2000;
 
@@ -91,7 +90,8 @@ export function startTokenStream(options: TokenStreamOptions): TokenStream {
 		}
 	}
 
-	const events = openEvents(EVENTS_URL);
+	const eventsUrl = apiUrl("events");
+	const events = openEvents(eventsUrl);
 	events.onmessage = (event) => {
 		if (stopped) return;
 		wanted = event.data;
@@ -113,7 +113,7 @@ export function startTokenStream(options: TokenStreamOptions): TokenStream {
 			});
 	}
 	events.onerror = () => {
-		if (!stopped) options.onError?.(`GET ${EVENTS_URL} failed`);
+		if (!stopped) options.onError?.(`GET ${eventsUrl} failed`);
 	};
 
 	const ticker = options.onTick

@@ -77,7 +77,9 @@ test("renders the nine formats and preserves source", async ({
 			await expect(
 				section.frameLocator("iframe").getByRole("heading", { name: "Page" }),
 			).toBeVisible();
-		} else if (["markdown", "json", "text"].includes(fixture.format)) {
+		} else if (fixture.format === "markdown") {
+			await expect(section.locator(".page h3")).toHaveText("Notes");
+		} else if (["json", "text"].includes(fixture.format)) {
 			expect(await section.locator("pre").textContent()).toBe(fixture.body);
 		} else {
 			await imageDecoded(page, index + 1);
@@ -132,7 +134,9 @@ for (const extension of galleryFormats) {
 			await expect(card.frameLocator("iframe").locator("#out")).toHaveText(
 				"BLOCKED TypeError",
 			);
-		} else if (["md", "json", "txt"].includes(extension)) {
+		} else if (extension === "md") {
+			await expect(card.locator(".md h3")).toHaveText("Fixture Markdown");
+		} else if (["json", "txt"].includes(extension)) {
 			await expect(card.locator("pre")).not.toBeEmpty();
 		} else {
 			await expect

@@ -56,7 +56,8 @@ for (const thumbnail of [false, true]) {
 					for (const node of change.addedNodes) {
 						if (
 							node instanceof Element &&
-							(node.matches("svg") || node.querySelector("svg"))
+							(node.matches("svg:not(.lucide)") ||
+								node.querySelector("svg:not(.lucide)"))
 						) {
 							document.documentElement.dataset.artifactSvgInserted = "true";
 						}
@@ -81,7 +82,7 @@ for (const thumbnail of [false, true]) {
 				await expect(section.locator("img")).toHaveCount(0);
 			} else {
 				await imageDecoded(page, index + 1);
-				await expect(section.locator("svg")).toHaveCount(0);
+				await expect(section.locator("svg:not(.lucide)")).toHaveCount(0);
 			}
 		};
 		for (let index = 0; index < fixtures.length; index++) {
@@ -158,7 +159,7 @@ for (const extension of ["html", "md", "svg", "mmd"]) {
 					)
 					.toBeGreaterThan(0);
 				await expect(
-					view.locator("svg", { has: page.locator("rect") }),
+					view.locator("svg:not(.lucide)", { has: page.locator("rect") }),
 				).toHaveCount(0);
 			}
 		}

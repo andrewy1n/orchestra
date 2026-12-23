@@ -104,14 +104,14 @@ def _attempt_text(attempt: FailedAttempt) -> str:
     parts = [attempt.attempted_action, "don't retry"]
     if attempt.retry_when:
         parts.append(f"retry when {attempt.retry_when}")
-    return " · ".join(part for part in parts if part)
+    return "; ".join(part for part in parts if part)
 
 
 def _finding_text(facts: FindingFacts) -> str:
     claim = facts.claim
     needs = facts.needs
     if claim and needs:
-        return f"{claim} · needs {needs}"
+        return f"{claim}; needs {needs}"
     return claim or needs
 
 
@@ -120,14 +120,14 @@ def _question_text(record: Record, phase_titles: dict[str, str]) -> str:
     shown = _question_scope_text(scope, phase_titles)
     state = record.get("lifecycle_state") or ""
     if shown and state:
-        return f"{shown} · {state}"
+        return f"{shown}, {state}"
     return shown or state
 
 
 def _amendment_text(record: Record, task_subject: str) -> str:
     correction = _first_line(body_section_ci(record.get("body") or "", "Correction"))
     if correction and task_subject:
-        return f"{correction} · {task_subject}"
+        return f"{correction}, {task_subject}"
     return correction or task_subject
 
 
@@ -349,14 +349,14 @@ def list_markdown(items: list[JournalItem], *, scope: str) -> str:
         lines.append("## Open")
         lines.append("")
         for item in open_items:
-            _, label = TYPE_LABEL.get(item.record_type, ("·", item.record_type))
+            _, label = TYPE_LABEL.get(item.record_type, ("-", item.record_type))
             lines.append(f"- **{label}** `{item.subject}` — {item.text}")
         lines.append("")
     if rest:
         lines.append("## Rest")
         lines.append("")
         for item in rest:
-            _, label = TYPE_LABEL.get(item.record_type, ("·", item.record_type))
+            _, label = TYPE_LABEL.get(item.record_type, ("-", item.record_type))
             lines.append(f"- **{label}** `{item.subject}` — {item.text}")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"

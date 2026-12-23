@@ -59,3 +59,39 @@ describe("mermaid fences", () => {
 		expect(renderMarkdown("```js\nx\n```")).toContain("<pre><code>");
 	});
 });
+
+describe("GitHub markdown", () => {
+	it("renders a pipe table with inline formatting in its cells", () => {
+		const html = renderMarkdown(
+			"| PR | Path |\n|---|---|\n| #181 | `a.py` |\n| #185 | **b** |",
+		);
+		expect(html).toContain('<div class="md-table"><table>');
+		expect(html).toContain("<th>PR</th>");
+		expect(html).toContain("<td><code>a.py</code></td>");
+		expect(html).toContain("<td><strong>b</strong></td>");
+	});
+
+	it("renders links, emphasis, quotes and nested lists", () => {
+		const html = renderMarkdown(
+			"[docs](https://example.com) *soft*\n\n> quoted\n\n- a\n  - b",
+		);
+		expect(html).toContain('<a href="https://example.com"');
+		expect(html).toContain("<em>soft</em>");
+		expect(html).toContain("<blockquote><p>quoted</p></blockquote>");
+		expect(html).toContain("<li>a<ul><li>b</li></ul></li>");
+	});
+
+	it.each([
+		"[x](javascript:alert(1))",
+		"[x](data:text/html,hi)",
+		"![x](https&#58;//example.com/a.png)",
+		"[x](relative/path)",
+	])("does not link %s", (source) => {
+		expect(renderMarkdown(source)).toBe("<p>x</p>");
+	});
+});
+
+it("aligns table columns with a style that the stylesheet cannot override", () => {
+	const html = renderMarkdown("| a |\n|--:|\n| 1 |");
+	expect(html).toContain('<td style="text-align:right">1</td>');
+});

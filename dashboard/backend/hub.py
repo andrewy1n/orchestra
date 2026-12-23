@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from dashboard.backend.progress import Progress, build_progress
+from dashboard.backend.progress import Progress, build_progress, phase_members, requirement_states
+from orchestra.canon.sections import body_section
 from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.tools.hash_route import hash_route
-from orchestra.views.read.snapshot import Snapshot
+from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.snapshot import EffortView, Snapshot
 
 WORK_NEXT_LIMIT = 5
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
@@ -15,6 +17,34 @@ _UNITS = (
     ("hour", timedelta(hours=1)),
     ("minute", timedelta(minutes=1)),
 )
+
+
+@dataclass(frozen=True)
+class PreviewRequirement:
+    id: str
+    text: str
+    met: bool
+
+
+@dataclass(frozen=True)
+class PreviewTask:
+    subject: str
+    title: str
+    status: str
+    wave: int | None
+    model: str
+    attempts: int
+    running_since: datetime | None
+
+
+@dataclass(frozen=True)
+class PhasePreview:
+    goal: str
+    phases_done: int
+    phases_total: int
+    problem: str
+    requirements: tuple[PreviewRequirement, ...]
+    tasks: tuple[PreviewTask, ...]
 
 
 @dataclass(frozen=True)
@@ -30,6 +60,7 @@ class HubItem:
     area: str
     area_title: str
     effort_kind: str
+    preview: PhasePreview
     step: str = ""
     progress: Progress | None = None
 
@@ -63,6 +94,40 @@ def _need_order(item: NeedsYouItem) -> tuple[float, str, str]:
     return (-stamp.timestamp(), item.effort, item.id)
 
 
+def _preview(effort: EffortView, phase: PhaseRow) -> PhasePreview:
+    rows = phase.evidence.requirements if phase.evidence else ()
+    texts = {
+        **{row.id: row.text for row in rows},
+        **effort.requirement_texts.get(phase.subject, {}),
+    }
+    members = sorted(
+        phase_members(phase, effort.tasks),
+        key=lambda task: (task.wave is None, task.wave or 0, task.subject),
+    )
+    return PhasePreview(
+        goal=effort.goal,
+        phases_done=effort.phases_done,
+        phases_total=effort.phases_total,
+        problem=body_section(phase.body, "Problem"),
+        requirements=tuple(
+            PreviewRequirement(requirement, texts.get(requirement, ""), met)
+            for requirement, met in requirement_states(phase)
+        ),
+        tasks=tuple(
+            PreviewTask(
+                task.subject,
+                task.title,
+                task.status,
+                task.wave,
+                task.model,
+                task.attempts,
+                task.running_since,
+            )
+            for task in members
+        ),
+    )
+
+
 def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
     phases: list[HubItem] = []
     needs = list(snapshot.project_needs)
@@ -93,6 +158,7 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     effort_kind=effort.kind,
                     step=progress.current,
                     progress=progress,
+                    preview=_preview(effort, phase),
                 )
             )
     needs.sort(key=_need_order)

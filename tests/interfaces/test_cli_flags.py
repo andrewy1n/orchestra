@@ -235,6 +235,10 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "store recover-evidence": ("--apply", "--cwd"),
     "store run": ("--cwd",),
     "store ensure": ("--cwd", "--json"),
+    "project": (),
+    "project add": ("--id", "--name"),
+    "project list": ("--json",),
+    "project remove": (),
     "idea": ("--area", "--body-file", "--effort", "--kind", "--label", "--source"),
     "place": (),
 }

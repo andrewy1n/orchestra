@@ -804,6 +804,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
+| `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each
@@ -854,6 +855,34 @@ A failed or missing `gh` shows the state as unknown.
 
 To keep the dashboard on an always-on VM and reach it over Tailscale, follow
 [Private dashboard hosting](docs/guides/private-dashboard-hosting.md).
+
+### Projects
+
+One dashboard can serve many repos. Each repo keeps its own store. The registry at
+`~/.canon/projects.json` lists the repos and gives each one a permanent id.
+
+```bash
+orchestra project add ~/code/billing
+orchestra project add ~/code/web --id storefront --name "Storefront"
+orchestra project list
+orchestra project remove storefront
+```
+
+`add` registers the primary checkout, so you can run it from a worktree. The default id
+comes from the directory name and does not change later. `add` refuses a repo without a
+store, and a repo that shares its record database with a registered project. Two repos with
+the same directory name share one global store. `remove` changes only the registry.
+
+If you move a repo, remove the project and add it again with the same `--id`.
+
+The dashboard serves the repo it starts in at `/` and each registered project at
+`/p/<id>/`. The top bar shows a project selector when there is more than one project.
+A project opens on its first request. A project that cannot open shows its error in the
+selector, and the other projects keep working. You can register a project while the server
+runs. If the dashboard starts outside a repo, `/` serves the first registered project that opens.
+
+A project path always uses the store that the repo binds. It ignores `$CANON_STORE` and
+`$ORCHESTRA_STORE`, which affect only the repo at `/`.
 
 ### Local dashboard service
 

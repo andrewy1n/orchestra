@@ -180,6 +180,16 @@ def _checks_at(index: EvidenceIndex, phase: Phase, revision: str) -> tuple[HeadC
     )
 
 
+def _requirement_texts(contract: str) -> dict[str, str]:
+    section = body_subsections(contract).get("Requirements", "")
+    return {**requirement_entries(contract), **requirement_entries(section)}
+
+
+def blueprint_requirement_texts(records: Sequence[Record], phase: str) -> dict[str, str]:
+    blueprint = current_blueprint(records, phase)
+    return _requirement_texts(blueprint.contract) if blueprint else {}
+
+
 def phase_blueprint(
     project: Project,
     records: Sequence[Record],
@@ -192,10 +202,7 @@ def phase_blueprint(
     if blueprint is None:
         return None
     subsections = body_subsections(blueprint.contract)
-    texts = {
-        **requirement_entries(blueprint.contract),
-        **requirement_entries(subsections.get("Requirements", "")),
-    }
+    texts = _requirement_texts(blueprint.contract)
     intents = requirement_entries(subsections.get("Proof intent", ""))
     linked = blueprint_requirement_status(records, phase.subject, proof_holds=lambda: False)
     statuses: dict[str, BlueprintRequirementState] = {

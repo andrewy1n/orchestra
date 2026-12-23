@@ -186,10 +186,19 @@ describe("breadcrumbParts", () => {
 		expect(breadcrumbParts(parseRoute("#/areas"), snapshot, areas)).toEqual([]);
 	});
 
-	it.each(["#/artifacts", "#/artifacts/plan.v1", "#/artifacts/plan.v1/rec-1"])(
-		"shows nothing on %s, which has its own artifact navigation",
+	it("shows nothing on the artifact library, which the Artifacts tab names", () => {
+		expect(breadcrumbParts(parseRoute("#/artifacts"), snapshot, areas)).toEqual(
+			[],
+		);
+	});
+
+	it.each(["#/artifacts/plan.v1", "#/artifacts/plan.v1/rec-1"])(
+		"links back to the library from %s",
 		(hash) => {
-			expect(breadcrumbParts(parseRoute(hash), snapshot, areas)).toEqual([]);
+			expect(breadcrumbParts(parseRoute(hash), snapshot, areas)).toEqual([
+				{ label: "Artifacts", href: "#/artifacts" },
+				{ label: "plan.v1" },
+			]);
 		},
 	);
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import sqlite3
+import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -14,6 +15,10 @@ from orchestra.canon.job import inside_job
 from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
+
+_LOCKED = "database is locked"
+_OPEN_WAIT_SECONDS = 10.0
+_OPEN_RETRY_SECONDS = 0.1
 
 
 @runtime_checkable
@@ -69,10 +74,14 @@ class TursoBackend(SqliteBackend):
         )
 
     def _open_connection(self) -> DbConnection:
-        try:
-            return self._connector(self.db_path, self._remote.sync_url, self._remote.auth_token)
-        except self._db_errors as exc:
-            raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
+        deadline = time.monotonic() + _OPEN_WAIT_SECONDS
+        while True:
+            try:
+                return self._connector(self.db_path, self._remote.sync_url, self._remote.auth_token)
+            except self._db_errors as exc:
+                if _LOCKED not in str(exc) or time.monotonic() >= deadline:
+                    raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
+            time.sleep(_OPEN_RETRY_SECONDS)
 
     def _needs_initialization(self) -> bool:
         return self._pending_sync.is_file() or super()._needs_initialization()

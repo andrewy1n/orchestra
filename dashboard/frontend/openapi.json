@@ -1602,6 +1602,9 @@
             "title": "Kind",
             "type": "string"
           },
+          "preview": {
+            "$ref": "#/components/schemas/PhasePreview"
+          },
           "progress": {
             "anyOf": [
               {
@@ -1655,6 +1658,7 @@
           "href",
           "step",
           "area",
+          "preview",
           "area_title",
           "effort_kind"
         ],
@@ -2467,6 +2471,50 @@
         "title": "PhaseOutcome",
         "type": "object"
       },
+      "PhasePreview": {
+        "properties": {
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "phases_done": {
+            "title": "Phases Done",
+            "type": "integer"
+          },
+          "phases_total": {
+            "title": "Phases Total",
+            "type": "integer"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewRequirement"
+            },
+            "title": "Requirements",
+            "type": "array"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "goal",
+          "phases_done",
+          "phases_total",
+          "problem",
+          "requirements",
+          "tasks"
+        ],
+        "title": "PhasePreview",
+        "type": "object"
+      },
       "PhaseResponse": {
         "properties": {
           "detail": {
@@ -2626,6 +2674,86 @@
         "title": "PhaseSummary",
         "type": "object"
       },
+      "PreviewRequirement": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "met": {
+            "title": "Met",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "met"
+        ],
+        "title": "PreviewRequirement",
+        "type": "object"
+      },
+      "PreviewTask": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "running_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Since"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "wave": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wave"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "status",
+          "wave",
+          "model",
+          "attempts",
+          "running_since"
+        ],
+        "title": "PreviewTask",
+        "type": "object"
+      },
       "ProductEntry": {
         "properties": {
           "description": {
@@ -2775,6 +2903,53 @@
         ],
         "title": "Progress",
         "type": "object"
+      },
+      "ProjectRow": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "launch": {
+            "title": "Launch",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "root",
+          "launch",
+          "error"
+        ],
+        "title": "ProjectRow",
+        "type": "object"
+      },
+      "ProjectsResponse": {
+        "items": {
+          "$ref": "#/components/schemas/ProjectRow"
+        },
+        "title": "ProjectsResponse",
+        "type": "array"
       },
       "ProofSection": {
         "properties": {
@@ -5431,6 +5606,34 @@
           }
         },
         "summary": "Product"
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "operationId": "projects_api_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Projects"
       }
     },
     "/api/record": {

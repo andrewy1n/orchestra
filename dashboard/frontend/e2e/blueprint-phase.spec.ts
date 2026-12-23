@@ -231,7 +231,9 @@ test("@r2 the Contract tab lists requirements with status, proof, and tasks", as
 	await expect(page.locator("[data-contract-nongoals]")).toContainText(
 		"No edits from the page.",
 	);
-	await expect(page.locator("[data-contract-diagrams] svg")).toHaveCount(1);
+	await expect(
+		page.locator("[data-contract-diagrams] svg:not(.lucide)"),
+	).toHaveCount(1);
 	await expect(
 		page.locator(
 			'[data-contract-diagrams] [data-artifact-view="design/flow.mmd"] img',

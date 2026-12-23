@@ -10,7 +10,7 @@
         "recorded_at": "<timestamp>",
         "subject": "human-finding",
         "task_id": "",
-        "text": "a human must decide · needs human",
+        "text": "a human must decide; needs human",
         "write_root": ""
       }
     ],
@@ -24,7 +24,7 @@
         "recorded_at": "<timestamp>",
         "subject": "task-ready-claim",
         "task_id": "<score:work-item:task-ready>",
-        "text": "the shape is stable · needs none",
+        "text": "the shape is stable; needs none",
         "write_root": ""
       }
     ]

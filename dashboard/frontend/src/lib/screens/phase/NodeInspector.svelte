@@ -52,7 +52,7 @@
 
 {#snippet touchesSection(touches: TouchesSummary)}
   <details class="node-inspector-disclosure" data-inspector-touches open={touches.count <= 3}>
-    <summary>Touches · {touches.summary}</summary>
+    <summary>Touches <span class="ml-2 text-muted-foreground">{touches.summary}</span></summary>
     <ul class="node-inspector-files">
       {#each touches.files as file (file.path)}
         <li title={file.path}>
@@ -112,7 +112,7 @@
                 parsedTranscript.messageCount ? `${parsedTranscript.messageCount} ${parsedTranscript.messageCount === 1 ? "message" : "messages"}` : "",
                 parsedTranscript.stepCount ? `${parsedTranscript.stepCount} ${parsedTranscript.stepCount === 1 ? "step" : "steps"}` : "",
                 parsedTranscript.failureCount ? `${parsedTranscript.failureCount} ${parsedTranscript.failureCount === 1 ? "failure" : "failures"}` : "",
-              ].filter(Boolean).join(" · ") || "Structured transcript"}
+              ].filter(Boolean).join(", ") || "Structured transcript"}
             {/if}
           </span>
           <button

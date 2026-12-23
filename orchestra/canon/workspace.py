@@ -147,6 +147,11 @@ def open_for_command(
         raise CommandError(f"store error: {error}", refused_exit) from error
 
 
+def open_bound_project(root: Path, *, read_only: bool = False) -> Project:
+    """Open the store that `root` binds, ignoring ORCHESTRA_STORE and CANON_STORE."""
+    return open_store(root, store=bound_store_path(root, read_only=read_only), read_only=read_only)
+
+
 def data_dir(project: Project) -> Path:
     """Return the directory that holds the store's data files, such as `canon.db`."""
     backend = open_backend(project.store_path, read_only=True)
