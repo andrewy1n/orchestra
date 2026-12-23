@@ -1,5 +1,13 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import Code from "@lucide/svelte/icons/code";
+  import Copy from "@lucide/svelte/icons/copy";
+  import Eye from "@lucide/svelte/icons/eye";
+  import Maximize from "@lucide/svelte/icons/maximize-2";
+  import Scan from "@lucide/svelte/icons/scan";
+  import X from "@lucide/svelte/icons/x";
+  import ZoomIn from "@lucide/svelte/icons/zoom-in";
+  import ZoomOut from "@lucide/svelte/icons/zoom-out";
+  import { type Snippet, tick } from "svelte";
   import type { RefContext } from "../../../links";
   import { currentTheme, observeTheme, type Theme } from "../../../theme";
   import ArtifactMarkdown from "./ArtifactMarkdown.svelte";
@@ -10,10 +18,16 @@
     artifact,
     thumbnail = false,
     linkCtx = null,
+    fill = false,
+    lead,
+    actions,
   }: {
     artifact: PreviewArtifact;
     thumbnail?: boolean;
     linkCtx?: RefContext | null;
+    fill?: boolean;
+    lead?: Snippet;
+    actions?: Snippet;
   } = $props();
 
   const format = $derived(artifactFormat(artifact.format));
@@ -47,8 +61,12 @@
 
   $effect(() => observeTheme((next) => (theme = next)));
 
+  const contentUrl = $derived(artifact.url);
+  const contentId = $derived(artifact.id);
+  const contentFormat = $derived(artifact.format);
+
   $effect(() => {
-    const { url, id, format: name } = artifact;
+    const [url, id, name] = [contentUrl, contentId, contentFormat];
     const selection = artifactFormat(name);
     const drawTheme = selection === "mermaid" ? theme : undefined;
     const controller = new AbortController();
@@ -103,17 +121,17 @@
   {#if content && "sourceError" in content}
     <p class="error-note m-0 text-xs" role="alert">{artifact.id}: {content.sourceError}</p>
   {:else if options?.source && sourceText !== undefined}
-    <fieldset aria-label="Artifact view">
-      <button type="button" aria-pressed={!source} onclick={() => (source = false)}>Preview</button>
-      <button type="button" aria-pressed={source} onclick={() => (source = true)}>Source</button>
+    <fieldset class="group" aria-label="Artifact view">
+      <button type="button" class="icon-button" aria-label="Preview" title="Preview" aria-pressed={!source} onclick={() => (source = false)}><Eye size={16} aria-hidden="true" /></button>
+      <button type="button" class="icon-button" aria-label="Source" title="Source" aria-pressed={source} onclick={() => (source = true)}><Code size={16} aria-hidden="true" /></button>
     </fieldset>
   {/if}
   {#if options?.zoom && !source}
-    <fieldset class="flex items-center gap-1" aria-label="Zoom">
-      <button type="button" aria-label="Zoom out" disabled={zoom <= 0.25} onclick={() => (zoom = Math.max(0.25, zoom / 1.25))}>−</button>
-      <output aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
-      <button type="button" aria-label="Zoom in" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom * 1.25))}>+</button>
-      <button type="button" onclick={() => (zoom = 1)}>Fit</button>
+    <fieldset class="group items-center" aria-label="Zoom">
+      <button type="button" class="icon-button" aria-label="Zoom out" title="Zoom out" disabled={zoom <= 0.25} onclick={() => (zoom = Math.max(0.25, zoom / 1.25))}><ZoomOut size={16} aria-hidden="true" /></button>
+      <output class="min-w-12 text-center text-xs" aria-label="Zoom level">{Math.round(zoom * 100)}%</output>
+      <button type="button" class="icon-button" aria-label="Zoom in" title="Zoom in" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom * 1.25))}><ZoomIn size={16} aria-hidden="true" /></button>
+      <button type="button" class="icon-button" aria-label="Fit" title="Fit" onclick={() => (zoom = 1)}><Scan size={16} aria-hidden="true" /></button>
     </fieldset>
   {/if}
 {/snippet}
@@ -124,8 +142,10 @@
   {:else if error}
     <p class="error-note m-0 p-2 text-sm" role="alert">{artifact.id}: {error}</p>
   {:else if content}
-    {#if thumbnail && (content.kind === "markdown" || content.kind === "text")}
-      <pre>{content.source.split("\n", 6).join("\n")}</pre>
+    {#if thumbnail && content.kind === "markdown"}
+      <div class="page"><ArtifactMarkdown source={content.source.split("\n", 24).join("\n")} linkCtx={null} /></div>
+    {:else if thumbnail && content.kind === "text"}
+      <pre>{content.source.split("\n", 8).join("\n")}</pre>
     {:else if content.kind === "markdown"}
       <ArtifactMarkdown source={content.source} {linkCtx} />
     {:else if content.kind === "text"}
@@ -158,28 +178,32 @@
 {/snippet}
 
 {#if thumbnail}
-  <div class="thumbnail relative h-32 overflow-hidden bg-muted">
+  <div class="thumbnail relative h-32 overflow-hidden bg-muted" inert>
     {@render stage()}
   </div>
 {:else}
-  <div class="min-w-0">
+  <div class={["min-w-0", fill && "flex min-h-0 flex-1 flex-col"]}>
     {#if !fullscreen}
       <div class="toolbar">
-        {@render controls()}
-        <button type="button" bind:this={fullscreenButton} onclick={openFullscreen}>Fullscreen</button>
-        <button type="button" onclick={copyRef}>Copy ref</button>
+        {@render lead?.()}
         <span class="text-xs" role="status">{copyStatus}</span>
+        <span class="flex-1"></span>
+        {@render controls()}
+        <button type="button" class="icon-button" aria-label="Copy ref" title="Copy ref" onclick={copyRef}><Copy size={16} aria-hidden="true" /></button>
+        {@render actions?.()}
+        <button type="button" class="icon-button" aria-label="Fullscreen" title="Fullscreen" bind:this={fullscreenButton} onclick={openFullscreen}><Maximize size={16} aria-hidden="true" /></button>
       </div>
-      <div class="stage">{@render stage()}</div>
+      <div class={["stage", fill && "filled"]}>{@render stage()}</div>
     {/if}
     <dialog aria-label={`Fullscreen preview of ${title}`} bind:this={dialog} onclose={closeFullscreen}>
       {#if fullscreen}
         <div class="toolbar">
           <strong class="min-w-0 break-all text-sm">{title}</strong>
+          <span class="flex-1"></span>
           {@render controls()}
-          <button type="button" bind:this={closeButton} onclick={() => dialog?.close()}>Close</button>
+          <button type="button" class="icon-button" aria-label="Close" title="Close" bind:this={closeButton} onclick={() => dialog?.close()}><X size={16} aria-hidden="true" /></button>
         </div>
-        <div class="stage fullscreen-stage">{@render stage()}</div>
+        <div class="stage filled">{@render stage()}</div>
       {/if}
     </dialog>
   </div>
@@ -192,36 +216,28 @@
     align-items: center;
     gap: 0.5rem;
   }
-  button {
-    border: 1px solid var(--border);
-    border-radius: 0.375rem;
-    padding: 0.25rem 0.5rem;
-    font-size: var(--text-xs);
-  }
-  button[aria-pressed="true"] {
-    background: var(--muted);
-    font-weight: 600;
-  }
-  button:disabled {
-    opacity: 0.5;
+  .group {
+    display: flex;
+    gap: 0.25rem;
   }
   .stage {
     margin-top: 0.5rem;
     overflow: auto;
     border: 1px solid var(--border);
     border-radius: 0.5rem;
-    max-height: 65vh;
+    background: var(--card);
+    max-height: 75vh;
   }
   iframe {
     display: block;
     width: 100%;
-    height: 24rem;
+    height: 70vh;
     background: white;
   }
   .image-stage {
     display: flex;
     width: 100%;
-    height: 24rem;
+    height: 70vh;
     overflow: auto;
   }
   img {
@@ -244,8 +260,18 @@
     overflow-wrap: anywhere;
     font-size: var(--text-xs);
   }
+  .stage :global(.md > :not(.md-table, pre)) {
+    max-width: 90ch;
+  }
   .thumbnail {
     pointer-events: none;
+    mask-image: linear-gradient(black 70%, transparent);
+  }
+  .thumbnail .page {
+    zoom: 0.55;
+  }
+  .thumbnail pre {
+    padding: 0.75rem;
   }
   .thumbnail iframe {
     width: calc(100% / 0.35);
@@ -253,6 +279,7 @@
   }
   .thumbnail .image-stage {
     height: 100%;
+    padding: 0.5rem;
     overflow: hidden;
   }
   dialog {
@@ -268,14 +295,18 @@
     display: flex;
     flex-direction: column;
   }
-  .fullscreen-stage {
+  .stage.filled {
     flex: 1;
+    min-height: 0;
     max-height: none;
   }
-  .fullscreen-stage iframe {
-    height: 100%;
+  .stage.filled {
+    display: flex;
+    flex-direction: column;
   }
-  .fullscreen-stage .image-stage {
-    height: 100%;
+  .stage.filled iframe,
+  .stage.filled .image-stage {
+    flex: 1 1 0;
+    min-height: 0;
   }
 </style>

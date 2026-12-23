@@ -1,8 +1,9 @@
 /**
- * Small markdown renderer matching the dashboard spike:
- * headings (##), lists, fenced code, **bold**, `code`.
- * Optional deep-link context linkifies known reference tokens.
+ * Markdown rendering over the `marked` lexer. Raw HTML in the source is always
+ * shown as text. Optional deep-link context linkifies known reference tokens.
  */
+
+import { Lexer, type MarkedToken, type Token } from "marked";
 
 import { linkifyText, type RefContext } from "./links";
 
@@ -14,167 +15,134 @@ function esc(value: string): string {
 		.replace(/"/g, "&quot;");
 }
 
-function plain(text: string, ctx?: RefContext | null): string {
-	if (ctx) return linkifyText(text, ctx, esc);
-	return esc(text);
+/** The default lexer emits no extension tokens, so every token is a known kind. */
+export function known(token: Token): MarkedToken {
+	return token as MarkedToken;
 }
 
-interface InlinePart {
-	kind: "plain" | "bold" | "code";
-	text: string;
+function requirementItems(src: string): string {
+	let fenced = false;
+	return src
+		.split("\n")
+		.map((line) => {
+			if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+			return !fenced && /^R\d+:/.test(line) ? `- ${line}` : line;
+		})
+		.join("\n");
 }
 
-export function inlineMarkdown(text: string): InlinePart[] {
-	return text
-		.split(/(\*\*[^*]+\*\*|`[^`]+`)/g)
-		.flatMap<InlinePart>((part, index) => {
-			if (!part) return [];
-			if (index % 2 === 0) return [{ kind: "plain", text: part }];
-			if (part.startsWith("**"))
-				return [{ kind: "bold", text: part.slice(2, -2) }];
-			return [{ kind: "code", text: part.slice(1, -1) }];
-		});
+export function markdownTokens(src: string): Token[] {
+	return Lexer.lex(requirementItems((src || "").replace(/\r\n?/g, "\n")));
 }
 
-function inline(text: string, ctx?: RefContext | null): string {
-	return inlineMarkdown(text)
-		.map((part) => {
-			if (part.kind === "bold") return `<strong>${esc(part.text)}</strong>`;
-			if (part.kind === "code") return `<code>${esc(part.text)}</code>`;
-			return plain(part.text, ctx);
+export function safeHref(href: string): string | null {
+	return /^(https?:|mailto:|#\/)/i.test(href) ? href : null;
+}
+
+export function softText(text: string): string {
+	return text.replace(/\n/g, " ");
+}
+
+function inline(tokens: Token[], ctx?: RefContext | null): string {
+	return tokens
+		.map((raw) => {
+			const token = known(raw);
+			switch (token.type) {
+				case "strong":
+					return `<strong>${inline(token.tokens, ctx)}</strong>`;
+				case "em":
+					return `<em>${inline(token.tokens, ctx)}</em>`;
+				case "del":
+					return `<del>${inline(token.tokens, ctx)}</del>`;
+				case "codespan":
+					return `<code>${esc(token.text)}</code>`;
+				case "br":
+					return "<br>";
+				case "link":
+				case "image": {
+					const label =
+						token.type === "link" ? inline(token.tokens) : esc(token.text);
+					const href = safeHref(token.href);
+					return href
+						? `<a href="${esc(href)}" rel="noopener noreferrer">${label || esc(href)}</a>`
+						: label;
+				}
+				case "text":
+					if (token.tokens) return inline(token.tokens, ctx);
+					return ctx
+						? linkifyText(softText(token.text), ctx, esc)
+						: esc(softText(token.text));
+				case "escape":
+					return esc(token.text);
+				default:
+					return esc(token.raw);
+			}
 		})
 		.join("");
 }
 
-/** Render inline markdown (**bold**, `code`) to safe HTML. */
+/** Render inline markdown to safe HTML. */
 export function renderInlineMarkdown(
 	src: string,
 	ctx?: RefContext | null,
 ): string {
-	return inline(src || "", ctx);
+	return inline(Lexer.lexInline(src || ""), ctx);
 }
 
-type MarkdownBlock =
-	| { kind: "ul" | "ol"; items: string[] }
-	| { kind: "h3" | "h4" | "p"; text: string }
-	| { kind: "pre"; text: string; mermaid: boolean };
-
-export function markdownBlocks(src: string): MarkdownBlock[] {
-	const lines = (src || "").split("\n");
-	const parts: MarkdownBlock[] = [];
-	let listTag: "ul" | "ol" | null = null;
-	let item: string[] = [];
-	let items: string[] = [];
-
-	const closeItem = () => {
-		if (!item.length) return;
-		items.push(item.join(" "));
-		item = [];
-	};
-
-	const closeList = () => {
-		closeItem();
-		if (listTag) {
-			parts.push({ kind: listTag, items });
-			items = [];
-			listTag = null;
-		}
-	};
-
-	const openList = (tag: "ul" | "ol") => {
-		if (listTag && listTag !== tag) closeList();
-		listTag = tag;
-	};
-
-	const paragraph: string[] = [];
-	const flushParagraph = () => {
-		if (!paragraph.length) return;
-		parts.push({ kind: "p", text: paragraph.join(" ") });
-		paragraph.length = 0;
-	};
-
-	for (let i = 0; i < lines.length; i++) {
-		const line = lines[i] ?? "";
-		const fence = /^\s*```\s*(\w*)/.exec(line);
-		if (fence) {
-			closeList();
-			flushParagraph();
-			const code: string[] = [];
-			i += 1;
-			while (i < lines.length && !/^\s*```/.test(lines[i] ?? "")) {
-				code.push(lines[i] ?? "");
-				i += 1;
-			}
-			parts.push({
-				kind: "pre",
-				text: code.join("\n"),
-				mermaid: fence[1] === "mermaid",
-			});
-			continue;
-		}
-		const heading = /^(#{1,3})\s+(.+)$/.exec(line);
-		if (heading) {
-			closeList();
-			flushParagraph();
-			const tag = heading[1].length === 1 ? "h3" : "h4";
-			parts.push({ kind: tag, text: heading[2] });
-			continue;
-		}
-		if (/^R\d+:/.test(line)) {
-			flushParagraph();
-			openList("ul");
-			closeItem();
-			item.push(line.trim());
-			continue;
-		}
-		const bullet = /^[-*]\s+(.+)$/.exec(line);
-		if (bullet) {
-			flushParagraph();
-			openList("ul");
-			closeItem();
-			item.push(bullet[1] ?? "");
-			continue;
-		}
-		const numbered = /^\d+[.)]\s+(.+)$/.exec(line);
-		if (numbered) {
-			flushParagraph();
-			openList("ol");
-			closeItem();
-			item.push(numbered[1] ?? "");
-			continue;
-		}
-		if (listTag && /^\s+\S/.test(line)) {
-			item.push(line.trim());
-			continue;
-		}
-		if (!line.trim()) {
-			closeList();
-			flushParagraph();
-			continue;
-		}
-		closeList();
-		paragraph.push(line.trim());
-	}
-	closeList();
-	flushParagraph();
-	return parts;
-}
-
-/** Render a markdown-ish body to escaped HTML for dashboard overlays. */
-export function renderMarkdown(src: string, ctx?: RefContext | null): string {
-	return markdownBlocks(src)
-		.map((block) => {
-			switch (block.kind) {
-				case "ul":
-				case "ol":
-					return `<${block.kind}>${block.items.map((item) => `<li>${inline(item, ctx)}</li>`).join("")}</${block.kind}>`;
-				case "pre":
-					return `<pre${block.mermaid ? " data-mermaid" : ""}><code>${esc(block.text)}</code></pre>`;
-				case "p":
-					return `<p>${inline(block.text, ctx)}</p>`;
+function blocks(tokens: Token[], ctx?: RefContext | null): string {
+	return tokens
+		.map((raw) => {
+			const token = known(raw);
+			switch (token.type) {
+				case "space":
+				case "def":
+					return "";
+				case "heading": {
+					const tag = token.depth === 1 ? "h3" : "h4";
+					return `<${tag}>${inline(token.tokens)}</${tag}>`;
+				}
+				case "paragraph":
+					return `<p>${inline(token.tokens, ctx)}</p>`;
+				case "code":
+					return `<pre${token.lang === "mermaid" ? " data-mermaid" : ""}><code>${esc(token.text)}</code></pre>`;
+				case "blockquote":
+					return `<blockquote>${blocks(token.tokens, ctx)}</blockquote>`;
+				case "hr":
+					return "<hr>";
+				case "list": {
+					const tag = token.ordered ? "ol" : "ul";
+					const start =
+						token.ordered && token.start !== 1 ? ` start="${token.start}"` : "";
+					const items = token.items.map((item) => {
+						const box = item.task
+							? `<input type="checkbox" disabled${item.checked ? " checked" : ""}> `
+							: "";
+						return `<li>${box}${blocks(item.tokens, ctx)}</li>`;
+					});
+					return `<${tag}${start}>${items.join("")}</${tag}>`;
+				}
+				case "table": {
+					const row = (cells: typeof token.header, tag: "th" | "td") =>
+						`<tr>${cells
+							.map((cell) => {
+								const align = cell.align
+									? ` style="text-align:${cell.align}"`
+									: "";
+								return `<${tag}${align}>${inline(cell.tokens, ctx)}</${tag}>`;
+							})
+							.join("")}</tr>`;
+					return `<div class="md-table"><table><thead>${row(token.header, "th")}</thead><tbody>${token.rows.map((cells) => row(cells, "td")).join("")}</tbody></table></div>`;
+				}
+				case "html":
+					return token.block ? `<p>${esc(token.text)}</p>` : esc(token.text);
 				default:
-					return `<${block.kind}>${esc(block.text)}</${block.kind}>`;
+					return inline([token], ctx);
 			}
 		})
 		.join("");
+}
+
+/** Render a markdown body to escaped HTML for dashboard overlays. */
+export function renderMarkdown(src: string, ctx?: RefContext | null): string {
+	return blocks(markdownTokens(src), ctx);
 }

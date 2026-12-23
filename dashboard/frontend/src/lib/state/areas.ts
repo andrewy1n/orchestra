@@ -1,7 +1,12 @@
 import type { AreaView } from "../../api-types";
 import { areaHref, effortHref, phaseHref } from "../../detail";
 import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
-import { areaSubject, type Route } from "../../router";
+import {
+	areaSubject,
+	artifactHref,
+	artifactRoute,
+	type Route,
+} from "../../router";
 import type { EffortView, Snapshot } from "../../types";
 
 export interface AreaGroup {
@@ -224,12 +229,21 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (
-		route.name === "home" ||
-		route.name === "ideas" ||
-		route.name === "artifacts"
-	)
-		return [];
+	if (route.name === "home" || route.name === "ideas") return [];
+	if (route.name === "artifacts") {
+		const artifact = artifactRoute(route);
+		const library: CrumbPart = { label: "Artifacts", href: artifactHref() };
+		if (artifact.kind === "library" || artifact.kind === "invalid") return [];
+		const subject: CrumbPart = {
+			label: artifact.subject,
+			href: artifactHref(artifact.subject),
+		};
+		return finish(
+			artifact.kind === "compare"
+				? [library, subject, { label: "Compare" }]
+				: [library, subject],
+		);
+	}
 	if (route.name === "areas") {
 		if (route.parts[1] === "unassigned") {
 			return finish([directory, { label: "Unassigned" }]);

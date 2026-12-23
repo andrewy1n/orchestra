@@ -1,4 +1,7 @@
-import type { ArtifactLibraryEntry } from "../../../api-types";
+import type {
+	ArtifactHistoryRevision,
+	ArtifactLibraryEntry,
+} from "../../../api-types";
 
 export const formatLabels = {
 	html: "HTML",
@@ -82,6 +85,17 @@ export function linkedArtifacts(
 	return entries.filter((entry) =>
 		matchesContext(kind === "idea" ? entry.ideas : entry.efforts, name),
 	);
+}
+
+export function revisionLabel(entry: ArtifactHistoryRevision): string {
+	return [
+		`r${entry.ordinal}`,
+		recordedDate(entry.summary.recorded_at),
+		entry.latest && "latest",
+		entry.pinned_by.length > 0 && "pinned",
+	]
+		.filter(Boolean)
+		.join(", ");
 }
 
 const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });

@@ -81,24 +81,22 @@ test("an exact revision stays selected and can compare against a newly published
 	await expect(
 		page.getByRole("heading", { name: "history-live draft" }),
 	).toBeVisible();
+	await expect(page.getByRole("heading", { name: "Used by" })).toBeHidden();
+	await page.getByRole("button", { name: "Details" }).click();
 	await expect(page.getByRole("heading", { name: "Used by" })).toBeVisible();
 
 	const latest = await publish(page, "history-live", first);
 	const comparison = `#/artifacts/history-live/compare/${first}/${latest}`;
+	await expect(page.getByText("Not latest")).toBeVisible();
 	await expect(
-		page.getByRole("link", { name: "Open latest r2" }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("link", { name: /Compare r1 with r2/ }),
+		page.getByRole("link", { name: "Compare r1 with r2" }),
 	).toHaveAttribute("href", comparison);
 	await expect(
 		page.getByRole("heading", { name: "history-live draft" }),
 	).toBeVisible();
 	expect(new URL(page.url()).hash).toBe(exact);
 	await fitsViewport(page);
-	await page.getByRole("checkbox", { name: "Compare r2" }).check();
-	await page.getByRole("checkbox", { name: "Compare r1" }).check();
-	await page.getByRole("link", { name: "Compare selected" }).click();
+	await page.getByRole("link", { name: "Compare r1 with r2" }).click();
 	expect(new URL(page.url()).hash).toBe(comparison);
 	await expect(
 		page.getByRole("heading", { name: "Compare r1 with r2" }),

@@ -30,7 +30,9 @@ test("a contract pin opens its approved bytes and compares with the latest", asy
 	await expect(
 		page.getByText("Approved artifact bytes.", { exact: true }),
 	).toBeVisible();
-	await expect(page.getByText("Pinned", { exact: true })).toBeVisible();
+	await expect(
+		page.getByLabel("Revision").locator("option:checked"),
+	).toContainText("pinned");
 });
 
 for (const kind of ["idea", "effort"] as const) {

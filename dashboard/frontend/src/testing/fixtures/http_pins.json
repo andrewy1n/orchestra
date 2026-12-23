@@ -227,7 +227,7 @@
 					"recorded_at": "<timestamp>",
 					"subject": "alpha",
 					"task_id": "",
-					"text": "port-choice · open",
+					"text": "port-choice, open",
 					"write_root": ""
 				},
 				{
@@ -239,7 +239,7 @@
 					"recorded_at": "<timestamp>",
 					"subject": "human-finding",
 					"task_id": "",
-					"text": "a human must decide · needs human",
+					"text": "a human must decide; needs human",
 					"write_root": ""
 				}
 			],

@@ -132,8 +132,10 @@
                       <pre class="mt-2 max-h-36 overflow-auto rounded border bg-background p-2 font-mono text-xs whitespace-pre-wrap">{event.excerpt}</pre>
                     {/if}
                     {#if row.meta.length}
-                      <p class="m-0 mt-2 text-xs text-muted-foreground">
-                        {row.meta.map((item) => `${item.label}: ${item.value}`).join(" · ")}
+                      <p class="m-0 mt-2 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                        {#each row.meta as item (item.label)}
+                          <span>{item.label}: {item.value}</span>
+                        {/each}
                       </p>
                     {/if}
                   </div>
