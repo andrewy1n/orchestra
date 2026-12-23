@@ -560,11 +560,7 @@ def _node_file(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
 
 def _relative_node_id(node: str, cwd: Path, pytest_root: Path) -> str:
     file, suffix = _node_file(node, cwd, pytest_root)
-    try:
-        relative = Path(os.path.relpath(file, cwd)).as_posix()
-    except ValueError:
-        relative = file.as_posix()
-    return f"{relative}{suffix}"
+    return f"{Path(os.path.relpath(file, cwd)).as_posix()}{suffix}"
 
 
 def _aggregate_failed_tests(
