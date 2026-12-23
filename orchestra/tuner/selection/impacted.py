@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import re
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
@@ -45,7 +44,6 @@ _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 _TAIL_LINES = 40
 _SUMMARY_IDS = 10
-_LEADING_CD = re.compile(r"""[\s({]*cd\s+(?:'([^']+)'|"([^"]+)"|([^\s'"\\;&|]+))\s*&&""")
 
 Runner = Callable[[Path, Sequence[str]], "RunResult"]
 
@@ -356,27 +354,25 @@ def _run_full(
 
     summaries = [f"full suite forced by {reason.reason} {reason.detail}"]
     tails: list[str] = []
-    parsed: list[tuple[Path, Path, tuple[str, ...]]] = []
+    failed_tests: dict[str, None] = {}
     for command, result in failures:
         tests = _failed_ids(result.stdout, result.stderr)
         tail = _output_tail(result.stdout, result.stderr)
-        invocation_dir = _invocation_dir(command, context.root)
-        reported_root = pytest_output.pytest_rootdir(
-            f"{result.stdout}\n{result.stderr}", invocation_dir
-        )
-        parsed.append((invocation_dir, reported_root, tests))
+        failed_tests.update(dict.fromkeys(tests))
         tails.append(tail)
         summaries.append(_failure_summary(f"command exited {result.code} ({command})", tests, tail))
 
-    failed_tests, pytest_root = _aggregate_failed_tests(parsed, context.root)
+    first = failures[0][1] if failures else RunResult(0, "", "")
     payload: JsonObject = {
         "mode": "full",
         "reason": reason.reason,
         "detail": reason.detail,
         "commands": _json_strings(commands),
         "exit_codes": _json_ints(codes),
-        "failed_tests": _json_strings(failed_tests),
-        "pytest_rootdir": str(pytest_root),
+        "failed_tests": _json_strings(tuple(failed_tests)),
+        "pytest_rootdir": str(
+            pytest_output.pytest_rootdir(f"{first.stdout}\n{first.stderr}", context.root)
+        ),
         "output_tail": "\n".join(tail for tail in tails if tail),
     }
     return outcome(
@@ -552,42 +548,6 @@ def _node_id(classname: str, name: str, files: Sequence[str]) -> str:
 def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
     text = "\n".join(part for part in (stdout, stderr) if part)
     return tuple(pytest_output.parse_failing_node_ids(text))
-
-
-def _node_file(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
-    path, separator, name = node.partition("::")
-    local = cwd / path
-    reported = local if local.is_file() else pytest_root / path
-    return Path(os.path.abspath(reported)), separator + name
-
-
-def _invocation_dir(command: str, cwd: Path) -> Path:
-    position = 0
-    while step := _LEADING_CD.match(command, position):
-        cwd = cwd / next(directory for directory in step.groups() if directory is not None)
-        position = step.end()
-    return Path(os.path.abspath(cwd))
-
-
-def _aggregate_failed_tests(
-    parsed: Sequence[tuple[Path, Path, tuple[str, ...]]], cwd: Path
-) -> tuple[tuple[str, ...], Path]:
-    if not parsed:
-        return (), cwd
-    if len(parsed) == 1:
-        invocation_dir, reported_root, tests = parsed[0]
-        return tests, reported_root if invocation_dir == cwd else invocation_dir
-
-    failed_tests: list[str] = []
-    for invocation_dir, reported_root, tests in parsed:
-        # Pytest renders short-summary paths relative to its invocation directory.
-        fallback = reported_root if invocation_dir == cwd else invocation_dir
-        for node in tests:
-            file, suffix = _node_file(node, invocation_dir, fallback)
-            reported = f"{Path(os.path.relpath(file, cwd)).as_posix()}{suffix}"
-            if reported not in failed_tests or not file.is_file():
-                failed_tests.append(reported)
-    return tuple(failed_tests), cwd
 
 
 def _output_tail(stdout: str, stderr: str) -> str:

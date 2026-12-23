@@ -1167,7 +1167,9 @@ in any of these cases.
 When the full suite runs, the check summary names the path that forced it. The
 check runs every `full_suite` command, even after a failure. For each failing
 command, the summary gives the exit code, up to 10 failed test names and the last
-40 lines of output. The `test-impacted` check timeout is long enough for that
+40 lines of output. Each `full_suite` command must run pytest from the repository
+root, and all of them must share one pytest root directory. The check compares
+failed tests by the names that pytest prints. The `test-impacted` check timeout is long enough for that
 suite. A changed file that is not Python, has no map entry, and sits outside
 both `source_roots` and the test roots selects no tests. An unmapped non-Python file under a test root,
 including a fixture, runs the test files in its own directory. When that
