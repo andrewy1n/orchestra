@@ -58,7 +58,7 @@
 {/snippet}
 
 <div class="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-  <div class="flex min-h-[70vh] min-w-0 flex-1 flex-col lg:min-h-[24rem]">
+  <div class="flex h-[70vh] min-w-0 flex-none flex-col lg:h-auto lg:min-h-[24rem] lg:flex-1">
     <ArtifactPreview artifact={artifactPreview(revision.summary)} fill {lead} {actions} />
   </div>
   {#if details}

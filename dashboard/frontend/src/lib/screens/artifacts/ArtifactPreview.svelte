@@ -61,8 +61,12 @@
 
   $effect(() => observeTheme((next) => (theme = next)));
 
+  const contentUrl = $derived(artifact.url);
+  const contentId = $derived(artifact.id);
+  const contentFormat = $derived(artifact.format);
+
   $effect(() => {
-    const { url, id, format: name } = artifact;
+    const [url, id, name] = [contentUrl, contentId, contentFormat];
     const selection = artifactFormat(name);
     const drawTheme = selection === "mermaid" ? theme : undefined;
     const controller = new AbortController();
