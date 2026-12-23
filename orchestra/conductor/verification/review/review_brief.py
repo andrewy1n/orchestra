@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
@@ -30,6 +32,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
 )
+from orchestra.conductor.verification.review.visual_evidence import VisualEvidence
 from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
@@ -40,11 +43,15 @@ from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.tools import Git
+from orchestra.tuner.catalog.scope import paths_in_scope
+
+BEFORE_IMAGES = ".suite/capture-base"
+_REASON_LIMIT = 500
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, repository rules, owned rules, the phase diff, and prior reviewer findings on repeat "
-    "reviews. "
+    "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, "
+    "and prior reviewer findings on repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
@@ -76,6 +83,7 @@ def build_review_brief(
     architecture_context: ArchitectureContext,
     since: str | None = None,
     requested: Sequence[JsonValue] = (),
+    visual: VisualBrief | None = None,
 ) -> str:
     if phase is not None:
         records = project.records()
@@ -92,6 +100,7 @@ def build_review_brief(
                 architecture_context=architecture_context,
                 since=since,
                 requested=requested,
+                visual=visual,
             )
     records = load_review_records(project)
     diff_base = since or base
@@ -121,6 +130,8 @@ def build_review_brief(
     for section in (owned_rules, repo_rules_section(work, config.review.rules)):
         if section:
             brief = f"{brief.rstrip()}\n\n{section}\n"
+    if visual is not None:
+        brief = f"{brief.rstrip()}\n\n{visual.section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if prior is None:
@@ -141,6 +152,7 @@ def _blueprint_review_brief(
     architecture_context: ArchitectureContext,
     since: str | None,
     requested: Sequence[JsonValue],
+    visual: VisualBrief | None,
 ) -> str:
     diff_base = since or base
     blocks = [
@@ -204,11 +216,68 @@ def _blueprint_review_brief(
                 ]
             )
         )
+    if visual is not None:
+        blocks.append(visual.section)
     if requested:
         blocks.append(_requested_section(requested))
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
+
+
+@dataclass(frozen=True)
+class VisualBrief:
+    section: str
+    screens: tuple[str, ...]
+
+
+def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: str) -> bool:
+    """True when `[review.visual]` is set and the phase diff touches the scope of its check."""
+    visual = config.review.visual
+    if visual is None:
+        return False
+    check = config.checks[visual.check]
+    return bool(paths_in_scope(check.scope, _changed_paths(work, base, phase_head)))
+
+
+def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
+    """Copy the before images into the worktree and describe each changed screen."""
+    staged = work / BEFORE_IMAGES
+    if staged.exists():
+        shutil.rmtree(staged)
+    if not evidence.pairs:
+        section = (
+            "## Visual evidence\n\n"
+            "No rendered screen differs from the merge base. The review needs no `visual:` line."
+        )
+        return VisualBrief(section, ())
+    staged.mkdir(parents=True)
+    reason = " ".join((evidence.before_reason or "").split())[:_REASON_LIMIT]
+    lines = [
+        "## Visual evidence",
+        "",
+        "These rendered screens changed in this phase or are new. Open each image with "
+        "the Read tool and compare the after image to its before image. Report a visible "
+        "defect as a `visual-defect` finding with the code location that causes it.",
+        "",
+        "Add one `visual:` line under `integration:`. Name every screen below by its file name "
+        "and say what you saw. A review that omits a listed screen is invalid.",
+        "",
+    ]
+    if reason:
+        lines += [f"No before image exists for any screen. The reason: {reason}", ""]
+    screens: list[str] = []
+    for pair in evidence.pairs:
+        screens.append(pair.after.name)
+        lines.append(f"- `{pair.after.name}`")
+        lines.append(f"  - after: `{pair.after.relative_to(work).as_posix()}`")
+        if pair.before is None:
+            note = "see the reason above" if reason else "new screen, the merge base has no image"
+            lines.append(f"  - before: none, {note}")
+        else:
+            shutil.copyfile(pair.before, staged / pair.after.name)
+            lines.append(f"  - before: `{BEFORE_IMAGES}/{pair.after.name}`")
+    return VisualBrief("\n".join(lines), tuple(screens))
 
 
 def repo_rules_section(work: Path, configured_path: str | None) -> str:

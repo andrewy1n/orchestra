@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.check_run import read_check_run
@@ -69,9 +70,10 @@ def judge_review(
     text: str,
     *,
     since: str | None = None,
+    screens: Collection[str] = (),
 ) -> tuple[str, dict[str, ReviewerFinding]]:
     rules = load_review_rules(work, load_project_config(work).review.rules)
-    parsed = validate_reviewer_output(text, rule_names=rules)
+    parsed = validate_reviewer_output(text, rule_names=rules, screens=screens)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
     if prior is None:
         return render_reviewer_output(parsed), {}
