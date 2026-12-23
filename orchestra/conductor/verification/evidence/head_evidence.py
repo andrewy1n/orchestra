@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from heapq import merge
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_names, read_check_run
+from orchestra.canon.project_config import CheckSpec
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.acceptance_amendment import COMMAND_AMENDMENT_KEY
 from orchestra.conductor.verification.evidence.revision import revision_matches
@@ -53,6 +54,10 @@ def _run_names(record: Record, criterion_id: str) -> set[str]:
 
 def _review_names(run: CheckRun) -> set[str]:
     return _run_names(run.record, run.criterion_id) if run.method == REVIEW_METHOD else set()
+
+
+def is_review_check(check: CheckSpec) -> bool:
+    return check.kind == REVIEW_METHOD
 
 
 def is_review_run(run: CheckRun) -> bool:

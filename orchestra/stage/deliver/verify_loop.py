@@ -33,6 +33,7 @@ from orchestra.conductor.verification.repair_pass import RepairPass, phase_repai
 from orchestra.conductor.verification.review.review_brief import (
     VisualBrief,
     build_review_brief,
+    stage_evidence,
     visual_applies,
     visual_brief,
 )
@@ -353,7 +354,11 @@ def _review(
             recorded = None
     if recorded is None:
         since = _passed_revision(run, head, check_id) if response else None
-        visual = visual_brief(place.worktree, evidence) if evidence else None
+        visual: VisualBrief | None = None
+        if evidence is not None:
+            evidence = stage_evidence(place.worktree, evidence)
+            visual_state = {"revision": head, "digest": _visual_digest(evidence)}
+            visual = visual_brief(place.worktree, evidence)
         brief = build_review_brief(
             run.project,
             place.worktree,

@@ -709,9 +709,10 @@ fails, the screens have no before image. The brief states the reason.
 
 The first and the repeat review briefs then hold a `## Visual evidence`
 section. It lists the path of each changed or new after image and its before
-image. Orchestra copies the before images to `.suite/capture-base/` in the
-phase worktree, so the review job reads both sets from its own directory. The
-review job reads images, not the video.
+image. Orchestra copies the before images to `.suite/capture-base/` and the
+after images to `.suite/capture-head/` in the phase worktree. The review job
+reads these copies, and the recorded pass covers them. The review job reads
+images, not the video.
 
 Before the review, and before it reuses a recorded pass, Orchestra reads
 `output_dir` at the phase head. A recorded pass covers only the images that
@@ -727,6 +728,9 @@ Without `runner_tag`, any runner can take the review. With it, a pool in which
 no runner has the tag stops the review with an error that names the tag. Tag a
 runner only after it has read one image successfully. With no `[agents]` table,
 the single configured runner is the pool.
+
+`orchestra levels record` refuses a review of a phase that needs a visual
+review, because the command has no visual evidence. Use `orchestra deliver`.
 
 The review job does not start the fixture server or Playwright. The
 `phase-verify` level runs the capture check before the review.

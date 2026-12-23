@@ -12,6 +12,7 @@ from deliver_run_support import Call, FakeRunner, needs_work, start_run, write_t
 from deliver_support import git, make_world
 from PIL import Image
 
+from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.conductor.verification.review.reviewer import (
     parse_recorded_review,
@@ -204,7 +205,7 @@ def test_the_review_lists_changed_screens_with_their_before_images(tmp_path: Pat
     prompt = runner.calls[-1].prompt
     assert _listed(prompt) == list(SCREENS)
     assert "equal-390.png" not in prompt
-    assert "  - after: `.suite/capture/changed-1280.png`" in prompt
+    assert "  - after: `.suite/capture-head/changed-1280.png`" in prompt
     assert "  - before: `.suite/capture-base/changed-1280.png`" in prompt
     assert "  - before: none, new screen, the merge base has no image" in prompt
     assert sorted(path.name for path in (tree / ".suite/capture-base").iterdir()) == [
@@ -420,6 +421,65 @@ def test_a_recorded_pass_covers_only_the_images_it_reviewed(tmp_path: Path, name
     assert runner.roles() == ["build", "review", "review"]
     assert name in _listed(runner.calls[-1].prompt)
     assert len(_runs(calls)) == 2
+
+
+def test_a_capture_that_changes_during_a_review_does_not_change_its_images(
+    tmp_path: Path,
+) -> None:
+    reviewer = _reviewer()
+    seen: list[object] = []
+
+    def behave(call: Call) -> str | None:
+        if call.role == "review":
+            with Image.new("RGB", (390, 1), "green") as image:
+                image.save(call.cwd / ".suite/capture/changed-390.png")
+            with Image.open(call.cwd / ".suite/capture-head/changed-390.png") as image:
+                seen.append(image.convert("RGB").getpixel((0, 0)))
+        return reviewer(call)
+
+    _, run, runner, _ = _built(tmp_path, behave, _config())
+
+    assert verify(run) is None
+    assert seen == [(255, 0, 0)]
+
+    assert verify(run) is None
+    assert runner.roles() == ["build", "review", "review"]
+    assert seen == [(255, 0, 0), (0, 128, 0)]
+
+
+@pytest.mark.parametrize(("scope", "refused"), [("a.txt", True), ("ui/**", False)])
+def test_a_manual_record_cannot_replace_a_visual_review(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], scope: str, refused: bool
+) -> None:
+    project, run, _, _ = _built(tmp_path, _reviewer(), _config(scope=scope))
+    report = tmp_path / "review.txt"
+    report.write_text(PASS, encoding="utf-8")
+
+    code = cli.main(
+        [
+            "levels",
+            "record",
+            "--cwd",
+            str(run.ready.place.worktree),
+            "--store",
+            str(project.project_root),
+            "--check",
+            "review",
+            "--input",
+            str(report),
+            "--trigger",
+            "phase-verify",
+            "--phase",
+            run.phase,
+            "--effort",
+            run.ready.phase.effort,
+        ]
+    )
+
+    assert (code != 0) is refused
+    assert len(_review_bodies(project)) == (0 if refused else 1)
+    message = f"run `orchestra deliver start {run.phase}`"
+    assert (message in capsys.readouterr().err) is refused
 
 
 def test_the_repeat_review_brief_lists_the_screens_again(tmp_path: Path) -> None:

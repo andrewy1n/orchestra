@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import shutil
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
 
@@ -32,7 +32,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
 )
-from orchestra.conductor.verification.review.visual_evidence import VisualEvidence
+from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
 from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
@@ -46,6 +46,7 @@ from orchestra.tools import Git
 from orchestra.tuner.catalog.scope import paths_in_scope
 
 BEFORE_IMAGES = ".suite/capture-base"
+AFTER_IMAGES = ".suite/capture-head"
 _REASON_LIMIT = 500
 
 _BLUEPRINT_NOTE = (
@@ -240,11 +241,26 @@ def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: 
     return bool(paths_in_scope(check.scope, _changed_paths(work, base, phase_head)))
 
 
+def stage_evidence(work: Path, evidence: VisualEvidence) -> VisualEvidence:
+    """Copy the images of each changed screen into the worktree and return the copies."""
+    before_dir, after_dir = work / BEFORE_IMAGES, work / AFTER_IMAGES
+    for directory in (before_dir, after_dir):
+        if directory.exists():
+            shutil.rmtree(directory)
+        if evidence.pairs:
+            directory.mkdir(parents=True)
+    pairs: list[ImagePair] = []
+    for pair in evidence.pairs:
+        name = pair.after.name
+        before = None
+        if pair.before is not None:
+            before = shutil.copyfile(pair.before, before_dir / name)
+        pairs.append(ImagePair(before, shutil.copyfile(pair.after, after_dir / name)))
+    return replace(evidence, pairs=tuple(pairs))
+
+
 def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
-    """Copy the before images into the worktree and describe each changed screen."""
-    staged = work / BEFORE_IMAGES
-    if staged.exists():
-        shutil.rmtree(staged)
+    """Describe each changed screen of staged evidence."""
     if not evidence.pairs:
         section = (
             "## Visual evidence\n\n"
@@ -252,7 +268,6 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
             "`integration:` that says so."
         )
         return VisualBrief(section, ())
-    staged.mkdir(parents=True)
     reason = " ".join((evidence.before_reason or "").split())[:_REASON_LIMIT]
     lines = [
         "## Visual evidence",
@@ -276,8 +291,7 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
             note = "see the reason above" if reason else "new screen, the merge base has no image"
             lines.append(f"  - before: none, {note}")
         else:
-            shutil.copyfile(pair.before, staged / pair.after.name)
-            lines.append(f"  - before: `{BEFORE_IMAGES}/{pair.after.name}`")
+            lines.append(f"  - before: `{pair.before.relative_to(work).as_posix()}`")
     return VisualBrief("\n".join(lines), tuple(screens))
 
 
