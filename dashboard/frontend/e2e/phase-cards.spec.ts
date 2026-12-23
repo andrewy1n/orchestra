@@ -84,9 +84,7 @@ async function openWork(page: Page, theme = "light") {
 	).toBeVisible();
 }
 
-test("R2 Work groups the active phases under their placed effort", async ({
-	page,
-}) => {
+test("R2 Work names each active phase's area and effort", async ({ page }) => {
 	await openWork(page);
 	const cards = page.locator("[data-hub] [data-phase-card]");
 	await expect(cards).toHaveCount(3);
@@ -95,11 +93,13 @@ test("R2 Work groups the active phases under their placed effort", async ({
 	expect(titles[0]).toBe("E2E chain phase");
 	await expect(cards.first().locator("[data-running]")).toBeVisible();
 
+	await expect(cards.locator("[data-area]")).toHaveText([
+		"E2E area",
+		"E2E area",
+		"E2E area",
+	]);
 	await expect(
-		page.getByRole("heading", { name: "E2E area", exact: true }),
-	).toBeVisible();
-	await expect(
-		page.locator('[data-work-effort="e2e-alpha"] [data-phase-card]'),
+		page.locator('[data-phase-card][data-work-effort="e2e-alpha"]'),
 	).toHaveCount(3);
 	await expect(page.locator("[data-work-next]")).toHaveCount(0);
 });
@@ -178,9 +178,11 @@ for (const theme of MODES) {
 				const selectors = [
 					"[data-title]",
 					"[data-reason]",
-					"[data-stage]",
-					".pc-name",
-					".pc-label",
+					"[data-stage-label]",
+					"[data-area]",
+					"[data-effort]",
+					"[data-weight]",
+					"[data-tasks] > span",
 					"[data-gate]",
 				];
 				const out: { selector: string; ratio: number }[] = [];

@@ -54,6 +54,25 @@ const first: HubItem = {
 	effort_kind: "deliver",
 	step: "build",
 	progress,
+	preview: {
+		goal: "Keep the walkthrough honest.",
+		phases_done: 1,
+		phases_total: 3,
+		problem: "Cards hide their detail. It is one page away.",
+		requirements: [
+			{ id: "R1", text: "Cards show stages.", met: true },
+			{ id: "R2", text: "Cards show tasks.", met: false },
+		],
+		tasks: ["done", "running", "waiting"].map((status) => ({
+			subject: `${status}-task`,
+			title: `The ${status} task`,
+			status,
+			wave: 1,
+			model: "",
+			attempts: 0,
+			running_since: null,
+		})),
+	},
 };
 const waiting: HubItem = {
 	...first,
@@ -65,6 +84,7 @@ const waiting: HubItem = {
 	area_title: "Unassigned",
 	running: false,
 	reason: "Updated a minute ago",
+	preview: { ...first.preview, requirements: [], tasks: [] },
 	progress: {
 		...progress,
 		current: "verify",
@@ -114,7 +134,7 @@ test("@r1 needs you follows phases, copies a prompt, and links to its target", a
 	);
 	await expect(sections).toHaveCount(2);
 	await expect(sections.last()).toHaveAttribute("data-panel", "needs-you");
-	const copy = sections.last().getByRole("button");
+	const copy = sections.last().locator("[data-copy-prompt]");
 	await expect(copy).toHaveText("Copy prompt");
 	await copy.click();
 	await expect(copy).toHaveText("Copied");
@@ -125,16 +145,14 @@ test("@r1 needs you follows phases, copies a prompt, and links to its target", a
 	await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 });
 
-test("@r2 groups phases under area and effort headings", async ({ page }) => {
+test("@r2 each card names its area and effort", async ({ page }) => {
 	await openWork(page);
-	await expect(page.getByRole("heading", { name: "Test area" })).toBeVisible();
-	await expect(
-		page.getByRole("heading", { name: "Unassigned", exact: true }),
-	).toBeVisible();
-	for (const effort of [first.effort, waiting.effort]) {
-		await expect(
-			page.getByRole("heading", { name: effort, exact: true }),
-		).toBeVisible();
+	for (const phase of [first, waiting]) {
+		const card = page
+			.locator("[data-phase-card]")
+			.filter({ hasText: phase.title });
+		await expect(card.locator("[data-area]")).toHaveText(phase.area_title);
+		await expect(card.locator("[data-effort]")).toHaveText(phase.effort);
 	}
 });
 
@@ -186,37 +204,118 @@ test("@r5 displays completed, running and remaining tasks with a zero state", as
 	await expect(rows.last()).toContainText("No tasks yet");
 });
 
-test("@r6 gives requirements their own bar and zero state", async ({
+test("@r6 counts requirements in a ring with a list and a zero state", async ({
 	page,
 }) => {
 	await openWork(page);
 	const rows = page.locator("[data-phase-card] [data-requirements]");
-	await expect(rows.first().getByRole("progressbar")).toHaveAttribute(
-		"aria-valuenow",
-		"1",
-	);
-	await expect(rows.first().getByRole("progressbar")).toHaveAttribute(
-		"aria-valuemax",
-		"2",
-	);
-	await expect(rows.first()).toContainText("1 of 2 proven");
+	await rows
+		.first()
+		.getByRole("button", { name: "1 of 2 requirements met" })
+		.click();
+	await expect(page.locator("[data-peek] li")).toHaveText([
+		/Cards show stages\./,
+		/Cards show tasks\./,
+	]);
 	await expect(rows.last()).toContainText("No requirements yet");
 });
 
-test("@r7 expands additional blockers inline and shows repair use", async ({
+test("@r7 lists every blocker on demand and shows repair use", async ({
 	page,
 }) => {
 	await openWork(page);
 	const card = page.locator("[data-phase-card]").first();
-	await expect(card.locator("[data-progress-reason]")).toContainText(
-		progress.reason,
+	await expect(card.locator("[data-gate]")).toHaveText(
+		"Review evidence is missing",
 	);
-	await expect(
-		card.getByText("Review evidence is missing", { exact: true }),
-	).toBeVisible();
 	await expect(card.getByText("1 of 3 fix tasks used")).toBeVisible();
-	await card.getByText("2 more blockers").click();
-	await expect(card.getByText("Human confirmation is pending")).toBeVisible();
+	await card.getByRole("button", { name: "Blocked", exact: true }).click();
+	await expect(page.locator("[data-peek] li")).toHaveText(
+		progress.blockers.items,
+	);
+});
+
+test("panels open on hover and by keyboard, and Escape closes them", async ({
+	page,
+}) => {
+	await openWork(page);
+	const card = page.locator("[data-phase-card]").first();
+	const panel = page.locator("[data-peek]");
+
+	await card.locator("a[data-title]").hover();
+	await expect(panel).toContainText("Cards hide their detail.");
+	await page.mouse.move(0, 0);
+	await expect(panel).toHaveCount(0);
+
+	await card.locator('[data-stage="build"] button').hover();
+	await expect(panel).toContainText(progress.reason);
+	await page.mouse.move(0, 0);
+	await expect(panel).toHaveCount(0);
+
+	const segment = card.getByRole("button", {
+		name: "The running task: Running",
+	});
+	await segment.focus();
+	await page.keyboard.press("Enter");
+	await expect(panel).toContainText("Wave 1");
+	await page.keyboard.press("Escape");
+	await expect(panel).toHaveCount(0);
+	await expect(segment).toBeFocused();
+
+	await page.keyboard.press("Enter");
+	await expect(panel).toHaveCount(1);
+	await expect(segment).toBeFocused();
+	await page.keyboard.press("Tab");
+	await expect(panel).toHaveCount(0);
+	await expect(
+		card.getByRole("button", { name: "The waiting task: Not started" }),
+	).toBeFocused();
+});
+
+test.describe("touch", () => {
+	test.use({
+		hasTouch: true,
+		isMobile: true,
+		viewport: { width: 390, height: 844 },
+	});
+
+	test("a tap opens a panel inside the screen and a second tap closes it", async ({
+		page,
+	}) => {
+		await openWork(page);
+		const effort = page.locator("[data-phase-card] [data-effort]").first();
+		const panel = page.locator("[data-peek]");
+		await effort.tap();
+		await expect(panel).toContainText("1 of 3 phases done");
+		const box = await panel.boundingBox();
+		expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+		await effort.tap();
+		await expect(panel).toHaveCount(0);
+	});
+
+	test("the Needs you panel opens inside a narrow screen", async ({ page }) => {
+		await openWork(page, {
+			...hub,
+			needs_you: [
+				{
+					kind: "milestone-unmet",
+					id: "milestone-unmet:walkthrough",
+					effort: first.effort,
+					phase: "",
+					title: "Unmet exit criteria: Walkthrough",
+					text: "A walkthrough lands without a manual step.",
+					prompt: "Run `align`.",
+					href: first.href,
+					updated_at: null,
+				},
+			],
+		});
+		await page.getByRole("button", { name: "What is not met" }).tap();
+		const box = await page.locator("[data-peek]").boundingBox();
+		expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+	});
 });
 
 test("Work summarizes draft checks and reveals their full details on demand", async ({
@@ -266,9 +365,11 @@ test("Work summarizes draft checks and reveals their full details on demand", as
 	await expect(page.getByText(checks[0], { exact: true })).toBeHidden();
 	const gate = page.locator("[data-phase-card]").first().locator("[data-gate]");
 	await expect(gate.getByText(independent)).toBeVisible();
-	await attention.getByText("View blockers", { exact: true }).click();
+	await attention.getByRole("button", { name: "What blocks it" }).click();
 	for (const check of checks)
-		await expect(attention.getByText(check, { exact: true })).toBeVisible();
+		await expect(
+			page.locator("[data-peek]").getByText(check, { exact: true }),
+		).toBeVisible();
 	await expect(
 		attention.getByRole("button", { name: "Copy prompt" }),
 	).toBeVisible();

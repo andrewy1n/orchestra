@@ -1,35 +1,120 @@
 <script lang="ts">
-  import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import CircleAlert from "@lucide/svelte/icons/circle-alert";
-  import CirclePlay from "@lucide/svelte/icons/circle-play";
+  import { LinkPreview } from "bits-ui";
   import type { HubItem } from "../../api-types";
   import { firstSentence, relativeTime } from "../../hubText";
-  import PhaseProgress from "./PhaseProgress.svelte";
+  import KindBadge from "./KindBadge.svelte";
+  import Peek from "./Peek.svelte";
+  import { plainReasons, stageNote } from "./work/blockers";
+  import PhaseStatus from "./work/PhaseStatus.svelte";
+  import RequirementRing from "./work/RequirementRing.svelte";
+  import StageDots from "./work/StageDots.svelte";
+  import TaskSegments from "./work/TaskSegments.svelte";
 
   let { item, draftChecksInAttention = [] }: { item: HubItem; draftChecksInAttention?: string[] } = $props();
-  const blocked = $derived(Boolean(item.progress?.blockers.items.length ||
-    item.progress?.stages.some((stage) => stage.state === "blocked")));
+
+  const progress = $derived(item.progress?.available ? item.progress : null);
+  const preview = $derived(item.preview);
+  const titles = $derived(new Map(preview.tasks.map((task) => [task.subject, task.title])));
+  const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked") ?? false);
+  const blockers = $derived(item.progress?.blockers.items ?? []);
+  const blocked = $derived(blockers.length > 0 || blockedStage);
+  const reasons = $derived(
+    plainReasons(blockers.length ? blockers : progress?.reason ? [progress.reason] : [], titles),
+  );
+  const unlisted = $derived(
+    blockers.filter((detail) =>
+      !draftChecksInAttention.includes(detail) || (blockedStage && detail === progress?.reason),
+    ),
+  );
+  const visibleReason = $derived(plainReasons(unlisted, titles)[0]?.text);
+  const note = $derived(progress?.reason ? stageNote(progress.reason, titles) : "");
+  const problem = $derived(firstSentence(preview.problem.replaceAll("`", "").replace(/^\s*[-*]\s+/, ""), 260));
+  const heading = $derived(firstSentence(item.title));
+
+  function asLink(props: Record<string, unknown>) {
+    return { ...props, role: undefined, "aria-haspopup": undefined, "aria-expanded": undefined };
+  }
 </script>
 
-<article class="phase-card" data-phase-card>
-  <header class="pc-head" data-card-header>
-    <a class="pc-title" href={item.href} title={item.title} data-title>
-      <span>{firstSentence(item.title)}</span><ArrowRight size={15} aria-hidden="true" />
-    </a>
-    {#if blocked || item.running}
-      <div class="pc-status-group">
-        {#if blocked}
-          <span class="pc-status pc-blocked"><CircleAlert size={14} aria-hidden="true" /> Blocked</span>
+<article class="phase-card" data-phase-card data-work-effort={item.effort}>
+  <div class="pc-band">
+    <strong data-area>{item.area_title}</strong>
+    <Peek>
+      {#snippet trigger(props)}
+        <button {...props} type="button" class="peek-hint" data-effort>{item.effort}</button>
+      {/snippet}
+      <strong>{item.effort}</strong>
+      {#if preview.goal}<p>{firstSentence(preview.goal, 220)}</p>{/if}
+      <span class="peek-label">{preview.phases_done} of {preview.phases_total} phases done</span>
+      {#if item.effort_kind}<span><KindBadge kind={item.effort_kind} /></span>{/if}
+    </Peek>
+  </div>
+
+  <div class="pc-body">
+    <header class="pc-head" data-card-header>
+      {#if progress}
+        <RequirementRing progress={progress.requirements} rows={preview.requirements} />
+      {/if}
+      <div class="pc-titles">
+        {#if problem}
+          <LinkPreview.Root openDelay={200} closeDelay={120}>
+            <LinkPreview.Trigger>
+              {#snippet child({ props })}
+                <a
+                  {...asLink(props)}
+                  class="pc-title"
+                  href={item.href}
+                  data-title
+                >{heading}</a>
+              {/snippet}
+            </LinkPreview.Trigger>
+            <LinkPreview.Portal>
+              <LinkPreview.Content class="peek-panel" data-peek align="start" sideOffset={8} collisionPadding={12}>
+                <strong>The problem it solves</strong>
+                <p>{problem}</p>
+              </LinkPreview.Content>
+            </LinkPreview.Portal>
+          </LinkPreview.Root>
+        {:else}
+          <a class="pc-title" href={item.href} title={item.title} data-title>{heading}</a>
         {/if}
-        {#if item.running}
-          <span class="pc-status pc-running" data-running><CirclePlay size={14} aria-hidden="true" /> Running</span>
-        {/if}
+        <div class="pc-meta">
+          {#if progress}
+            <Peek>
+              {#snippet trigger(props)}
+                <button {...props} type="button" class="peek-hint" data-weight>{progress.weight} weight</button>
+              {/snippet}
+              <strong>How much process this phase gets</strong>
+              <p>
+                {progress.weight === "light"
+                  ? "Light: it skips the separate spec and design reviews."
+                  : "Full: the spec and design are reviewed before the build."}
+              </p>
+            </Peek>
+          {/if}
+          <span data-reason>{item.running ? `Updated ${relativeTime(item.updated_at)}` : item.reason}</span>
+          {#if progress?.repairs}<span data-repairs>{progress.repairs.label}</span>{/if}
+        </div>
       </div>
+      <PhaseStatus
+        {blocked}
+        {reasons}
+        running={item.running}
+        tasks={preview.tasks}
+        pullRequest={item.progress?.pull_request}
+      />
+    </header>
+
+    {#if progress}
+      <div class="pc-progress" data-phase-progress>
+        <StageDots stages={progress.stages} current={progress.current} {note} />
+        <TaskSegments progress={progress.tasks} tasks={preview.tasks} />
+      </div>
+    {:else}
+      <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>
     {/if}
-    <div class="pc-meta">
-      {#if item.progress}<span class="pc-weight" data-weight>{item.progress.weight}</span>{/if}
-      <span data-reason>{item.running ? relativeTime(item.updated_at) : item.reason}</span>
-    </div>
-  </header>
-  <PhaseProgress progress={item.progress} {draftChecksInAttention} />
+    {#if visibleReason}
+      <p class="pc-gate" data-gate>{visibleReason}</p>
+    {/if}
+  </div>
 </article>

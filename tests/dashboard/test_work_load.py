@@ -21,6 +21,7 @@ from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSe
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
 from orchestra.views.read import snapshot as snapshot_mod
+from orchestra.views.read import store
 from orchestra.views.read.phase import PhaseEvidence
 from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.task import TaskRow
@@ -180,6 +181,7 @@ def test_work_request_avoids_full_snapshot_and_finished_phase_work(
         phases: list[Record] | None = None,
         *,
         settings: ExecutorSettings = DEFAULT_EXECUTOR_SETTINGS,
+        catalog: store.Catalog | None = None,
     ) -> list[TaskRow]:
         assert all(record["payload"].get("phase") in ("active",) for record in records)
         return original_tasks(
@@ -190,6 +192,7 @@ def test_work_request_avoids_full_snapshot_and_finished_phase_work(
             checks,
             phases,
             settings=settings,
+            catalog=catalog,
         )
 
     def evidence(

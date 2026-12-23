@@ -8,6 +8,53 @@
         "effort_kind": "deliver",
         "href": "#/phase/alpha/p-work",
         "kind": "phase",
+        "preview": {
+          "goal": "ship alpha",
+          "phases_done": 1,
+          "phases_total": 3,
+          "problem": "placeholder text for Problem.",
+          "requirements": [
+            {
+              "id": "R1",
+              "met": false,
+              "text": "the list endpoint keeps its shape."
+            },
+            {
+              "id": "R2",
+              "met": false,
+              "text": "the detail endpoint keeps its shape."
+            }
+          ],
+          "tasks": [
+            {
+              "attempts": 1,
+              "model": "",
+              "running_since": null,
+              "status": "ready",
+              "subject": "task-ready",
+              "title": "title of task-ready",
+              "wave": 1
+            },
+            {
+              "attempts": 0,
+              "model": "",
+              "running_since": null,
+              "status": "running",
+              "subject": "task-running",
+              "title": "title of task-running",
+              "wave": 1
+            },
+            {
+              "attempts": 0,
+              "model": "",
+              "running_since": null,
+              "status": "waiting",
+              "subject": "task-next",
+              "title": "title of task-next",
+              "wave": 2
+            }
+          ]
+        },
         "progress": {
           "available": true,
           "blockers": {
@@ -83,6 +130,20 @@
         "effort_kind": "deliver",
         "href": "#/phase/alpha/route-phase",
         "kind": "phase",
+        "preview": {
+          "goal": "ship alpha",
+          "phases_done": 1,
+          "phases_total": 3,
+          "problem": "placeholder text for Problem.",
+          "requirements": [
+            {
+              "id": "R1",
+              "met": false,
+              "text": "the route keeps its shape."
+            }
+          ],
+          "tasks": []
+        },
         "progress": {
           "available": true,
           "blockers": {

@@ -156,7 +156,31 @@
 					"step": "build",
 					"subject": "p-one",
 					"title": "first phase",
-					"updated_at": "<timestamp>"
+					"updated_at": "<timestamp>",
+					"preview": {
+						"goal": "ship alpha",
+						"phases_done": 0,
+						"phases_total": 1,
+						"problem": "Ship the route.",
+						"requirements": [
+							{
+								"id": "R1",
+								"text": "the route keeps its body.",
+								"met": false
+							}
+						],
+						"tasks": [
+							{
+								"subject": "t-one",
+								"title": "first task",
+								"status": "ready",
+								"wave": 1,
+								"model": "",
+								"attempts": 0,
+								"running_since": null
+							}
+						]
+					}
 				}
 			],
 			"generated_at": "<timestamp>",

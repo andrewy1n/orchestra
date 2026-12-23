@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -284,3 +285,26 @@ def test_r2_hub_endpoint_serialises_the_progress_object(store, cli) -> None:
     assert {"id", "state"} <= set(progress["stages"][0])
     assert {"shown", "more", "text"} <= set(progress["blockers"])
     assert "card-phase" not in [i["subject"] for i in body["work_next"]]
+
+
+def test_hub_preview_orders_live_tasks_by_wave_and_carries_the_effort() -> None:
+    phase = replace(_phase("p"), body="## Problem\n\nCards hide detail.\n\n## Approach\n\nShow it.")
+    effort = replace(
+        _effort("e", [phase]),
+        goal="Ship",
+        phases_done=2,
+        phases_total=3,
+        tasks=[
+            replace(_task("p", "late", "waiting"), wave=2),
+            _task("p", "early", "done"),
+            _task("p", "gone", "withdrawn"),
+            _task("other", "elsewhere", "done"),
+        ],
+    )
+
+    [card] = _hub(_snapshot(effort)).active_phases
+
+    preview = card.preview
+    assert (preview.goal, preview.phases_done, preview.phases_total) == ("Ship", 2, 3)
+    assert preview.problem == "Cards hide detail."
+    assert [task.subject for task in preview.tasks] == ["early", "late"]

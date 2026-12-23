@@ -416,6 +416,31 @@ class Progress(Model):
     pull_request: PullRequest | None = None
 
 
+class PreviewRequirement(Model):
+    id: str
+    text: str
+    met: bool
+
+
+class PreviewTask(Model):
+    subject: str
+    title: str
+    status: str
+    wave: int | None
+    model: str
+    attempts: int
+    running_since: Timestamp | None
+
+
+class PhasePreview(Model):
+    goal: str
+    phases_done: int
+    phases_total: int
+    problem: str
+    requirements: list[PreviewRequirement]
+    tasks: list[PreviewTask]
+
+
 class HubItem(Model):
     kind: str
     effort: str
@@ -428,6 +453,7 @@ class HubItem(Model):
     step: str
     area: str
     progress: Progress | None = None
+    preview: PhasePreview
     area_title: str
     effort_kind: str
 
