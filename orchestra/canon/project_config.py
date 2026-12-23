@@ -421,14 +421,15 @@ def _parse_review_visual(value: object) -> ReviewVisualSettings:
         )
     dashboard_url = optional_string(raw, "dashboard_url", label)
     if dashboard_url is not None:
+        message = f"{label}.dashboard_url must be an HTTP or HTTPS URL"
         try:
             url = urlsplit(dashboard_url)
-            valid = url.scheme in {"http", "https"} and bool(url.hostname)
             _ = url.port
-        except ValueError:
-            valid = False
-        if not valid or any(char.isspace() for char in dashboard_url):
-            raise ProjectConfigError(f"{label}.dashboard_url must be an HTTP or HTTPS URL")
+        except ValueError as error:
+            raise ProjectConfigError(message) from error
+        spaced = any(char.isspace() for char in dashboard_url)
+        if url.scheme not in {"http", "https"} or not url.hostname or spaced:
+            raise ProjectConfigError(message)
     return ReviewVisualSettings(
         check=check,
         output_dir=output_dir,

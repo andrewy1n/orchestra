@@ -2,11 +2,47 @@
 import { execFileSync } from "node:child_process";
 import { rename, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import type { ArtifactHistoryRevision } from "../src/api-types.js";
 import { openTab, phaseUrl, waitForPullRequests } from "./blueprint-support.ts";
 
 const output = resolve(import.meta.dirname, "../../../.suite/capture");
+
+async function settle(page: Page): Promise<void> {
+	await page.waitForLoadState("networkidle");
+	await page.evaluate(async () => {
+		await document.fonts.ready;
+		for (let top = 0; top < document.body.scrollHeight; top += innerHeight) {
+			scrollTo(0, top);
+			await new Promise((done) => setTimeout(done, 50));
+		}
+		scrollTo(0, 0);
+	});
+	await expect
+		.poll(
+			() =>
+				page.evaluate(() =>
+					[...document.querySelectorAll("body *")]
+						.filter((element) => {
+							const box = element.getBoundingClientRect();
+							const text = [...element.childNodes]
+								.filter((node) => node.nodeType === Node.TEXT_NODE)
+								.map((node) => node.textContent)
+								.join("")
+								.trim();
+							return (
+								(text.startsWith("Loading") ||
+									element.matches("code.language-mermaid")) &&
+								element.checkVisibility() &&
+								box.height > 0
+							);
+						})
+						.map((element) => element.textContent),
+				),
+			{ timeout: 15_000 },
+		)
+		.toEqual([]);
+}
 
 test("capture the seeded dashboard", async ({ browser, request }, info) => {
 	const revision = execFileSync("git", ["rev-parse", "HEAD"], {
@@ -27,20 +63,44 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			baseURL: info.project.use.baseURL,
 			storageState: info.project.use.storageState,
 			viewport: { width, height: 900 },
+			timezoneId: info.project.use.timezoneId,
+			locale: info.project.use.locale,
 			reducedMotion: "reduce",
 			recordVideo:
 				width === 1280 ? { dir: info.outputPath("video") } : undefined,
 		});
 		const page = await context.newPage();
+		await page.clock.setFixedTime("2026-01-05T12:30:00Z");
 		const recording = page.video();
 		const capture = async (screen: string): Promise<void> => {
-			await page.waitForLoadState("networkidle");
-			await page.evaluate(() => document.fonts.ready.then(() => undefined));
+			await page.setViewportSize({ width, height: 900 });
+			await settle(page);
+			const hidden = await page.evaluate(() =>
+				Math.max(
+					0,
+					...[...document.querySelectorAll("body *")]
+						.filter(
+							(element) =>
+								/auto|scroll/.test(getComputedStyle(element).overflowY) &&
+								element.clientWidth > innerWidth / 2,
+						)
+						.map((element) => element.scrollHeight - element.clientHeight),
+				),
+			);
+			if (hidden > 0) {
+				await page.setViewportSize({ width, height: 900 + hidden });
+				await settle(page);
+			}
 			const name = `${screen}-${width}.png`;
-			await page.screenshot({
-				path: join(output, name),
-				animations: "disabled",
-			});
+			const shot = { animations: "disabled", fullPage: true } as const;
+			let previous: Buffer | undefined;
+			let current = await page.screenshot(shot);
+			await expect(async () => {
+				previous = current;
+				current = await page.screenshot(shot);
+				expect(current.equals(previous)).toBe(true);
+			}).toPass({ intervals: [250], timeout: 15_000 });
+			await writeFile(join(output, name), current);
 			images.push(name);
 		};
 		try {
