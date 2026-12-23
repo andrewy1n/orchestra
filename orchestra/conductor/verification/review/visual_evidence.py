@@ -9,6 +9,7 @@ import shutil
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import TemporaryDirectory
 
 from PIL import Image
@@ -73,7 +74,10 @@ def _read_capture(directory: Path, revision: str) -> _Capture:
         if data.get("video") != "walkthrough.webm":
             raise VisualEvidenceError("manifest must name walkthrough.webm")
         video = _capture_path(directory, "walkthrough.webm")
-        if video.stat().st_size == 0:
+        video_stat = video.stat()
+        if not S_ISREG(video_stat.st_mode):
+            raise VisualEvidenceError(f"video is not a regular file: {video.name}")
+        if video_stat.st_size == 0:
             raise VisualEvidenceError(f"empty video: {video.name}")
         images: dict[str, tuple[tuple[int, int], bytes]] = {}
         widths: dict[str, set[int]] = {}

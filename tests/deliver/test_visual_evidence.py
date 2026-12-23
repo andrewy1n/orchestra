@@ -127,6 +127,16 @@ def test_incomplete_head_capture_is_refused(tmp_path: Path, filename: str, messa
     assert not calls.exists()
 
 
+def test_directory_in_place_of_head_video_is_refused(tmp_path: Path) -> None:
+    root, base, calls = _repo(tmp_path)
+    video = root / ".suite/capture/walkthrough.webm"
+    video.unlink()
+    video.mkdir()
+    with pytest.raises(VisualEvidenceError, match="video is not a regular file"):
+        read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+    assert not calls.exists()
+
+
 def test_stale_head_capture_is_refused(tmp_path: Path) -> None:
     root, base, _ = _repo(tmp_path)
     manifest = root / ".suite/capture/manifest.json"
