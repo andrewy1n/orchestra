@@ -122,3 +122,17 @@ it("frames HTML that is not UTF-8 and reports why source is unavailable", async 
 		),
 	).toBe(false);
 });
+
+it("formats the label of a Markdown link", async () => {
+	const source = "[**bold** `code`](https://example.com)";
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(source)));
+	mounted = mount(ArtifactPreview, {
+		target: document.body,
+		props: { artifact },
+	});
+	await vi.waitFor(() => {
+		flushSync();
+		expect(document.querySelector(".md a strong")?.textContent).toBe("bold");
+	});
+	expect(document.querySelector(".md a code")?.textContent).toBe("code");
+});

@@ -26,7 +26,12 @@
       <code>{token.text}</code>
     {:else if token.type === "br"}
       <br />
-    {:else if token.type === "link" || token.type === "image"}
+    {:else if token.type === "link"}
+      {@const href = safeHref(token.href)}
+      {#if href}
+        <a {href} rel="noopener noreferrer">{#if token.tokens.length}{@render inline(token.tokens, null)}{:else}{href}{/if}</a>
+      {:else}{@render inline(token.tokens, null)}{/if}
+    {:else if token.type === "image"}
       {@const href = safeHref(token.href)}
       {#if href}
         <a {href} rel="noopener noreferrer">{token.text || href}</a>

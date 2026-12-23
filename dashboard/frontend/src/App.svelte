@@ -1,12 +1,10 @@
 <script lang="ts">
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import PanelLeft from "@lucide/svelte/icons/panel-left";
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
-  import ArtifactRail from "$lib/screens/artifacts/ArtifactRail.svelte";
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
+  import ContextRail from "$lib/screens/ContextRail.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
   import Ideas from "$lib/screens/Ideas.svelte";
@@ -14,7 +12,6 @@
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
-  import Rail from "$lib/screens/Rail.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
   import { railItems, routePhase } from "$lib/state/areas";
@@ -61,11 +58,7 @@
   const onArtifactSubject = $derived(
     onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
   );
-  const onContextRail = $derived(!onArtifacts && railLevel !== "product");
-  const hasRail = $derived(onArtifactSubject || onContextRail);
-  const railLabel = $derived(
-    onArtifacts ? "Artifacts" : railLevel === "area" ? "Areas" : railLevel === "phase" ? "Phases" : "Efforts",
-  );
+  const hasRail = $derived(onArtifactSubject || (!onArtifacts && railLevel !== "product"));
 
   $effect(() => {
     applyTheme(theme);
@@ -103,22 +96,8 @@
     class:rail-open={railOpen}
   >
     {#if hasRail}
-      <button
-        class="rail-disclosure"
-        type="button"
-        aria-controls="context-navigation"
-        aria-expanded={railOpen}
-        onclick={() => (railOpen = !railOpen)}
-      >
-        <PanelLeft size={16} aria-hidden="true" />
-        <span>{railLabel}</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
-      {#if onArtifactSubject}
-        <ArtifactRail onNavigate={onRailNavigate} />
-      {:else}
-        <Rail onNavigate={onRailNavigate} />
-      {/if}
+      <ContextRail artifacts={onArtifacts} level={railLevel} open={railOpen}
+        onToggle={() => (railOpen = !railOpen)} onNavigate={onRailNavigate} />
     {/if}
 
     <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>

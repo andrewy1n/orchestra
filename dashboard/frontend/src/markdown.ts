@@ -125,7 +125,9 @@ function blocks(tokens: Token[], ctx?: RefContext | null): string {
 					const row = (cells: typeof token.header, tag: "th" | "td") =>
 						`<tr>${cells
 							.map((cell) => {
-								const align = cell.align ? ` align="${cell.align}"` : "";
+								const align = cell.align
+									? ` style="text-align:${cell.align}"`
+									: "";
 								return `<${tag}${align}>${inline(cell.tokens, ctx)}</${tag}>`;
 							})
 							.join("")}</tr>`;

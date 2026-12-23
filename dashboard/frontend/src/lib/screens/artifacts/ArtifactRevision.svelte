@@ -16,6 +16,8 @@
   } = $props();
 
   let details = $state(false);
+  let panel = $state<HTMLElement>();
+  $effect(() => panel?.scrollIntoView?.({ block: "nearest" }));
   const newestFirst = $derived([...history].sort((left, right) => right.ordinal - left.ordinal));
   const pair = $derived.by(() => {
     const older = newestFirst.find((entry) => entry.ordinal < revision.ordinal);
@@ -62,7 +64,7 @@
     <ArtifactPreview artifact={artifactPreview(revision.summary)} fill {lead} {actions} />
   </div>
   {#if details}
-    <aside class="shrink-0 space-y-4 overflow-auto text-sm lg:w-64" aria-label="Details">
+    <aside bind:this={panel} class="shrink-0 space-y-4 overflow-auto text-sm lg:w-64" aria-label="Details">
       <section>
         <h2 class="mb-1 font-semibold">Used by</h2>
         <ul>

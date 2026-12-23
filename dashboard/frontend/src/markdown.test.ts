@@ -90,3 +90,8 @@ describe("GitHub markdown", () => {
 		expect(renderMarkdown(source)).toBe("<p>x</p>");
 	});
 });
+
+it("aligns table columns with a style that the stylesheet cannot override", () => {
+	const html = renderMarkdown("| a |\n|--:|\n| 1 |");
+	expect(html).toContain('<td style="text-align:right">1</td>');
+});
