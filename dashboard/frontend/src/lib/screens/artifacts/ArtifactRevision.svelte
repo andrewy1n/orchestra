@@ -1,10 +1,12 @@
 <script lang="ts">
+  import GitCompare from "@lucide/svelte/icons/git-compare";
+  import PanelRight from "@lucide/svelte/icons/panel-right";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import type { ArtifactHistoryRevision } from "../../../api-types";
   import { effortHref, phaseHref } from "../../../detail";
   import { artifactHref } from "../../../router";
   import ArtifactPreview from "./ArtifactPreview.svelte";
-  import { recordedDate } from "./libraryModel";
+  import { recordedDate, revisionLabel } from "./libraryModel";
 
   let { subject, revision, latest, history }: {
     subject: string;
@@ -13,92 +15,83 @@
     history: ArtifactHistoryRevision[];
   } = $props();
 
-  let selection = $state<string[]>([]);
-  const selected = $derived(history.filter((entry) => selection.includes(entry.summary.id))
-    .sort((left, right) => left.ordinal - right.ordinal));
+  let details = $state(false);
+  const newestFirst = $derived([...history].sort((left, right) => right.ordinal - left.ordinal));
+  const pair = $derived.by(() => {
+    const older = newestFirst.find((entry) => entry.ordinal < revision.ordinal);
+    if (older) return [older, revision] as const;
+    const newer = newestFirst.findLast((entry) => entry.ordinal > revision.ordinal);
+    return newer ? ([revision, newer] as const) : undefined;
+  });
+  const compareLabel = $derived(pair ? `Compare r${pair[0].ordinal} with r${pair[1].ordinal}` : "No other revision to compare");
+  const unlinked = $derived(
+    !(revision.pinned_by.length || revision.efforts.length || revision.phases.length || revision.ideas.length),
+  );
 
-  const base = $derived(selected[0]);
-  const head = $derived(selected[1]);
-
-  function toggle(id: string, checked: boolean): void {
-    selection = checked ? [...selection, id] : selection.filter((value) => value !== id);
+  function open(id: string): void {
+    window.location.hash = id === latest.summary.id ? artifactHref(subject) : artifactHref(subject, id);
   }
 </script>
 
-<header>
-  <h1 class="text-xl font-semibold">{revision.summary.title}</h1>
-  <a class="text-sm underline" href={artifactHref(subject, revision.summary.id)}>Revision r{revision.ordinal}</a>
-</header>
+{#snippet lead()}
+  <h1 class="min-w-0 font-semibold">{revision.summary.title}</h1>
+  <select class="rounded-md border border-border bg-card px-2 py-1 text-xs" aria-label="Revision"
+    value={revision.summary.id} onchange={(event) => open(event.currentTarget.value)}>
+    {#each newestFirst as entry (entry.summary.id)}
+      <option value={entry.summary.id}>{revisionLabel(entry)}</option>
+    {/each}
+  </select>
+  {#if revision.summary.id !== latest.summary.id}
+    <span class="rounded border border-current px-1 text-xs" role="status">Not latest</span>
+  {/if}
+{/snippet}
 
-{#if revision.summary.id !== latest.summary.id}
-  <div class="flex flex-wrap gap-x-4 gap-y-1 rounded-lg border border-border bg-card p-3 text-sm" role="status">
-    <span>You are viewing r{revision.ordinal}. A newer revision exists.</span>
-    <a class="underline" href={artifactHref(subject)}>Open latest r{latest.ordinal}</a>
-    <a class="underline" href={artifactHref(subject, "compare", revision.summary.id, latest.summary.id)}>Compare r{revision.ordinal} with r{latest.ordinal}</a>
-  </div>
-{/if}
+{#snippet actions()}
+  {#if pair}
+    <a class="icon-button" title={compareLabel}
+      href={artifactHref(subject, "compare", pair[0].summary.id, pair[1].summary.id)}><GitCompare size={16} aria-hidden="true" /><span class="sr-only">{compareLabel}</span></a>
+  {:else}
+    <button type="button" class="icon-button" aria-label={compareLabel} title={compareLabel} disabled><GitCompare size={16} aria-hidden="true" /></button>
+  {/if}
+  <button type="button" class="icon-button" aria-label="Details" title="Details" aria-pressed={details}
+    onclick={() => (details = !details)}><PanelRight size={16} aria-hidden="true" /></button>
+{/snippet}
 
-<div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,340px)]">
-  <div class="min-w-0 rounded-lg border border-border bg-card p-3">
-    {#key revision.summary.id}
-      <ArtifactPreview artifact={artifactPreview(revision.summary)} />
-    {/key}
+<div class="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+  <div class="flex min-h-[70vh] min-w-0 flex-1 flex-col lg:min-h-[24rem]">
+    <ArtifactPreview artifact={artifactPreview(revision.summary)} fill {lead} {actions} />
   </div>
-  <div class="min-w-0 space-y-3">
-    <section class="rounded-lg border border-border bg-card p-3">
-      <h2 class="mb-2 font-semibold">Revisions</h2>
-      <table class="w-full text-left text-xs">
-        <thead class="bg-muted">
-          <tr><th scope="col" class="p-1"><span class="sr-only">Select for comparison</span></th><th scope="col" class="p-1">Rev</th><th scope="col" class="p-1">Recorded</th><th scope="col" class="p-1">Bytes</th><th scope="col" class="p-1"><span class="sr-only">Status</span></th></tr>
-        </thead>
-        <tbody>
-          {#each history as entry (entry.summary.id)}
-            {@const current = entry.summary.id === revision.summary.id}
-            <tr class="border-b border-border" class:bg-muted={current}>
-              <td class="p-1">
-                <input type="checkbox" aria-label={`Compare r${entry.ordinal}`} checked={selection.includes(entry.summary.id)}
-                  disabled={selected.length >= 2 && !selection.includes(entry.summary.id)}
-                  onchange={(event) => toggle(entry.summary.id, event.currentTarget.checked)} />
-              </td>
-              <td class="p-1"><a class="underline" aria-current={current ? "page" : undefined} href={artifactHref(subject, entry.summary.id)}>r{entry.ordinal}</a></td>
-              <td class="p-1">{recordedDate(entry.summary.recorded_at)}</td>
-              <td class="p-1">{entry.summary.byte_count.toLocaleString()}</td>
-              <td class="p-1">
-                <div class="flex flex-wrap gap-1">
-                  {#if entry.latest}<span class="rounded border border-current px-1">Latest</span>{/if}
-                  {#if entry.pinned_by.length}<span class="rounded border border-current px-1">Pinned</span>{/if}
-                  {#if !entry.content_changed}<span>Links only</span>{/if}
-                </div>
-              </td>
-            </tr>
+  {#if details}
+    <aside class="shrink-0 space-y-4 overflow-auto text-sm lg:w-64" aria-label="Details">
+      <section>
+        <h2 class="mb-1 font-semibold">Used by</h2>
+        <ul>
+          {#each revision.pinned_by as pin (pin.phase)}
+            <li class="py-1"><a class="hover:underline" href={phaseHref(pin.effort, pin.phase, "contract")}>{pin.phase}</a><p class="text-xs text-muted-foreground">Contract pins r{revision.ordinal}</p></li>
           {/each}
-        </tbody>
-      </table>
-      {#if base && head}
-        <a class="mt-2 inline-block rounded-md border border-border px-2 py-1 text-sm underline" href={artifactHref(subject, "compare", base.summary.id, head.summary.id)}>Compare selected</a>
-      {:else}
-        <button type="button" disabled class="mt-2 rounded-md border border-border px-2 py-1 text-sm text-muted-foreground">Compare selected</button>
-      {/if}
-    </section>
-    <section class="rounded-lg border border-border bg-card p-3">
-      <h2 class="mb-2 font-semibold">Used by</h2>
-      <ul class="divide-y divide-border">
-        {#each revision.pinned_by as pin (pin.phase)}
-          <li class="py-1"><a class="underline" href={phaseHref(pin.effort, pin.phase, "contract")}>{pin.phase}</a><p class="text-xs text-muted-foreground">Contract pins r{revision.ordinal}</p></li>
-        {/each}
-        {#each revision.efforts as effort (effort)}
-          <li class="py-1"><a class="underline" href={effortHref(effort)}>{effort}</a><p class="text-xs text-muted-foreground">Effort</p></li>
-        {/each}
-        {#each revision.phases as phase (phase)}
-          <li class="py-1">{phase}<p class="text-xs text-muted-foreground">Phase</p></li>
-        {/each}
-        {#each revision.ideas as idea (idea)}
-          <li class="py-1">{idea}<p class="text-xs text-muted-foreground">Idea</p></li>
-        {/each}
-      </ul>
-      {#if !(revision.pinned_by.length || revision.efforts.length || revision.phases.length || revision.ideas.length)}
-        <p class="text-sm text-muted-foreground">No links for this revision.</p>
-      {/if}
-    </section>
-  </div>
+          {#each revision.efforts as effort (effort)}
+            <li class="py-1"><a class="hover:underline" href={effortHref(effort)}>{effort}</a><p class="text-xs text-muted-foreground">Effort</p></li>
+          {/each}
+          {#each revision.phases as phase (phase)}
+            <li class="py-1">{phase}<p class="text-xs text-muted-foreground">Phase</p></li>
+          {/each}
+          {#each revision.ideas as idea (idea)}
+            <li class="py-1">{idea}<p class="text-xs text-muted-foreground">Idea</p></li>
+          {/each}
+        </ul>
+        {#if unlinked}
+          <p class="text-muted-foreground">No links for this revision.</p>
+        {/if}
+      </section>
+      <section>
+        <h2 class="mb-1 font-semibold">Revision r{revision.ordinal}</h2>
+        <p class="text-xs text-muted-foreground">{recordedDate(revision.summary.recorded_at)}</p>
+        <p class="text-xs text-muted-foreground">{revision.summary.byte_count.toLocaleString()} bytes</p>
+        {#if !revision.content_changed}
+          <p class="text-xs text-muted-foreground">Only the links changed.</p>
+        {/if}
+        <a class="text-xs hover:underline" href={artifactHref(subject, revision.summary.id)}>Link to this revision</a>
+      </section>
+    </aside>
+  {/if}
 </div>

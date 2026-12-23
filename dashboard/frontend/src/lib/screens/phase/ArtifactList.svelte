@@ -19,13 +19,13 @@
     <ul class="m-0 flex list-none flex-col p-0">
       {#each pins as pin (pin.revision)}
         <li class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t py-2 first:border-t-0" data-artifact-pin={pin.revision}>
-          <a class="font-semibold underline" href={pin.href} data-pin-open>{pin.title}</a>
+          <a class="font-semibold hover:underline" href={pin.href} data-pin-open>{pin.title}</a>
           <span class="text-xs uppercase text-muted-foreground">{pin.format}</span>
           {#if pin.newer}
             <span class="text-xs text-muted-foreground" data-pin-newer>
               r{pin.latestOrdinal} is newer
             </span>
-            <a class="text-xs underline" href={pin.compareHref} data-pin-compare>Compare with latest</a>
+            <a class="text-xs hover:underline" href={pin.compareHref} data-pin-compare>Compare with latest</a>
           {/if}
         </li>
       {/each}

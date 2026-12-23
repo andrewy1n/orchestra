@@ -60,7 +60,7 @@ it("escapes Markdown and preserves original source", async () => {
 	});
 	expect(document.querySelector("img")).toBeNull();
 	const button = [...document.querySelectorAll("button")].find(
-		(item) => item.textContent === "Source",
+		(item) => item.getAttribute("aria-label") === "Source",
 	);
 	button?.click();
 	flushSync();
@@ -118,7 +118,7 @@ it("frames HTML that is not UTF-8 and reports why source is unavailable", async 
 	);
 	expect(
 		[...document.querySelectorAll("button")].some(
-			(item) => item.textContent === "Source",
+			(item) => item.getAttribute("aria-label") === "Source",
 		),
 	).toBe(false);
 });

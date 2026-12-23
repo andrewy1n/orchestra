@@ -1,4 +1,6 @@
 <script lang="ts">
+  import LayoutGrid from "@lucide/svelte/icons/layout-grid";
+  import List from "@lucide/svelte/icons/list";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import type { ArtifactLibraryResponse } from "../../../api-types";
@@ -31,45 +33,37 @@
 </script>
 
 <h1 class="text-xl font-semibold">Artifacts</h1>
-<div class="flex flex-wrap items-center gap-2">
-  <input class="min-w-0 flex-[1_1_16rem] rounded-md border border-border bg-card px-3 py-2"
+<div class="flex flex-wrap items-center gap-2 text-sm">
+  <input class="min-w-0 flex-[1_1_14rem] rounded-md border border-border bg-card px-3 py-1.5"
     type="search" aria-label="Search artifacts" placeholder="Search title, subject or links"
     value={filters.q} oninput={(event) => update({ q: event.currentTarget.value }, true)} />
-  <fieldset class="inline-flex overflow-hidden rounded-md border border-border" aria-label="Layout">
-    <button type="button" class="px-3 py-2 aria-pressed:bg-muted" aria-pressed={filters.view === "gallery"} onclick={() => update({ view: "gallery" })}>Gallery</button>
-    <button type="button" class="px-3 py-2 aria-pressed:bg-muted" aria-pressed={filters.view === "list"} onclick={() => update({ view: "list" })}>List</button>
-  </fieldset>
-</div>
-<div class="flex flex-wrap gap-3">
-  <label class="flex items-center gap-2">Format
-    <select class="rounded-md border border-border bg-card p-2" value={filters.format} onchange={(event) => update({ format: event.currentTarget.value })}>
-      <option value="">All formats</option>
-      {#each Object.entries(formatLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  </label>
-  <label class="flex items-center gap-2">Context
-    <select class="rounded-md border border-border bg-card p-2" value={filters.context} onchange={(event) => update({ context: event.currentTarget.value, contextSubject: "" })}>
-      <option value="">Any context</option>
-      {#each Object.entries(contextLabels) as [value, label] (value)}
-        <option {value}>{label}</option>
-      {/each}
-    </select>
-  </label>
+  <select class="rounded-md border border-border bg-card p-1.5" aria-label="Format" value={filters.format} onchange={(event) => update({ format: event.currentTarget.value })}>
+    <option value="">All formats</option>
+    {#each Object.entries(formatLabels) as [value, label] (value)}
+      <option {value}>{label}</option>
+    {/each}
+  </select>
+  <select class="rounded-md border border-border bg-card p-1.5" aria-label="Context" value={filters.context} onchange={(event) => update({ context: event.currentTarget.value, contextSubject: "" })}>
+    <option value="">Any context</option>
+    {#each Object.entries(contextLabels) as [value, label] (value)}
+      <option {value}>{label}</option>
+    {/each}
+  </select>
   {#if ["idea", "effort", "phase"].includes(filters.context)}
-    <label class="flex min-w-0 max-w-full items-center gap-2">Linked subject
-      <select class="min-w-0 rounded-md border border-border bg-card p-2" value={filters.contextSubject} onchange={(event) => update({ contextSubject: event.currentTarget.value })}>
-        <option value="">All subjects</option>
-        {#if filters.contextSubject && !subjects.includes(filters.contextSubject)}
-          <option value={filters.contextSubject}>{filters.contextSubject}</option>
-        {/if}
-        {#each subjects as subject (subject)}
-          <option value={subject}>{subject}</option>
-        {/each}
-      </select>
-    </label>
+    <select class="min-w-0 max-w-full rounded-md border border-border bg-card p-1.5" aria-label="Linked subject" value={filters.contextSubject} onchange={(event) => update({ contextSubject: event.currentTarget.value })}>
+      <option value="">All subjects</option>
+      {#if filters.contextSubject && !subjects.includes(filters.contextSubject)}
+        <option value={filters.contextSubject}>{filters.contextSubject}</option>
+      {/if}
+      {#each subjects as subject (subject)}
+        <option value={subject}>{subject}</option>
+      {/each}
+    </select>
   {/if}
+  <fieldset class="flex gap-1" aria-label="Layout">
+    <button type="button" class="icon-button" aria-label="Gallery" title="Gallery" aria-pressed={filters.view === "gallery"} onclick={() => update({ view: "gallery" })}><LayoutGrid size={16} aria-hidden="true" /></button>
+    <button type="button" class="icon-button" aria-label="List" title="List" aria-pressed={filters.view === "list"} onclick={() => update({ view: "list" })}><List size={16} aria-hidden="true" /></button>
+  </fieldset>
 </div>
 
 {#if error}
@@ -86,10 +80,9 @@
         <div class="space-y-1 p-3">
           <a class="font-semibold after:absolute after:inset-0" href={artifactHref(entry.subject)}>{entry.latest.title}</a>
           <div class="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-            <span class="whitespace-nowrap uppercase">{entry.latest.format}</span>
+            <span class="uppercase">{entry.latest.format}</span>
             <time datetime={entry.latest.recorded_at}>{recordedDate(entry.latest.recorded_at)}</time>
           </div>
-          <p class="text-xs text-muted-foreground">{entry.revision_count} {entry.revision_count === 1 ? "revision" : "revisions"}</p>
         </div>
       </article>
     {/each}
@@ -103,7 +96,7 @@
       <tbody>
         {#each visible as entry (entry.subject)}
           <tr class="border-t border-border">
-            <td class="p-2"><a class="underline" href={artifactHref(entry.subject)}>{entry.latest.title}</a></td>
+            <td class="p-2"><a class="hover:underline" href={artifactHref(entry.subject)}>{entry.latest.title}</a></td>
             <td class="whitespace-nowrap p-2 text-xs uppercase">{entry.latest.format}</td>
             <td class="hidden p-2 text-xs sm:table-cell">{[...entry.efforts, ...entry.phases, ...entry.ideas].join(", ") || "Unlinked"}</td>
             <td class="p-2">{entry.revision_count}</td>

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { bindArtifacts } from "$lib/state/artifacts.svelte";
-  import { artifactHref } from "../../../router";
   import ArtifactCompare from "./ArtifactCompare.svelte";
   import ArtifactLibrary from "./ArtifactLibrary.svelte";
   import ArtifactRevision from "./ArtifactRevision.svelte";
@@ -14,17 +13,12 @@
     : latest);
 </script>
 
-<div class="mx-auto w-full min-w-0 max-w-[1180px] space-y-4 [overflow-wrap:anywhere]">
+<div class={route.kind === "library"
+  ? "mx-auto w-full min-w-0 max-w-[1180px] space-y-4 [overflow-wrap:anywhere]"
+  : "artifact-page flex h-full min-w-0 flex-col gap-3 [overflow-wrap:anywhere]"}>
   {#if route.kind === "library"}
     <ArtifactLibrary entries={state.library.data} error={state.library.error} />
   {:else}
-    <nav aria-label="Artifact navigation" class="flex flex-wrap gap-x-2 text-sm">
-      <a class="underline" href={artifactHref()}>Artifacts</a>
-      {#if route.kind !== "invalid"}
-        <span aria-hidden="true">/</span>
-        <a class="underline" href={artifactHref(route.subject)}>{route.subject}</a>
-      {/if}
-    </nav>
     {#if route.kind === "invalid"}
       <p role="alert" class="error-note">Unknown artifact route {route.path}.</p>
     {:else if state.history.missing}
@@ -52,7 +46,7 @@
         <p role="alert" class="error-note">Could not compare "{route.base}" with "{route.head}". {state.comparison.error}</p>
       {:else if state.comparison.data}
         {#key `${state.comparison.data.base.id}/${state.comparison.data.head.id}`}
-          <ArtifactCompare comparison={state.comparison.data} {base} {head} />
+          <ArtifactCompare comparison={state.comparison.data} {base} {head} {history} />
         {/key}
       {:else}
         <p role="status">Loading comparison…</p>

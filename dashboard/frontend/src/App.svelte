@@ -3,6 +3,7 @@
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import { onMount } from "svelte";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
+  import ArtifactRail from "$lib/screens/artifacts/ArtifactRail.svelte";
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
@@ -28,7 +29,7 @@
   import { bindPolling, bindSnapshotPolling, polling } from "$lib/state/polling.svelte";
   import { bindProduct } from "$lib/state/product.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import { effortName } from "./router";
+  import { artifactRoute, effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
   let theme: Theme = $state(loadTheme());
@@ -57,8 +58,13 @@
   const railLevel = $derived(
     railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
   );
+  const onArtifactSubject = $derived(
+    onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
+  );
+  const onContextRail = $derived(!onArtifacts && railLevel !== "product");
+  const hasRail = $derived(onArtifactSubject || onContextRail);
   const railLabel = $derived(
-    railLevel === "area" ? "Areas" : railLevel === "phase" ? "Phases" : "Efforts",
+    onArtifacts ? "Artifacts" : railLevel === "area" ? "Areas" : railLevel === "phase" ? "Phases" : "Efforts",
   );
 
   $effect(() => {
@@ -93,10 +99,10 @@
 
   <div
     class="layout"
-    class:no-rail={onArtifacts || railLevel === "product"}
+    class:no-rail={!hasRail}
     class:rail-open={railOpen}
   >
-    {#if !onArtifacts && railLevel !== "product"}
+    {#if hasRail}
       <button
         class="rail-disclosure"
         type="button"
@@ -108,7 +114,11 @@
         <span>{railLabel}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
-      <Rail onNavigate={onRailNavigate} />
+      {#if onArtifactSubject}
+        <ArtifactRail onNavigate={onRailNavigate} />
+      {:else}
+        <Rail onNavigate={onRailNavigate} />
+      {/if}
     {/if}
 
     <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>

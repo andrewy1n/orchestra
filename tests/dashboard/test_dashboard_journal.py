@@ -156,7 +156,7 @@ def test_journal_load_returns_types_phase_and_one_line_text(store, cli, defs):
     assert set(by_type) == {"tuner:finding"}
     human = next(i for i in by_type["tuner:finding"] if i.subject == "j-task-b")
     assert human.phase == "p-two"
-    assert human.text == "root cause · needs human"
+    assert human.text == "root cause; needs human"
     assert human.open is True
     agent = next(i for i in by_type["tuner:finding"] if i.subject == "j-task-a")
     assert agent.phase == "p-one"
@@ -315,7 +315,7 @@ def test_journal_load_drops_orphan_effort_when_several_goals(store, cli, defs):
     )
     items = journal.load_journal(_target(store), "alpha")
     findings = [i for i in items if i.record_type == "tuner:finding"]
-    assert [i.text for i in findings] == ["alpha try · needs human"]
+    assert [i.text for i in findings] == ["alpha try; needs human"]
 
 
 # --- Agent work on task detail (R8) ---
@@ -362,3 +362,37 @@ def test_agent_work_is_empty_without_assignments(agent_store):
     assert detail.agent_work == ()
     report = next(event for event in detail.timeline if event.kind == "execution-report")
     assert "report body line" in report.body
+
+
+def test_journal_retired_types_join_line_parts_with_plain_punctuation(
+    store, cli, defs, monkeypatch
+):
+    _goal(cli, defs, "alpha", kind="repair")
+    real = records.list_records
+    legacy = {
+        "conductor:failed-attempt": {"attempted_action": "tried", "retry_when": "later"},
+        "score:continuity-question": {"scope": "goal"},
+        "conductor:assignment-amendment": {},
+    }
+
+    def with_legacy(target, record_type, **kwargs):
+        if record_type not in legacy:
+            return real(target, record_type, **kwargs)
+        return [
+            {
+                "id": f"rec-{record_type}",
+                "record_type": record_type,
+                "subject": "alpha",
+                "lifecycle_state": "open",
+                "payload": legacy[record_type],
+                "body": "## Correction\n\nfixed\n",
+            }
+        ]
+
+    monkeypatch.setattr(records, "list_records", with_legacy)
+
+    texts = {item.record_type: item.text for item in journal.load_journal(_target(store), "alpha")}
+
+    assert texts["conductor:failed-attempt"] == "tried; don't retry; retry when later"
+    assert texts["score:continuity-question"] == "goal, open"
+    assert texts["conductor:assignment-amendment"] == "fixed"

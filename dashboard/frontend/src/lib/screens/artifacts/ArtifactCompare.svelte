@@ -1,33 +1,52 @@
 <script lang="ts">
+  import Columns from "@lucide/svelte/icons/columns-2";
+  import Diff from "@lucide/svelte/icons/diff";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import type { ArtifactCompareResponse, ArtifactHistoryRevision } from "../../../api-types";
   import { artifactHref } from "../../../router";
   import ArtifactPreview from "./ArtifactPreview.svelte";
+  import { revisionLabel } from "./libraryModel";
 
-  let { comparison, base, head }: {
+  let { comparison, base, head, history }: {
     comparison: ArtifactCompareResponse;
     base: ArtifactHistoryRevision;
     head: ArtifactHistoryRevision;
+    history: ArtifactHistoryRevision[];
   } = $props();
   let sideBySide = $state(false);
   const visual = $derived(comparison.mode === "visual" || sideBySide);
   const prefixes = { context: " ", add: "+", remove: "-" };
+
+  function compare(from: string, to: string): void {
+    window.location.hash = artifactHref(comparison.subject, "compare", from, to);
+  }
 </script>
 
-<h1 class="text-xl font-semibold">Compare r{base.ordinal} with r{head.ordinal}</h1>
-<div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-  {#each [base, head] as entry}
-    <span><a class="underline" href={artifactHref(comparison.subject, entry.summary.id)}>r{entry.ordinal}</a>, {entry.summary.byte_count.toLocaleString()} bytes</span>
-  {/each}
+<h1 class="font-semibold">Compare r{base.ordinal} with r{head.ordinal}</h1>
+<div class="flex flex-wrap items-center gap-2 text-xs">
+  <select class="rounded-md border border-border bg-card px-2 py-1" aria-label="Base revision"
+    value={base.summary.id} onchange={(event) => compare(event.currentTarget.value, head.summary.id)}>
+    {#each history as entry (entry.summary.id)}
+      <option value={entry.summary.id}>{revisionLabel(entry)}</option>
+    {/each}
+  </select>
+  <span class="text-muted-foreground">to</span>
+  <select class="rounded-md border border-border bg-card px-2 py-1" aria-label="Head revision"
+    value={head.summary.id} onchange={(event) => compare(base.summary.id, event.currentTarget.value)}>
+    {#each history as entry (entry.summary.id)}
+      <option value={entry.summary.id}>{revisionLabel(entry)}</option>
+    {/each}
+  </select>
+  <a class="hover:underline" href={artifactHref(comparison.subject, head.summary.id)}>Back to r{head.ordinal}</a>
 </div>
 {#if comparison.identical}
   <p>No content change</p>
 {:else}
   {#if comparison.mode === "text"}
     <div class="flex flex-wrap items-center gap-3">
-      <fieldset class="inline-flex overflow-hidden rounded-md border border-border" aria-label="Comparison view">
-        <button type="button" class="px-3 py-2 aria-pressed:bg-muted" aria-pressed={!visual} onclick={() => (sideBySide = false)}>Source diff</button>
-        <button type="button" class="px-3 py-2 aria-pressed:bg-muted" aria-pressed={visual} onclick={() => (sideBySide = true)}>Side by side</button>
+      <fieldset class="flex gap-1" aria-label="Comparison view">
+        <button type="button" class="icon-button" aria-label="Source diff" title="Source diff" aria-pressed={!visual} onclick={() => (sideBySide = false)}><Diff size={16} aria-hidden="true" /></button>
+        <button type="button" class="icon-button" aria-label="Side by side" title="Side by side" aria-pressed={visual} onclick={() => (sideBySide = true)}><Columns size={16} aria-hidden="true" /></button>
       </fieldset>
       <span class="text-sm text-muted-foreground">{comparison.added} added, {comparison.removed} removed</span>
     </div>
