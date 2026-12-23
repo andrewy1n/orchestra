@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import shlex
+import re
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
@@ -45,6 +45,7 @@ _SECONDS_PER_DAY = 86400
 _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
 _TAIL_LINES = 40
 _SUMMARY_IDS = 10
+_LEADING_CD = re.compile(r"""\s*cd\s+(?:'([^']+)'|"([^"]+)"|([^\s'"\\;&|]+))\s*&&""")
 
 Runner = Callable[[Path, Sequence[str]], "RunResult"]
 
@@ -561,17 +562,10 @@ def _node_file(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
 
 
 def _invocation_dir(command: str, cwd: Path) -> Path:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    try:
-        while lexer.get_token() == "cd":
-            directory = lexer.get_token()
-            if directory is None or lexer.get_token() != "&&":
-                break
-            cwd = cwd / directory
-    except ValueError:
-        # The shell reports malformed commands through the command result.
-        pass
+    position = 0
+    while step := _LEADING_CD.match(command, position):
+        cwd = cwd / next(directory for directory in step.groups() if directory is not None)
+        position = step.end()
     return Path(os.path.abspath(cwd))
 
 

@@ -638,7 +638,7 @@ def test_full_suite_keeps_failures_from_different_directories(
     second_root = repo.root / "suite_b"
     if shared_root:
         first_command = "cd suite_a && pytest --rootdir=.."
-        second_command = "cd suite_b && pytest --rootdir=.."
+        second_command = "cd . && cd 'suite_b' && pytest --rootdir=.."
         first_root = second_root = repo.root
         checks = {
             **repo.config.checks,
