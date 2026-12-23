@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -28,6 +29,12 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, Workspace
+from orchestra.conductor.landing.visual_report import (
+    build_visual_report,
+    report_subject,
+    report_title,
+)
+from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
 from orchestra.score.planning.artifact_records import current_artifacts, publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
@@ -340,6 +347,49 @@ def seed(
             PHASE_SECTIONS,
         )
         transition("score:phase", "e2e-beta-phase", "in_progress")
+
+    seed_visual_report(project, store_root)
+
+
+_WALKTHROUGH_WEBM = base64.b64decode(
+    "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAKlEU2bdLpNu4tT"
+    "q4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEnTbuMU6uEHFO7a1OsggKP7AEA"
+    "AAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZm"
+    "NjEuMS4xMDBXQYxMYXZmNjEuMS4xMDBEiYhAj0AAAAAAABZUrmvMrgEAAAAAAABD14EBc8WIQCZC"
+    "GovIY1icgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QHc1lA4JSwgSC6gSCagQJVsIhVt4ECVbiB"
+    "AhJUw2f6c3OfY8CAZ8iZRaOHRU5DT0RFUkSHjExhdmY2MS4xLjEwMHNz1WPAi2PFiEAmQhqLyGNY"
+    "Z8igRaOHRU5DT0RFUkSHk0xhdmM2MS4zLjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAw"
+    "OjAxLjAwMDAwMDAwMAAfQ7Z1QOPngQCjvYEAAIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AII"
+    "IQg9AP7/TRL//FhX8WFfxYV/8WFf/PzO7cX85gCjlYEAfQCxAQAFEKwAGAAYWC/0AAhwAKOVgQD6"
+    "ALEBAAUQrAAYABhYL/QACHAAo5WBAXcAsQEABRCsABgAGFgv9AAIcACjlYEB9ACxAQAFEKwAGAAY"
+    "WC/0AAhwAKOVgQJxALEBAAUQrAAYABhYL/QACHAAo5WBAu4AsQEABRCsABgAGFgv9AAIcACjlYED"
+    "awCxAQAFEBAUYABhYL/QACHAABxTu2uRu4+zgQC3iveBAfGCAabwgQM="
+)
+
+
+def seed_visual_report(project: Project, store_root: Path) -> None:
+    revision = Git(store_root).head()
+    capture = store_root / ".e2e-visual-report"
+    capture.mkdir()
+    pairs: list[ImagePair] = []
+    for width in (390, 1280):
+        before = capture / f"home-{width}-before.png"
+        after = capture / f"home-{width}.png"
+        Image.new("RGB", (width, 8), "navy").save(before)
+        Image.new("RGB", (width, 8), "teal").save(after)
+        pairs.append(ImagePair(before, after))
+    video = capture / "walkthrough.webm"
+    video.write_bytes(_WALKTHROUGH_WEBM)
+    html = build_visual_report(PHASE, revision, VisualEvidence(tuple(pairs), video, None))
+    publish(
+        project,
+        report_subject(PHASE),
+        Path(f"{report_subject(PHASE)}.html"),
+        html,
+        title=report_title(PHASE, revision),
+        phase=PHASE,
+    )
 
 
 class Create(Protocol):

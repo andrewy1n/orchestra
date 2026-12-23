@@ -36,7 +36,7 @@ def client(project: Project) -> TestClient:
 def _sandboxed(response: httpx.Response) -> None:
     assert response.headers["Content-Security-Policy"] == (
         "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
-        "style-src 'unsafe-inline'; img-src data:"
+        "style-src 'unsafe-inline'; img-src data:; media-src data:"
     )
     assert response.headers["X-Content-Type-Options"] == "nosniff"
 

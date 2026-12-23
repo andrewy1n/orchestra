@@ -77,6 +77,7 @@ def open_pull_request(
     contract_deviations: Sequence[str] = (),
     stabilize_log: str = "",
     blocker_section: str = "",
+    visual_section: str = "",
     client: GitHubClient,
     sleep: Callable[[float], None] | None = None,
     monotonic: Callable[[], float] | None = None,
@@ -116,6 +117,7 @@ def open_pull_request(
             contract_deviations=contract_deviations,
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
+            visual_section=visual_section,
         )
         if existing is None:
             if draft:
@@ -126,7 +128,13 @@ def open_pull_request(
             number, url = existing
             if client.pull_request_is_draft(number) != draft:
                 client.set_pull_request_draft(number, draft=draft)
-            if description or blocker_section or contract_deviations or stabilize_log:
+            if (
+                description
+                or blocker_section
+                or contract_deviations
+                or stabilize_log
+                or visual_section
+            ):
                 client.update_pull_request(number, pr_title, body)
         unwaited = not wait_for_ci and config.merge_evidence_adapter is None
         if draft:
