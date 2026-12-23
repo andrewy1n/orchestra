@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.canon.project_config import ProjectConfig, load_review_rules
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.review.reviewer import (
     canonical_review,
@@ -16,13 +16,13 @@ class ReviewTechnique:
 
     def execution_definition(self, config: ProjectConfig) -> JsonObject:
         del config
-        return {"reviewer_contract": 1}
+        return {"reviewer_contract": 2}
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
-        del config
         if context.reviewer_output is None or not context.reviewer_output.strip():
             raise ValueError("review plugin requires structured output from the host reviewer")
-        parsed, canonical = canonical_review(context.reviewer_output)
+        rules = load_review_rules(context.root, config.review.rules)
+        parsed, canonical = canonical_review(context.reviewer_output, rule_names=rules)
         verdict = parsed["verdict"]
         return TechniqueResult(
             verdict="pass" if verdict == "PASS" else "fail",

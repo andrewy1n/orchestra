@@ -1,0 +1,11 @@
+[[rule]]
+name = "no silent fallback"
+description = "Use a substitute only when the product contract defines it, and report a required read failure as a failure."
+
+[[rule]]
+name = "no swallowed failure"
+description = "Surface a failed operation to its caller or operator with the failure reason."
+
+[[rule]]
+name = "no repo-specific name in shipped code"
+description = "Read repository-specific branch names, check names and identifiers from project configuration in shipped code."

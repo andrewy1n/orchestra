@@ -667,6 +667,16 @@ nothing.
 - The phase branch diverged from the pull request head. The command
   fast-forwards a branch that is only behind.
 
+### Repository review rules
+
+Set `[review] rules` to a TOML file inside the phase worktree. Each
+`[[rule]]` entry supplies a unique one-line `name` and a one-line
+`description`. First and repeat review briefs list these rules. A reviewer
+can block with the exact rule name in `requirement`, a trigger, a consequence,
+and locations. This repository lists its rules in
+[docs/review-rules.toml](docs/review-rules.toml) and includes that file in
+`[verification.trust_surface].paths`.
+
 ### Reviewers
 
 ```toml

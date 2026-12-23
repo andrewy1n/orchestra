@@ -133,6 +133,7 @@ class ReviewExternalSettings:
 class ReviewSettings:
     external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
     owned_rules: str | None = None
+    rules: str | None = None
 
 
 @dataclass(frozen=True)
@@ -370,9 +371,9 @@ def _parse_review(value: object) -> ReviewSettings:
         return ReviewSettings()
     raw = toml_table(value, "review")
     for key in raw:
-        if key not in {"external", "owned_rules"}:
+        if key not in {"external", "owned_rules", "rules"}:
             raise ProjectConfigError(
-                f"review has an unknown key: {key}; use external or owned_rules"
+                f"review has an unknown key: {key}; use external, owned_rules or rules"
             )
     owned_rules = raw.get("owned_rules")
     if owned_rules is not None and (not isinstance(owned_rules, str) or not owned_rules.strip()):
@@ -380,7 +381,40 @@ def _parse_review(value: object) -> ReviewSettings:
     return ReviewSettings(
         external=_parse_review_external(raw.get("external")),
         owned_rules=owned_rules,
+        rules=optional_string(raw, "rules", "review"),
     )
+
+
+def load_review_rules(work: Path, configured_path: str | None) -> dict[str, str]:
+    if configured_path is None:
+        return {}
+    path = (work / configured_path).resolve()
+    if not path.is_relative_to(work.resolve()):
+        raise ProjectConfigError(f"review.rules must name a file in the phase worktree: {path}")
+    try:
+        data = toml_table(load_toml(path.read_text(encoding="utf-8")), str(path))
+    except (OSError, ValueError) as exc:
+        raise ProjectConfigError(f"cannot load review rules from {path}: {exc}") from exc
+    entries = data.get("rule")
+    if not _is_object_list(entries) or not entries:
+        raise ProjectConfigError(f"{path}: expected non-empty [[rule]] entries")
+    rules: dict[str, str] = {}
+    for index, entry in enumerate(entries, start=1):
+        label = f"{path}: rule {index}"
+        row = toml_table(entry, label)
+        name = _review_rule_line(row, "name", label)
+        description = _review_rule_line(row, "description", label)
+        if name in rules:
+            raise ProjectConfigError(f"{path}: duplicate rule {name!r}")
+        rules[name] = description
+    return rules
+
+
+def _review_rule_line(row: Mapping[str, object], key: str, label: str) -> str:
+    value = row.get(key)
+    if not isinstance(value, str) or not value.strip() or value.splitlines() != [value]:
+        raise ProjectConfigError(f"{label} needs a one-line {key}")
+    return value.strip()
 
 
 def _parse_review_external(value: object) -> ReviewExternalSettings:
