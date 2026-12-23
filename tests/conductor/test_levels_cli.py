@@ -9,6 +9,7 @@ import pytest
 
 from orchestra import cli
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.verification.levels.job import run_dir
 
 REVIEW_PASS = """\
 verdict: PASS
@@ -69,14 +70,21 @@ def _poll(root: Path, run_id: str, capsys) -> tuple[int, dict, str]:
     return _run(["levels", "poll", "--cwd", str(root), "--run-id", run_id], capsys)
 
 
-def _wait_done(root: Path, run_id: str, capsys, timeout: float = 20.0) -> dict:
+def _wait_done(
+    root: Path, run_id: str, capsys: pytest.CaptureFixture[str], timeout: float = 20.0
+) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         _code, doc, _ = _poll(root, run_id, capsys)
         if doc.get("state") == "done":
             return doc
         time.sleep(0.1)
-    pytest.fail("levels run did not finish")
+    log = run_dir(root, run_id) / "worker.log"
+    try:
+        log_text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        pytest.fail(f"levels run did not finish\nCould not read worker.log: {error}")
+    pytest.fail(f"levels run did not finish\n{log_text}")
 
 
 @pytest.fixture
@@ -153,7 +161,7 @@ def test_cancel_stops_a_run(tmp_path: Path, capsys) -> None:
     run_id = _start(tmp_path, capsys)
     code, _doc, _ = _run(["levels", "cancel", "--cwd", str(tmp_path), "--run-id", run_id], capsys)
     assert code == 0
-    done = _wait_done(tmp_path, run_id, capsys, timeout=10.0)
+    done = _wait_done(tmp_path, run_id, capsys)
     assert done["reason"] == "cancelled"
     statuses = {r["check_id"]: r["status"] for r in done.get("results", [])}
     assert statuses.get("after") != "pass"

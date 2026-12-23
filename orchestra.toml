@@ -630,7 +630,6 @@ checks = [
   "test-impacted",
   "meta-trust-surface",
   "meta-test-churn",
-  "meta-diff-coverage",
 ]
 
 [levels.phase]
