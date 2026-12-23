@@ -12,13 +12,14 @@ from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.composer.idea import slugify
 from orchestra.composer.records import IDEA
 from orchestra.tuner.evidence.escapes import ESCAPE_TYPE
-from orchestra.tuner.evidence.level_stats import level_runs
+from orchestra.tuner.evidence.level_stats import flaky_revisions, level_runs
 from orchestra.tuner.evidence.records import LevelRun
 
 SLOW_MEDIAN_S = 300.0
 FAST_MEDIAN_S = 60.0
 QUIET_RUNS = 20
-REMOVE_RUNS = 50
+FLAKE_WINDOW = 50
+MIN_FLAKY_REVISIONS = 2
 MIN_ESCAPE_RUNS = 5
 LABEL = "tooling"
 
@@ -35,15 +36,16 @@ def _durations(runs: Sequence[LevelRun]) -> list[float]:
 
 
 def _propose(check: str, runs: Sequence[LevelRun], escaped: bool) -> Proposal | None:
-    failures = sum(1 for run in runs if run.result == "fail")
-    times = _durations(runs)
-    middle = median(times) if times else None
-    if len(runs) >= REMOVE_RUNS and failures == 0:
+    recent = runs[-FLAKE_WINDOW:]
+    flaky = flaky_revisions(recent)
+    if len(flaky) >= MIN_FLAKY_REVISIONS:
         return Proposal(
             check,
-            "remove",
-            f"Propose to remove check {check}: {len(runs)} runs and no failure.",
+            "fix-flake",
+            f"Fix flake in check {check}: {len(flaky)} flaky revisions in {len(recent)} runs.",
         )
+    times = _durations(runs)
+    middle = median(times) if times else None
     if (
         middle is not None
         and middle > SLOW_MEDIAN_S
