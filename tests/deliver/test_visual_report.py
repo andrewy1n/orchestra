@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -202,11 +203,92 @@ def test_landing_the_same_revision_publishes_no_second_revision(phase: Phase) ->
     assert len(history(open_store(phase.store), report_subject(PHASE))) == 1
 
 
-def test_ready_landing_stops_when_the_report_is_missing(phase: Phase) -> None:
-    _prepare(phase)
+def test_lookup_and_republish_keep_an_earlier_revision(phase: Phase) -> None:
+    first_head = _prepare(phase)
+    first = _publish(phase)
+    (phase.repo / "later.txt").write_text("later\n", encoding="utf-8")
+    git(phase.repo, "add", "later.txt")
+    git(phase.repo, "commit", "-qm", "later revision")
+    second_head = Git(phase.repo).head()
+    shutil.rmtree(phase.repo / ".suite/capture")
+    _write_capture(phase.repo / ".suite/capture", second_head)
+    second = _publish(phase)
+    project = open_store(phase.store)
+    found_first = find_visual_report(project, PHASE, first_head)
+    found_second = find_visual_report(project, PHASE, second_head)
+    assert found_first is not None and found_first["id"] == first
+    assert found_second is not None and found_second["id"] == second
+    git(phase.repo, "reset", "--hard", first_head)
+    shutil.rmtree(phase.repo / ".suite/capture")
+    _write_capture(phase.repo / ".suite/capture", first_head)
+    republished = _publish(phase)
+    assert republished == first
+    assert len(history(open_store(phase.store), report_subject(PHASE))) == 2
+
+
+def test_landing_links_the_report_when_dashboard_url_is_absent(phase: Phase) -> None:
+    ignore = phase.repo / ".gitignore"
+    existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
+    ignore.write_text(existing + ".suite/\n", encoding="utf-8")
+    with (phase.repo / "orchestra.toml").open("a", encoding="utf-8") as policy:
+        policy.write(
+            """
+[land]
+adapter = "github-pr"
+merge = "human"
+
+[checks.capture]
+kind = "dynamic"
+command = "false"
+
+[review.visual]
+check = "capture"
+output_dir = ".suite/capture"
+"""
+        )
+    git(phase.repo, "add", "orchestra.toml", ".gitignore")
+    git(phase.repo, "commit", "-qm", "visual review")
+    head = Git(phase.repo).head()
+    _write_capture(phase.repo / ".suite/capture", head)
+    _review_repo_head(phase)
     _packet(phase)
-    with pytest.raises(ValueError, match="no visual report"):
-        _land(phase, FakeGh())
+    gh = FakeGh()
+
+    result = _land(phase, gh)
+
+    report = find_visual_report(open_store(phase.store), PHASE, Git(phase.repo).head())
+    assert result.result == "success"
+    assert report is not None
+    [(_title, body)] = gh.created
+    assert f"[Visual report](/#/artifacts/{report_subject(PHASE)}/{report['id']})" in body
+
+
+def test_ready_landing_publishes_the_report_when_capture_evidence_exists(phase: Phase) -> None:
+    head = _prepare(phase)
+    _packet(phase)
+    gh = FakeGh()
+
+    result = _land(phase, gh)
+
+    assert result.result == "success"
+    report = find_visual_report(open_store(phase.store), PHASE, head)
+    assert report is not None
+    [(_title, body)] = gh.created
+    assert report["id"] in body
+    assert "## Visual report" in body
+
+
+def test_draft_landing_publishes_the_report_when_capture_evidence_exists(phase: Phase) -> None:
+    head = _prepare(phase)
+    gh = FakeGh()
+
+    result = _land(phase, gh, draft=True)
+
+    assert result.draft
+    report = find_visual_report(open_store(phase.store), PHASE, head)
+    assert report is not None
+    [(_title, body)] = gh.created
+    assert report["id"] in body
 
 
 def test_incomplete_capture_stops_publication(phase: Phase) -> None:
@@ -214,6 +296,14 @@ def test_incomplete_capture_stops_publication(phase: Phase) -> None:
     (phase.repo / ".suite/capture/walkthrough.webm").unlink()
     with pytest.raises(VisualEvidenceError, match=r"walkthrough\.webm"):
         _publish(phase)
+
+
+def test_ready_landing_stops_when_the_report_cannot_be_built(phase: Phase) -> None:
+    _prepare(phase)
+    _packet(phase)
+    (phase.repo / ".suite/capture/walkthrough.webm").unlink()
+    with pytest.raises(VisualEvidenceError, match=r"walkthrough\.webm"):
+        _land(phase, FakeGh())
 
 
 def test_a_phase_without_visual_config_has_no_report(phase: Phase) -> None:

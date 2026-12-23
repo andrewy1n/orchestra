@@ -274,6 +274,10 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     return None
 
 
+class _VisualCaptureBlocked(Exception):
+    """The capture retry failed as a blocking check."""
+
+
 def _visual_evidence(run: Run, head: str) -> VisualEvidence:
     """Read the capture at `head`; after a refusal, run the capture check once and read again."""
     place = run.ready.place
@@ -287,7 +291,8 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence:
     if evidence is not None:
         return evidence
     run.progress.event(f"review: no usable capture at {head[:12]}; running {visual.check}")
-    _run_levels(run, head, [visual.check])
+    if _run_levels(run, head, [visual.check]):
+        raise _VisualCaptureBlocked
     try:
         return read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     except VisualEvidenceError as error:
@@ -680,12 +685,16 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
-            outcomes = [_review(run, head, check_id, response) for check_id in reviews]
-            if all(passed for passed, _ in outcomes):
-                _record_surface(run, head)
-                return None
-            if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return _stop(run, judged, "review-blocking")
+            try:
+                outcomes = [_review(run, head, check_id, response) for check_id in reviews]
+            except _VisualCaptureBlocked:
+                outcomes = []
+            else:
+                if all(passed for passed, _ in outcomes):
+                    _record_surface(run, head)
+                    return None
+                if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
+                    return _stop(run, judged, "review-blocking")
         if blocker := _outside_diff_blocker(run, head):
             return _stop(run, blocker, "base-failure")
         if blocker := repair(run, response):

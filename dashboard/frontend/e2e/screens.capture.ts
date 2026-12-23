@@ -111,6 +111,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				["effort", "/#/effort/e2e-bp", "[data-effort-title]"],
 				["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
 				["ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
+				["journal", "/#/journal/e2e-alpha", "[data-journal-screen]"],
 				[
 					"artifact-gallery",
 					"/#/artifacts",

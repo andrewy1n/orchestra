@@ -307,6 +307,40 @@ def test_brief_has_frozen_records_and_case_tree_diff_without_self_grades(
     assert "+two" in brief
 
 
+UNKNOWN_RULE = """verdict: NEEDS_WORK
+findings:
+  - task: phase
+    kind: repo-rule
+    expected: records remain
+    observed: records disappear
+    severity: major
+    blocking: true
+    requirement: invented rule
+    trigger: open a record
+    consequence: the record disappears
+    locations: a.txt:1
+integration:
+  interfaces: storage
+  assumptions: records exist
+  invariants: retention
+  conflicts:
+"""
+
+
+def test_unknown_repo_rule_is_demoted_like_delivery(
+    source: tuple[Path, str], tmp_path: Path
+) -> None:
+    repo, revision = source
+    case, folder = make_case(tmp_path, revision)
+    run = Recording(envelope(UNKNOWN_RULE))
+    result = review_call(case, 1, "haiku", run, case_dir=folder, source_repo=repo)
+    assert result.incomplete_reason is None
+    assert result.parsed is not None
+    assert result.parsed["verdict"] == "PASS"
+    assert result.parsed["demoted"] == ["phase:repo-rule"]
+    assert result.parsed["findings"][0].get("blocking") is False
+
+
 def test_brief_includes_the_repo_rules_as_the_review_brief_renders_them(
     source: tuple[Path, str], tmp_path: Path
 ) -> None:

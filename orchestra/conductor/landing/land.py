@@ -31,7 +31,7 @@ from orchestra.conductor.landing.landing import (
     pull_request_title,
 )
 from orchestra.conductor.landing.proof import create_proof_packet, render_proof_body
-from orchestra.conductor.landing.visual_report import landing_visual_section
+from orchestra.conductor.landing.visual_report import landing_visual_section, publish_visual_report
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import current_blueprint
@@ -335,6 +335,7 @@ def land_phase(
     blocker_summary: str = "",
     contract_deviations: Sequence[str] = (),
     wait_for_ci: bool = True,
+    visual_log: Path | None = None,
 ) -> LandingResult:
     """Gate a phase, land a Ready or Draft PR from `work`, and record the landing."""
     if not draft and blocker_summary.strip():
@@ -349,6 +350,9 @@ def land_phase(
     if current is None:
         raise StoreError(f"unknown record: no score:phase with subject {phase!r}")
     head = Git(work).head()
+    publish_visual_report(
+        project, work, phase, base, visual_log if visual_log is not None else work / ".suite"
+    )
     visual_section = landing_visual_section(project, work, phase, head)
     passes = phase_repair_passes(records, phase)
     stabilize_log = render_stabilize_log(passes)

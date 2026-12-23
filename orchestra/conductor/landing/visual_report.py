@@ -18,7 +18,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     read_visual_evidence,
 )
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, publish
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, history, publish
 from orchestra.tools import Git
 
 _REPORT_SUFFIX = "-visual-report"
@@ -92,31 +92,34 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
 
 
 def find_visual_report(project: Project, phase: str, revision: str) -> Record | None:
-    """Return the current report when its title names `revision`."""
-    record = project.find(ARTIFACT_TYPE, report_subject(phase))
-    if record is None:
+    """Return the report whose title names `revision`, including a superseded revision."""
+    subject = report_subject(phase)
+    if project.find(ARTIFACT_TYPE, subject) is None:
         return None
-    title = payload_field(record, "title")
-    if not isinstance(title, str) or revision not in title:
-        return None
-    return record
+    wanted = report_title(phase, revision)
+    for record in history(project, subject):
+        title = payload_field(record, "title")
+        if title == wanted:
+            return record
+    return None
 
 
 def visual_report_section(record: Record, dashboard_url: str | None) -> str:
     revision_id = record["id"]
     subject = record["subject"]
-    lines = ["## Visual report", ""]
-    if dashboard_url:
-        href = f"{dashboard_url.rstrip('/')}/#/artifacts/{subject}/{revision_id}"
-        lines.extend([f"[Visual report]({href})", ""])
-    lines.extend(
+    path = f"/#/artifacts/{subject}/{revision_id}"
+    href = f"{dashboard_url.rstrip('/')}{path}" if dashboard_url else path
+    return "\n".join(
         [
+            "## Visual report",
+            "",
+            f"[Visual report]({href})",
+            "",
             f"Revision: `{revision_id}`",
             "",
             f"`orchestra artifact export --id {revision_id}`",
         ]
     )
-    return "\n".join(lines)
 
 
 def publish_visual_report(
@@ -131,11 +134,10 @@ def publish_visual_report(
     if not has_captured_screens(worktree, config):
         return None
     revision = Git(worktree).head()
+    existing = find_visual_report(project, phase, revision)
+    if existing is not None:
+        return existing
     current = project.find(ARTIFACT_TYPE, report_subject(phase))
-    if current is not None:
-        title = payload_field(current, "title")
-        if isinstance(title, str) and revision in title:
-            return current
     evidence = read_visual_evidence(worktree, config, base, log_dir)
     return publish(
         project,

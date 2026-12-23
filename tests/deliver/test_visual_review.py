@@ -38,6 +38,18 @@ if [ "$set" = base ] && [ FAIL_BASE = 1 ]; then
   echo "capture unavailable" >&2
   exit 3
 fi
+if [ -e .suite/FAIL_CAPTURE ] && [ ! -e greeting.txt ]; then
+  if [ -e .suite/FAIL_CAPTURE_WRITE ]; then
+    rm -rf .suite/capture
+    mkdir -p .suite/capture
+    cp templates/$set/*.png .suite/capture/
+    echo video > .suite/capture/walkthrough.webm
+    revision=$(git rev-parse HEAD)
+    sed "s/REVISION/$revision/" templates/$set/manifest.json > .suite/capture/manifest.json
+  fi
+  echo "capture failed" >&2
+  exit 1
+fi
 rm -rf .suite/capture
 mkdir -p .suite/capture
 cp templates/$set/*.png .suite/capture/
@@ -48,7 +60,13 @@ sed "s/REVISION/$revision/" templates/$set/manifest.json > .suite/capture/manife
 """
 
 
-def _config(*, scope: str = "a.txt", mode: str = "", tag: str | None = None) -> str:
+def _config(
+    *,
+    scope: str = "a.txt",
+    mode: str = "",
+    tag: str | None = None,
+    capture_gate: str = "surface",
+) -> str:
     return f"""
 [deliver]
 poll_interval_s = 1
@@ -60,7 +78,7 @@ command = "test ! -e BROKEN"
 [checks.capture]
 kind = "dynamic"
 command = "sh capture.sh {mode}"
-disposition = "surface"
+disposition = "{capture_gate}"
 scope = ["{scope}"]
 
 [checks.review]
@@ -224,6 +242,55 @@ def test_a_stale_manifest_is_replaced_by_one_capture_run(tmp_path: Path) -> None
 
     head = git(tree, "rev-parse", "HEAD")
     assert _runs(calls).count(head) == 1
+
+
+def _drop_capture(tree: Path) -> None:
+    capture = tree / ".suite/capture"
+    for path in capture.iterdir():
+        path.unlink()
+    capture.rmdir()
+
+
+def test_a_blocking_capture_retry_enters_repair_even_when_the_manifest_is_valid(
+    tmp_path: Path,
+) -> None:
+    project, run, runner, _ = _built(
+        tmp_path, _reviewer(PASS, omit="new-390.png"), _config(capture_gate="block")
+    )
+    tree = run.ready.place.worktree
+    with pytest.raises(ValueError, match=r"visual must name every listed screen"):
+        verify(run)
+    assert runner.roles() == ["build", "review"]
+    assert _review_bodies(project) == []
+
+    _drop_capture(tree)
+    (tree / ".suite/FAIL_CAPTURE").write_text("1\n", encoding="utf-8")
+    (tree / ".suite/FAIL_CAPTURE_WRITE").write_text("1\n", encoding="utf-8")
+    runner.behave = _reviewer()
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    bodies = _review_bodies(project)
+    assert len(bodies) == 1
+    assert "PASS" in bodies[0]
+
+
+def test_a_blocking_capture_retry_with_unusable_output_enters_repair(tmp_path: Path) -> None:
+    project, run, runner, _ = _built(
+        tmp_path, _reviewer(PASS, omit="new-390.png"), _config(capture_gate="block")
+    )
+    tree = run.ready.place.worktree
+    with pytest.raises(ValueError, match=r"visual must name every listed screen"):
+        verify(run)
+
+    _drop_capture(tree)
+    (tree / ".suite/FAIL_CAPTURE").write_text("1\n", encoding="utf-8")
+    runner.behave = _reviewer()
+
+    assert verify(run) is None
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    assert len(_review_bodies(project)) == 1
 
 
 def test_output_that_stays_stale_after_one_run_stops_before_the_review(tmp_path: Path) -> None:
