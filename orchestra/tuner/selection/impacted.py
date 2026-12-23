@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import shlex
 import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
@@ -354,14 +355,15 @@ def _run_full(
 
     summaries = [f"full suite forced by {reason.reason} {reason.detail}"]
     tails: list[str] = []
-    parsed: list[tuple[Path, tuple[str, ...]]] = []
+    parsed: list[tuple[Path, Path, tuple[str, ...]]] = []
     for command, result in failures:
         tests = _failed_ids(result.stdout, result.stderr)
         tail = _output_tail(result.stdout, result.stderr)
-        command_root = pytest_output.pytest_rootdir(
-            f"{result.stdout}\n{result.stderr}", context.root
+        invocation_dir = _invocation_dir(command, context.root)
+        reported_root = pytest_output.pytest_rootdir(
+            f"{result.stdout}\n{result.stderr}", invocation_dir
         )
-        parsed.append((command_root, tests))
+        parsed.append((invocation_dir, reported_root, tests))
         tails.append(tail)
         summaries.append(_failure_summary(f"command exited {result.code} ({command})", tests, tail))
 
@@ -558,34 +560,39 @@ def _node_file(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
     return Path(os.path.abspath(reported)), separator + name
 
 
-def _relative_node_id(node: str, cwd: Path, pytest_root: Path) -> str:
-    file, suffix = _node_file(node, cwd, pytest_root)
-    return f"{Path(os.path.relpath(file, cwd)).as_posix()}{suffix}"
+def _invocation_dir(command: str, cwd: Path) -> Path:
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        while lexer.get_token() == "cd":
+            directory = lexer.get_token()
+            if directory is None or lexer.get_token() != "&&":
+                break
+            cwd = cwd / directory
+    except ValueError:
+        # The shell reports malformed commands through the command result.
+        pass
+    return Path(os.path.abspath(cwd))
 
 
 def _aggregate_failed_tests(
-    parsed: Sequence[tuple[Path, tuple[str, ...]]], cwd: Path
+    parsed: Sequence[tuple[Path, Path, tuple[str, ...]]], cwd: Path
 ) -> tuple[tuple[str, ...], Path]:
     if not parsed:
         return (), cwd
-    roots = {Path(os.path.abspath(root)) for root, _tests in parsed}
-    mixed_roots = len(roots) > 1
-    seen: set[tuple[Path, str] | str] = set()
-    failed_tests: list[str] = []
-    for command_root, tests in parsed:
+    if len(parsed) == 1:
+        invocation_dir, reported_root, tests = parsed[0]
+        return tests, reported_root if invocation_dir == cwd else invocation_dir
+
+    failed_tests: dict[str, None] = {}
+    for invocation_dir, reported_root, tests in parsed:
+        # Pytest renders short-summary paths relative to its invocation directory.
+        fallback = reported_root if invocation_dir == cwd else invocation_dir
         for node in tests:
-            if mixed_roots:
-                key: tuple[Path, str] | str = _node_file(node, cwd, command_root)
-                reported = _relative_node_id(node, cwd, command_root)
-            else:
-                key = node
-                reported = node
-            if key in seen:
-                continue
-            seen.add(key)
-            failed_tests.append(reported)
-    pytest_root = cwd if mixed_roots else parsed[0][0]
-    return tuple(failed_tests), pytest_root
+            file, suffix = _node_file(node, invocation_dir, fallback)
+            reported = f"{Path(os.path.relpath(file, cwd)).as_posix()}{suffix}"
+            failed_tests[reported] = None
+    return tuple(failed_tests), cwd
 
 
 def _output_tail(stdout: str, stderr: str) -> str:

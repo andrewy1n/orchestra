@@ -621,7 +621,10 @@ def test_full_suite_reports_each_failure(tmp_path: Path) -> None:
     )
 
 
-def test_full_suite_keeps_failures_from_different_pytest_roots(tmp_path: Path) -> None:
+@pytest.mark.parametrize("shared_root", [False, True])
+def test_full_suite_keeps_failures_from_different_directories(
+    tmp_path: Path, shared_root: bool
+) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
     _write(repo.root / "suite_a" / "test_sample.py", "def test_one():\n    assert True\n")
@@ -629,25 +632,44 @@ def test_full_suite_keeps_failures_from_different_pytest_roots(tmp_path: Path) -
     _write(repo.root / "suite_b" / "test_other.py", "def test_two():\n    assert True\n")
     shared = "test_sample.py::test_one"
     later = "test_other.py::test_two"
+    first_command = "echo canon"
+    second_command = "echo tuner"
+    first_root = repo.root / "suite_a"
+    second_root = repo.root / "suite_b"
+    if shared_root:
+        first_command = "cd suite_a && pytest --rootdir=.."
+        second_command = "cd suite_b && pytest --rootdir=.."
+        first_root = second_root = repo.root
+        checks = {
+            **repo.config.checks,
+            "test-canon": replace(repo.config.checks["test-canon"], command=first_command),
+            "test-tuner": replace(repo.config.checks["test-tuner"], command=second_command),
+        }
+        repo = replace(repo, config=replace(repo.config, checks=checks))
+    duplicate = f"\nFAILED ../suite_a/{shared}" if shared_root else ""
     result, calls = _run(
         repo,
         "phase/ph",
         head,
         command_results={
-            "echo canon": RunResult(
+            first_command: RunResult(
                 1,
-                f"rootdir: {repo.root / 'suite_a'}\nFAILED {shared}",
+                f"rootdir: {first_root}\nFAILED {shared}",
                 "",
             ),
-            "echo tuner": RunResult(
+            second_command: RunResult(
                 2,
-                f"rootdir: {repo.root / 'suite_b'}\nFAILED {shared}\nFAILED {later}",
+                f"rootdir: {second_root}\nFAILED {shared}\nFAILED {later}{duplicate}",
                 "",
             ),
         },
     )
 
-    assert calls == _FULL_SUITE
+    assert calls == [
+        ["sh", "-c", first_command],
+        ["sh", "-c", second_command],
+        _FULL_SUITE[2],
+    ]
     assert result.verdict == "fail"
     assert result.output["failed_tests"] == [
         "suite_a/test_sample.py::test_one",
@@ -656,8 +678,8 @@ def test_full_suite_keeps_failures_from_different_pytest_roots(tmp_path: Path) -
     ]
     assert result.output["pytest_rootdir"] == str(repo.root)
     summary = str(result.output["summary"])
-    assert f"command exited 1 (echo canon); failed: {shared}" in summary
-    assert f"command exited 2 (echo tuner); failed: {shared}, {later}" in summary
+    assert f"command exited 1 ({first_command}); failed: {shared}" in summary
+    assert f"command exited 2 ({second_command}); failed: {shared}, {later}" in summary
 
 
 def _without_tests_as_source(repo: Repo) -> Repo:
