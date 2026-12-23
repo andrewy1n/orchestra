@@ -163,3 +163,41 @@ def test_a_canonical_review_reads_back_with_its_demoted_finding_advisory() -> No
     parsed = parse_recorded_review(canonical)
     assert parsed["findings"][0].get("blocking") is False
     assert parsed["verdict"] == "PASS"
+
+
+def test_a_line_range_is_a_valid_location() -> None:
+    parsed = validate_reviewer_output(review("NEEDS_WORK", finding_block(locations="foo.py:3-7")))
+    assert parsed["findings"][0].get("locations") == ["foo.py:3-7"]
+    assert parse_recorded_review(render_reviewer_output(parsed))["findings"] == parsed["findings"]
+
+
+@pytest.mark.parametrize("location", ["foo.py:7-3", "foo.py:0-3", "foo.py:3-", "foo.py:3-4-5"])
+def test_a_malformed_line_range_is_rejected(location: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(location)):
+        validate_reviewer_output(review("NEEDS_WORK", finding_block(locations=location)))
+
+
+@pytest.mark.parametrize("marker", ["|", ">", "|-", ">-", ""])
+def test_a_multi_line_field_keeps_its_text(marker: str) -> None:
+    block = finding_block().replace(
+        "    observed: the diff differs\n",
+        f"    observed: {marker or 'It'}\n      drops the value.\n\n      kind: is lost\n",
+    )
+    text = review("NEEDS_WORK", block).replace(
+        "  assumptions: none\n", "  assumptions: |\n    first\n    second\n"
+    )
+    parsed, canonical = canonical_review(text)
+    start = "" if marker else "It "
+    assert parsed["findings"][0]["observed"] == f"{start}drops the value. kind: is lost"
+    assert parsed["findings"][0]["kind"] == "behavior-bug"
+    assert parsed["integration"]["assumptions"] == "first second"
+    assert parse_recorded_review(canonical) == parsed
+
+
+def test_an_empty_block_requirement_gives_no_basis() -> None:
+    block = finding_block().replace(
+        "requirement: R1: findings name every instance", "requirement: >"
+    )
+    block = block.replace("kind: behavior-bug", "kind: spec-gap")
+    parsed = validate_reviewer_output(review("NEEDS_WORK", block))
+    assert parsed["demoted"] == ["task-a:spec-gap"]

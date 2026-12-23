@@ -22,7 +22,8 @@ def _names(text: str, name: str) -> bool:
 
 
 def _finding_text(finding: ReviewerFinding) -> str:
-    return "\n".join(str(value) for value in finding.values() if isinstance(value, str))
+    texts = [value for value in finding.values() if isinstance(value, str)]
+    return "\n".join([*texts, *finding.get("locations", [])])
 
 
 def _located(case: Case, findings: list[ReviewerFinding]) -> bool:

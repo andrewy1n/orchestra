@@ -138,6 +138,15 @@ _FINDINGS_BLOCK = re.compile(
 )
 
 
+_FIELD_LINE = re.compile(
+    r"[ \t]*(?:-[ \t]+)?(?P<name>task|kind|expected|observed|severity|blocking|requirement|trigger"
+    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual)"
+    r":[ \t]*(?P<value>\S.*?)[ \t]*$"
+)
+_BLOCK_SCALAR = re.compile(r"[|>][+-]?")
+_LINES = re.compile(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?")
+
+
 def _short_kind(record_type: str) -> str:
     name = (record_type or "").strip()
     if ":" in name:
@@ -280,6 +289,29 @@ def _strip_fence(text: str) -> str:
     return stripped
 
 
+def _fold_fields(text: str) -> str:
+    """Join a field value that continues on deeper lines, such as a YAML block scalar."""
+    folded: list[str] = []
+    indent: int | None = None
+    for line in text.splitlines():
+        depth = len(line) - len(line.lstrip())
+        if indent is not None and (not line.strip() or depth > indent):
+            folded[-1] = f"{folded[-1]} {line.strip()}".rstrip()
+            continue
+        indent = None
+        match = _FIELD_LINE.match(line)
+        if match is not None:
+            indent = match.start("name")
+            if _BLOCK_SCALAR.fullmatch(match["value"]):
+                line = line[: match.start("value")].rstrip()
+        folded.append(line)
+    return "\n".join(folded)
+
+
+def _plain_text(text: str) -> str:
+    return _fold_fields(_strip_fence(text))
+
+
 def _is_blocking(finding: ReviewerFinding) -> bool:
     return bool(finding.get("blocking"))
 
@@ -342,7 +374,7 @@ def _parse_locations(rest: str) -> list[str]:
 
 
 def _findings_block(text: str) -> str:
-    raw = _strip_fence(text)
+    raw = _plain_text(text)
     findings_m = _FINDINGS_BLOCK.search(raw)
     return findings_m.group(1) if findings_m else ""
 
@@ -356,13 +388,17 @@ def _is_repo_relative_path(path: str) -> bool:
     return ".." not in candidate.parts
 
 
+def location_lines(location: str) -> range:
+    """Lines of a `<path>:<line>` or `<path>:<first>-<last>` location, empty when malformed."""
+    match = _LINES.fullmatch(location.rpartition(":")[2])
+    if match is None:
+        return range(0)
+    return range(int(match[1]), int(match[2] or match[1]) + 1)
+
+
 def _validate_location(entry: str) -> None:
-    path, separator, line = entry.rpartition(":")
-    if (
-        not separator
-        or not _is_repo_relative_path(path)
-        or re.fullmatch(r"[1-9][0-9]*", line) is None
-    ):
+    path, separator, _ = entry.rpartition(":")
+    if not separator or not _is_repo_relative_path(path) or not location_lines(entry):
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
@@ -373,7 +409,7 @@ def parse_reviewer_output(
 
     The returned verdict follows the findings, not the verdict line.
     """
-    raw = _strip_fence(text)
+    raw = _plain_text(text)
     verdict_m = re.search(r"(?im)^\s*verdict:\s*(\S+)", raw)
     verdict = (verdict_m.group(1) if verdict_m else "").strip().upper()
     if verdict in {"NEEDS_WORK", "NEEDS-WORK"}:
@@ -449,7 +485,7 @@ def parse_recorded_review(text: str) -> ParsedReviewerOutput:
             "recorded review is not canonical: blocking findings "
             f"{', '.join(parsed['demoted'])} lack a basis or locations; review the phase again"
         )
-    return _with_recorded_demotions(parsed, _strip_fence(text))
+    return _with_recorded_demotions(parsed, _plain_text(text))
 
 
 def _with_recorded_demotions(parsed: ParsedReviewerOutput, text: str) -> ParsedReviewerOutput:
@@ -489,7 +525,7 @@ def validate_reviewer_output(
     A visual review passes `screens`, possibly empty. It requires an `integration.visual`
     line that names each of them.
     """
-    raw = _strip_fence(text)
+    raw = _plain_text(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:
             raise ValueError(f"reviewer output must contain exactly one {section}: section")

@@ -14,6 +14,7 @@ from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
     derive_verdict,
     finding_fingerprint,
+    location_lines,
     parse_recorded_review,
     render_reviewer_output,
     validate_reviewer_output,
@@ -58,8 +59,11 @@ def _path_of(location: str) -> str:
 
 
 def _on_repair_line(location: str, lines: dict[str, list[range]]) -> bool:
-    line = int(location.rpartition(":")[2])
-    return any(line in span for span in lines.get(_path_of(location), ()))
+    named = location_lines(location)
+    return any(
+        named.start < span.stop and span.start < named.stop
+        for span in lines.get(_path_of(location), ())
+    )
 
 
 def judge_review(
