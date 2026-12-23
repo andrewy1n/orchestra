@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 from conftest import build_store
-from test_campaign import GOOD, PATCH, Recording, git, yes
+from test_campaign import GOOD, PATCH, RULES, Recording, git, yes
 
 from evals.seeded_defects.__main__ import main
 from orchestra.canon.project import open_store
@@ -26,6 +26,8 @@ RECORDS = [
 def repo(tmp_path: Path) -> Path:
     path = tmp_path / "source"
     (path / "agents").mkdir(parents=True)
+    (path / "docs").mkdir()
+    (path / "docs" / "review-rules.toml").write_text(RULES)
     (path / "orchestra" / "conductor" / "verification" / "review").mkdir(parents=True)
     git(path, "init", "-q", "-b", "main")
     git(path, "config", "user.email", "t@example.com")

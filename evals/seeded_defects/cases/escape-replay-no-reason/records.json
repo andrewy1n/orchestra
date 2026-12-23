@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "failure-routing",
+    "title": "Replay a failure at the merge base",
+    "body": "## Requirements\n\nR1: A failing check that names failing pytest tests replays those tests at the merge base.\nR2: The owner of the failure is `outside-the-diff` only when every named test fails at the merge base for the same reason as at the head.\nR3: In every other case the owner stays `code`.\nR4: Each result with owner `code` after an attempt to replay carries a reason that says why the replay did not move the owner.\nR5: A replay that cannot start gives owner `code` and a reason. A missing base revision, a revision that does not resolve and a failed git or tool command each count.\nR6: A replay that times out gives owner `code` and a reason with the timeout.\nR7: The reason of the replay joins the own reason of the check in the outcome.\n\n## Acceptance criteria\n\n- A test replays with an unresolvable revision and sees owner `code` with a reason that names the failure.\n- A test with no base revision sees owner `code` and a reason that names the missing base.\n\n## Constraints\n\n- The default owner stays `code`.\n- A reader of a check outcome can tell why a failure was not routed outside the diff.\n"
+  }
+]

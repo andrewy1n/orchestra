@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "deliver-run-driver",
+    "title": "Write the Outcome of a delivery run",
+    "body": "## Requirements\n\nR1: Before the driver lands a pull request, it writes an `## Outcome` section on the phase record.\nR2: The Outcome has the subsections Landed, Deviations, Deferred and Met exit criteria. An outcome job that leaves one out fails.\nR3: The driver marks the Outcome it writes with the head revision and a digest of the blocker.\nR4: A Ready pull request shows an Outcome that describes the run that landed it.\nR5: A blocked run writes an Outcome that names the blocker, and the Draft pull request shows it.\nR6: A later run on other code, or with another blocker, replaces an Outcome that this driver wrote earlier.\nR7: A later run on the same code and with the same blocker keeps the Outcome and starts no outcome job.\nR8: An Outcome that a person wrote by hand stays as it is.\n\n## Acceptance criteria\n\n- A test blocks a run, replans the phase, delivers again, and sees one Outcome that holds no text of the blocked run.\n- A test delivers twice with the same blocker and sees no second outcome job.\n- A test with a hand-written Outcome sees no outcome job and the hand-written text.\n\n## Constraints\n\n- Only the driver writes the phase record.\n- The outcome job runs read-only.\n"
+  }
+]

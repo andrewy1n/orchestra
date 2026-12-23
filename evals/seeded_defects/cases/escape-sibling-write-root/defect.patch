@@ -1,0 +1,55 @@
+diff --git a/orchestra/stage/deliver/context.py b/orchestra/stage/deliver/context.py
+index 14d60cebc..a9e40babf 100644
+--- a/orchestra/stage/deliver/context.py
++++ b/orchestra/stage/deliver/context.py
+@@ -117,7 +117,7 @@ class Run:
+         place = self.ready.place
+         copies = [make_copy(place.repo, root, place.base) for root in roots]
+         try:
+-            with self.job_group(name, ()):
++            with self.job_group(name, roots):
+                 yield Workplaces(copies)
+         except UnsafeJob as error:
+             kept = ", ".join(str(copy.path) for copy in copies)
+diff --git a/tests/test_deliver_private_copies.py b/tests/test_deliver_private_copies.py
+index 54d0afb19..0ed09c8bc 100644
+--- a/tests/test_deliver_private_copies.py
++++ b/tests/test_deliver_private_copies.py
+@@ -11,7 +11,6 @@ from orchestra.canon.project import Project
+ from orchestra.conductor.agents import AgentResult
+ from orchestra.stage.deliver.build_loop import build
+ from orchestra.stage.deliver.context import JobFailed
+-from orchestra.stage.deliver.guard import UnsafeJob
+ 
+ 
+ def _world(tmp_path: Path) -> tuple[Project, Path]:
+@@ -62,29 +61,6 @@ def test_parallel_jobs_work_in_private_copies_and_their_work_lands(tmp_path: Pat
+     assert not any(call.cwd.exists() for call in runner.calls)
+ 
+ 
+-def test_a_job_that_writes_into_the_worktree_of_a_parallel_job_stops_the_run(
+-    tmp_path: Path,
+-) -> None:
+-    project, repo = _world(tmp_path)
+-
+-    def stray(call: Call) -> None:
+-        write_tasks(call)
+-        (_task_tree(repo, "b") / "stray.txt").write_text("from a\n")
+-
+-    runner = _only("a", stray)
+-    run = start_run(project, repo, runner)
+-
+-    with pytest.raises(UnsafeJob) as stopped:
+-        build(run)
+-
+-    message = str(stopped.value)
+-    assert f"in {_task_tree(repo, 'b')}: changed stray.txt" in message
+-    assert run.project.list("conductor:execution-report") == []
+-    assert not (_task_tree(repo, "b") / "b.txt").exists()
+-    kept = [call.cwd for call in runner.calls]
+-    assert all(str(path) in message and path.is_dir() for path in kept)
+-
+-
+ def test_a_failed_parallel_job_keeps_its_partial_work_for_the_next_run(tmp_path: Path) -> None:
+     project, repo = _world(tmp_path)
+ 

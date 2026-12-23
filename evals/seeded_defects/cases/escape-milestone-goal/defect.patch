@@ -1,0 +1,33 @@
+diff --git a/orchestra/score/planning/milestone.py b/orchestra/score/planning/milestone.py
+index 8a5670fb7..bd0a9d821 100644
+--- a/orchestra/score/planning/milestone.py
++++ b/orchestra/score/planning/milestone.py
+@@ -91,10 +91,7 @@ def _criteria(text: str) -> tuple[str, ...]:
+ 
+ 
+ def milestone_goal(body: str) -> str:
+-    goal = body_section(body, MILESTONE_GOAL)
+-    if not goal:
+-        raise StoreError(f"milestone is missing required section ## {MILESTONE_GOAL}")
+-    return goal
++    return body_section(body, MILESTONE_GOAL) or body_section(body, "Outcome")
+ 
+ 
+ @dataclass(frozen=True)
+diff --git a/tests/score/test_milestone_facts.py b/tests/score/test_milestone_facts.py
+index 3cb19c881..5866c8b4e 100644
+--- a/tests/score/test_milestone_facts.py
++++ b/tests/score/test_milestone_facts.py
+@@ -68,12 +68,6 @@ def test_milestone_goal_prefers_the_settled_heading() -> None:
+     assert milestone_goal(body) == "Carry the milestone purpose."
+ 
+ 
+-def test_milestone_goal_rejects_the_old_heading() -> None:
+-    body = "## Outcome\n\nShip the thing.\n\n## Exit criteria\n\n- Ships.\n"
+-    with pytest.raises(StoreError, match="missing required section ## Goal"):
+-        milestone_goal(body)
+-
+-
+ def test_phase_outcome_stays_the_delivery_result_when_goal_is_present() -> None:
+     body = (
+         "## Goal\n\nCarry the milestone purpose.\n\n"

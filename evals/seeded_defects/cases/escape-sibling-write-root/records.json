@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "agent-runner-adapters",
+    "title": "Guard the write roots of parallel jobs",
+    "body": "## Requirements\n\nR1: A job changes only its own write root.\nR2: After a group of jobs, the driver fails the run when a worktree that no job of the group owns changed. A change is a moved HEAD, a switched branch or a changed file.\nR3: A group of two or more jobs gives each job a private clone of its write root, with its uncommitted work.\nR4: When the group is safe, the driver copies the work of each private clone back to its real write root.\nR5: A job that writes into the worktree of another job of the same group fails the run with an error that names that worktree and the changed path.\nR6: When a group is unsafe, the work of its jobs stays in the private clones, and the error names them.\nR7: A failed job keeps its partial work in its real write root for the next run.\nR8: The driver fails a group that ran while a record of the phase changed.\n\n## Acceptance criteria\n\n- A test makes one job write a stray file into the worktree of another parallel job and sees the run fail with that path in the message.\n- A test with a write into an unowned worktree sees the run fail.\n- A test runs two jobs and sees their work in the phase worktree afterwards.\n\n## Constraints\n\n- No job owns a real worktree while it runs in a group of several jobs.\n- The check needs no help from the job.\n"
+  }
+]

@@ -1,0 +1,10 @@
+{
+  "phase": "agent-runner-adapters",
+  "revision": "78f9e0c06fdf1cfac582198a1e0607e6c5fb9f28",
+  "kind": "real-escape",
+  "expected_files": [
+    "orchestra/stage/deliver/context.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 164062
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "private-dashboard-hosting",
+    "title": "Sync a remote store for the dashboard",
+    "body": "## Requirements\n\nR1: When the store has a remote, the dashboard syncs it at most once every five seconds, when a client refreshes.\nR2: A local store is probed once, and the dashboard stops probing it.\nR3: A failed sync writes a line to stderr each time it fails.\nR4: The dashboard reports the last sync error to its clients in the change token, in the `sync_error` field of `/api/snapshot` and in the `sync_error` field of `/api/hub`.\nR5: A failed sync changes the change token, so a client that waits on the event stream sees that the data may be stale.\nR6: A later successful sync clears the sync error and changes the token again.\nR7: The status bar shows the sync error.\n\n## Acceptance criteria\n\n- A test fails the sync, and sees the error in the token, in the snapshot and in the hub, and a line on stderr for each failure.\n- A test recovers the sync and sees the error clear.\n\n## Constraints\n\n- The dashboard keeps serving the last data it has while the sync fails.\n- A sync failure never ends in the log alone.\n"
+  }
+]

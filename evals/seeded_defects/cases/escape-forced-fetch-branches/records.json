@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "private-dashboard-hosting",
+    "title": "Install the git fetch timer safely",
+    "body": "## Requirements\n\nR1: `deploy install --git-fetch` installs a timer that force-fetches `main` and `phase/*` from origin into local branches of the same names, and prunes the ones that origin deleted.\nR2: The install refuses while the primary checkout has a branch checked out, and it tells the operator to detach HEAD.\nR3: The install refuses when a local `main` or `phase/*` branch is not on origin, has commits that origin does not have, or is checked out in a worktree. The error lists each such branch.\nR4: The install accepts a local branch that matches origin or trails it.\nR5: A refused install writes no unit file and enables no timer.\nR6: The install fails when git is not on PATH.\n\n## Acceptance criteria\n\n- A test with a local-only phase branch, an unpushed phase branch and a phase branch in a worktree sees a refusal for each, with the branch named.\n- A test with branches that match or trail origin sees no refusal.\n\n## Constraints\n\n- The check fetches into a scratch ref namespace, so it changes no local branch.\n"
+  }
+]

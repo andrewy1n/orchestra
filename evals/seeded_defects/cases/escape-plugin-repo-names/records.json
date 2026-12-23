@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "verify-shift-left",
+    "title": "Choose tests that cover a task diff",
+    "body": "## Requirements\n\nR1: The `test-impacted` check selects the tests that cover the changed files of a task from a coverage map, and it runs them.\nR2: The check reads the base branch only from `base` in `[verify.test-impacted]` of the project configuration.\nR3: The check reads the names of its full-suite checks only from `full_suite` in `[verify.test-impacted]`.\nR4: A base branch that does not resolve fails the check and names the branch.\nR5: A missing `base`, `full_suite`, `source_roots`, `max_map_age_days` or `batches` key is a configuration error with no default.\nR6: A `full_suite` entry that names no command check is a configuration error.\nR7: An unmapped Python file or a changed policy file runs the full-suite commands.\nR8: A coverage map that is far behind the base fails the check and names the fetch command.\n\n## Acceptance criteria\n\n- A test sets `base` to a branch that does not exist and sees the check fail with that name.\n- A test sets each key invalid or absent and sees a configuration error.\n\n## Constraints\n\n- Code shipped in the plugin holds no branch name and no check name that belongs to one repository.\n- The base branch and the full-suite check names are part of the cache key of the check.\n"
+  }
+]

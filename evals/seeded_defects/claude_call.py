@@ -9,6 +9,7 @@ from pathlib import Path
 
 from evals.seeded_defects.cases import Case
 from evals.seeded_defects.trees import build_case_tree
+from orchestra.conductor.verification.review.review_brief import repo_rules_section
 from orchestra.conductor.verification.review.reviewer import (
     ParsedReviewerOutput,
     ReviewerRecord,
@@ -20,6 +21,7 @@ from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
 
 CALLS_PER_CASE = 3
 REVIEWER_AGENT = Path(__file__).resolve().parents[2] / "agents" / "reviewer.md"
+RULES_FILE = "docs/review-rules.toml"
 USAGE_FIELDS = (
     "input_tokens",
     "cache_creation_input_tokens",
@@ -126,10 +128,13 @@ def review_call(
     source_repo: Path,
 ) -> CallResult:
     records = _load_records(case_dir)
+    rules = repo_rules_section(source_repo, RULES_FILE)
     with tempfile.TemporaryDirectory() as scratch:
         tree = build_case_tree(source_repo, case.revision, case.patch, Path(scratch) / "tree")
         diff = git_phase_diff(tree, base="HEAD~1")
         brief = build_reviewer_brief(records=records, phase_diff=diff, base="HEAD~1")
+        if rules:
+            brief = f"{brief.rstrip()}\n\n{rules}\n"
         env = {**os.environ, "CANON_READONLY": "1"}
         tool = Claude(tree, run=run, timeout=1800.0, env=env)
         try:

@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "deliver-observability-backend",
+    "title": "Record the runner ledger of each job",
+    "body": "## Requirements\n\nR1: When the router claims a runner for a job, it writes a start line to the runner ledger.\nR2: Each start line has one end line that carries the same job ID.\nR3: A job that the adapter finishes ends with the error kind of its result.\nR4: A job whose adapter raises an exception ends with the error kind `crash`.\nR5: A job that an operator interrupts ends with the error kind `none` and records no fault.\nR6: After a run stops for any reason, the ledger holds no open job of that run.\nR7: The telemetry of the run shows each job as closed and the run as failed.\n\n## Acceptance criteria\n\n- A test raises an exception and an interrupt from the adapter, and sees one end line for each with the stated error kind.\n\n## Constraints\n\n- An interrupt is not a runner fault and does not count against a runner.\n"
+  }
+]

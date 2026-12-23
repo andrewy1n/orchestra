@@ -9,12 +9,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from evals.seeded_defects.cases import Case, CaseSetError, load_case_set
-from evals.seeded_defects.claude_call import CallResult, plan_calls, review_call
+from evals.seeded_defects.claude_call import RULES_FILE, CallResult, plan_calls, review_call
 from evals.seeded_defects.outcomes import Complete, Incomplete, Outcome
 from evals.seeded_defects.scoring import score_call
 from orchestra.tools import RunFn
 
-PROMPT_FILES = ("agents/reviewer.md", "orchestra/conductor/verification/review/reviewer.py")
+PROMPT_FILES = (
+    "agents/reviewer.md",
+    "orchestra/conductor/verification/review/reviewer.py",
+    RULES_FILE,
+)
 _CHECK_AFTER = 3
 CASE_FILES = ("case.json", "defect.patch", "records.json", "baseline.json")
 

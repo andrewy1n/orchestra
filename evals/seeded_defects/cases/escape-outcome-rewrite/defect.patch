@@ -1,0 +1,49 @@
+diff --git a/orchestra/stage/deliver/finish.py b/orchestra/stage/deliver/finish.py
+index 0b8ffd5f1..35be63e6b 100644
+--- a/orchestra/stage/deliver/finish.py
++++ b/orchestra/stage/deliver/finish.py
+@@ -73,7 +73,7 @@ def _write_outcome(run: Run, blocker: str) -> None:
+     place = run.ready.place
+     marker = _marker(Git(place.worktree).head(), blocker)
+     written = body_section(phase.body, "Outcome")
+-    if written and (marker in written or _MARKER_START not in written):
++    if written:
+         return
+     body = _OUTCOME_BLOCK.sub("", phase.body).rstrip()
+     prompt = prompts.outcome_prompt(
+diff --git a/tests/test_deliver_finish.py b/tests/test_deliver_finish.py
+index 85f50b44d..4b100ed0f 100644
+--- a/tests/test_deliver_finish.py
++++ b/tests/test_deliver_finish.py
+@@ -150,31 +150,6 @@ def _blocked_then(call: Call) -> str | JobResult | None:
+     return _behave(call)
+ 
+ 
+-def _replan(project: Project) -> None:
+-    planned = project.resolve("score:blueprint", PHASE)
+-    project.supersede(
+-        planned["id"],
+-        record_type="score:blueprint",
+-        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+-    )
+-
+-
+-def test_a_replanned_phase_replaces_the_outcome_of_its_blocked_run(tmp_path: Path) -> None:
+-    project, repo = make_world(tmp_path, config=CONFIG)
+-    assert _deliver(repo, FakeRunner(_blocked_then)).draft
+-    assert "R1 is impossible" in _phase_body(project)
+-    _replan(project)
+-    runner = FakeRunner(_behave)
+-
+-    assert _deliver(repo, runner) == Delivered("", False)
+-
+-    body = _phase_body(project)
+-    assert body.count("## Outcome") == 1
+-    assert "impossible" not in body
+-    assert [name for name in ("## Problem", "## Landing") if name not in body] == []
+-    assert "impossible" not in runner.calls[-1].prompt
+-
+-
+ def test_a_second_blocked_run_keeps_the_outcome_of_the_first(tmp_path: Path) -> None:
+     project, repo = make_world(tmp_path, config=CONFIG)
+     _deliver(repo, FakeRunner(_blocked_then))

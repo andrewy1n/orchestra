@@ -118,7 +118,7 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     config = load_project_config(work)
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
-    for section in (owned_rules, _repo_rules_section(work, config.review.rules)):
+    for section in (owned_rules, repo_rules_section(work, config.review.rules)):
         if section:
             brief = f"{brief.rstrip()}\n\n{section}\n"
     if requested:
@@ -177,7 +177,7 @@ def _blueprint_review_brief(
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
     blocks.extend(
         section
-        for section in (owned_rules, _repo_rules_section(work, config.review.rules))
+        for section in (owned_rules, repo_rules_section(work, config.review.rules))
         if section
     )
     blocks.append(
@@ -211,7 +211,7 @@ def _blueprint_review_brief(
     return "\n\n".join(blocks) + "\n"
 
 
-def _repo_rules_section(work: Path, configured_path: str | None) -> str:
+def repo_rules_section(work: Path, configured_path: str | None) -> str:
     rules = load_review_rules(work, configured_path)
     if not rules:
         return ""

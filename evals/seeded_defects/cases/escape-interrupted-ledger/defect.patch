@@ -1,0 +1,75 @@
+diff --git a/orchestra/stage/deliver/routing.py b/orchestra/stage/deliver/routing.py
+index 4b4b70ad4..61dfa5134 100644
+--- a/orchestra/stage/deliver/routing.py
++++ b/orchestra/stage/deliver/routing.py
+@@ -302,9 +302,6 @@ class Router:
+         runner = claim.pick.runner
+         try:
+             result = claim.adapter.run(replace(job, model=runner.model))
+-        except KeyboardInterrupt:
+-            self._ledger.end(claim.ticket, runner.name, "none")
+-            raise
+         except Exception:
+             self._ledger.end(claim.ticket, runner.name, "crash")
+             raise
+diff --git a/tests/test_deliver_driver_telemetry.py b/tests/test_deliver_driver_telemetry.py
+index d561ed6d6..b88050cbb 100644
+--- a/tests/test_deliver_driver_telemetry.py
++++ b/tests/test_deliver_driver_telemetry.py
+@@ -360,7 +360,7 @@ def test_one_quota_wait_ending_keeps_the_other_wait_visible(tmp_path: Path) -> N
+     assert state.waiting_until is None and state.waiting_reason is None
+ 
+ 
+-@pytest.mark.parametrize("error", [RuntimeError("adapter failed"), KeyboardInterrupt()])
++@pytest.mark.parametrize("error", [RuntimeError("adapter failed")])
+ def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseException) -> None:
+     _, repo = make_world(tmp_path, config=CONFIG)
+ 
+@@ -382,16 +382,11 @@ def test_adapter_exceptions_close_the_job_and_run(tmp_path: Path, error: BaseExc
+     faults = [event for event in read_events(repo, PHASE) if event.kind == "FAULT"]
+     _, ledger_end = ledger
+     assert isinstance(ledger_end, JobEnd) and ledger_end.job == end.job_id
+-    if isinstance(error, KeyboardInterrupt):
+-        assert end.error_kind == "none"
+-        assert ledger_end.error_kind == "none"
+-        assert not faults
+-    else:
+-        assert end.error_kind == "crash"
+-        assert ledger_end.error_kind == "crash"
+-        (fault,) = faults
+-        assert fault.issue == "crash"
+-        assert type(error).__name__ in (fault.excerpt or "")
++    assert end.error_kind == "crash"
++    assert ledger_end.error_kind == "crash"
++    (fault,) = faults
++    assert fault.issue == "crash"
++    assert type(error).__name__ in (fault.excerpt or "")
+     state = read_run_state(repo, PHASE)
+     assert state is not None and state.status == "failed"
+     assert type(error).__name__ in (state.blocker or "")
+diff --git a/tests/test_deliver_faults.py b/tests/test_deliver_faults.py
+index 9b9d670f4..10b2823fb 100644
+--- a/tests/test_deliver_faults.py
++++ b/tests/test_deliver_faults.py
+@@ -348,21 +348,6 @@ def test_a_blocked_report_is_not_a_refusal(tmp_path: Path) -> None:
+     assert _models(runner) == ["one", "one"]
+ 
+ 
+-def test_an_exception_from_the_driver_is_not_a_runner_fault(tmp_path: Path) -> None:
+-    project, repo = _world(tmp_path, _agents())
+-
+-    def interrupted(call: Call) -> AgentResult:
+-        raise KeyboardInterrupt
+-
+-    with pytest.raises(KeyboardInterrupt):
+-        _job(start_run(project, repo, FakeRunner(interrupted)))
+-
+-    lines = Ledger(ledger_path(repo)).lines()
+-    ends = [line for line in lines if isinstance(line, JobEnd)]
+-    assert len(ends) == 1
+-    assert ends[0].error_kind == "none"
+-
+-
+ def test_a_route_with_an_undefined_profile_names_the_task_and_the_profile(
+     tmp_path: Path,
+ ) -> None:

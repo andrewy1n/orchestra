@@ -1,0 +1,106 @@
+diff --git a/dashboard/backend/server/service.py b/dashboard/backend/server/service.py
+index 8de1c607d..01b7047c0 100644
+--- a/dashboard/backend/server/service.py
++++ b/dashboard/backend/server/service.py
+@@ -262,7 +262,6 @@ class Cache:
+                 self.refs,
+                 self.pull_request_version,
+                 self.deliver,
+-                self.store_sync.error,
+             )
+ 
+     def _invalidate(self) -> None:
+@@ -341,18 +340,15 @@ class Cache:
+ 
+     def snapshot_payload(self) -> schemas.SnapshotResponse:
+         snapshot, refs = self._current_with_refs()
+-        sync_error = self.store_sync.error
+         return schemas.SnapshotResponse(
+             token=api_token(
+                 snapshot.token,
+                 refs,
+                 listing_version(snapshot.pull_requests),
+                 self.deliver,
+-                sync_error,
+             ),
+             generated_at=snapshot.generated_at.isoformat(),
+             store=str(self.target.store_path),
+-            sync_error=sync_error,
+             efforts=[effort_summary(view) for view in snapshot.efforts],
+         )
+ 
+@@ -493,9 +489,7 @@ class Reader:
+         with self.cache.request():
+             snapshot = self.cache.work_current(now)
+         view = hub.build_hub(snapshot, now)
+-        return schemas.HubResponse.model_validate(view).model_copy(
+-            update={"sync_error": self.cache.store_sync.error}
+-        )
++        return schemas.HubResponse.model_validate(view)
+ 
+     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
+         def load() -> schemas.PhaseResponse:
+diff --git a/tests/dashboard/test_remote_sync.py b/tests/dashboard/test_remote_sync.py
+index 5fc66d8cd..450692ed8 100644
+--- a/tests/dashboard/test_remote_sync.py
++++ b/tests/dashboard/test_remote_sync.py
+@@ -54,59 +54,6 @@ def test_remote_sync_changes_the_events_token(store: Path, monkeypatch: pytest.M
+     assert events == [f"data: {before}", "", f"data: {after}", ""]
+ 
+ 
+-def test_failed_sync_logs_each_failure_and_marks_the_token(
+-    store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+-) -> None:
+-    attempts: list[float] = []
+-    offset = 0.0
+-
+-    def sync(target: Project) -> bool:
+-        attempts.append(offset + server_app.monotonic())
+-        if len(attempts) <= 2:
+-            raise StoreError("offline")
+-        if len(attempts) == 3:
+-            _create_record(target)
+-        return True
+-
+-    monkeypatch.setattr(service, "monotonic", lambda: offset + server_app.monotonic())
+-    target = _project_with_sync(store, sync)
+-    before = target.change_token()
+-    marked = service.api_token(before, "", "", "", "offline")
+-    app = server_app.create_app(target)
+-
+-    assert _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True) == [
+-        f"data: {marked}",
+-        "",
+-    ]
+-
+-    offset = 9.0
+-    events = _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True)
+-    after = target.change_token()
+-    assert after != before
+-    assert events == [f"data: {marked}", "", f"data: {after}", ""]
+-    assert attempts == [0.0, 6.0, 12.0]
+-    assert capsys.readouterr().err.splitlines() == [
+-        "dashboard: store sync failed: offline",
+-        "dashboard: store sync failed: offline",
+-    ]
+-
+-
+-def test_sync_failure_is_reported_in_snapshot_and_hub(
+-    store: Path, monkeypatch: pytest.MonkeyPatch
+-) -> None:
+-    def sync(_target: Project) -> bool:
+-        raise StoreError("Turso sync failed: offline")
+-
+-    target = _project_with_sync(store, sync)
+-    with TestClient(server_app.create_app(target)) as client:
+-        token = client.get("/api/token").json()["token"]
+-        snapshot = client.get("/api/snapshot").json()
+-        hub = client.get("/api/hub").json()
+-    assert snapshot["sync_error"] == "Turso sync failed: offline"
+-    assert snapshot["token"] == token
+-    assert hub["sync_error"] == "Turso sync failed: offline"
+-
+-
+ def test_local_sync_is_probed_once_across_streams(
+     store: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:

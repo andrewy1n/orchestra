@@ -1,0 +1,65 @@
+diff --git a/orchestra/tuner/selection/impacted.py b/orchestra/tuner/selection/impacted.py
+index b5e3d1c2d..827b9485a 100644
+--- a/orchestra/tuner/selection/impacted.py
++++ b/orchestra/tuner/selection/impacted.py
+@@ -37,6 +37,8 @@ from orchestra.tuner.selection.settings import (
+ 
+ _SECONDS_PER_DAY = 86400
+ _POLICY_PATHS = frozenset({"orchestra.toml", "pyproject.toml", "uv.lock"})
++_BASE_BRANCH = "main"
++_FULL_SUITE_CHECKS = ("test-canon", "test-tuner", "test-orchestra")
+ 
+ Runner = Callable[[Path, Sequence[str]], int]
+ 
+@@ -130,7 +132,7 @@ def _choose(
+     forced = _suite_wide(task_changes, tracked)
+     if forced is not None:
+         return forced
+-    base = base_branch(config)
++    base = _BASE_BRANCH
+     base_tip = _resolve_base(root, base)
+     coverage = read_coverage_map(map_path)
+     phase_changes = _phase_changes(root, phase_branch, base)
+@@ -239,7 +241,7 @@ def _tracked(root: Path, revision: str) -> tuple[str, ...]:
+ 
+ def _full_commands(config: ProjectConfig) -> tuple[str, ...]:
+     commands: list[str] = []
+-    for check_id in full_suite_checks(config):
++    for check_id in _FULL_SUITE_CHECKS:
+         check = config.checks.get(check_id)
+         command = None if check is None else check.command
+         if command is None:
+diff --git a/tests/tuner/test_impacted.py b/tests/tuner/test_impacted.py
+index 35686761b..04022b7bd 100644
+--- a/tests/tuner/test_impacted.py
++++ b/tests/tuner/test_impacted.py
+@@ -366,29 +366,6 @@ def test_unmapped_data_file_inside_a_source_root_runs_the_full_suite(
+     assert calls == _FULL_SUITE
+ 
+ 
+-def test_unresolvable_base_fails(tmp_path: Path) -> None:
+-    repo = _repo(tmp_path)
+-    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+-    config = replace(
+-        repo.config,
+-        verify_config={PLUGIN_ID: {**repo.config.verify_config[PLUGIN_ID], "base": "nowhere"}},
+-    )
+-
+-    with pytest.raises(ValueError, match=r"nowhere"):
+-        ImpactedPlugin(run=lambda _root, _argv: 0, map_path=repo.map_path).run(
+-            config,
+-            PluginContext(
+-                root=repo.root,
+-                stage="task",
+-                revision=head,
+-                kind="deliver",
+-                domain="general",
+-                base_revision="phase/ph",
+-                phase_head=head,
+-            ),
+-        )
+-
+-
+ def test_no_impacted_files_does_not_run_pytest(tmp_path: Path) -> None:
+     repo = _repo(tmp_path)
+     table = {**repo.config.verify_config[PLUGIN_ID], "always": []}

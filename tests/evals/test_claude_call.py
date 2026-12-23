@@ -10,7 +10,15 @@ from typing import Literal, overload
 import pytest
 
 from evals.seeded_defects.cases import Case
-from evals.seeded_defects.claude_call import CallResult, Claude, plan_calls, review_call
+from evals.seeded_defects.claude_call import (
+    RULES_FILE,
+    CallResult,
+    Claude,
+    plan_calls,
+    review_call,
+)
+from orchestra.canon.project_config import ProjectConfigError
+from orchestra.conductor.verification.review.review_brief import repo_rules_section
 from orchestra.tools.testing import ScriptedRun
 
 FIXTURE = Path(__file__).parent / "fixtures" / "claude_haiku_review.json"
@@ -131,6 +139,12 @@ def git(repo: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+RULES = (
+    '[[rule]]\nname = "no swallowed failure"\n'
+    'description = "Surface a failed operation to its caller."\n'
+)
+
+
 @pytest.fixture
 def source(tmp_path: Path) -> tuple[Path, str]:
     path = tmp_path / "source"
@@ -144,6 +158,8 @@ def source(tmp_path: Path) -> tuple[Path, str]:
     (path / "a.txt").write_text("one\ntwo\n")
     git(path, "add", "-A")
     git(path, "commit", "-qm", "landing")
+    (path / "docs").mkdir()
+    (path / "docs" / "review-rules.toml").write_text(RULES)
     return path, git(path, "rev-parse", "HEAD")
 
 
@@ -289,6 +305,47 @@ def test_brief_has_frozen_records_and_case_tree_diff_without_self_grades(
     assert "ACCEPT-CRITERION" in brief
     assert "SELF-GRADE-SECRET" not in brief
     assert "+two" in brief
+
+
+def test_brief_includes_the_repo_rules_as_the_review_brief_renders_them(
+    source: tuple[Path, str], tmp_path: Path
+) -> None:
+    repo, revision = source
+    case, folder = make_case(tmp_path, revision)
+    run = Recording(envelope(REVIEW_TEXT))
+    review_call(case, 1, "haiku", run, case_dir=folder, source_repo=repo)
+    (brief,) = [i for i in run.inputs if i]
+    assert isinstance(brief, str)
+    section = repo_rules_section(repo, RULES_FILE)
+    assert section.startswith("## Repository rules")
+    assert "- `no swallowed failure` — Surface a failed operation to its caller." in section
+    assert section in brief
+    assert brief.index("## Phase diff") < brief.index("## Repository rules")
+
+
+def test_the_repo_rules_come_from_the_source_repo_not_the_case_tree(
+    source: tuple[Path, str], tmp_path: Path
+) -> None:
+    repo, revision = source
+    case, folder = make_case(tmp_path, revision)
+    (repo / RULES_FILE).write_text(RULES.replace("no swallowed failure", "newer rule"))
+    run = Recording(envelope(REVIEW_TEXT))
+    review_call(case, 1, "haiku", run, case_dir=folder, source_repo=repo)
+    (brief,) = [i for i in run.inputs if i]
+    assert isinstance(brief, str)
+    assert "`newer rule`" in brief
+
+
+def test_a_missing_rules_file_fails_the_call_before_any_review(
+    source: tuple[Path, str], tmp_path: Path
+) -> None:
+    repo, revision = source
+    case, folder = make_case(tmp_path, revision)
+    (repo / RULES_FILE).unlink()
+    run = Recording(envelope(REVIEW_TEXT))
+    with pytest.raises(ProjectConfigError, match=r"review-rules[.]toml"):
+        review_call(case, 1, "haiku", run, case_dir=folder, source_repo=repo)
+    assert run.claude_calls() == []
 
 
 def test_brief_includes_defect_patch_in_case_tree_diff(

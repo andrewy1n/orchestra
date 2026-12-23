@@ -1,0 +1,8 @@
+[
+  {
+    "record_type": "specification",
+    "subject": "plan-templates",
+    "title": "One template for each plan record",
+    "body": "## Requirements\n\nR1: A milestone body has the sections `## Goal` and `## Exit criteria`.\nR2: The goal of a milestone is the text of its `## Goal` section.\nR3: A milestone body with no `## Goal` section is a store error that names the missing section.\nR4: The `## Outcome` section of a phase holds the delivery result of that phase. It does not state the purpose of a milestone.\nR5: A migration that renames the old milestone heading to `## Goal` leaves the other sections as they are.\nR6: The close report and the dashboard show the milestone goal apart from the phase Outcome.\n\n## Acceptance criteria\n\n- A test reads the goal of a body that has both `## Goal` and `## Outcome` and gets the Goal text.\n- A test reads the goal of a body that has only `## Outcome` and sees the error that names `## Goal`.\n\n## Constraints\n\n- The reader substitutes no other section for a missing one.\n"
+  }
+]

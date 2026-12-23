@@ -1,0 +1,58 @@
+diff --git a/dashboard/deployment/__main__.py b/dashboard/deployment/__main__.py
+index 38e3e2103..aa69872e2 100644
+--- a/dashboard/deployment/__main__.py
++++ b/dashboard/deployment/__main__.py
+@@ -218,7 +218,7 @@ WantedBy=timers.target
+         )
+         remote = git.ref_names(f"{fetched}/")
+         problems: list[str] = []
+-        for ref, sha in sorted(git.ref_names("refs/heads/main", "refs/heads/phase/").items()):
++        for ref, sha in sorted(git.ref_names("refs/heads/main").items()):
+             branch = ref.removeprefix("refs/heads/")
+             upstream = remote.get(f"{fetched}/{branch}")
+             if upstream is None:
+@@ -227,7 +227,7 @@ WantedBy=timers.target
+                 problems.append(f"{branch} has commits that origin does not have")
+         for line in git.text("worktree", "list", "--porcelain").splitlines():
+             branch = line.removeprefix("branch refs/heads/")
+-            if line.startswith("branch ") and (branch == "main" or branch.startswith("phase/")):
++            if line.startswith("branch ") and branch == "main":
+                 problems.append(f"{branch} is checked out in a worktree")
+         if problems:
+             raise DeployError(
+diff --git a/tests/dashboard/test_deploy.py b/tests/dashboard/test_deploy.py
+index 575e16bbf..c000f219f 100644
+--- a/tests/dashboard/test_deploy.py
++++ b/tests/dashboard/test_deploy.py
+@@ -306,31 +306,6 @@ def test_fetch_check_accepts_branches_that_match_or_trail_origin(
+     deployment.check_fetch_safe(git)
+ 
+ 
+-@pytest.mark.parametrize(
+-    ("change", "problem"),
+-    [
+-        ("local-only", "phase/local is not on origin"),
+-        ("ahead", "phase/shared has commits that origin does not have"),
+-        ("worktree", "phase/shared is checked out in a worktree"),
+-    ],
+-)
+-def test_fetch_check_refuses_branches_that_fetch_would_overwrite(
+-    fetch_checkout: tuple[Deployment, Git, Git], tmp_path: Path, change: str, problem: str
+-) -> None:
+-    deployment, git, _origin = fetch_checkout
+-    if change == "local-only":
+-        git.text("branch", "phase/local")
+-    elif change == "ahead":
+-        git.text("switch", "phase/shared")
+-        commit(git, "Unpushed work")
+-        git.text("switch", "--detach")
+-    else:
+-        git.text("worktree", "add", str(tmp_path / "phase-worktree"), "phase/shared")
+-    with pytest.raises(DeployError, match="Push or delete these branches first") as error:
+-        deployment.check_fetch_safe(git)
+-    assert problem in str(error.value)
+-
+-
+ def test_fetch_check_refuses_an_attached_head(
+     fetch_checkout: tuple[Deployment, Git, Git],
+ ) -> None:
