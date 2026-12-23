@@ -48,7 +48,6 @@ def test_task_level_runs_lint_format_and_types_at_task_close() -> None:
         "test-impacted",
         "meta-trust-surface",
         "meta-test-churn",
-        "meta-diff-coverage",
     }
 
 
@@ -82,6 +81,7 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
         "meta-sensitivity",
         "review",
     }
+    assert config.checks["meta-diff-coverage"].disposition == "advise"
     assert config.checks["review"].plugin == "review"
     assert config.checks["review"].gate == "block"
 

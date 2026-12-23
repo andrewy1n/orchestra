@@ -39,7 +39,7 @@ their source scans do not appear in the coverage map.
 Five meta-verifier plugins inspect the checks and tests of `base..head` at
 `phase-verify`: trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
 `base` (`meta-base-replay`), diff coverage (`meta-diff-coverage`) and sensitivity
-(`meta-sensitivity`). `meta-trust-surface`, `meta-test-churn`, and `meta-diff-coverage`
+(`meta-sensitivity`). `meta-trust-surface` and `meta-test-churn`
 also run on the task diff at task close. A local edit or commit hook can be skipped or
 edited away by the agent it polices. A check-run that the gate reads at the exact clean
 `HEAD`, and CI on the PR head SHA, cannot. The plugins therefore replace mandatory red-first TDD. A diff-only scope keeps

@@ -1194,9 +1194,13 @@ in any of these cases.
 - The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
 When the full suite runs, the check summary names the path that forced it. The
-`test-impacted` check timeout is long enough for that suite. A changed file
-that is not Python, has no map entry, and sits outside both `source_roots` and
-the test roots selects no tests. An unmapped non-Python file under a test root,
+check runs every `full_suite` command, even after a failure. For each failing
+command, the summary gives the exit code, up to 10 failed test names and the last
+40 lines of output. Each `full_suite` command must run pytest from the repository
+root, and all of them must share one pytest root directory. The check compares
+failed tests by the names that pytest prints. The `test-impacted` check timeout is long enough for that
+suite. A changed file that is not Python, has no map entry, and sits outside
+both `source_roots` and the test roots selects no tests. An unmapped non-Python file under a test root,
 including a fixture, runs the test files in its own directory. When that
 directory has no test files, it runs the test files of the coverage-map batch
 that contains the file. The coverage map records `.py` sources only, so it
@@ -1356,7 +1360,8 @@ reads the stored check-runs, skipping skipped and reused runs, and the `tuner:es
 records. Each idea has kind `deliver`, label `tooling` and source `tune:<check id>`.
 A check in the catalog gets at most one proposal:
 
-- `remove`: at least 50 runs and no failure.
+- `fix-flake`: at least 2 flaky revisions in the last 50 runs. A revision is flaky when
+  it has both a pass and a fail, or a pass after a retry. `levels stats` uses the same rule.
 - `later`: median runtime over 300 s, at least 20 runs, and no failure in its last 20 runs.
 - `earlier`: median runtime under 60 s over at least 5 timed runs, and the check appears in an escape.
 
@@ -1449,8 +1454,8 @@ check documented Canon invocations against the registered schema modules.
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
 never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds all five to `phase-verify`. `meta-trust-surface`, `meta-test-churn`, and
-`meta-diff-coverage` also run on the task diff at task close. `meta-base-replay` and
+binds all five to `phase-verify`. `meta-trust-surface` and `meta-test-churn` also run
+on the task diff at task close. `meta-base-replay`, `meta-diff-coverage`, and
 `meta-sensitivity` stay at `phase-verify`. They replace mandatory red-first TDD: a test run at
 `base` shows whether a new test could fail, and no hook or task gate enforces it.
 

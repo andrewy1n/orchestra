@@ -52,7 +52,16 @@ class World:
         self.project = project
         self._count = 0
 
-    def run(self, check: str, result: CheckResult = "pass", duration: float = FAST) -> None:
+    def run(
+        self,
+        check: str,
+        result: CheckResult = "pass",
+        duration: float = FAST,
+        *,
+        revision: str | None = None,
+        flaky: bool = False,
+        reused_from: str | None = None,
+    ) -> Record:
         self._count += 1
         payload = build_check_run_payload(
             subject="nightly",
@@ -60,14 +69,17 @@ class World:
             kind="static",
             trigger="commit",
             levels=("nightly",),
-            revision=f"{self._count:040x}",
+            revision=revision if revision is not None else f"{self._count:040x}",
+            attempts=2 if flaky else None,
+            flaky=flaky,
+            reused_from=reused_from,
             result=result,
             effort="",
             phase="nightly",
             duration_s=duration,
             skip_reason="unchanged" if result == "skip" else None,
         )
-        create(self.project, "tuner:check-run", "nightly", payload)
+        return create(self.project, "tuner:check-run", "nightly", payload)
 
     def runs(
         self, check: str, count: int, result: CheckResult = "pass", duration: float = FAST
@@ -205,38 +217,62 @@ def test_propose_nothing_for_a_slow_check_in_an_escape(
     assert world.ideas("slow") == []
 
 
-def test_propose_removing_a_check_with_fifty_runs_and_no_failure(
+def test_propose_nothing_for_fifty_runs_with_no_failure(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
     world.runs("steady", 50)
-    world.tune(capsys)
-    body = _only(world, "steady").get("body") or ""
-    for word in ("steady", "remove", "50"):
-        assert word in body, body
+    assert world.tune(capsys)["proposals"] == []
+    assert world.ideas("steady") == []
 
 
-def test_propose_nothing_for_forty_nine_runs_or_a_failure(
+def _flaky(world: World, check: str, duration: float = FAST) -> None:
+    revision = "a" * 40
+    world.run(check, "fail", duration, revision=revision)
+    world.run(check, "pass", duration, revision=revision)
+    world.run(check, "pass", duration, flaky=True)
+
+
+def test_propose_fix_flake_before_moving_checks(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 49)
-    world.runs("cheap", 49)
-    world.run("cheap", "fail")
-    world.tune(capsys)
-    assert world.ideas("steady") == []
-    assert world.ideas("cheap") == []
+    _flaky(world, "cheap")
+    world.runs("cheap", 3)
+    world.escape("cheap")
+    _flaky(world, "slow", SLOW)
+    world.runs("slow", 46, duration=SLOW)
+    original = world.run("slow", duration=SLOW)
+    world.run("slow", duration=SLOW, reused_from=original["id"])
+    world.runs("slow", 5, result="skip")
+
+    assert world.tune(capsys)["proposals"] == [
+        {"check": check, "action": "fix-flake", "idea": _only(world, check)["id"]}
+        for check in ("cheap", "slow")
+    ]
+    assert "2 flaky revisions in 6 runs" in (_only(world, "cheap").get("body") or "")
+    assert "2 flaky revisions in 50 runs" in (_only(world, "slow").get("body") or "")
 
 
-def test_propose_ignores_skipped_runs(world: World, capsys: pytest.CaptureFixture[str]) -> None:
-    world.runs("steady", 49)
-    world.runs("steady", 5, result="skip")
-    world.tune(capsys)
-    assert world.ideas("steady") == []
+def test_propose_nothing_for_flake_at_one_revision(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    revision = "a" * 40
+    world.run("steady", "fail", revision=revision)
+    world.run("steady", revision=revision, flaky=True)
+    assert world.tune(capsys)["proposals"] == []
+
+
+def test_propose_nothing_for_flake_outside_the_last_fifty_counted_runs(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _flaky(world, "steady")
+    world.runs("steady", 48)
+    assert world.tune(capsys)["proposals"] == []
 
 
 def test_propose_nothing_for_a_check_missing_from_the_catalog(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("retired", 50)
+    _flaky(world, "retired")
     world.tune(capsys)
     assert world.ideas("retired") == []
 
@@ -244,7 +280,7 @@ def test_propose_nothing_for_a_check_missing_from_the_catalog(
 def test_propose_keeps_one_open_idea_per_check_and_a_rerun_updates_it(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 50)
+    _flaky(world, "steady")
     world.tune(capsys)
     first = _only(world, "steady")
     world.tune(capsys)
@@ -253,25 +289,25 @@ def test_propose_keeps_one_open_idea_per_check_and_a_rerun_updates_it(
     world.tune(capsys)
     again = _only(world, "steady")
     assert again["id"] == first["id"]
-    assert "55" in (again.get("body") or "")
+    assert "2 flaky revisions in 8 runs" in (again.get("body") or "")
 
 
 def test_propose_writes_no_record_on_a_rerun_with_the_same_evidence(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 50)
+    _flaky(world, "steady")
     world.tune(capsys)
     idea = _only(world, "steady")["id"]
     written = len(open_store(world.store).history(idea))
     out = world.tune(capsys)
-    assert out["proposals"] == [{"check": "steady", "action": "remove", "idea": idea}]
+    assert out["proposals"] == [{"check": "steady", "action": "fix-flake", "idea": idea}]
     assert len(open_store(world.store).history(idea)) == written
 
 
 def test_propose_opens_a_new_idea_after_the_old_one_was_dismissed(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 50)
+    _flaky(world, "steady")
     world.tune(capsys)
     first = _only(world, "steady")
     open_store(world.store).update(
@@ -301,7 +337,7 @@ def _bytes(root: Path) -> dict[str, bytes]:
 def test_catalog_files_are_byte_identical_after_a_tune(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 50)
+    _flaky(world, "steady")
     world.runs("slow", 20, duration=SLOW)
     (world.repo / "extra.toml").write_text("[x]\n", encoding="utf-8")
     before = _bytes(world.repo)
@@ -315,7 +351,7 @@ def test_catalog_files_are_byte_identical_after_a_tune(
 def test_catalog_is_read_even_when_orchestra_toml_is_read_only(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    world.runs("steady", 50)
+    _flaky(world, "steady")
     config = world.repo / "orchestra.toml"
     config.chmod(0o444)
     world.tune(capsys)
