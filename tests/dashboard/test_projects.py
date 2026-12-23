@@ -14,9 +14,12 @@ from dashboard.backend.artifact import SANDBOX_HEADERS
 from dashboard.backend.server import __main__ as server_main
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.projects import ProjectApps, list_projects
-from orchestra.canon.project import Project
+from orchestra.canon.backend import open_backend
+from orchestra.canon.project import Project, open_store
 from orchestra.canon.registry import add_project, registry_path, remove_project
+from orchestra.canon.sync import init_store
 from orchestra.canon.workspace import StoreNotReady
+from orchestra.tools.git import Git
 
 
 class World:
@@ -65,6 +68,30 @@ def test_each_project_path_reads_its_own_store(
     assert world.efforts("/p/alpha") == ["alpha-effort"]
     assert world.efforts("") == ["alpha-effort"]
     assert world.built == [world.launch.project_root, world.other.project_root]
+
+
+def test_a_registered_checkout_keeps_its_own_root_when_launched_from_its_worktree(
+    world: World, tmp_path: Path
+) -> None:
+    root = world.other.project_root
+    (root / ".canon" / "store-binding.json").write_text('{"store": "global"}')
+    init_store(open_backend(root / ".canon"), ["score"])
+    git = Git(root)
+    git.text("add", "-A")
+    git.text("commit", "-qm", "bind the global store")
+    git.text("worktree", "add", "-q", str(tmp_path / "tree"))
+    add_project(root)
+    launch = open_store(tmp_path / "tree")
+    built: list[Path] = []
+
+    def build(project: Project) -> FastAPI:
+        built.append(project.project_root)
+        return create_app(project)
+
+    client = TestClient(ProjectApps(launch, build(launch), build))
+    assert [row.launch for row in list_projects(launch).root] == [True]
+    assert client.get("/p/beta/api/snapshot").status_code == 200
+    assert built == [tmp_path / "tree", root]
 
 
 def test_a_write_reaches_only_the_project_in_the_path(world: World) -> None:

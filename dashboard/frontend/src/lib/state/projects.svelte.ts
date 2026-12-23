@@ -14,7 +14,8 @@ class ProjectsState {
 	async load(): Promise<void> {
 		try {
 			const data: unknown = await getSharedJson("projects");
-			this.rows = isProjects(data) ? data : [];
+			if (!isProjects(data)) throw new Error("Unexpected projects response.");
+			this.rows = data;
 			this.error = "";
 		} catch (error: unknown) {
 			this.error = error instanceof Error ? error.message : String(error);
@@ -36,8 +37,15 @@ function isProjects(data: unknown): data is ProjectRow[] {
 				typeof row === "object" &&
 				row !== null &&
 				"id" in row &&
+				(row.id === null || typeof row.id === "string") &&
 				"name" in row &&
-				"launch" in row,
+				typeof row.name === "string" &&
+				"root" in row &&
+				typeof row.root === "string" &&
+				"launch" in row &&
+				typeof row.launch === "boolean" &&
+				"error" in row &&
+				typeof row.error === "string",
 		)
 	);
 }

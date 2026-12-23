@@ -36,12 +36,20 @@ let mounted: MountedApp | undefined;
 let requested: string[] = [];
 
 async function show(rows: ProjectRow[], path = "/"): Promise<void> {
+	await showResponse(JSON.stringify(rows), 200, path);
+}
+
+async function showResponse(
+	body: string,
+	status = 200,
+	path = "/",
+): Promise<void> {
 	window.history.replaceState(null, "", path);
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			requested.push(String(input));
-			return new Response(JSON.stringify(rows));
+			return new Response(body, { status });
 		}),
 	);
 	mounted = await mountApp(ProjectSelector as Component<Record<string, never>>);
@@ -119,6 +127,43 @@ describe("project selector", () => {
 	it("offers a way back from a path that names no project", async () => {
 		await show([ALPHA], "/p/removed/");
 		expect(trigger()?.textContent).toContain("Select project");
+	});
+
+	it.each<[string, string, number, string]>([
+		["an HTTP 500", '{"error":"Invalid registry"}', 500, "failed: 500"],
+		["invalid JSON", "{", 200, "JSON"],
+		["a body that is not a list", '{"projects":[]}', 200, "Unexpected"],
+		...Object.entries({
+			id: 1,
+			name: null,
+			root: undefined,
+			launch: "yes",
+			error: null,
+		}).map(([field, value]): [string, string, number, string] => [
+			`a row with a bad ${field}`,
+			JSON.stringify([ALPHA, { ...BETA, [field]: value }]),
+			200,
+			"Unexpected",
+		]),
+	])("shows an error for %s", async (_name, body, status, message) => {
+		await showResponse(body, status);
+		expect(trigger()).toBeTruthy();
+		await openMenu();
+		const alert = document.querySelector(".project-menu [role='alert']");
+		expect(alert?.textContent).toContain("Cannot list projects");
+		expect(alert?.textContent).toContain(message);
+	});
+
+	it("keeps the known projects when a later refresh fails", async () => {
+		await show([ALPHA, BETA]);
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => new Response("{}")),
+		);
+		const items = await openMenu();
+		await vi.waitFor(() => expect(projects.error).not.toBe(""));
+		expect(items).toHaveLength(2);
+		expect(projects.rows).toHaveLength(2);
 	});
 
 	it("keeps page shortcuts away from the open menu", async () => {
