@@ -80,12 +80,24 @@ def _blocker_summary(blockers: list[str]) -> BlockerSummary:
     return BlockerSummary(shown, more, text, tuple(blockers))
 
 
+def requirement_states(phase: PhaseRow) -> list[tuple[str, bool]]:
+    surface = phase.progress
+    if surface and surface.requirements:
+        return [(row.requirement, row.status == "proven") for row in surface.requirements]
+    rows = phase.evidence.requirements if phase.evidence else ()
+    return [(row.id, is_verified(row.status)) for row in rows]
+
+
+def phase_members(phase: PhaseRow, tasks: Sequence[TaskRow]) -> list[TaskRow]:
+    return [t for t in tasks if t.phase == phase.subject and not is_inactive(t.status)]
+
+
 def build_progress(
     phase: PhaseRow,
     tasks: Sequence[TaskRow],
     needs: Sequence[NeedsYouItem],
 ) -> Progress:
-    members = [t for t in tasks if t.phase == phase.subject and not is_inactive(t.status)]
+    members = phase_members(phase, tasks)
     running = sum(1 for t in members if t.status == "running")
     unfinished_waves = [
         t.wave
@@ -110,16 +122,12 @@ def build_progress(
 
     evidence = phase.evidence
     surface = phase.progress or unavailable_progress("progress unavailable")
-    if surface.requirements:
-        statuses = [row.status for row in surface.requirements]
-        proven = statuses.count("proven")
-    else:
-        statuses = [row.status for row in evidence.requirements] if evidence else []
-        proven = sum(1 for status in statuses if is_verified(status))
+    states = requirement_states(phase)
+    proven = sum(1 for _, met in states if met)
     requirements = RequirementProgress(
         proven,
-        len(statuses),
-        f"{proven} of {len(statuses)} proven" if statuses else "no requirements",
+        len(states),
+        f"{proven} of {len(states)} proven" if states else "no requirements",
     )
 
     fix_tasks = sum(1 for t in members if t.subject.startswith("fix-"))

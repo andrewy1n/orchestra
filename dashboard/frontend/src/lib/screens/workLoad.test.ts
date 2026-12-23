@@ -4,6 +4,7 @@ import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AreasResponse, HubResponse } from "../../api-types";
 import { FakeEventSource } from "../../testing/fakeEventSource";
+import { preview } from "../../testing/preview";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -115,6 +116,7 @@ function work(title = "Review caps"): HubResponse {
 				area: "",
 				area_title: "Unassigned",
 				effort_kind: "",
+				preview: preview(),
 
 				step: "build",
 				updated_at: "2026-01-01T00:00:00Z",

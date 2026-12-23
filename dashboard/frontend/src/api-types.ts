@@ -937,6 +937,7 @@ export interface components {
             href: string;
             /** Kind */
             kind: string;
+            preview: components["schemas"]["PhasePreview"];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
             reason: string;
@@ -1214,6 +1215,21 @@ export interface components {
             /** Met Exit Criteria */
             met_exit_criteria: string;
         };
+        /** PhasePreview */
+        PhasePreview: {
+            /** Goal */
+            goal: string;
+            /** Phases Done */
+            phases_done: number;
+            /** Phases Total */
+            phases_total: number;
+            /** Problem */
+            problem: string;
+            /** Requirements */
+            requirements: components["schemas"]["PreviewRequirement"][];
+            /** Tasks */
+            tasks: components["schemas"]["PreviewTask"][];
+        };
         /** PhaseResponse */
         PhaseResponse: {
             detail: components["schemas"]["PhaseDetail"];
@@ -1260,6 +1276,32 @@ export interface components {
             unset_estimates: number;
             /** Verified */
             verified: number | null;
+        };
+        /** PreviewRequirement */
+        PreviewRequirement: {
+            /** Id */
+            id: string;
+            /** Met */
+            met: boolean;
+            /** Text */
+            text: string;
+        };
+        /** PreviewTask */
+        PreviewTask: {
+            /** Attempts */
+            attempts: number;
+            /** Model */
+            model: string;
+            /** Running Since */
+            running_since: string | null;
+            /** Status */
+            status: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+            /** Wave */
+            wave: number | null;
         };
         /** ProductEntry */
         ProductEntry: {
@@ -1870,8 +1912,11 @@ export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
 export type PhaseOutcome = components['schemas']['PhaseOutcome'];
+export type PhasePreview = components['schemas']['PhasePreview'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
 export type PhaseSummary = components['schemas']['PhaseSummary'];
+export type PreviewRequirement = components['schemas']['PreviewRequirement'];
+export type PreviewTask = components['schemas']['PreviewTask'];
 export type ProductEntry = components['schemas']['ProductEntry'];
 export type ProductResponse = components['schemas']['ProductResponse'];
 export type ProductStatement = components['schemas']['ProductStatement'];

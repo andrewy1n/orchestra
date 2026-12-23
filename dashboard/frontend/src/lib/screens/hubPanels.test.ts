@@ -4,6 +4,7 @@ import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubItem, HubResponse, NeedsYouItem } from "../../api-types";
 import { need } from "../../testing/need";
+import { preview } from "../../testing/preview";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -37,6 +38,7 @@ function item(overrides: Partial<HubItem>): HubItem {
 		area: "",
 		area_title: "Unassigned",
 		effort_kind: "",
+		preview: preview(),
 
 		kind: "phase",
 		reason: "Updated recently",
@@ -199,7 +201,7 @@ describe("hub panels", () => {
 		expect(hub).not.toBeNull();
 		expect(hub?.querySelectorAll("form, input")).toHaveLength(0);
 		expect(
-			[...attention!.querySelectorAll("[data-needs] button")].map((button) =>
+			[...attention!.querySelectorAll("[data-copy-prompt]")].map((button) =>
 				button.textContent?.trim(),
 			),
 		).toEqual(["Copy prompt", "Copy prompt"]);

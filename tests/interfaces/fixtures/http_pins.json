@@ -104,7 +104,31 @@
       "pull_request": null
      },
      "area_title": "Unassigned",
-     "effort_kind": "deliver"
+     "effort_kind": "deliver",
+     "preview": {
+      "goal": "ship alpha",
+      "phases_done": 0,
+      "phases_total": 1,
+      "problem": "Ship the route.",
+      "requirements": [
+       {
+        "id": "R1",
+        "text": "the route keeps its body.",
+        "met": false
+       }
+      ],
+      "tasks": [
+       {
+        "subject": "t-one",
+        "title": "first task",
+        "status": "ready",
+        "wave": 1,
+        "model": "",
+        "attempts": 0,
+        "running_since": null
+       }
+      ]
+     }
     }
    ],
    "generated_at": "<timestamp>",
@@ -410,9 +434,7 @@
     "timeline": [],
     "related": [],
     "running_since": null,
-    "requirements": [
-     "R1"
-    ],
+    "requirements": ["R1"],
     "decisions": [],
     "size": "",
     "estimate_minutes": null,

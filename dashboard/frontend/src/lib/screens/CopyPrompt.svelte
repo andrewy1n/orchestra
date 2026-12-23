@@ -1,0 +1,30 @@
+<script lang="ts">
+  import { Button } from "$lib/components/ui/button/index.js";
+
+  let { prompt, class: className = "" }: { prompt: string; class?: string } = $props();
+  let result = $state<"Copied" | "Copy failed" | null>(null);
+
+  async function copyPrompt(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      result = "Copied";
+    } catch {
+      result = "Copy failed";
+    }
+  }
+</script>
+
+<Button
+  type="button"
+  variant="outline"
+  size="xs"
+  class={`pointer-coarse:min-h-11 ${className}`}
+  title={prompt}
+  data-copy-prompt
+  onclick={copyPrompt}
+>
+  <span aria-live="polite">{result ?? "Copy prompt"}</span>
+</Button>
+{#if result === "Copy failed"}
+  <code class="needs-prompt">{prompt}</code>
+{/if}

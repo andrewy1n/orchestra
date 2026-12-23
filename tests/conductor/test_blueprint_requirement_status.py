@@ -279,3 +279,19 @@ def test_the_phase_page_and_hub_count_proven_blueprint_requirements(
     assert progress.requirements == expected
     cards = [card.progress for card in service.Reader(project).hub().active_phases]
     assert [card.requirements.proven for card in cards if card] == ([] if done else [0])
+
+
+def test_the_hub_preview_reads_requirement_text_from_the_contract(project: Project) -> None:
+    _item(project, "a", "R1", "done")
+    _item(project, "b", "R2", "in_progress")
+
+    [card] = service.Reader(project).hub().active_phases
+
+    assert [(row.id, row.text, row.met) for row in card.preview.requirements] == [
+        ("R1", "One.", False),
+        ("R2", "Two.", False),
+    ]
+    assert [(task.subject, task.status) for task in card.preview.tasks] == [
+        ("a", "done"),
+        ("b", "running"),
+    ]

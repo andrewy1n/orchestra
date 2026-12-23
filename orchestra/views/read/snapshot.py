@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.composer.records import (
@@ -65,6 +65,7 @@ from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
+from orchestra.views.read.blueprint import blueprint_requirement_texts
 from orchestra.views.read.journal import JournalItem, load_journal
 from orchestra.views.read.journal import ordered as journal_ordered
 from orchestra.views.read.landing import RefReader
@@ -166,6 +167,11 @@ class EffortView:
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
     area_title: str = ""
+    phases_done: int = 0
+    phases_total: int = 0
+    requirement_texts: Mapping[str, Mapping[str, str]] = field(
+        default_factory=dict[str, Mapping[str, str]]
+    )
 
     @property
     def finished(self) -> bool:
@@ -676,6 +682,13 @@ def _load_snapshot(
                 area=area,
                 area_title=area_labels.get(area, _unavailable_area_label(area)),
                 status=status_by_effort[effort],
+                phases_done=sum(1 for row in phase_rows if row.state == "done"),
+                phases_total=len(phase_rows),
+                requirement_texts={
+                    row.subject: blueprint_requirement_texts(every_record, row.subject)
+                    for row in phase_rows
+                    if row.state == "in_progress"
+                },
             )
         )
     efforts.sort(key=lambda view: view.finished)
@@ -842,9 +855,20 @@ def _load_work_snapshot(
                 phases=rows,
                 tasks=task_rows(
                     active_tasks,
+                    listed[ASSIGNMENT],
+                    reports=listed[EXECUTION_REPORT_TYPE],
                     settings=settings,
+                    catalog=catalog,
                 ),
                 backlog=_backlog_items(grouped[IDEA].get(effort, []), areas),
+                phases_done=sum(
+                    1 for phase in phases if phase["lifecycle_state"] not in OPEN_STAGED_STATES
+                ),
+                phases_total=len(phases),
+                requirement_texts={
+                    subject: blueprint_requirement_texts(every_record, subject)
+                    for subject in active_subjects
+                },
             )
         )
     return Snapshot(efforts, token, now, pull_requests, _project_needs(listed[IDEA], areas))
