@@ -1,0 +1,41 @@
+import { defineConfig, devices } from "@playwright/test";
+import e2e from "./playwright.config.ts";
+
+const port = Number(process.env.E2E_PORT ?? 4173);
+
+export default defineConfig({
+	...e2e,
+	testMatch: "**/*.capture.ts",
+	retries: 0,
+	timeout: 60_000,
+	projects: [
+		{
+			name: "chromium",
+			use: {
+				...devices["Desktop Chrome"],
+				timezoneId: "UTC",
+				locale: "en-US",
+				launchOptions: {
+					args: [
+						"--default-tile-height=4096",
+						"--default-tile-width=4096",
+						"--disable-gpu",
+						"--disable-lcd-text",
+						"--font-render-hinting=none",
+						"--disable-partial-raster",
+						"--disable-skia-runtime-opts",
+						"--force-color-profile=srgb",
+						"--num-raster-threads=1",
+					],
+				},
+			},
+		},
+	],
+	webServer: {
+		command: `uv run python e2e/serve.py --work-walkthrough --blueprints --fixed-clock --port ${port}`,
+		url: `http://127.0.0.1:${port}`,
+		reuseExistingServer: false,
+		gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
+		timeout: 120_000,
+	},
+});

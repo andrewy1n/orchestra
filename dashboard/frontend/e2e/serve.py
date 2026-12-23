@@ -9,9 +9,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone, tzinfo
 from io import BytesIO
+from itertools import count
 from pathlib import Path
 from typing import Protocol
+from unittest.mock import patch
 
 import uvicorn
 from fastapi import HTTPException
@@ -111,6 +116,27 @@ SPEC_BODY = "\n\n".join(
         ),
     ]
 )
+
+
+SEEDED_AT = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
+SERVED_AT = SEEDED_AT + timedelta(minutes=30)
+
+
+class FixedDatetime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return SERVED_AT.astimezone(tz)
+
+
+@contextmanager
+def seed_clock() -> Generator[None]:
+    ticks = count()
+
+    def now() -> str:
+        return (SEEDED_AT + timedelta(seconds=next(ticks))).isoformat()
+
+    with patch("orchestra.canon.record.now", now), patch("orchestra.canon.project.now", now):
+        yield
 
 
 def free_port() -> int:
@@ -410,7 +436,10 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
     return pinned
 
 
-def serve_seeded(port: int) -> None:
+def serve_seeded(port: int, fixed_clock: bool) -> None:
+    if fixed_clock:
+        for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
+            patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
     app = create_app(target, PullRequestCache(target.project_root).current)
 
@@ -752,9 +781,10 @@ def main() -> int:
     parser.add_argument("--work-walkthrough", action="store_true")
     parser.add_argument("--blueprints", action="store_true")
     parser.add_argument("--serve-seeded", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--fixed-clock", action="store_true")
     args = parser.parse_args()
     if args.serve_seeded:
-        serve_seeded(args.port)
+        serve_seeded(args.port, args.fixed_clock)
         return 0
     port = args.port or free_port()
 
@@ -776,18 +806,26 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        if args.work_walkthrough or args.blueprints:
-            seed(
-                store_root,
-                env,
-                work_walkthrough=args.work_walkthrough,
-                blueprints=args.blueprints,
-            )
-        else:
-            seed(store_root, env)
+        with seed_clock() if args.fixed_clock else nullcontext():
+            if args.work_walkthrough or args.blueprints:
+                seed(
+                    store_root,
+                    env,
+                    work_walkthrough=args.work_walkthrough,
+                    blueprints=args.blueprints,
+                )
+            else:
+                seed(store_root, env)
         write_fake_gh(bin_dir)
         server = subprocess.Popen(
-            [sys.executable, __file__, "--serve-seeded", "--port", str(port)],
+            [
+                sys.executable,
+                __file__,
+                "--serve-seeded",
+                "--port",
+                str(port),
+                *(["--fixed-clock"] if args.fixed_clock else []),
+            ],
             cwd=store_root,
             env={**env, "PATH": os.pathsep.join([str(bin_dir), env.get("PATH", "")])},
         )
