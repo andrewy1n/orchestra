@@ -354,31 +354,30 @@ def _run_full(
 
     summaries = [f"full suite forced by {reason.reason} {reason.detail}"]
     tails: list[str] = []
-    failed_tests: dict[str, None] = {}
+    parsed: list[tuple[Path, tuple[str, ...]]] = []
     for command, result in failures:
         tests = _failed_ids(result.stdout, result.stderr)
         tail = _output_tail(result.stdout, result.stderr)
-        failed_tests.update(dict.fromkeys(tests))
+        command_root = pytest_output.pytest_rootdir(
+            f"{result.stdout}\n{result.stderr}", context.root
+        )
+        parsed.append((command_root, tests))
         tails.append(tail)
         summaries.append(_failure_summary(f"command exited {result.code} ({command})", tests, tail))
 
-    failed = failures[0][1] if failures else None
+    failed_tests, pytest_root = _aggregate_failed_tests(parsed, context.root)
     payload: JsonObject = {
         "mode": "full",
         "reason": reason.reason,
         "detail": reason.detail,
         "commands": _json_strings(commands),
         "exit_codes": _json_ints(codes),
-        "failed_tests": _json_strings(tuple(failed_tests)),
-        "pytest_rootdir": str(
-            pytest_output.pytest_rootdir(f"{failed.stdout}\n{failed.stderr}", context.root)
-            if failed is not None
-            else context.root
-        ),
+        "failed_tests": _json_strings(failed_tests),
+        "pytest_rootdir": str(pytest_root),
         "output_tail": "\n".join(tail for tail in tails if tail),
     }
     return outcome(
-        "fail" if failed is not None else "pass",
+        "fail" if failures else "pass",
         PLUGIN_ID,
         context,
         "; ".join(summaries),
@@ -550,6 +549,47 @@ def _node_id(classname: str, name: str, files: Sequence[str]) -> str:
 def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
     text = "\n".join(part for part in (stdout, stderr) if part)
     return tuple(pytest_output.parse_failing_node_ids(text))
+
+
+def _node_file(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
+    path, separator, name = node.partition("::")
+    local = cwd / path
+    reported = local if local.is_file() else pytest_root / path
+    return Path(os.path.abspath(reported)), separator + name
+
+
+def _relative_node_id(node: str, cwd: Path, pytest_root: Path) -> str:
+    file, suffix = _node_file(node, cwd, pytest_root)
+    try:
+        relative = Path(os.path.relpath(file, cwd)).as_posix()
+    except ValueError:
+        relative = file.as_posix()
+    return f"{relative}{suffix}"
+
+
+def _aggregate_failed_tests(
+    parsed: Sequence[tuple[Path, tuple[str, ...]]], cwd: Path
+) -> tuple[tuple[str, ...], Path]:
+    if not parsed:
+        return (), cwd
+    roots = {Path(os.path.abspath(root)) for root, _tests in parsed}
+    mixed_roots = len(roots) > 1
+    seen: set[tuple[Path, str] | str] = set()
+    failed_tests: list[str] = []
+    for command_root, tests in parsed:
+        for node in tests:
+            if mixed_roots:
+                key: tuple[Path, str] | str = _node_file(node, cwd, command_root)
+                reported = _relative_node_id(node, cwd, command_root)
+            else:
+                key = node
+                reported = node
+            if key in seen:
+                continue
+            seen.add(key)
+            failed_tests.append(reported)
+    pytest_root = cwd if mixed_roots else parsed[0][0]
+    return tuple(failed_tests), pytest_root
 
 
 def _output_tail(stdout: str, stderr: str) -> str:

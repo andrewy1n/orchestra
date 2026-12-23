@@ -621,6 +621,45 @@ def test_full_suite_reports_each_failure(tmp_path: Path) -> None:
     )
 
 
+def test_full_suite_keeps_failures_from_different_pytest_roots(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
+    _write(repo.root / "suite_a" / "test_sample.py", "def test_one():\n    assert True\n")
+    _write(repo.root / "suite_b" / "test_sample.py", "def test_one():\n    assert True\n")
+    _write(repo.root / "suite_b" / "test_other.py", "def test_two():\n    assert True\n")
+    shared = "test_sample.py::test_one"
+    later = "test_other.py::test_two"
+    result, calls = _run(
+        repo,
+        "phase/ph",
+        head,
+        command_results={
+            "echo canon": RunResult(
+                1,
+                f"rootdir: {repo.root / 'suite_a'}\nFAILED {shared}",
+                "",
+            ),
+            "echo tuner": RunResult(
+                2,
+                f"rootdir: {repo.root / 'suite_b'}\nFAILED {shared}\nFAILED {later}",
+                "",
+            ),
+        },
+    )
+
+    assert calls == _FULL_SUITE
+    assert result.verdict == "fail"
+    assert result.output["failed_tests"] == [
+        "suite_a/test_sample.py::test_one",
+        "suite_b/test_sample.py::test_one",
+        "suite_b/test_other.py::test_two",
+    ]
+    assert result.output["pytest_rootdir"] == str(repo.root)
+    summary = str(result.output["summary"])
+    assert f"command exited 1 (echo canon); failed: {shared}" in summary
+    assert f"command exited 2 (echo tuner); failed: {shared}, {later}" in summary
+
+
 def _without_tests_as_source(repo: Repo) -> Repo:
     table = {**repo.config.verify_config[PLUGIN_ID], "source_roots": ["pkg"]}
     return Repo(
