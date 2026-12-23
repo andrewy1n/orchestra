@@ -15,6 +15,8 @@ from orchestra.tools.errors import ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 
 CONFIG_PATH = "orchestra.toml"
+BEFORE_IMAGES = ".suite/capture-base"
+AFTER_IMAGES = ".suite/capture-head"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 DEFAULT_JOB_TIMEOUT_SECONDS = 900
@@ -419,6 +421,9 @@ def _parse_review_visual(value: object) -> ReviewVisualSettings:
         raise ProjectConfigError(
             f"{label}.output_dir must be a relative directory inside the worktree"
         )
+    for reserved in (BEFORE_IMAGES, AFTER_IMAGES):
+        if path.is_relative_to(reserved) or Path(reserved).is_relative_to(path):
+            raise ProjectConfigError(f"{label}.output_dir must not overlap {reserved}")
     dashboard_url = optional_string(raw, "dashboard_url", label)
     if dashboard_url is None:
         raise ProjectConfigError(f"{label}.dashboard_url is required")

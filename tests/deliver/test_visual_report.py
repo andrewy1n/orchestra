@@ -16,6 +16,7 @@ from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import open_store
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing import land
 from orchestra.conductor.landing.visual_report import (
     find_visual_report,
@@ -23,7 +24,12 @@ from orchestra.conductor.landing.visual_report import (
     report_subject,
     report_title,
 )
-from orchestra.conductor.verification.review.visual_evidence import VisualEvidenceError
+from orchestra.conductor.verification.review.visual_evidence import (
+    VisualEvidenceError,
+    read_visual_evidence,
+    record_reviewed_images,
+    visual_digest,
+)
 from orchestra.score.planning.artifact_records import export, history
 from orchestra.tools import Git
 from orchestra.tools.github import GitHubCheck
@@ -83,12 +89,12 @@ class FakeGh:
         return (GitHubCheck("CI", "completed", "success"),)
 
 
-def _write_capture(path: Path, revision: str) -> None:
+def _write_capture(path: Path, revision: str, color: str = "red") -> None:
     path.mkdir(parents=True)
     images: list[str] = []
     for width in (390, 1280):
         name = f"home-{width}.png"
-        Image.new("RGB", (width, 1), "red").save(path / name)
+        Image.new("RGB", (width, 1), color).save(path / name)
         images.append(name)
     (path / "walkthrough.webm").write_bytes(b"webm-bytes")
     (path / "manifest.json").write_text(
@@ -108,12 +114,21 @@ def _prepare(phase: Phase, scope: str = "**") -> str:
     git(phase.repo, "commit", "-qm", "visual review")
     head = Git(phase.repo).head()
     _write_capture(phase.repo / ".suite/capture", head)
+    _record_images(phase)
     return _review_repo_head(phase)
 
 
-def _publish(phase: Phase) -> str:
+def _record_images(phase: Phase) -> None:
+    log = phase_deliver_dir(phase.repo, PHASE)
+    log.mkdir(parents=True, exist_ok=True)
+    evidence = read_visual_evidence(phase.repo, load_project_config(phase.repo), "main", log)
+    record_reviewed_images(log, Git(phase.repo).head(), visual_digest(evidence))
+
+
+def _publish(phase: Phase, *, reviewed: str | None = None) -> str:
     project = open_store(phase.store)
-    record = publish_visual_report(project, phase.repo, PHASE, "main", phase.store / "visual-log")
+    log = phase_deliver_dir(phase.repo, PHASE)
+    record = publish_visual_report(project, phase.repo, PHASE, "main", log, reviewed=reviewed)
     assert record is not None
     return record["id"]
 
@@ -290,6 +305,69 @@ def test_draft_landing_publishes_the_report_when_capture_evidence_exists(phase: 
     assert report["id"] in body
 
 
+def _recapture(phase: Phase, color: str) -> None:
+    shutil.rmtree(phase.repo / ".suite/capture")
+    _write_capture(phase.repo / ".suite/capture", Git(phase.repo).head(), color)
+
+
+def test_ready_landing_stops_when_the_screens_changed_after_the_review(phase: Phase) -> None:
+    _prepare(phase)
+    _packet(phase)
+    _recapture(phase, "blue")
+    gh = FakeGh()
+
+    with pytest.raises(VisualEvidenceError, match="differ from the reviewed screens"):
+        _land(phase, gh)
+
+    assert gh.created == []
+
+
+@pytest.mark.parametrize("reviewed", [None, "0" * 40])
+def test_ready_landing_stops_without_a_record_of_the_reviewed_images(
+    phase: Phase, reviewed: str | None
+) -> None:
+    _prepare(phase)
+    _packet(phase)
+    _publish(phase)
+    record_reviewed_images(
+        phase_deliver_dir(phase.repo, PHASE), reviewed or "", "digest" if reviewed else None
+    )
+    gh = FakeGh()
+
+    with pytest.raises(VisualEvidenceError, match="has no record of its images"):
+        _land(phase, gh)
+
+    assert gh.created == []
+
+
+def test_ready_landing_replaces_a_report_of_other_images(phase: Phase) -> None:
+    _prepare(phase)
+    _packet(phase)
+    first = _publish(phase)
+    _recapture(phase, "blue")
+    _record_images(phase)
+    gh = FakeGh()
+
+    assert _land(phase, gh).result == "success"
+
+    [(_title, body)] = gh.created
+    assert first not in body
+    assert len(history(open_store(phase.store), report_subject(PHASE))) == 2
+
+
+def test_ready_landing_keeps_the_report_of_the_reviewed_images(phase: Phase) -> None:
+    head = _prepare(phase)
+    _packet(phase)
+    first = _publish(phase, reviewed=head)
+    _recapture(phase, "blue")
+    gh = FakeGh()
+
+    assert _land(phase, gh).result == "success"
+
+    [(_title, body)] = gh.created
+    assert first in body
+
+
 def test_incomplete_capture_stops_publication(phase: Phase) -> None:
     _prepare(phase)
     (phase.repo / ".suite/capture/walkthrough.webm").unlink()
@@ -314,7 +392,9 @@ def test_a_phase_without_visual_config_has_no_report(phase: Phase) -> None:
     _packet(phase)
     project = open_store(phase.store)
     assert (
-        publish_visual_report(project, phase.repo, PHASE, "main", phase.store / "visual-log")
+        publish_visual_report(
+            project, phase.repo, PHASE, "main", phase.store / "visual-log", reviewed=None
+        )
         is None
     )
     gh = FakeGh()

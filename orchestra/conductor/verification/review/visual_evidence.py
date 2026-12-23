@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -26,6 +27,8 @@ from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tools.errors import ToolError
 
+_REVIEWED_IMAGES = "visual-review.json"
+
 
 class VisualEvidenceError(ValueError):
     """The current capture cannot be used as evidence."""
@@ -49,6 +52,42 @@ class VisualEvidence:
 class _Capture:
     images: dict[str, tuple[tuple[int, int], bytes]]
     video: Path
+
+
+def visual_digest(evidence: VisualEvidence) -> str:
+    digest = hashlib.sha256()
+    for pair in evidence.pairs:
+        digest.update(f"{pair.after.name}\n".encode())
+        for path in (pair.before, pair.after):
+            content = path.read_bytes() if path is not None else b""
+            digest.update(hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def record_reviewed_images(log_dir: Path, revision: str, digest: str | None) -> None:
+    """Store the digest of the images a passing review covered, or None to clear it."""
+    path = log_dir / _REVIEWED_IMAGES
+    if digest is None:
+        path.unlink(missing_ok=True)
+        return
+    path.write_text(json.dumps({"revision": revision, "digest": digest}), encoding="utf-8")
+
+
+def reviewed_images(log_dir: Path, revision: str) -> str | None:
+    """Return the digest of the images that the passing review of `revision` covered."""
+    path = log_dir / _REVIEWED_IMAGES
+    if not path.is_file():
+        return None
+    try:
+        data: object = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise VisualEvidenceError(f"{path}: {error}") from error
+    if not is_string_mapping(data):
+        raise VisualEvidenceError(f"{path}: expected a JSON object")
+    digest: object = data.get("digest")
+    if not isinstance(digest, str) or data.get("revision") != revision:
+        return None
+    return digest
 
 
 def _capture_path(root: Path, name: str) -> Path:

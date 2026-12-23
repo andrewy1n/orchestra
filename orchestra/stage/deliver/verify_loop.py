@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from collections.abc import Sequence
@@ -43,6 +42,9 @@ from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     VisualEvidenceError,
     read_visual_evidence,
+    record_reviewed_images,
+    reviewed_images,
+    visual_digest,
 )
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
@@ -59,7 +61,6 @@ TRIGGER = "phase-verify"
 OUTPUT_LIMIT = 6000
 _LEVELS_STATE = "levels.json"
 _REPAIR_STATE = "repair.json"
-_VISUAL_STATE = "visual-review.json"
 
 
 @dataclass(frozen=True)
@@ -303,16 +304,6 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
         ) from error
 
 
-def _visual_digest(evidence: VisualEvidence) -> str:
-    digest = hashlib.sha256()
-    for pair in evidence.pairs:
-        digest.update(f"{pair.after.name}\n".encode())
-        for path in (pair.before, pair.after):
-            content = path.read_bytes() if path is not None else b""
-            digest.update(hashlib.sha256(content).digest())
-    return digest.hexdigest()
-
-
 def _visual_applies(run: Run, head: str) -> bool:
     place = run.ready.place
     config = load_project_config(place.worktree)
@@ -342,22 +333,21 @@ def _review(
     recorded = _runs_at(run, head).get(check_id)
     place = run.ready.place
     evidence: VisualEvidence | None = None
-    visual_path = run.progress.directory / _VISUAL_STATE
-    visual_state: dict[str, object] | None = None
+    log_dir = run.progress.directory
     if (recorded is None or recorded.result == "pass") and _visual_applies(run, head):
         evidence = _visual_evidence(run, head)
         if evidence is None:
             return None
-        visual_state = {"revision": head, "digest": _visual_digest(evidence)}
-        if recorded is not None and _read_state(visual_path) != visual_state:
+        if recorded is not None and reviewed_images(log_dir, head) != visual_digest(evidence):
             run.progress.event("review: the recorded pass does not cover the current capture")
             recorded = None
     if recorded is None:
         since = _passed_revision(run, head, check_id) if response else None
         visual: VisualBrief | None = None
+        digest: str | None = None
         if evidence is not None:
             evidence = stage_evidence(place.worktree, evidence)
-            visual_state = {"revision": head, "digest": _visual_digest(evidence)}
+            digest = visual_digest(evidence)
             visual = visual_brief(place.worktree, evidence)
         brief = build_review_brief(
             run.project,
@@ -415,9 +405,8 @@ def _review(
             effort=run.ready.phase.effort,
             open_project=lambda: run.project,
         )
-        if visual_state is not None:
-            visual_path.write_text(json.dumps(visual_state), encoding="utf-8")
         passed = outcome.passed
+        record_reviewed_images(log_dir, head, digest if passed else None)
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
     judged = "" if passed else _judgments(text)

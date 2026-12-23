@@ -179,6 +179,9 @@ def test_stale_head_capture_is_refused(tmp_path: Path) -> None:
     [
         ('check = "capture"', 'check = "missing"', "command check"),
         ('output_dir = ".suite/capture"', 'output_dir = "../capture"', "relative directory"),
+        ('output_dir = ".suite/capture"', 'output_dir = ".suite/capture-head"', "not overlap"),
+        ('output_dir = ".suite/capture"', 'output_dir = ".suite/capture-base/a"', "not overlap"),
+        ('output_dir = ".suite/capture"', 'output_dir = ".suite"', "not overlap"),
         ('runner_tag = "vision"', "runner_tag = 1", "non-empty string"),
         (
             'dashboard_url = "http://localhost:8765"',

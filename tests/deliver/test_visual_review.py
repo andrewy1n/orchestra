@@ -14,14 +14,24 @@ from PIL import Image
 
 from orchestra import cli
 from orchestra.canon.project import Project
+from orchestra.canon.workspace import Workspace
+from orchestra.conductor.landing.github_pr import github_client
+from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.verification.review.reviewer import (
     parse_recorded_review,
     validate_reviewer_output,
 )
+from orchestra.conductor.verification.review.visual_evidence import (
+    VisualEvidenceError,
+    reviewed_images,
+)
+from orchestra.stage.deliver import Delivered
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
+from orchestra.stage.deliver.finish import finish
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.pinned_code import PIN_ENV
+from tests.deliver.test_deliver_finish import OUTCOME
 
 
 @pytest.fixture(autouse=True)
@@ -480,6 +490,54 @@ def test_a_manual_record_cannot_replace_a_visual_review(
     assert len(_review_bodies(project)) == (0 if refused else 1)
     message = f"run `orchestra deliver start {run.phase}`"
     assert (message in capsys.readouterr().err) is refused
+
+
+def test_only_a_passing_review_records_its_images(tmp_path: Path) -> None:
+    reviewer = _reviewer(needs_work(), PASS)
+    log: list[Path] = []
+    after_needs_work: list[str | None] = []
+
+    def behave(call: Call) -> str | None:
+        if call.role == "repair":
+            head = git(call.cwd, "rev-parse", "HEAD")
+            after_needs_work.append(reviewed_images(log[0], head))
+        return reviewer(call)
+
+    _, run, _, _ = _built(tmp_path, behave, _config())
+    log.append(run.progress.directory)
+
+    assert verify(run) is None
+
+    assert after_needs_work == [None]
+    head = git(run.ready.place.worktree, "rev-parse", "HEAD")
+    assert reviewed_images(log[0], head) is not None
+
+
+@pytest.mark.parametrize("recapture", [False, True])
+def test_a_ready_landing_needs_the_images_of_the_passing_review(
+    tmp_path: Path, recapture: bool
+) -> None:
+    reviewer = _reviewer()
+
+    def behave(call: Call) -> str | None:
+        return OUTCOME if call.role == "outcome" else reviewer(call)
+
+    config = _config() + '\n[land]\nadapter = "none"\n'
+    project, run, _, _ = _built(tmp_path, behave, config)
+    tree = run.ready.place.worktree
+    workspace = Workspace.resolve(run.ready.place.repo)
+    assert verify(run) is None
+    if recapture:
+        with Image.new("RGB", (390, 1), "green") as image:
+            image.save(tree / ".suite/capture/changed-390.png")
+        with pytest.raises(VisualEvidenceError, match="differ from the reviewed screens"):
+            finish(run, workspace, github_client, None)
+        return
+
+    assert finish(run, workspace, github_client, None) == Delivered("", False)
+
+    head = git(tree, "rev-parse", "HEAD")
+    assert find_visual_report(project, run.phase, head) is not None
 
 
 def test_the_repeat_review_brief_lists_the_screens_again(tmp_path: Path) -> None:

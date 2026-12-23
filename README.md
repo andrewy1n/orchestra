@@ -692,7 +692,7 @@ dashboard_url = "http://localhost:8765"
 | Key | Required | Meaning |
 |---|---|---|
 | `check` | yes | The id of a command check that renders the screens. Its `scope` decides which phases get a visual review. |
-| `output_dir` | yes | A relative directory in the phase worktree. The check writes `manifest.json`, the PNG screens and `walkthrough.webm` there. |
+| `output_dir` | yes | A relative directory in the phase worktree. It must not overlap `.suite/capture-base` or `.suite/capture-head`. The check writes `manifest.json`, the PNG screens and `walkthrough.webm` there. |
 | `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
 | `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
 
@@ -741,7 +741,9 @@ The visual report gives a person the same screens as the review. It is one HTML
 file that embeds the images as WebP data and the walkthrough as WebM data.
 Orchestra publishes it as a planning artifact whose title holds the full
 revision of the phase head. A phase outside the `scope` of `check` has no report.
-A Ready landing publishes the report or stops. A Draft landing publishes it when
+A Ready landing publishes the report or stops. It stops when the screens differ
+from the screens that the passing review covered, or when no delivery recorded
+those screens. The error names the `orchestra deliver start` command. A Draft landing publishes it when
 the capture names the phase head. Lookup by phase and revision returns the matching
 report, including an earlier revision of the same phase. The pull request body
 gets a section that links to the exact report revision at `dashboard_url`. The section also names the revision ID, so

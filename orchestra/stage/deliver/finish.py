@@ -12,7 +12,6 @@ from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubClient
-from orchestra.conductor.landing.visual_report import publish_visual_report
 from orchestra.score.lookups import current_version
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.stage.deliver import prompts
@@ -110,14 +109,6 @@ def _land(
     run: Run, workspace: Workspace, client_for: ClientFor, blocker: str
 ) -> land.LandingResult:
     place = run.ready.place
-    publish_visual_report(
-        run.project,
-        place.worktree,
-        run.phase,
-        place.base,
-        run.progress.directory,
-        draft=bool(blocker),
-    )
     run.progress.event(f"landing a {'Draft' if blocker else 'Ready'} pull request")
     return land.land_phase(
         workspace,

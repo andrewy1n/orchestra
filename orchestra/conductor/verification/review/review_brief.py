@@ -13,6 +13,8 @@ from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
+    AFTER_IMAGES,
+    BEFORE_IMAGES,
     ProjectConfig,
     is_string_mapping,
     load_project_config,
@@ -45,8 +47,6 @@ from orchestra.score.planning.work_item import readable_work_items
 from orchestra.tools import Git
 from orchestra.tuner.catalog.scope import paths_in_scope
 
-BEFORE_IMAGES = ".suite/capture-base"
-AFTER_IMAGES = ".suite/capture-head"
 _REASON_LIMIT = 500
 
 _BLUEPRINT_NOTE = (

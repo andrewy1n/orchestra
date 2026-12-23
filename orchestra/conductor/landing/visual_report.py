@@ -17,10 +17,13 @@ from orchestra.conductor.verification.review.review_brief import visual_applies
 from orchestra.conductor.verification.review.visual_evidence import (
     ImagePair,
     VisualEvidence,
+    VisualEvidenceError,
     has_capture,
     read_visual_evidence,
+    reviewed_images,
+    visual_digest,
 )
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, history, publish
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, export, history, publish
 from orchestra.tools import Git
 
 _REPORT_SUFFIX = "-visual-report"
@@ -73,11 +76,16 @@ def _pair_html(pair: ImagePair, before_reason: str | None) -> str:
     )
 
 
+def _digest_tag(digest: str) -> str:
+    return f'<meta name="visual-digest" content="{digest}">'
+
+
 def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> bytes:
     """Return one HTML document with WebP images and a WebM video as data URLs."""
     title = html.escape(report_title(phase, revision))
     parts = [
         '<!doctype html><html><head><meta charset="utf-8">',
+        _digest_tag(visual_digest(evidence)),
         f"<title>{title}</title>",
         "<style>body{font-family:sans-serif;margin:1rem}img,video{max-width:100%;height:auto}"
         "section{margin:1.5rem 0}figure{display:inline-block;margin:0 1rem 1rem 0}</style>",
@@ -149,11 +157,13 @@ def publish_visual_report(
     base: str,
     log_dir: Path,
     *,
-    draft: bool = False,
+    reviewed: str | None,
 ) -> Record | None:
     """Publish `<phase>-visual-report`, or reuse the revision whose title names HEAD.
 
-    Return None when the capture check does not apply, or for a Draft with no capture at HEAD.
+    `reviewed` is the revision of the passing review, or None for a Draft. With it, the report
+    must hold the images that the review covered. Return None when the capture check does not
+    apply, or for a Draft with no capture at HEAD.
     """
     config = load_project_config(worktree)
     visual = config.review.visual
@@ -161,12 +171,30 @@ def publish_visual_report(
     if visual is None or not visual_applies(worktree, config, base=base, phase_head=revision):
         return None
     existing = find_visual_report(project, phase, revision)
-    if existing is not None:
-        return existing
-    if draft and not has_capture(worktree, visual.output_dir, revision):
-        return None
-    current = project.find(ARTIFACT_TYPE, report_subject(phase))
+    expected: str | None = None
+    if reviewed is None:
+        if existing is not None:
+            return existing
+        if not has_capture(worktree, visual.output_dir, revision):
+            return None
+    else:
+        expected = reviewed_images(log_dir, reviewed)
+        if expected is None:
+            raise VisualEvidenceError(
+                f"the review of {phase} at {reviewed[:12]} has no record of its images; "
+                f"run `orchestra deliver start {phase}`"
+            )
+        if existing is not None:
+            content = export(project, existing["id"], by_id=True).decode()
+            if _digest_tag(expected) in content:
+                return existing
     evidence = read_visual_evidence(worktree, config, base, log_dir)
+    if expected is not None and visual_digest(evidence) != expected:
+        raise VisualEvidenceError(
+            f"the captured screens of {phase} differ from the reviewed screens; "
+            f"run `orchestra deliver start {phase}`"
+        )
+    current = project.find(ARTIFACT_TYPE, report_subject(phase))
     return publish(
         project,
         report_subject(phase),
