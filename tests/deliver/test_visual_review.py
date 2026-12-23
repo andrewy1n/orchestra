@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -94,6 +95,7 @@ checks = ["clean", "capture", "review"]
 [review.visual]
 check = "capture"
 output_dir = ".suite/capture"
+dashboard_url = "http://localhost:8765"
 {f'runner_tag = "{tag}"' if tag else ""}
 """
 
@@ -366,7 +368,7 @@ def test_a_diff_outside_the_check_scope_gets_no_visual_section(tmp_path: Path) -
 
 
 def test_a_diff_with_no_changed_screen_needs_no_visual_line(tmp_path: Path) -> None:
-    config = _config(tag="vision") + _agents(tagged=False)
+    config = _config(tag="vision") + _agents(tagged=True)
     equal = {"equal": "red", "changed": "blue"}
     project, run, runner, _ = _built(tmp_path, _reviewer(), config, head_screens=equal)
 
@@ -376,6 +378,31 @@ def test_a_diff_with_no_changed_screen_needs_no_visual_line(tmp_path: Path) -> N
     assert "No rendered screen differs from the merge base." in prompt
     assert _listed(prompt) == []
     assert len(_review_bodies(project)) == 1
+
+
+def test_unchanged_screens_still_need_a_tagged_runner(tmp_path: Path) -> None:
+    config = _config(tag="vision") + _agents(tagged=False)
+    equal = {"equal": "red", "changed": "blue"}
+    _, run, runner, _ = _built(tmp_path, _reviewer(), config, head_screens=equal)
+
+    with pytest.raises(JobFailed, match="tag 'vision'"):
+        verify(run)
+
+    assert runner.roles() == ["build"]
+
+
+def test_a_recorded_pass_needs_the_capture_at_the_reviewed_revision(tmp_path: Path) -> None:
+    _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
+    tree = run.ready.place.worktree
+    assert verify(run) is None
+    shutil.rmtree(tree / ".suite/capture")
+
+    assert verify(run) is None
+
+    head = git(tree, "rev-parse", "HEAD")
+    assert _runs(calls).count(head) == 2
+    assert json.loads((tree / ".suite/capture/manifest.json").read_text())["revision"] == head
+    assert runner.roles() == ["build", "review"]
 
 
 def test_the_repeat_review_brief_lists_the_screens_again(tmp_path: Path) -> None:

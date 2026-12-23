@@ -97,12 +97,13 @@ def _write_capture(path: Path, revision: str) -> None:
     )
 
 
-def _prepare(phase: Phase) -> str:
+def _prepare(phase: Phase, scope: str = "**") -> str:
+    git(phase.repo, "switch", "-qc", "visual")
     ignore = phase.repo / ".gitignore"
     existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
     ignore.write_text(existing + ".suite/\n", encoding="utf-8")
     with (phase.repo / "orchestra.toml").open("a", encoding="utf-8") as policy:
-        policy.write(VISUAL)
+        policy.write(VISUAL.replace('command = "false"', f'command = "false"\nscope = ["{scope}"]'))
     git(phase.repo, "add", "orchestra.toml", ".gitignore")
     git(phase.repo, "commit", "-qm", "visual review")
     head = Git(phase.repo).head()
@@ -226,41 +227,39 @@ def test_lookup_and_republish_keep_an_earlier_revision(phase: Phase) -> None:
     assert len(history(open_store(phase.store), report_subject(PHASE))) == 2
 
 
-def test_landing_links_the_report_when_dashboard_url_is_absent(phase: Phase) -> None:
-    ignore = phase.repo / ".gitignore"
-    existing = ignore.read_text(encoding="utf-8") if ignore.is_file() else ""
-    ignore.write_text(existing + ".suite/\n", encoding="utf-8")
-    with (phase.repo / "orchestra.toml").open("a", encoding="utf-8") as policy:
-        policy.write(
-            """
-[land]
-adapter = "github-pr"
-merge = "human"
-
-[checks.capture]
-kind = "dynamic"
-command = "false"
-
-[review.visual]
-check = "capture"
-output_dir = ".suite/capture"
-"""
-        )
-    git(phase.repo, "add", "orchestra.toml", ".gitignore")
-    git(phase.repo, "commit", "-qm", "visual review")
-    head = Git(phase.repo).head()
-    _write_capture(phase.repo / ".suite/capture", head)
-    _review_repo_head(phase)
+def test_ready_landing_stops_when_the_capture_is_missing(phase: Phase) -> None:
+    _prepare(phase)
     _packet(phase)
+    shutil.rmtree(phase.repo / ".suite/capture")
+    with pytest.raises(VisualEvidenceError, match=r"manifest\.json"):
+        _land(phase, FakeGh())
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_draft_landing_without_a_capture_at_head_has_no_report(phase: Phase, stale: bool) -> None:
+    _prepare(phase)
+    shutil.rmtree(phase.repo / ".suite/capture")
+    if stale:
+        _write_capture(phase.repo / ".suite/capture", "0" * 40)
     gh = FakeGh()
 
-    result = _land(phase, gh)
+    assert _land(phase, gh, draft=True).draft
 
-    report = find_visual_report(open_store(phase.store), PHASE, Git(phase.repo).head())
-    assert result.result == "success"
-    assert report is not None
     [(_title, body)] = gh.created
-    assert f"[Visual report](/#/artifacts/{report_subject(PHASE)}/{report['id']})" in body
+    assert "## Visual report" not in body
+
+
+def test_a_phase_outside_the_capture_scope_ignores_an_old_capture(phase: Phase) -> None:
+    _prepare(phase, scope="ui/**")
+    _packet(phase)
+    shutil.rmtree(phase.repo / ".suite/capture")
+    _write_capture(phase.repo / ".suite/capture", "0" * 40)
+    gh = FakeGh()
+
+    assert _land(phase, gh).result == "success"
+
+    [(_title, body)] = gh.created
+    assert "## Visual report" not in body
 
 
 def test_ready_landing_publishes_the_report_when_capture_evidence_exists(phase: Phase) -> None:

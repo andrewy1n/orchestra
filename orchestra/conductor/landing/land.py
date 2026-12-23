@@ -350,10 +350,15 @@ def land_phase(
     if current is None:
         raise StoreError(f"unknown record: no score:phase with subject {phase!r}")
     head = Git(work).head()
-    publish_visual_report(
-        project, work, phase, base, visual_log if visual_log is not None else work / ".suite"
+    report = publish_visual_report(
+        project,
+        work,
+        phase,
+        base,
+        visual_log if visual_log is not None else work / ".suite",
+        draft=draft,
     )
-    visual_section = landing_visual_section(project, work, phase, head)
+    visual_section = landing_visual_section(work, report)
     passes = phase_repair_passes(records, phase)
     stabilize_log = render_stabilize_log(passes)
     deviations = detect_contract_deviations(

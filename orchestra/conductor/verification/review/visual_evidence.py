@@ -57,6 +57,15 @@ def _capture_path(root: Path, name: str) -> Path:
     return path
 
 
+def has_capture(worktree: Path, output_dir: str, revision: str) -> bool:
+    """True when the capture manifest exists and names `revision`."""
+    manifest = _capture_path(worktree, output_dir) / "manifest.json"
+    if not manifest.is_file():
+        return False
+    data: object = json.loads(manifest.read_text(encoding="utf-8"))
+    return is_string_mapping(data) and data.get("revision") == revision
+
+
 def _read_capture(directory: Path, revision: str) -> _Capture:
     manifest = _capture_path(directory, "manifest.json")
     try:
@@ -148,6 +157,10 @@ def _base_capture(
             return _Capture(captured.images, cache / captured.video.name)
 
 
+def _screen(name: str) -> str:
+    return name.rpartition("-")[0]
+
+
 def read_visual_evidence(
     worktree: Path, config: ProjectConfig, base: str, log_dir: Path
 ) -> VisualEvidence:
@@ -173,12 +186,15 @@ def read_visual_evidence(
         before_images = before.images
     except (OSError, ToolError, RunTimeout, VisualEvidenceError) as error:
         reason = f"merge-base capture unavailable: {error}"
+    changed = {
+        _screen(name) for name, pixels in after.images.items() if before_images.get(name) != pixels
+    }
     pairs = tuple(
         ImagePair(
             before_dir / name if before_dir is not None and name in before_images else None,
             output / name,
         )
-        for name, pixels in sorted(after.images.items())
-        if before_images.get(name) != pixels
+        for name in sorted(after.images)
+        if _screen(name) in changed
     )
     return VisualEvidence(pairs, after.video, reason)

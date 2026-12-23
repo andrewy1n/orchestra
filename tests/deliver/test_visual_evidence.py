@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import shutil
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,19 @@ def test_visual_evidence_pairs_decoded_changes_and_reuses_base(tmp_path: Path) -
     assert calls.read_text(encoding="utf-8").splitlines() == ["capture"]
 
 
+def test_a_screen_that_changes_at_one_width_gives_a_pair_at_both_widths(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path)
+    shutil.rmtree(root / ".suite/capture")
+    _write_capture(root / ".suite/capture", {"equal": "red", "changed": "blue"}, Git(root).head())
+    with Image.new("RGB", (390, 1), "red") as image:
+        image.save(root / ".suite/capture/changed-390.png")
+
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+
+    assert [pair.after.name for pair in evidence.pairs] == ["changed-1280.png", "changed-390.png"]
+    assert all(pair.before is not None for pair in evidence.pairs)
+
+
 def test_failed_base_capture_keeps_head_and_reports_reason(tmp_path: Path) -> None:
     root, base, _ = _repo(tmp_path, fail=True)
     evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
@@ -159,6 +173,7 @@ def test_stale_head_capture_is_refused(tmp_path: Path) -> None:
             'dashboard_url = "file:///tmp"',
             "HTTP or HTTPS",
         ),
+        ('dashboard_url = "http://localhost:8765"', "", "dashboard_url is required"),
         ('runner_tag = "vision"', 'other = "vision"', "unknown key"),
     ],
 )

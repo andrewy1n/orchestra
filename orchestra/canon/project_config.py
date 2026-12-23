@@ -134,8 +134,8 @@ class ReviewExternalSettings:
 class ReviewVisualSettings:
     check: str
     output_dir: str
+    dashboard_url: str
     runner_tag: str | None = None
-    dashboard_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -420,16 +420,17 @@ def _parse_review_visual(value: object) -> ReviewVisualSettings:
             f"{label}.output_dir must be a relative directory inside the worktree"
         )
     dashboard_url = optional_string(raw, "dashboard_url", label)
-    if dashboard_url is not None:
-        message = f"{label}.dashboard_url must be an HTTP or HTTPS URL"
-        try:
-            url = urlsplit(dashboard_url)
-            _ = url.port
-        except ValueError as error:
-            raise ProjectConfigError(message) from error
-        spaced = any(char.isspace() for char in dashboard_url)
-        if url.scheme not in {"http", "https"} or not url.hostname or spaced:
-            raise ProjectConfigError(message)
+    if dashboard_url is None:
+        raise ProjectConfigError(f"{label}.dashboard_url is required")
+    message = f"{label}.dashboard_url must be an HTTP or HTTPS URL"
+    try:
+        url = urlsplit(dashboard_url)
+        _ = url.port
+    except ValueError as error:
+        raise ProjectConfigError(message) from error
+    spaced = any(char.isspace() for char in dashboard_url)
+    if url.scheme not in {"http", "https"} or not url.hostname or spaced:
+        raise ProjectConfigError(message)
     return ReviewVisualSettings(
         check=check,
         output_dir=output_dir,

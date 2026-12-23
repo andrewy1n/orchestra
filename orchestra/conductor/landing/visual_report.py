@@ -11,11 +11,13 @@ from PIL import Image
 
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.review.review_brief import visual_applies
 from orchestra.conductor.verification.review.visual_evidence import (
     ImagePair,
     VisualEvidence,
+    has_capture,
     read_visual_evidence,
 )
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, history, publish
@@ -30,13 +32,6 @@ def report_subject(phase: str) -> str:
 
 def report_title(phase: str, revision: str) -> str:
     return f"{phase} visual report {revision}"
-
-
-def has_captured_screens(worktree: Path, config: ProjectConfig) -> bool:
-    visual = config.review.visual
-    if visual is None:
-        return False
-    return (worktree / visual.output_dir / "manifest.json").is_file()
 
 
 def _webp_data(path: Path) -> str:
@@ -104,11 +99,10 @@ def find_visual_report(project: Project, phase: str, revision: str) -> Record | 
     return None
 
 
-def visual_report_section(record: Record, dashboard_url: str | None) -> str:
+def visual_report_section(record: Record, dashboard_url: str) -> str:
     revision_id = record["id"]
     subject = record["subject"]
-    path = f"/#/artifacts/{subject}/{revision_id}"
-    href = f"{dashboard_url.rstrip('/')}{path}" if dashboard_url else path
+    href = f"{dashboard_url.rstrip('/')}/#/artifacts/{subject}/{revision_id}"
     return "\n".join(
         [
             "## Visual report",
@@ -128,15 +122,23 @@ def publish_visual_report(
     phase: str,
     base: str,
     log_dir: Path,
+    *,
+    draft: bool = False,
 ) -> Record | None:
-    """Publish `<phase>-visual-report`, or reuse the revision whose title names HEAD."""
+    """Publish `<phase>-visual-report`, or reuse the revision whose title names HEAD.
+
+    Return None when the capture check does not apply, or for a Draft with no capture at HEAD.
+    """
     config = load_project_config(worktree)
-    if not has_captured_screens(worktree, config):
-        return None
+    visual = config.review.visual
     revision = Git(worktree).head()
+    if visual is None or not visual_applies(worktree, config, base=base, phase_head=revision):
+        return None
     existing = find_visual_report(project, phase, revision)
     if existing is not None:
         return existing
+    if draft and not has_capture(worktree, visual.output_dir, revision):
+        return None
     current = project.find(ARTIFACT_TYPE, report_subject(phase))
     evidence = read_visual_evidence(worktree, config, base, log_dir)
     return publish(
@@ -150,15 +152,8 @@ def publish_visual_report(
     )
 
 
-def landing_visual_section(project: Project, worktree: Path, phase: str, head: str) -> str:
-    """Return the pull request section, or raise when captured screens have no report."""
-    config = load_project_config(worktree)
-    visual = config.review.visual
-    if visual is None:
+def landing_visual_section(worktree: Path, report: Record | None) -> str:
+    visual = load_project_config(worktree).review.visual
+    if visual is None or report is None:
         return ""
-    report = find_visual_report(project, phase, head)
-    if report is not None:
-        return visual_report_section(report, visual.dashboard_url)
-    if has_captured_screens(worktree, config):
-        raise ValueError(f"no visual report for phase {phase!r} at HEAD {head}")
-    return ""
+    return visual_report_section(report, visual.dashboard_url)

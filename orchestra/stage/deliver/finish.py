@@ -111,7 +111,12 @@ def _land(
 ) -> land.LandingResult:
     place = run.ready.place
     publish_visual_report(
-        run.project, place.worktree, run.phase, place.base, run.progress.directory
+        run.project,
+        place.worktree,
+        run.phase,
+        place.base,
+        run.progress.directory,
+        draft=bool(blocker),
     )
     run.progress.event(f"landing a {'Draft' if blocker else 'Ready'} pull request")
     return land.land_phase(

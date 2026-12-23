@@ -693,15 +693,16 @@ dashboard_url = "http://localhost:8765"
 |---|---|---|
 | `check` | yes | The id of a command check that renders the screens. Its `scope` decides which phases get a visual review. |
 | `output_dir` | yes | A relative directory in the phase worktree. The check writes `manifest.json`, the PNG screens and `walkthrough.webm` there. |
-| `runner_tag` | no | A runner tag. A review that lists screens runs only on a runner that has this tag. |
-| `dashboard_url` | no | The HTTP or HTTPS base URL of the dashboard. The visual report link uses it when set. |
+| `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
+| `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard. The visual report link uses it. |
 
 A phase gets a visual review when its diff touches a path in the `scope` of
 `check`. Other phases get no visual section and need no `visual:` line.
 
 The capture writes each screen at 390 and 1280 pixels wide. Orchestra pairs
-each after image with the image from the merge base. It lists only the screens
-whose pixels changed and the new screens. It runs the check once at the merge
+each after image with the image from the merge base. It lists only the changed
+and the new screens, each at both widths. A screen is changed when its pixels
+differ at one width or more. It runs the check once at the merge
 base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
 result under the delivery log directory by merge-base SHA. When that capture
 fails, the screens have no before image. The brief states the reason.
@@ -712,7 +713,7 @@ image. Orchestra copies the before images to `.suite/capture-base/` in the
 phase worktree, so the review job reads both sets from its own directory. The
 review job reads images, not the video.
 
-Before the review, Orchestra reads `output_dir` at the phase head. When the
+Before the review, and before it reuses a recorded pass, Orchestra reads `output_dir` at the phase head. When the
 output is absent, or its manifest names another revision, Orchestra runs `check`
 once through the phase-verify level run and reads the output again. When it is
 still unusable, the delivery stops with an error and no review passes.
@@ -733,11 +734,11 @@ The review job does not start the fixture server or Playwright. The
 The visual report gives a person the same screens as the review. It is one HTML
 file that embeds the images as WebP data and the walkthrough as WebM data.
 Orchestra publishes it as a planning artifact whose title holds the full
-revision of the phase head. Ready and Draft landing publish that artifact when
-captured screens exist. Lookup by phase and revision returns the matching
+revision of the phase head. A phase outside the `scope` of `check` has no report.
+A Ready landing publishes the report or stops. A Draft landing publishes it when
+the capture names the phase head. Lookup by phase and revision returns the matching
 report, including an earlier revision of the same phase. The pull request body
-gets a section that links to the exact report revision. When `dashboard_url` is
-set, the link uses that base URL. The section also names the revision ID, so
+gets a section that links to the exact report revision at `dashboard_url`. The section also names the revision ID, so
 `orchestra artifact export --id <revision-id> --output report.html` returns the
 exact bytes. The artifact page policy allows `media-src data:` and no network
 source. A screen with no before image states that in the report.

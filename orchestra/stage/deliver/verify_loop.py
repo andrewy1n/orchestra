@@ -309,7 +309,7 @@ def _visual_applies(run: Run, head: str) -> bool:
 def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
     settings = load_project_config(run.ready.place.worktree).review.visual
     tag = settings.runner_tag if settings is not None else None
-    if visual is None or not visual.screens or tag is None:
+    if visual is None or tag is None:
         return run.role_route("review")
     route = run.role_route("review", frozenset({tag}))
     if not run.can_serve(route):
@@ -327,15 +327,15 @@ def _review(
     Return None when the visual capture check blocks, so the caller repairs first.
     """
     recorded = _runs_at(run, head).get(check_id)
+    place = run.ready.place
+    evidence: VisualEvidence | None = None
+    if (recorded is None or recorded.result == "pass") and _visual_applies(run, head):
+        evidence = _visual_evidence(run, head)
+        if evidence is None:
+            return None
     if recorded is None:
-        place = run.ready.place
         since = _passed_revision(run, head, check_id) if response else None
-        visual: VisualBrief | None = None
-        if _visual_applies(run, head):
-            evidence = _visual_evidence(run, head)
-            if evidence is None:
-                return None
-            visual = visual_brief(place.worktree, evidence)
+        visual = visual_brief(place.worktree, evidence) if evidence else None
         brief = build_review_brief(
             run.project,
             place.worktree,
