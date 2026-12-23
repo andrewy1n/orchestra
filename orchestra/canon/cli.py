@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 if TYPE_CHECKING:
     from orchestra.canon.project import Project
+    from orchestra.canon.registry import RegisteredProject
     from orchestra.canon.schema import TypeDef
     from orchestra.canon.store_commands import Recoverer, Scanner
     from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -29,7 +30,107 @@ EXIT_VALIDATION = 4
 def commands(*, scan: Scanner, recover: Recoverer) -> list[Command]:
     from orchestra.canon.store_commands import commands
 
-    return commands(scan=scan, recover=recover)
+    return [*commands(scan=scan, recover=recover), *_project_commands()]
+
+
+def run_project_add(args: argparse.Namespace) -> int:
+    from orchestra.canon.registry import RegistryError, add_project
+    from orchestra.tools.command_kit import CommandError
+
+    directory = Path(args.directory).expanduser() if args.directory else Path.cwd()
+    try:
+        added = add_project(directory, project_id=args.id, name=args.name)
+    except RegistryError as error:
+        raise CommandError(str(error)) from error
+    print(f"{added.id}\t{added.name}\t{added.root}")
+    return 0
+
+
+def _project_fault(entry: RegisteredProject) -> str:
+    from orchestra.canon.errors import UnmigratedStoreError
+    from orchestra.canon.registry import STORE_FAILURES
+
+    try:
+        entry.open(read_only=True).probe_records()
+    except UnmigratedStoreError:
+        return ""
+    except STORE_FAILURES as error:
+        return str(error)
+    return ""
+
+
+def run_project_list(args: argparse.Namespace) -> int:
+    from orchestra.canon.registry import RegistryError, registered_projects
+    from orchestra.tools.command_kit import CommandError
+
+    try:
+        rows = [(entry, _project_fault(entry)) for entry in registered_projects()]
+    except RegistryError as error:
+        raise CommandError(str(error)) from error
+    if args.json:
+        _emit_json(
+            [
+                {"id": entry.id, "name": entry.name, "root": str(entry.root), "error": fault}
+                for entry, fault in rows
+            ]
+        )
+        return 0
+    for entry, fault in rows:
+        suffix = f"\tunavailable: {fault}" if fault else ""
+        print(f"{entry.id}\t{entry.name}\t{entry.root}{suffix}")
+    return 0
+
+
+def run_project_remove(args: argparse.Namespace) -> int:
+    from orchestra.canon.registry import RegistryError, remove_project
+    from orchestra.tools.command_kit import CommandError
+
+    try:
+        removed = remove_project(args.id)
+    except RegistryError as error:
+        raise CommandError(str(error)) from error
+    print(f"removed {removed.id}; its repo and store are unchanged")
+    return 0
+
+
+def _configure_project_add(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("directory", nargs="?", default=None, help="Repo directory (default: cwd)")
+    parser.add_argument("--id", default=None, help="Permanent id (default: from the repo name)")
+    parser.add_argument("--name", default=None, help="Display name (default: the repo name)")
+
+
+def _configure_project_list(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--json", action="store_true", help="Print the projects as JSON")
+
+
+def _configure_project_remove(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("id", help="Project id")
+
+
+def _project_commands() -> list[Command]:
+    from orchestra.tools.command_kit import Command
+
+    return [
+        Command(
+            "project",
+            "Register the projects that the dashboard can switch between",
+            children=(
+                Command("add", "Register a repo", _configure_project_add, run_project_add),
+                Command(
+                    "list",
+                    "Print each registered project and whether its store opens",
+                    _configure_project_list,
+                    run_project_list,
+                ),
+                Command(
+                    "remove",
+                    "Forget a project and leave its repo and store alone",
+                    _configure_project_remove,
+                    run_project_remove,
+                ),
+            ),
+        )
+    ]
 
 
 class CanonArgs(argparse.Namespace):

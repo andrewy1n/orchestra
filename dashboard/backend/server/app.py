@@ -23,6 +23,7 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.service import Reader, WriteError, no_pull_requests
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
+from orchestra.canon.registry import RegistryError
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
 from orchestra.views.read import artifacts, store
@@ -39,7 +40,7 @@ ERRORS: dict[int | str, dict[str, object]] = {
     404: {"model": schemas.ErrorBody},
     409: {"model": schemas.ErrorBody},
 }
-ARTIFACT_SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": schemas.ErrorBody}}
+SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": schemas.ErrorBody}}
 ARTIFACT_CONTENT_PATH = "/api/artifacts/content"
 
 
@@ -59,14 +60,15 @@ class SecurityHeaders:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        sandboxed = scope["path"].rstrip("/") == ARTIFACT_CONTENT_PATH
+        path = scope["path"].removeprefix(scope.get("root_path", ""))
+        sandboxed = path.rstrip("/") == ARTIFACT_CONTENT_PATH
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 if sandboxed:
                     headers.update(SANDBOX_HEADERS)
-                elif scope["path"] not in self.unpolicied:
+                elif path not in self.unpolicied:
                     headers.setdefault("Content-Security-Policy", DASHBOARD_CSP)
             await send(message)
 
@@ -82,9 +84,14 @@ class DashboardApp(FastAPI):
         )
 
 
+def no_projects() -> schemas.ProjectsResponse:
+    return schemas.ProjectsResponse([])
+
+
 def create_app(
     target: Project,
     read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+    read_projects: Callable[[], schemas.ProjectsResponse] = no_projects,
 ) -> FastAPI:
     """Return a FastAPI app serving the read/write API (and built UI) for ``target``.
 
@@ -102,6 +109,10 @@ def create_app(
     async def _broken_record(_request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=500)
 
+    @app.exception_handler(RegistryError)
+    async def _registry_error(_request: Request, exc: RegistryError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
     @app.exception_handler(WriteError)
     async def _write_error(_request: Request, exc: WriteError) -> JSONResponse:
         return JSONResponse({"error": exc.message}, status_code=exc.status)
@@ -116,6 +127,10 @@ def create_app(
         elif isinstance(exc, artifacts.SubjectMismatch):
             status = 400
         return JSONResponse({"error": str(exc)}, status_code=status)
+
+    @app.get("/api/projects", responses=SERVER_ERROR)
+    def projects() -> schemas.ProjectsResponse:
+        return read_projects()
 
     @app.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
     def token() -> schemas.TokenResponse:
@@ -232,13 +247,13 @@ def create_app(
             return JSONResponse({"error": error.message}, status_code=404, headers=SANDBOX_HEADERS)
         return Response(served.content, media_type=served.media_type, headers=SANDBOX_HEADERS)
 
-    @app.get("/api/artifacts", responses=ARTIFACT_SERVER_ERROR)
+    @app.get("/api/artifacts", responses=SERVER_ERROR)
     def artifact_library() -> schemas.ArtifactLibraryResponse:
         return reader.artifact_library()
 
     @app.get(
         "/api/artifacts/history",
-        responses={404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+        responses={404: ERRORS[404], **SERVER_ERROR},
     )
     def artifact_history(subject: str = Query(...)) -> schemas.ArtifactHistoryResponse:
         return reader.artifact_history(subject)
@@ -248,7 +263,7 @@ def create_app(
         response_class=Response,
         responses={
             404: ERRORS[404],
-            **ARTIFACT_SERVER_ERROR,
+            **SERVER_ERROR,
             200: {
                 "description": "Verified artifact bytes with the media type of the stored format.",
                 "content": {
@@ -263,7 +278,7 @@ def create_app(
 
     @app.get(
         "/api/artifacts/compare",
-        responses={400: ERRORS[400], 404: ERRORS[404], **ARTIFACT_SERVER_ERROR},
+        responses={400: ERRORS[400], 404: ERRORS[404], **SERVER_ERROR},
     )
     def artifact_compare(
         base: str = Query(...), head: str = Query(...)

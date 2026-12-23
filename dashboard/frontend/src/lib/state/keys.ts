@@ -21,6 +21,7 @@ export function handleKey(
 		return;
 	}
 	const target = event.target;
+	if (target instanceof HTMLElement && target.closest("[role='menu']")) return;
 	const typing =
 		target instanceof HTMLElement &&
 		Boolean(

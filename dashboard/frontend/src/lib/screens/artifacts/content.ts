@@ -1,3 +1,4 @@
+import { apiUrl } from "../../../api";
 import { currentTheme } from "../../../theme";
 import type { ArtifactFormat } from "./formats";
 
@@ -83,8 +84,8 @@ export async function loadContent(
 	const url = new URL(path, location.href);
 	if (
 		url.origin !== location.origin ||
-		(url.pathname !== "/api/artifact" &&
-			url.pathname !== "/api/artifacts/content")
+		(url.pathname !== apiUrl("artifact") &&
+			url.pathname !== apiUrl("artifacts/content"))
 	) {
 		throw new Error("Invalid artifact content URL");
 	}

@@ -203,6 +203,7 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
         "/api/architecture",
         lambda _l: {"area": "x", "component": "y"},
     ),
+    "projects": ("/api/projects", lambda _l: {}),
     "token": ("/api/token", lambda _l: {}),
     "snapshot": ("/api/snapshot", lambda _l: {}),
     "areas": ("/api/areas", lambda _l: {}),
