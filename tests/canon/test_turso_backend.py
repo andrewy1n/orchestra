@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon import turso_backend
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
 from orchestra.canon.errors import JobWriteError, ReadOnlyStoreError, StoreError
@@ -84,12 +85,17 @@ class FakeWorld:
         self.sync_error: Exception | None = None
         self.fail_commit = False
         self.connect_error: Exception | None = None
+        self.locked_connects = 0
+        self.clock = 0.0
 
     def module(self) -> types.ModuleType:
         module = types.ModuleType("libsql")
 
         def connect(path: str, **kwargs: object) -> FakeReplica:
             self.connects.append({"path": path, **kwargs})
+            if self.locked_connects > 0:
+                self.locked_connects -= 1
+                raise FakeLibsqlError("database is locked")
             if self.connect_error is not None:
                 raise self.connect_error
             return FakeReplica(path, self)
@@ -176,6 +182,50 @@ def test_turso_initial_sync_retries_before_ddl(store: Path, world: FakeWorld) ->
     assert _opened(store).init(config) == "initialized"
     assert world.statements[:2] == ["sync", "sync"]
     assert "SCRIPT" in world.statements
+
+
+@pytest.fixture
+def clock(world: FakeWorld, monkeypatch: pytest.MonkeyPatch) -> FakeWorld:
+    def sleep(seconds: float) -> None:
+        world.clock += seconds
+
+    fake = types.SimpleNamespace(monotonic=lambda: world.clock, sleep=sleep)
+    monkeypatch.setattr(turso_backend, "time", fake)
+    return world
+
+
+def test_turso_open_waits_for_a_locked_replica(store: Path, clock: FakeWorld) -> None:
+    backend = _initialized(store)
+    clock.connects.clear()
+    clock.locked_connects = 3
+
+    backend.create_record(_record("alpha"))
+
+    assert _matching(backend, "alpha")
+    assert clock.locked_connects == 0
+    assert len(clock.connects) == 4
+
+
+def test_turso_open_fails_after_ten_seconds_of_lock(store: Path, clock: FakeWorld) -> None:
+    backend = _initialized(store)
+    clock.connect_error = FakeLibsqlError("database is locked")
+
+    with pytest.raises(StoreError, match=r"cannot open Turso replica .*database is locked"):
+        backend.create_record(_record("alpha"))
+
+    assert 10.0 <= clock.clock < 10.5
+
+
+def test_turso_open_does_not_retry_other_errors(store: Path, clock: FakeWorld) -> None:
+    backend = _initialized(store)
+    clock.connects.clear()
+    clock.connect_error = FakeLibsqlError("invalid token")
+
+    with pytest.raises(StoreError, match=r"cannot open Turso replica .*invalid token"):
+        backend.create_record(_record("alpha"))
+
+    assert len(clock.connects) == 1
+    assert clock.clock == 0.0
 
 
 def test_turso_backend_embedded_replica_contract(
@@ -295,7 +345,7 @@ def test_turso_backend_wraps_remote_sync_and_write_errors(store: Path, world: Fa
     assert backend.list_records() == []
 
     world.connect_error = ValueError("invalid sync url")
-    with pytest.raises(StoreError, match="cannot open Turso replica"):
+    with pytest.raises(StoreError, match=r"cannot open Turso replica"):
         backend.sync()
 
 
