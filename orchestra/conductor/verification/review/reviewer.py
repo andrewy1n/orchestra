@@ -466,12 +466,16 @@ def canonical_review(
     return parsed, render_reviewer_output(parsed)
 
 
-def _require_visual_line(visual: str, screens: Collection[str]) -> None:
-    missing = [
+def unnamed_screens(visual: str, screens: Collection[str]) -> list[str]:
+    return [
         screen
         for screen in sorted(screens)
         if re.search(rf"(?<![\w.-]){re.escape(screen)}(?![\w-]|\.\w)", visual) is None
     ]
+
+
+def _require_visual_line(visual: str, screens: Collection[str]) -> None:
+    missing = unnamed_screens(visual, screens)
     if missing:
         raise ValueError(
             "reviewer integration visual must name every listed screen; "

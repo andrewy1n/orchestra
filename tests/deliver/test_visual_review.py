@@ -391,7 +391,7 @@ def test_unchanged_screens_still_need_a_tagged_runner(tmp_path: Path) -> None:
     assert runner.roles() == ["build"]
 
 
-def test_a_recorded_pass_needs_the_capture_at_the_reviewed_revision(tmp_path: Path) -> None:
+def test_a_new_capture_after_a_recorded_pass_gets_a_new_review(tmp_path: Path) -> None:
     _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
     tree = run.ready.place.worktree
     assert verify(run) is None
@@ -402,7 +402,23 @@ def test_a_recorded_pass_needs_the_capture_at_the_reviewed_revision(tmp_path: Pa
     head = git(tree, "rev-parse", "HEAD")
     assert _runs(calls).count(head) == 2
     assert json.loads((tree / ".suite/capture/manifest.json").read_text())["revision"] == head
+    assert runner.roles() == ["build", "review", "review"]
+
+
+def test_a_recorded_pass_covers_only_the_screens_it_names(tmp_path: Path) -> None:
+    _, run, runner, calls = _built(tmp_path, _reviewer(), _config())
+    capture = run.ready.place.worktree / ".suite/capture"
+    assert verify(run) is None
+    assert verify(run) is None
     assert runner.roles() == ["build", "review"]
+    with Image.new("RGB", (390, 1), "green") as image:
+        image.save(capture / "equal-390.png")
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "review"]
+    assert "equal-390.png" in _listed(runner.calls[-1].prompt)
+    assert len(_runs(calls)) == 2
 
 
 def test_the_repeat_review_brief_lists_the_screens_again(tmp_path: Path) -> None:

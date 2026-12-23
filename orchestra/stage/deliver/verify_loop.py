@@ -36,7 +36,7 @@ from orchestra.conductor.verification.review.review_brief import (
     visual_brief,
 )
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import parse_recorded_review
+from orchestra.conductor.verification.review.reviewer import parse_recorded_review, unnamed_screens
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     VisualEvidenceError,
@@ -274,10 +274,10 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     return None
 
 
-def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
+def _visual_evidence(run: Run, head: str) -> tuple[VisualEvidence, bool] | None:
     """Read the capture at `head`; after a refusal, run the capture check once and read again.
 
-    Return None when that capture run fails as a blocking check.
+    The flag is true after such a run. Return None when that capture run fails as a blocking check.
     """
     place = run.ready.place
     config = load_project_config(place.worktree)
@@ -288,16 +288,24 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
     with suppress(VisualEvidenceError):
         evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     if evidence is not None:
-        return evidence
+        return evidence, False
     run.progress.event(f"review: no usable capture at {head[:12]}; running {visual.check}")
     if _run_levels(run, head, [visual.check]):
         return None
     try:
-        return read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
+        evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
+        return evidence, True
     except VisualEvidenceError as error:
         raise JobFailed(
             f"visual review: no usable capture at {head[:12]} after one {visual.check} run: {error}"
         ) from error
+
+
+def _reviewed(recorded: CheckRun, evidence: VisualEvidence) -> bool:
+    """True when the recorded review names every screen of `evidence`."""
+    review = parse_recorded_review(recorded.record.get("body") or "")
+    screens = [pair.after.name for pair in evidence.pairs]
+    return not unnamed_screens(review["integration"].get("visual", ""), screens)
 
 
 def _visual_applies(run: Run, head: str) -> bool:
@@ -330,9 +338,13 @@ def _review(
     place = run.ready.place
     evidence: VisualEvidence | None = None
     if (recorded is None or recorded.result == "pass") and _visual_applies(run, head):
-        evidence = _visual_evidence(run, head)
-        if evidence is None:
+        captured = _visual_evidence(run, head)
+        if captured is None:
             return None
+        evidence, recaptured = captured
+        if recorded is not None and (recaptured or not _reviewed(recorded, evidence)):
+            run.progress.event("review: the recorded pass does not cover the current capture")
+            recorded = None
     if recorded is None:
         since = _passed_revision(run, head, check_id) if response else None
         visual = visual_brief(place.worktree, evidence) if evidence else None

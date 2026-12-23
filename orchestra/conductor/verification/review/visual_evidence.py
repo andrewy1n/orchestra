@@ -42,6 +42,7 @@ class VisualEvidence:
     pairs: tuple[ImagePair, ...]
     video: Path
     before_reason: str | None
+    unchanged_widths: tuple[ImagePair, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -181,20 +182,20 @@ def read_visual_evidence(
     try:
         revision = git.merge_base(base, head)
         cache = log_dir.resolve() / "visual-base" / revision
-        before = _base_capture(git, revision, cache, config, check, visual.output_dir)
+        base_capture = _base_capture(git, revision, cache, config, check, visual.output_dir)
         before_dir = cache
-        before_images = before.images
+        before_images = base_capture.images
     except (OSError, ToolError, RunTimeout, VisualEvidenceError) as error:
         reason = f"merge-base capture unavailable: {error}"
     changed = {
         _screen(name) for name, pixels in after.images.items() if before_images.get(name) != pixels
     }
-    pairs = tuple(
-        ImagePair(
-            before_dir / name if before_dir is not None and name in before_images else None,
-            output / name,
-        )
-        for name in sorted(after.images)
-        if _screen(name) in changed
-    )
-    return VisualEvidence(pairs, after.video, reason)
+    pairs: list[ImagePair] = []
+    unchanged_widths: list[ImagePair] = []
+    for name, pixels in sorted(after.images.items()):
+        if _screen(name) not in changed:
+            continue
+        before = before_dir / name if before_dir is not None and name in before_images else None
+        group = unchanged_widths if before_images.get(name) == pixels else pairs
+        group.append(ImagePair(before, output / name))
+    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged_widths))

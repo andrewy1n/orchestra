@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.conductor.landing.visual_report import build_visual_report
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidenceError,
     read_visual_evidence,
@@ -104,7 +105,7 @@ def test_visual_evidence_pairs_decoded_changes_and_reuses_base(tmp_path: Path) -
     assert calls.read_text(encoding="utf-8").splitlines() == ["capture"]
 
 
-def test_a_screen_that_changes_at_one_width_gives_a_pair_at_both_widths(tmp_path: Path) -> None:
+def test_a_screen_that_changes_at_one_width_keeps_its_equal_width_apart(tmp_path: Path) -> None:
     root, base, _ = _repo(tmp_path)
     shutil.rmtree(root / ".suite/capture")
     _write_capture(root / ".suite/capture", {"equal": "red", "changed": "blue"}, Git(root).head())
@@ -113,8 +114,13 @@ def test_a_screen_that_changes_at_one_width_gives_a_pair_at_both_widths(tmp_path
 
     evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
 
-    assert [pair.after.name for pair in evidence.pairs] == ["changed-1280.png", "changed-390.png"]
-    assert all(pair.before is not None for pair in evidence.pairs)
+    assert [pair.after.name for pair in evidence.pairs] == ["changed-390.png"]
+    assert [pair.after.name for pair in evidence.unchanged_widths] == ["changed-1280.png"]
+    assert evidence.unchanged_widths[0].before is not None
+    report = build_visual_report("p1", Git(root).head(), evidence).decode()
+    for name in ("changed-390.png", "changed-1280.png"):
+        assert f'alt="Before {name}"' in report and f'alt="After {name}"' in report
+    assert "equal-390.png" not in report
 
 
 def test_failed_base_capture_keeps_head_and_reports_reason(tmp_path: Path) -> None:
@@ -172,6 +178,11 @@ def test_stale_head_capture_is_refused(tmp_path: Path) -> None:
             'dashboard_url = "http://localhost:8765"',
             'dashboard_url = "file:///tmp"',
             "HTTP or HTTPS",
+        ),
+        (
+            'dashboard_url = "http://localhost:8765"',
+            'dashboard_url = "http://localhost:8765/#/planning"',
+            "no query or fragment",
         ),
         ('dashboard_url = "http://localhost:8765"', "", "dashboard_url is required"),
         ('runner_tag = "vision"', 'other = "vision"', "unknown key"),

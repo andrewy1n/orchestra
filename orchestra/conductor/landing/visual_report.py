@@ -75,7 +75,10 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
     if evidence.before_reason:
         parts.append(f"<p>{html.escape(evidence.before_reason)}</p>")
     if evidence.pairs:
-        parts.extend(_pair_html(pair, evidence.before_reason) for pair in evidence.pairs)
+        pairs = sorted(
+            (*evidence.pairs, *evidence.unchanged_widths), key=lambda pair: pair.after.name
+        )
+        parts.extend(_pair_html(pair, evidence.before_reason) for pair in pairs)
     else:
         parts.append("<p>No screens changed.</p>")
     video = base64.b64encode(evidence.video.read_bytes()).decode("ascii")
