@@ -42,6 +42,7 @@ export default defineConfig({
 		// to the FastAPI server so no CORS headers are involved.
 		proxy: {
 			"/api": { target, changeOrigin: false },
+			"^/p/[^/]+/api/": { target, changeOrigin: false },
 		},
 	},
 	test: {

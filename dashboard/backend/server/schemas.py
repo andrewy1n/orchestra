@@ -25,6 +25,18 @@ class ErrorBody(Model):
     error: str
 
 
+class ProjectRow(Model):
+    id: str | None
+    name: str
+    root: str
+    launch: bool
+    error: str
+
+
+class ProjectsResponse(RootModel[list[ProjectRow]]):
+    pass
+
+
 ArtifactFormat = Literal[
     "markdown", "html", "mermaid", "json", "text", "svg", "png", "jpeg", "webp"
 ]

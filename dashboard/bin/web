@@ -27,7 +27,8 @@ def _enable_library() -> None:
 
 
 _enable_library()
-from orchestra.canon.project import StoreBindingError, open_store  # noqa: E402
+from orchestra.canon.project import NoArtifactStoreError, StoreBindingError, open_store  # noqa: E402
+from orchestra.canon.registry import RegistryError, registered_projects  # noqa: E402
 
 APP = Path(__file__).resolve().parent.parent / "backend" / "server" / "__main__.py"
 
@@ -47,7 +48,14 @@ def find_uv() -> str | None:
 
 def main(argv: list[str]) -> int:
     try:
-        target = open_store(Path.cwd())
+        root = open_store(Path.cwd()).project_root
+    except NoArtifactStoreError as exc:
+        try:
+            if not registered_projects():
+                return fail(str(exc))
+        except RegistryError as error:
+            return fail(str(error))
+        root = Path.cwd()
     except StoreBindingError as exc:
         return fail(str(exc))
     uv = find_uv()
@@ -59,7 +67,7 @@ def main(argv: list[str]) -> int:
         )
     command = [uv, "run", "--script", str(APP), *argv]
     try:
-        os.chdir(target.project_root)
+        os.chdir(root)
         # nosemgrep: orchestra.process-boundary -- the launcher must retain its PID for dashboard signal handling.
         os.execv(command[0], command)
     except OSError as exc:

@@ -293,6 +293,7 @@ describe("effort page phase rows", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
+				if (url.includes("/api/projects")) return json([]);
 				if (url.includes("/api/artifacts")) return json([]);
 				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				snapshotFetches += 1;

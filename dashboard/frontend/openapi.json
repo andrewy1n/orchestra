@@ -2776,6 +2776,53 @@
         "title": "Progress",
         "type": "object"
       },
+      "ProjectRow": {
+        "properties": {
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "launch": {
+            "title": "Launch",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "root": {
+            "title": "Root",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "root",
+          "launch",
+          "error"
+        ],
+        "title": "ProjectRow",
+        "type": "object"
+      },
+      "ProjectsResponse": {
+        "items": {
+          "$ref": "#/components/schemas/ProjectRow"
+        },
+        "title": "ProjectsResponse",
+        "type": "array"
+      },
       "ProofSection": {
         "properties": {
           "body": {
@@ -5431,6 +5478,34 @@
           }
         },
         "summary": "Product"
+      }
+    },
+    "/api/projects": {
+      "get": {
+        "operationId": "projects_api_projects_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Projects"
       }
     },
     "/api/record": {

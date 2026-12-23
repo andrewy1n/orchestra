@@ -112,7 +112,7 @@ TUNER_CANON_STAGE_TUNER = Group(
 TUNER_CANON_STAGE_CANON = Group(
     "tuner_canon_stage_canon",
     "orchestra.canon.cli",
-    ("store",),
+    ("store", "project"),
     (
         "_cmd_store_path",
         "_cmd_store_scan",

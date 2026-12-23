@@ -13,10 +13,17 @@ export const API_TARGET = "http://127.0.0.1:8765";
 /** Same-origin prefix the Svelte app codes against. */
 export const API_BASE = "/api";
 
-/** Build an `/api` URL for a route such as `snapshot`. */
+/** The `/p/<id>` part of the page path, or an empty string for the launch project. */
+export function projectPrefix(): string {
+	if (typeof location === "undefined") return "";
+	return /^\/p\/[^/]+/.exec(location.pathname)?.[0] ?? "";
+}
+
+/** Build an API URL for a route such as `snapshot`, in the project of this page. */
 export function apiUrl(path: string): string {
 	const clean = path.replace(/^\/+/, "");
-	return clean ? `${API_BASE}/${clean}` : API_BASE;
+	const base = `${projectPrefix()}${API_BASE}`;
+	return clean ? `${base}/${clean}` : base;
 }
 
 export class ApiError extends Error {
@@ -28,15 +35,24 @@ export class ApiError extends Error {
 	}
 }
 
-/** GET a JSON document from the API. */
-export async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
-	const response = await fetch(apiUrl(path), {
+/** GET a JSON document from the API of this page's project. */
+export function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+	return getUrl<T>(apiUrl(path), init);
+}
+
+/** GET a JSON document that does not depend on this page's project. */
+export function getSharedJson<T>(path: string): Promise<T> {
+	return getUrl<T>(`${API_BASE}/${path}`);
+}
+
+async function getUrl<T>(url: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(url, {
 		headers: { accept: "application/json" },
 		...init,
 	});
 	if (!response.ok) {
 		throw new ApiError(
-			`GET ${apiUrl(path)} failed: ${response.status}`,
+			`GET ${url} failed: ${response.status}`,
 			response.status,
 		);
 	}
