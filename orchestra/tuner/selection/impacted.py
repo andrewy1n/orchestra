@@ -344,39 +344,44 @@ def _run_full(
     reason: FullSuite,
 ) -> TechniqueResult:
     commands = _full_commands(config)
-    results = [runner(context.root, ["sh", "-c", command]) for command in commands]
-    codes = [result.code for result in results]
-    failed = next((result for result in results if result.code != 0), None)
-    forced = f"full suite forced by {reason.reason} {reason.detail}"
-    failed_tests = () if failed is None else _failed_ids(failed.stdout, failed.stderr)
-    output_tail = "" if failed is None else _output_tail(failed.stdout, failed.stderr)
-    if failed is None:
-        summary = forced
-    else:
-        summary = _failure_summary(
-            f"{forced}; command exited {failed.code}",
-            failed_tests,
-            output_tail,
-        )
+    codes: list[int] = []
+    failures: list[tuple[str, RunResult]] = []
+    for command in commands:
+        result = runner(context.root, ["sh", "-c", command])
+        codes.append(result.code)
+        if result.code != 0:
+            failures.append((command, result))
+
+    summaries = [f"full suite forced by {reason.reason} {reason.detail}"]
+    tails: list[str] = []
+    failed_tests: dict[str, None] = {}
+    for command, result in failures:
+        tests = _failed_ids(result.stdout, result.stderr)
+        tail = _output_tail(result.stdout, result.stderr)
+        failed_tests.update(dict.fromkeys(tests))
+        tails.append(tail)
+        summaries.append(_failure_summary(f"command exited {result.code} ({command})", tests, tail))
+
+    failed = failures[0][1] if failures else None
     payload: JsonObject = {
         "mode": "full",
         "reason": reason.reason,
         "detail": reason.detail,
         "commands": _json_strings(commands),
         "exit_codes": _json_ints(codes),
-        "failed_tests": _json_strings(failed_tests),
+        "failed_tests": _json_strings(tuple(failed_tests)),
         "pytest_rootdir": str(
             pytest_output.pytest_rootdir(f"{failed.stdout}\n{failed.stderr}", context.root)
             if failed is not None
             else context.root
         ),
-        "output_tail": output_tail,
+        "output_tail": "\n".join(tail for tail in tails if tail),
     }
     return outcome(
         "fail" if failed is not None else "pass",
         PLUGIN_ID,
         context,
-        summary,
+        "; ".join(summaries),
         payload,
     )
 
