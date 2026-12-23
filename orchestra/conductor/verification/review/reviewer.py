@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypeAlias, TypedDict
 
 from orchestra.canon.types import JsonValue, Record
@@ -42,7 +42,13 @@ class ReviewerFinding(_FindingBasis):
 
 
 def finding_fingerprint(finding: ReviewerFinding) -> str:
-    identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
+    requirement = finding.get("requirement")
+    paths = {
+        PurePosixPath(location.rpartition(":")[0]).as_posix()
+        for location in finding.get("locations", ())
+    }
+    basis = requirement or "\0".join(sorted(paths))
+    identity = "\0".join((finding["task"], finding["kind"], basis))
     return hashlib.sha256(identity.encode()).hexdigest()[:12]
 
 
@@ -109,16 +115,19 @@ ALLOWED_KINDS = frozenset(
 )
 
 # NEEDS_WORK finding kinds that may become retry-loop fix tasks.
-FIXABLE_FINDING_KINDS = frozenset(
-    {
-        "spec-gap",
-        "behavior-bug",
-        "missing-test",
-        "invariant-violation",
-    }
-)
-REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 BASIS_FIELDS = ("requirement", "trigger", "consequence")
+_DEFECT_BASIS = ("trigger", "consequence")
+_REQUIRED_BASIS = {
+    "spec-gap": BASIS_FIELDS,
+    "behavior-bug": _DEFECT_BASIS,
+    "missing-test": (*BASIS_FIELDS, "escape"),
+    "invariant-violation": BASIS_FIELDS,
+    "data-loss": _DEFECT_BASIS,
+    "repo-rule": BASIS_FIELDS,
+    "visual-defect": _DEFECT_BASIS,
+}
+FIXABLE_FINDING_KINDS = frozenset(_REQUIRED_BASIS)
+REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 _FINDINGS_BLOCK = re.compile(
     r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
     re.MULTILINE,
@@ -212,7 +221,7 @@ def build_reviewer_brief(
         "# Reviewer brief",
         "",
         "Inputs are limited to work-item descriptions/Approach goals, "
-        "acceptances, requirements/invariants, and the phase diff. "
+        "acceptances, requirements/invariants, configured repository rules, and the phase diff. "
         "Execution reports, check-runs, assessments, and assignment notes "
         "are excluded.",
         "",
@@ -273,26 +282,30 @@ def _is_blocking(finding: ReviewerFinding) -> bool:
 
 def classify_findings(
     findings: Sequence[ReviewerFinding],
+    *,
+    rule_names: Collection[str] | None = None,
 ) -> tuple[list[ReviewerFinding], list[str]]:
-    """Demote each blocking finding that lacks its basis; return the findings and the demotions.
-
-    A blocking `judgment` finding needs the requirement it contradicts. Any other blocking
-    finding needs a requirement, a trigger and a consequence, and a `missing-test` finding
-    also needs an escaping regression. Every blocking finding also needs `locations`.
-    """
+    """Demote blocking findings missing their basis or naming an unknown configured rule."""
     classified: list[ReviewerFinding] = []
     demoted: list[str] = []
     for finding in findings:
         updated = finding.copy()
         if _is_blocking(finding):
-            if finding["severity"] == "judgment":
-                needed = ["requirement"]
-            else:
-                escape = ("escape",) if finding["kind"] == "missing-test" else ()
-                needed = [*BASIS_FIELDS, *escape]
+            kind = finding["kind"]
+            needed = _REQUIRED_BASIS.get(kind, BASIS_FIELDS)
+            if finding["severity"] == "judgment" and kind in {
+                "spec-gap",
+                "missing-test",
+                "invariant-violation",
+            }:
+                needed = ("requirement",)
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            missing_locations = not finding.get("locations")
-            if missing_basis or missing_locations:
+            unknown_rule = (
+                kind == "repo-rule"
+                and rule_names is not None
+                and finding.get("requirement") not in rule_names
+            )
+            if missing_basis or not finding.get("locations") or unknown_rule:
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -349,7 +362,9 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
+def parse_reviewer_output(
+    text: str, *, rule_names: Collection[str] | None = None
+) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
@@ -385,7 +400,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             if blocking is not None:
                 finding["blocking"] = blocking
             for name in (*BASIS_FIELDS, "escape"):
-                match = re.search(rf"(?im)^\s*{name}:\s*(.+)$", rest)
+                match = re.search(rf"(?im)^[ \t]*{name}:[ \t]*(.+)$", rest)
                 if match:
                     finding[name] = match.group(1).strip()
             follow_up = re.search(r"(?im)^\s*follow_up:[ \t]*(\S+)", rest)
@@ -408,7 +423,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             if km:
                 integration[key] = km.group(1).strip()
 
-    classified, demoted = classify_findings(findings)
+    classified, demoted = classify_findings(findings, rule_names=rule_names)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {
@@ -430,13 +445,17 @@ def parse_recorded_review(text: str) -> ParsedReviewerOutput:
     return parsed
 
 
-def canonical_review(text: str) -> tuple[ParsedReviewerOutput, str]:
+def canonical_review(
+    text: str, *, rule_names: Collection[str] | None = None
+) -> tuple[ParsedReviewerOutput, str]:
     """Validate a reviewer response and return it with the canonical text to record."""
-    parsed = validate_reviewer_output(text)
+    parsed = validate_reviewer_output(text, rule_names=rule_names)
     return parsed, render_reviewer_output(parsed)
 
 
-def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
+def validate_reviewer_output(
+    text: str, *, rule_names: Collection[str] | None = None
+) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response."""
     raw = _strip_fence(text)
     for section in ("verdict", "findings", "integration"):
@@ -449,7 +468,7 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
     finding_markers = re.findall(r"(?m)^\s*-\s+task:\s*", findings_block)
     if findings_block not in {"", "[]", "-"} and not finding_markers:
         raise ValueError("reviewer findings must be an empty list or structured finding entries")
-    parsed = parse_reviewer_output(raw)
+    parsed = parse_reviewer_output(raw, rule_names=rule_names)
     if len(finding_markers) != len(parsed["findings"]):
         raise ValueError("reviewer findings contain malformed entries")
     verdict = parsed["verdict"]
@@ -480,12 +499,15 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
         for entry in finding.get("locations") or []:
             _validate_location(entry)
+    prior_demotions = re.findall(r"(?m)^demoted:[ 	]*(\S[^\n]*)$", raw)
+    parsed["demoted"] = [*prior_demotions, *parsed["demoted"]]
     return parsed
 
 
 def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
     """Write a parsed reviewer result back to the canonical reviewer text."""
     lines = [f"verdict: {parsed['verdict']}"]
+    lines.extend(f"demoted: {finding}" for finding in parsed["demoted"])
     findings = parsed["findings"]
     if not findings:
         lines.append("findings: []")

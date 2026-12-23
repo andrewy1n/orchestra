@@ -62,6 +62,7 @@ reviewers = ["andrewy1n"]
 [verification.trust_surface]
 paths = [
   "orchestra.toml",
+  "docs/review-rules.toml",
   "pyproject.toml",
   ".githooks/pre-commit",
   ".semgrep/**",

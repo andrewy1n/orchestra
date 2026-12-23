@@ -14,6 +14,7 @@ from orchestra.canon.project_config import (
     ProjectConfig,
     is_string_mapping,
     load_project_config,
+    load_review_rules,
     load_toml,
 )
 from orchestra.canon.types import JsonValue, Record
@@ -42,7 +43,7 @@ from orchestra.tools import Git
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, owned rules, the phase diff, and prior reviewer findings on repeat "
+    "architecture boundaries, repository rules, owned rules, the phase diff, and prior reviewer findings on repeat "
     "reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
@@ -117,8 +118,9 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     config = load_project_config(work)
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
-    if owned_rules:
-        brief = f"{brief.rstrip()}\n\n{owned_rules}\n"
+    for section in (owned_rules, _repo_rules_section(work, config.review.rules)):
+        if section:
+            brief = f"{brief.rstrip()}\n\n{section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if prior is None:
@@ -173,8 +175,11 @@ def _blueprint_review_brief(
         blocks.append(trust_surface.trust_surface_section(trust_hits))
     config = load_project_config(work)
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
-    if owned_rules:
-        blocks.append(owned_rules)
+    blocks.extend(
+        section
+        for section in (owned_rules, _repo_rules_section(work, config.review.rules))
+        if section
+    )
     blocks.append(
         _plan_summary(
             project, work, records, phase, base=base, phase_head=phase_head, config=config
@@ -204,6 +209,19 @@ def _blueprint_review_brief(
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
+
+
+def _repo_rules_section(work: Path, configured_path: str | None) -> str:
+    rules = load_review_rules(work, configured_path)
+    if not rules:
+        return ""
+    return "\n".join(
+        [
+            "## Repository rules",
+            "",
+            *(f"- `{name}` — {description}" for name, description in rules.items()),
+        ]
+    )
 
 
 def _owned_rules_section(work: Path, configured_path: str | None) -> str:
@@ -343,7 +361,7 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
     lines += [
         "Check that each prior finding is fixed. Look for defects in the repair diff and in "
         "the affected callers. "
-        "Restate an unfixed prior finding with the same task, kind and requirement.",
+        "Restate an unfixed prior finding with the same task, kind and requirement, or the same location files if it has no requirement.",
         "",
     ]
     lines += ["## Repair diff", "", f"`git diff {reviewed}..{phase_head}`", ""]

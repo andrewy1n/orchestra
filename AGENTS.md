@@ -28,7 +28,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   Each ignore comment must name the checker rule and give a factual reason in
   `# pyright: ignore[ruleName]`. See [basedpyright configuration](pyproject.toml).
 - Use a fallback only when the product contract defines a substitute. Report
-  required read failures as failures.
+  required read failures as failures. See the [repository review rules](docs/review-rules.toml).
 - Exercise the owning production API in regression tests. Mock only boundaries
   outside the behavior under test.
 

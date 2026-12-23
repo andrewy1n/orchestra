@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config, load_review_rules
 from orchestra.conductor.verification.review import repeat_review
 from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
@@ -69,11 +70,12 @@ def judge_review(
     *,
     since: str | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
+    rules = load_review_rules(work, load_project_config(work).review.rules)
+    parsed = validate_reviewer_output(text, rule_names=rules)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
     if prior is None:
-        return text, {}
+        return render_reviewer_output(parsed), {}
 
-    parsed = validate_reviewer_output(text)
     reviewed = read_check_run(prior).revision
     lines = _repair_lines(work, reviewed, head)
     callers = set(repeat_review.repair_callers(work, reviewed, head))
