@@ -534,6 +534,15 @@ cwd = "dashboard/frontend"
 command = "npm run e2e"
 scope = ["dashboard/frontend/**", "dashboard/backend/**"]
 
+[checks.frontend-capture]
+kind = "dynamic"
+dimension = "integration"
+fidelity = "system"
+disposition = "block"
+cwd = "dashboard/frontend"
+command = "npm run capture"
+scope = ["dashboard/frontend/**", "dashboard/backend/**"]
+
 [checks.canon-validate]
 kind = "dynamic"
 dimension = "invariant"
@@ -654,6 +663,7 @@ checks = [
   "frontend-build",
   "frontend-install-chromium",
   "frontend-e2e",
+  "frontend-capture",
   "python-policy",
   "canon-validate",
   "test-guards",

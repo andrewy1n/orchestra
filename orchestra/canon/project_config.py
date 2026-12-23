@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypeGuard
+from urllib.parse import urlsplit
 
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
@@ -130,10 +131,19 @@ class ReviewExternalSettings:
 
 
 @dataclass(frozen=True)
+class ReviewVisualSettings:
+    check: str
+    output_dir: str
+    runner_tag: str | None = None
+    dashboard_url: str | None = None
+
+
+@dataclass(frozen=True)
 class ReviewSettings:
     external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
     owned_rules: str | None = None
     rules: str | None = None
+    visual: ReviewVisualSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -301,6 +311,13 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
     evidence_adapter, evidence_config = _parse_merge_evidence(root.get("merge_evidence"))
     checks = _parse_checks(root.get("checks"))
     levels = _parse_levels(root.get("levels"), checks)
+    review = _parse_review(root.get("review"))
+    if review.visual is not None:
+        capture = checks.get(review.visual.check)
+        if capture is None or capture.command is None:
+            raise ProjectConfigError(
+                f"review.visual.check must name a command check: {review.visual.check}"
+            )
     return ProjectConfig(
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
@@ -318,7 +335,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         ci=_parse_ci(root.get("ci")),
         verification=_parse_verification(root.get("verification")),
         deliver=_parse_deliver(root.get("deliver")),
-        review=_parse_review(root.get("review")),
+        review=review,
     )
 
 
@@ -371,9 +388,9 @@ def _parse_review(value: object) -> ReviewSettings:
         return ReviewSettings()
     raw = toml_table(value, "review")
     for key in raw:
-        if key not in {"external", "owned_rules", "rules"}:
+        if key not in {"external", "owned_rules", "rules", "visual"}:
             raise ProjectConfigError(
-                f"review has an unknown key: {key}; use external, owned_rules or rules"
+                f"review has an unknown key: {key}; use external, owned_rules, rules or visual"
             )
     owned_rules = raw.get("owned_rules")
     if owned_rules is not None and (not isinstance(owned_rules, str) or not owned_rules.strip()):
@@ -382,6 +399,41 @@ def _parse_review(value: object) -> ReviewSettings:
         external=_parse_review_external(raw.get("external")),
         owned_rules=owned_rules,
         rules=optional_string(raw, "rules", "review"),
+        visual=_parse_review_visual(raw["visual"]) if "visual" in raw else None,
+    )
+
+
+def _parse_review_visual(value: object) -> ReviewVisualSettings:
+    label = "review.visual"
+    raw = toml_table(value, label)
+    for key in raw.keys() - {"check", "output_dir", "runner_tag", "dashboard_url"}:
+        raise ProjectConfigError(f"{label} has an unknown key: {key}")
+    check = optional_string(raw, "check", label)
+    if check is None:
+        raise ProjectConfigError(f"{label}.check is required")
+    output_dir = optional_string(raw, "output_dir", label)
+    if output_dir is None:
+        raise ProjectConfigError(f"{label}.output_dir is required")
+    path = Path(output_dir)
+    if path.is_absolute() or not path.parts or ".." in path.parts:
+        raise ProjectConfigError(
+            f"{label}.output_dir must be a relative directory inside the worktree"
+        )
+    dashboard_url = optional_string(raw, "dashboard_url", label)
+    if dashboard_url is not None:
+        try:
+            url = urlsplit(dashboard_url)
+            valid = url.scheme in {"http", "https"} and bool(url.hostname)
+            _ = url.port
+        except ValueError:
+            valid = False
+        if not valid or any(char.isspace() for char in dashboard_url):
+            raise ProjectConfigError(f"{label}.dashboard_url must be an HTTP or HTTPS URL")
+    return ReviewVisualSettings(
+        check=check,
+        output_dir=output_dir,
+        runner_tag=optional_string(raw, "runner_tag", label),
+        dashboard_url=dashboard_url,
     )
 
 

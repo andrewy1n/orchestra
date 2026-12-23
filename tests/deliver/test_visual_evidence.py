@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import json
+import shlex
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.conductor.verification.review.visual_evidence import (
+    VisualEvidenceError,
+    read_visual_evidence,
+)
+from orchestra.tools import Git
+
+CONFIG = """
+[verify.unit]
+runner = ["pytest", "{tests}", "--junitxml={report}"]
+
+[deliver]
+worktree_setup = "touch ready"
+
+[checks.capture]
+kind = "dynamic"
+command = "sh capture.sh"
+
+[review.visual]
+check = "capture"
+output_dir = ".suite/capture"
+runner_tag = "vision"
+dashboard_url = "http://localhost:8765"
+"""
+
+
+def _repo(tmp_path: Path, *, fail: bool = False) -> tuple[Path, str, Path]:
+    root = tmp_path / "repo"
+    root.mkdir()
+    git = Git(root)
+    git.text("init", "-q")
+    git.text("config", "user.email", "test@example.com")
+    git.text("config", "user.name", "test")
+    calls = tmp_path / "calls"
+    capture = (
+        "set -eu\n"
+        "test -f ready\n"
+        f"echo capture >> {shlex.quote(str(calls))}\n"
+        "mkdir -p .suite/capture\n"
+        "cp templates/* .suite/capture/\n"
+        'sed "s/BASE/$(git rev-parse HEAD)/" template.json > .suite/capture/manifest.json\n'
+    )
+    (root / "capture.sh").write_text(
+        'echo "capture unavailable" >&2; exit 3\n' if fail else capture, encoding="utf-8"
+    )
+    templates = root / "templates"
+    _write_capture(templates, {"equal": "red", "changed": "blue"})
+    (templates / "manifest.json").rename(root / "template.json")
+    (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
+    git.text("add", ".")
+    git.text("commit", "-qm", "base")
+    base = git.head()
+    git.text("commit", "--allow-empty", "-qm", "head")
+    output = root / ".suite/capture"
+    _write_capture(output, {"equal": "red", "changed": "red", "new": "red"}, git.head())
+    return root, base, calls
+
+
+def _write_capture(path: Path, screens: dict[str, str], revision: str = "BASE") -> None:
+    path.mkdir(parents=True)
+    images: list[str] = []
+    for screen, color in screens.items():
+        for width in (390, 1280):
+            name = f"{screen}-{width}.png"
+            with Image.new("RGB", (width, 1), color) as image:
+                image.save(path / name, compress_level=0 if revision == "BASE" else 9)
+            images.append(name)
+    (path / "walkthrough.webm").write_bytes(b"video")
+    (path / "manifest.json").write_text(
+        json.dumps({"revision": revision, "images": images, "video": "walkthrough.webm"}),
+        encoding="utf-8",
+    )
+
+
+def test_visual_evidence_pairs_decoded_changes_and_reuses_base(tmp_path: Path) -> None:
+    root, base, calls = _repo(tmp_path)
+    config = load_project_config(root)
+    assert config.review.visual is not None
+    assert config.review.visual.runner_tag == "vision"
+    assert config.review.visual.dashboard_url == "http://localhost:8765"
+    evidence = read_visual_evidence(root, config, base, tmp_path / "log")
+    assert evidence.before_reason is None
+    assert evidence.video == root / ".suite/capture/walkthrough.webm"
+    assert [pair.after.name for pair in evidence.pairs] == [
+        "changed-1280.png",
+        "changed-390.png",
+        "new-1280.png",
+        "new-390.png",
+    ]
+    assert evidence.pairs[0].before == tmp_path / "log/visual-base" / base / "changed-1280.png"
+    assert evidence.pairs[0].before is not None and evidence.pairs[0].before.is_file()
+    assert evidence.pairs[2].before is None
+    assert read_visual_evidence(root, config, base, tmp_path / "log") == evidence
+    assert calls.read_text(encoding="utf-8").splitlines() == ["capture"]
+
+
+def test_failed_base_capture_keeps_head_and_reports_reason(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path, fail=True)
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+    assert evidence.before_reason and "capture unavailable" in evidence.before_reason
+    assert len(evidence.pairs) == 6
+    assert all(pair.before is None for pair in evidence.pairs)
+
+
+@pytest.mark.parametrize(
+    ("filename", "message"),
+    [
+        ("manifest.json", "manifest.json"),
+        ("equal-390.png", "equal-390.png"),
+        ("walkthrough.webm", "walkthrough.webm"),
+    ],
+)
+def test_incomplete_head_capture_is_refused(tmp_path: Path, filename: str, message: str) -> None:
+    root, base, calls = _repo(tmp_path)
+    (root / ".suite/capture" / filename).unlink()
+    with pytest.raises(VisualEvidenceError, match=message):
+        read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+    assert not calls.exists()
+
+
+def test_stale_head_capture_is_refused(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path)
+    manifest = root / ".suite/capture/manifest.json"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace(Git(root).head(), base),
+        encoding="utf-8",
+    )
+    with pytest.raises(VisualEvidenceError, match="stale manifest revision"):
+        read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('check = "capture"', 'check = "missing"', "command check"),
+        ('output_dir = ".suite/capture"', 'output_dir = "../capture"', "relative directory"),
+        ('runner_tag = "vision"', "runner_tag = 1", "non-empty string"),
+        (
+            'dashboard_url = "http://localhost:8765"',
+            'dashboard_url = "file:///tmp"',
+            "HTTP or HTTPS",
+        ),
+        ('runner_tag = "vision"', 'other = "vision"', "unknown key"),
+    ],
+)
+def test_invalid_visual_config(tmp_path: Path, old: str, new: str, message: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(CONFIG.replace(old, new), encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match=message):
+        load_project_config(tmp_path)
