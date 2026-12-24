@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -125,6 +126,7 @@ class DeliverSettings:
     sandbox: SandboxMode = DEFAULT_SANDBOX_MODE
     sandbox_writable_paths: tuple[str, ...] = ()
     worktree_setup: str | None = None
+    builder_checks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -339,12 +341,34 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         levels=levels,
         ci=_parse_ci(root.get("ci"), checks),
         verification=_parse_verification(root.get("verification")),
-        deliver=_parse_deliver(root.get("deliver")),
+        deliver=_parse_deliver(root.get("deliver"), checks),
         review=review,
     )
 
 
-def _parse_deliver(value: object) -> DeliverSettings:
+def _parse_command_checks(
+    value: object, label: str, checks: Mapping[str, CheckSpec]
+) -> tuple[str, ...]:
+    listed = string_list(value, label)
+    for check_id in listed:
+        if check_id not in checks:
+            raise ProjectConfigError(f"{label} lists an unknown check: {check_id}")
+        if checks[check_id].command is None:
+            raise ProjectConfigError(f"{label} lists a check with no command: {check_id}")
+    return listed
+
+
+def _parse_builder_checks(value: object, checks: Mapping[str, CheckSpec]) -> tuple[str, ...]:
+    listed = _parse_command_checks(value, "deliver.builder_checks", checks)
+    for check_id in listed:
+        if re.search(r"\{\w+\}", checks[check_id].command or ""):
+            raise ProjectConfigError(
+                f"deliver.builder_checks lists a check with a placeholder command: {check_id}"
+            )
+    return listed
+
+
+def _parse_deliver(value: object, checks: Mapping[str, CheckSpec]) -> DeliverSettings:
     if value is None:
         return DeliverSettings()
     raw = toml_table(value, "deliver")
@@ -357,6 +381,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         "sandbox",
         "sandbox_writable_paths",
         "worktree_setup",
+        "builder_checks",
     )
     for key in raw:
         if key not in keys:
@@ -385,6 +410,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         sandbox=_parse_sandbox_mode(raw.get("sandbox")),
         sandbox_writable_paths=writable,
         worktree_setup=optional_string(raw, "worktree_setup", "deliver"),
+        builder_checks=_parse_builder_checks(raw.get("builder_checks", []), checks),
     )
 
 
@@ -718,12 +744,7 @@ def _parse_ci(value: object, checks: Mapping[str, CheckSpec]) -> CiSpec:
         if not run or not reason:
             raise ProjectConfigError(f"{label} requires run and reason")
         only.append(CiOnly(run=run, reason=reason))
-    listed = string_list(raw.get("checks", []), "ci.checks")
-    for check_id in listed:
-        if check_id not in checks:
-            raise ProjectConfigError(f"ci.checks lists an unknown check: {check_id}")
-        if checks[check_id].command is None:
-            raise ProjectConfigError(f"ci.checks lists a check with no command: {check_id}")
+    listed = _parse_command_checks(raw.get("checks", []), "ci.checks", checks)
     return CiSpec(
         workflow=optional_string(raw, "workflow", "ci") or "",
         python=optional_string(raw, "python", "ci") or "",

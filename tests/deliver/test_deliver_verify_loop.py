@@ -23,6 +23,7 @@ from deliver_support import EFFORT, PHASE, git, make_world
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonValue
+from orchestra.composer.records import IDEA
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.landing import gate
@@ -107,11 +108,16 @@ def test_a_blocking_failure_is_repaired_and_verified_again(tmp_path: Path) -> No
 
     assert verify(run) is None
 
-    assert runner.roles() == ["build", "repair", "review"]
-    assert "test ! -e BROKEN" in runner.calls[1].prompt
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    assert "test ! -e BROKEN" in runner.calls[2].prompt
     (done,) = phase_repair_passes(project.records(), PHASE)
     assert (done.outcome, done.addressed) == ("repaired", ("check:clean",))
-    assert _results(project) == [("clean", "fail"), ("clean", "pass"), ("review", "pass")]
+    assert _results(project) == [
+        ("clean", "fail"),
+        ("clean", "pass"),
+        ("review", "pass"),
+        ("review", "pass"),
+    ]
 
 
 def test_a_review_that_needs_work_is_repaired_with_its_findings(tmp_path: Path) -> None:
@@ -154,22 +160,131 @@ def test_a_repair_that_changes_nothing_ends_without_looping(tmp_path: Path) -> N
 
     assert blocker is not None
     assert "fixed none of its 1 failures" in blocker
-    assert runner.roles() == ["build", "repair"]
+    assert runner.roles() == ["build", "review", "repair"]
 
 
 def _touch(call: Call) -> None:
     (call.cwd / "BROKEN").unlink(missing_ok=True)
-    (call.cwd / f"repair-{len(list(call.cwd.glob('repair-*')))}.txt").write_text("x\n")
+    (call.cwd / f"repair-{len(list(call.cwd.glob('repair-*')))}.txt").write_text("repaired\n")
 
 
 def test_a_review_finding_after_a_check_repair_gets_its_own_round(tmp_path: Path) -> None:
-    runner = FakeRunner(_behaviour(broken=True, repair=_touch, reviews=[needs_work(), REVIEW_PASS]))
+    on_the_repair = needs_work().replace("a.py:1", "repair-0.txt:1")
+    runner = FakeRunner(
+        _behaviour(broken=True, repair=_touch, reviews=[REVIEW_PASS, on_the_repair, REVIEW_PASS])
+    )
     project, _, run = _built(tmp_path, runner)
 
     assert verify(run) is None
 
-    assert runner.roles() == ["build", "repair", "review", "repair", "review"]
+    assert runner.roles() == ["build", "review", "repair", "review", "repair", "review"]
     assert len(phase_repair_passes(project.records(), PHASE)) == 2
+
+
+def test_the_checks_wait_until_the_review_passes(tmp_path: Path) -> None:
+    results: list[list[tuple[str, str]]] = []
+
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role == "review":
+            results.append(_results(project))
+        return answer(call)
+
+    answer = _behaviour(repair=_touch, reviews=[needs_work(), REVIEW_PASS])
+    project, _, run = _built(tmp_path, FakeRunner(behave))
+
+    assert verify(run) is None
+
+    assert results == [[], [("review", "fail")]]
+    assert _results(project) == [("clean", "pass"), ("review", "fail"), ("review", "pass")]
+
+
+def test_the_review_brief_lists_the_checks_that_run_after_it(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour())
+    _, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert "Blocking checks that run after this review: `clean`" in runner.calls[-1].prompt
+
+
+def test_a_repaired_check_passes_again_before_the_next_review(tmp_path: Path) -> None:
+    results: list[list[tuple[str, str]]] = []
+
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role == "review":
+            results.append(_results(project))
+        return answer(call)
+
+    answer = _behaviour(broken=True)
+    config = PHASE_CHECKS.replace(
+        "[checks.review]", '[checks.other]\nkind = "static"\ncommand = "true"\n\n[checks.review]'
+    ).replace('["clean", "review"]', '["clean", "other", "review"]')
+    project, _, run = _built(tmp_path, FakeRunner(behave), config=config)
+
+    assert verify(run) is None
+
+    first = [("clean", "fail"), ("other", "pass"), ("review", "pass")]
+    assert results == [[], sorted([*first, ("clean", "pass")])]
+    assert _results(project) == sorted(
+        [*first, ("clean", "pass"), ("other", "pass"), ("review", "pass")]
+    )
+
+
+def test_the_review_after_a_check_repair_reads_only_the_repair(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True, repair=_touch))
+    _, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    first, second = (call.prompt for call in runner.calls if call.role == "review")
+    assert "+a\n" in first
+    assert "+a\n" not in second and "repair-0.txt" in second
+
+
+def test_a_finding_outside_a_check_repair_does_not_reopen_the_reviewed_code(
+    tmp_path: Path,
+) -> None:
+    runner = FakeRunner(_behaviour(broken=True, repair=_touch, reviews=[REVIEW_PASS, needs_work()]))
+    project, _, run = _built(tmp_path, runner)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair", "review"]
+    (follow_up,) = project.list(IDEA)
+    assert "a is silent" in (follow_up.get("body") or "")
+
+
+def test_a_merge_after_a_passing_review_needs_a_review_of_the_whole_phase(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour())
+    _, repo, run = _built(tmp_path, runner)
+    assert verify(run) is None
+    git(repo, "commit", "-q", "--allow-empty", "-m", "main moves")
+    git(run.ready.place.worktree, "merge", "--no-edit", "main")
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "review"]
+    assert "+a\n" in runner.calls[-1].prompt
+
+
+def test_a_new_blueprint_after_a_passing_review_needs_a_review_of_the_whole_phase(
+    tmp_path: Path,
+) -> None:
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour()))
+    assert verify(run) is None
+    planned = project.resolve("score:blueprint", PHASE)
+    project.supersede(
+        planned["id"],
+        record_type="score:blueprint",
+        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+    )
+    _commit(run, "later.txt")
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["review"]
+    assert "+a\n" in runner.calls[-1].prompt
 
 
 def test_a_new_review_finding_gets_another_round(tmp_path: Path) -> None:
@@ -659,7 +774,7 @@ def test_comment_text_reaches_the_jobs_only_inside_a_json_block(tmp_path: Path) 
 
     assert verify(run, ResponseScope(0, (COMMENT,))) is None
 
-    assert runner.roles() == ["build", "repair", "review"]
+    assert runner.roles() == ["build", "review", "repair", "review"]
     for call in runner.calls[1:]:
         (block,) = re.findall(r"^```json\n(.*?)\n```$", call.prompt, re.MULTILINE | re.DOTALL)
         assert json.loads(block) == [COMMENT]

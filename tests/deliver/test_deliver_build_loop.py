@@ -63,6 +63,23 @@ def test_each_subagent_task_gets_a_build_job_and_its_own_landing(tmp_path: Path)
     assert (tree / "a.txt").exists() and (tree / "b.txt").exists()
 
 
+@pytest.mark.parametrize(("executor", "role"), [("subagent", "build"), ("inline", "batch")])
+def test_a_build_job_gets_the_builder_check_commands_of_the_repo(
+    tmp_path: Path, executor: str, role: str
+) -> None:
+    config = (
+        '[deliver]\nbuilder_checks = ["guards"]\n\n'
+        '[checks.guards]\nkind = "static"\ncommand = "run-the-guards"\n'
+    )
+    project, repo = _world(tmp_path, {"a": executor, "b": executor}, config=config)
+    runner = FakeRunner()
+
+    assert build(start_run(project, repo, runner)) is None
+
+    assert set(runner.roles()) == {role}
+    assert all("  - `run-the-guards`" in call.prompt for call in runner.calls)
+
+
 def test_the_inline_tasks_of_a_wave_share_one_batch_job(tmp_path: Path) -> None:
     project, repo = _world(tmp_path, {"a": "inline", "b": "inline"})
     runner = FakeRunner()

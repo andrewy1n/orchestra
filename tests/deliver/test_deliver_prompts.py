@@ -7,6 +7,7 @@ import pytest
 from deliver_run_support import succeeded
 
 from orchestra.canon.agent_config import RunnerSpec
+from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.evidence.evidence import parse_evidence
 from orchestra.stage.deliver import prompts
@@ -93,6 +94,17 @@ def test_an_edit_job_still_blocks_on_contract_and_environment_faults(prompt: str
     assert "missing required input, tool, credential or setting, is never minor" in finish
     assert [kind for kind in BLOCKER_KINDS if f"`{kind}`" not in finish] == []
     assert prompt.index(finish) < prompt.index(blocked)
+
+
+def test_a_builder_gets_each_configured_check_command_and_a_repair_job_does_not() -> None:
+    checks = (
+        CheckSpec("guards", "dynamic", command="pytest tests/guards"),
+        CheckSpec("ui", "dynamic", command="npm test", cwd="web"),
+    )
+
+    for prompt in (prompts.build_prompt(A, checks), prompts.batch_prompt((A, B), checks)):
+        assert "  - `pytest tests/guards`\n  - `npm test` in `web`\n" in prompt
+    assert [prompt for prompt in EDIT_PROMPTS if "Before you finish a task" in prompt] == []
 
 
 def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
