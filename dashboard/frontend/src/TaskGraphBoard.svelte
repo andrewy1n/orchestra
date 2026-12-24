@@ -58,20 +58,6 @@
     colorMode?: "light" | "dark" | "system";
   } = $props();
 
-  const legend = $derived.by(() => {
-    const present = new Set<string>();
-    for (const lane of graph.lanes) {
-      for (const node of lane.nodes) present.add(node.signal);
-    }
-    const items = [
-      { signal: "done", label: "Done" },
-      { signal: "run", label: "Running" },
-      { signal: "ready", label: "Ready" },
-      { signal: "wait", label: "Waiting" },
-    ];
-    return items.filter((item) => present.has(item.signal));
-  });
-
   const nodeTypes: NodeTypes = { task: TaskFlowNode, decoration: BuildDecorationNode };
   const model = $derived(toFlow(graph, build));
 
@@ -235,13 +221,6 @@
   {#if !build}
   <div class="task-graph-head">
     <span class="section-title">Workflow</span>
-    {#if legend.length}
-      <div class="task-graph-legend">
-        {#each legend as item (item.signal)}
-          <span class="legend-item signal-{item.signal}">{item.label}</span>
-        {/each}
-      </div>
-    {/if}
   </div>
   {/if}
   <div class="task-graph-board" bind:this={boardEl} data-build-canvas={build ? "" : undefined}>

@@ -18,15 +18,15 @@ interface Hit {
 	text: string;
 }
 
-function svelteFiles(dir: string): string[] {
+function styleFiles(dir: string): string[] {
 	return readdirSync(dir, { recursive: true, withFileTypes: true })
-		.filter((entry) => entry.isFile() && entry.name.endsWith(".svelte"))
+		.filter((entry) => entry.isFile() && /\.(svelte|css)$/.test(entry.name))
 		.map((entry) => path.join(entry.parentPath, entry.name))
 		.sort();
 }
 
 function sources(): { file: string; text: string }[] {
-	return [cssPath, ...svelteFiles(srcDir)].map((file) => ({
+	return styleFiles(srcDir).map((file) => ({
 		file: path.relative(srcDir, file),
 		text: readFileSync(file, "utf8"),
 	}));

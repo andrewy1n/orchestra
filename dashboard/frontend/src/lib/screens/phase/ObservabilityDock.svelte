@@ -270,7 +270,7 @@
   }
   .event-kind-pill {
     display: inline-block;
-    border-radius: 999px;
+    border-radius: var(--pill);
     background: var(--secondary);
     padding: 0 .45rem;
     font-size: var(--text-xs);

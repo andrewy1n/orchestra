@@ -14,16 +14,10 @@
     role="alert"
   >
     {#if polling.pollError}
-      <span class="flex items-center gap-2">
-        <span class="size-2 shrink-0 rounded-full bg-[var(--fail)]" data-status-dot></span>
-        <span data-status-text>{polling.pollError}</span>
-      </span>
+      <span class="text-[var(--fail)]" data-status-text>{polling.pollError}</span>
     {/if}
     {#if syncError}
-      <span class="flex items-center gap-2">
-        <span class="size-2 shrink-0 rounded-full bg-[var(--fail)]" data-sync-dot></span>
-        <span data-sync-error>Store sync failed: {syncError}. Showing the last synced data.</span>
-      </span>
+      <span class="text-[var(--fail)]" data-sync-error>Store sync failed: {syncError}. Showing the last synced data.</span>
     {/if}
   </footer>
 {/if}

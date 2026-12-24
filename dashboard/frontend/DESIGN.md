@@ -1,0 +1,94 @@
+# Dashboard design
+
+This guide describes what the dashboard should feel like and what it must do for the reader. It does
+not describe one correct layout. Use it to judge an idea, not to limit the ideas you try.
+
+## What it is for
+
+One person directs work that agents do. They open the dashboard many times a day, often for a few
+seconds. Each page helps them answer three questions:
+
+1. What is happening?
+2. What needs me?
+3. Can I trust the result?
+
+A design is good when it answers the question of its page faster, or makes the answer clearer.
+
+## How it should feel
+
+- **Calm.** Much can happen at once, but the page stays quiet. Something stands out because it
+  matters now.
+- **Clear at a glance.** The shape of the page tells the story before the reader reads a word. Detail
+  is there when they want it.
+- **Made for this product.** Phases, waves, repairs and proof have their own shape. Find a form that
+  fits them. A design that could belong to any product needs another try.
+- **One family.** Pages can differ in layout and character. They share type, colour, depth and
+  behaviour, so the reader never has to learn the app again.
+- **Crafted.** Alignment, spacing, motion and small states are finished with care, in light and dark.
+
+## How to explore
+
+Start from the question that the reader has, not from a current page or part. Try forms that are
+different from each other, not versions of one form. A timeline, a map, a graph or a new kind of
+control is welcome when it explains the work better than text or a card does.
+
+For a new page or a large change, show a mockup with real data before you build it. Early feedback
+is cheap.
+
+## Questions for a review
+
+- What does the reader see first? Is it the most important thing?
+- Can they understand the page without reading all of it?
+- What can you remove with no loss?
+- Does each colour, border, icon and movement carry meaning?
+- Does it work with no data, with one item, and with a hundred?
+
+These are questions, not rules. A good reason can win against any of them.
+
+## Hard rules
+
+These are defects, not matters of taste. Keep the list short, and do not add a preference to it.
+
+- Do not join text with dots, as in "3 tasks . 2 done". Tested.
+- Do not put a status dot beside a word, as in a dot and "Active". Tested.
+- Take colours, text sizes and corners from the tokens, so both themes work. Add a token when the
+  design needs a new value. Tested.
+- Do not put a `surface` inside a `surface`. Tested on the main pages.
+- Do not use colour as the only signal.
+- Keep text readable, and make every control work with a keyboard and on a touch screen.
+- Do not put information only in a hover panel. The reader must also reach it with a click.
+
+## Shared parts
+
+These are a starting point. Use one when it fits. Make a new one when it does not, and share it when
+a second page needs it.
+
+| Need                                          | Part                                                  |
+| --------------------------------------------- | ----------------------------------------------------- |
+| Heading for a section, with an optional count | `SectionHeading`                                      |
+| One discrete item, or one list                | `surface`, with `surface-list` for a list             |
+| Title row of a surface                        | `surface-band`                                        |
+| Phase summary                                 | `PhaseCard`                                           |
+| Item that waits on a person                   | `NeedTile`                                            |
+| More detail when the pointer is on a link     | `LinkPeek`, with a panel from `src/lib/screens/peeks` |
+| More detail behind a button                   | `Peek`                                                |
+| Text field or select                          | `control`                                             |
+| Action                                        | `Button` from `src/lib/components/ui/button`          |
+| Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`              |
+| First load                                    | `LoadingSkeleton`                                     |
+
+## Tokens
+
+The tokens are in the `:root` and `html.dark` blocks of `src/app.css`. Dark is the default appearance.
+
+| Token                                         | Use                                             |
+| --------------------------------------------- | ----------------------------------------------- |
+| `--text-xs` to `--text-3xl`                   | All text sizes                                  |
+| `--corner-small`                              | Marks, inline code and thin bars                |
+| `--corner`                                    | Small controls and menus                        |
+| `--radius`                                    | Fields, graph cards and floating panels         |
+| `--surface-radius`                            | `surface`                                       |
+| `--pill`                                      | Pills, tab bars and round buttons               |
+| `--lift`, `--lift-panel`                      | Shadow of a surface, shadow of a floating panel |
+| `--stage-done`, `--stage-now`, `--stage-idle` | Progress                                        |
+| `--fail`, `--fail-bg`                         | An actual block or failure only                 |

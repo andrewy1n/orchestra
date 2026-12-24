@@ -36,6 +36,7 @@
 	--accent-bg: #e9e9ec;
 	--merged: #494c54;
 	--merged-bg: #e9e9ec;
+	--corner-small: 4px;
 	--corner: 8px;
 	--mono:
 		ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono",
@@ -73,12 +74,15 @@
 	--sidebar-ring: #383a41;
 	--radius: 0.75rem;
 	--surface-radius: 20px;
+	--pill: 999px;
 	--page-width: 86rem;
 	--lift: 0 1px 2px #0000000f, 0 6px 20px -8px #00000026;
+	--lift-panel: 0 10px 30px #00000040;
 	--stage-done: #6d9a7a;
 	--stage-done-text: #467053;
 	--stage-now: #6482a8;
 	--stage-now-text: #4d6a91;
+	--build-warning: #80602f;
 	--surface-band: color-mix(in oklab, var(--foreground) 7%, var(--card));
 	--stage-idle: color-mix(in oklab, var(--foreground) 22%, var(--card));
 }
@@ -133,6 +137,7 @@ html[data-theme="dark"] {
 	--stage-done-text: #86a68f;
 	--stage-now: #9db1cb;
 	--stage-now-text: #9db1cb;
+	--build-warning: #d8bd92;
 	--surface-band: color-mix(in oklab, var(--foreground) 9%, var(--card));
 }
 
@@ -256,7 +261,7 @@ body {
 	align-items: center;
 	gap: 2px 12px;
 	padding: 8px 10px;
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	color: var(--ink);
 	font-size: var(--text-sm);
 	font-weight: 550;
@@ -342,7 +347,7 @@ body {
 	gap: 4px;
 	min-width: 0;
 	padding: 4px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: color-mix(in oklab, var(--foreground) 6%, var(--background));
 }
 
@@ -354,7 +359,7 @@ body {
 	min-width: 0;
 	min-height: 34px;
 	padding: 0 14px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	font-weight: 550;
 	color: var(--text-muted);
 	text-decoration: none;
@@ -409,7 +414,7 @@ body {
 	margin-left: 12px;
 	padding: 0 4px;
 	border: 1px solid var(--line);
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	background: var(--panel);
 	font-family: var(--mono);
 	font-size: var(--text-xs);
@@ -691,7 +696,7 @@ body {
 	min-height: 36px;
 	padding: 6px 8px;
 	border: 1px solid transparent;
-	border-radius: 12px;
+	border-radius: var(--radius);
 	color: var(--text-muted);
 	text-decoration: none;
 }
@@ -816,7 +821,7 @@ a.idea-title:hover {
 	font-size: var(--text-xs);
 	background: var(--sunken);
 	padding: 1px 4px;
-	border-radius: 3px;
+	border-radius: var(--corner-small);
 }
 
 .idea-index-labels {
@@ -824,10 +829,6 @@ a.idea-title:hover {
 	flex-wrap: wrap;
 	gap: 4px;
 	margin-top: 4px;
-}
-
-.idea-unassigned {
-	color: var(--text-muted);
 }
 
 .kind-badge {
@@ -849,7 +850,7 @@ a.idea-title:hover {
 
 .label-chip {
 	padding: 0 7px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	font-size: var(--text-xs);
 	color: var(--text-muted);
 	background: color-mix(in srgb, var(--ink) 8%, transparent);
@@ -930,7 +931,7 @@ a.idea-title:hover {
 	width: 28px;
 	height: 28px;
 	border: 0;
-	border-radius: 6px;
+	border-radius: var(--corner);
 	background: transparent;
 	color: var(--text-muted);
 	cursor: pointer;
@@ -1120,7 +1121,7 @@ a.milestone-title:hover {
 .phase-row .bar {
 	flex: 0 0 96px;
 	height: 6px;
-	border-radius: 3px;
+	border-radius: var(--corner-small);
 	background: var(--sunken);
 	overflow: hidden;
 }
@@ -1161,7 +1162,7 @@ a.milestone-title:hover {
 	gap: 2px 8px;
 	align-items: baseline;
 	padding: 4px 2px;
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 }
 
 .lrow + .lrow {
@@ -1323,44 +1324,6 @@ a.lrow {
 	margin: 0;
 }
 
-.task-graph-legend {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	font-size: var(--text-sm);
-	color: var(--text-muted);
-}
-
-.legend-item {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-}
-
-.legend-item::before {
-	content: "";
-	width: 7px;
-	height: 7px;
-	border-radius: 50%;
-	background: var(--text-muted);
-}
-
-.legend-item.signal-done::before {
-	background: var(--done);
-}
-
-.legend-item.signal-run::before {
-	background: var(--warn);
-}
-
-.legend-item.signal-ready::before {
-	background: var(--brand);
-}
-
-.legend-item.signal-wait::before {
-	background: var(--text-muted);
-}
-
 .task-graph-board {
 	position: relative;
 	width: 100%;
@@ -1460,7 +1423,7 @@ a.lrow {
 	height: 100%;
 	padding: 8px 10px;
 	border: 1px solid var(--line);
-	border-radius: 12px;
+	border-radius: var(--radius);
 	background: var(--panel);
 	color: var(--ink);
 	cursor: pointer;
@@ -1471,31 +1434,6 @@ a.lrow {
 .graph-node:hover {
 	border-color: var(--brand);
 	box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent);
-}
-
-.graph-signal {
-	flex: 0 0 auto;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: var(--text-muted);
-}
-
-.graph-node.signal-done .graph-signal {
-	background: var(--done);
-}
-
-.graph-node.signal-run .graph-signal {
-	background: var(--warn);
-}
-
-.graph-node.signal-ready .graph-signal {
-	background: var(--brand);
-}
-
-.graph-node.signal-wait .graph-signal,
-.graph-node.signal-plan .graph-signal {
-	background: var(--text-muted);
 }
 
 .graph-node.signal-done {
@@ -1881,7 +1819,7 @@ a.lrow {
 	display: inline-block;
 	padding: 0 6px;
 	border: 1px solid var(--border);
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	font-size: var(--text-xs);
 	color: var(--text-muted);
 	white-space: nowrap;
@@ -1925,7 +1863,7 @@ a.lrow {
 	display: block;
 	width: 100%;
 	height: 0.7rem;
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	background: var(--line);
 }
 
@@ -1974,13 +1912,8 @@ a.lrow {
 [data-tab-build] {
 	--build-info: var(--stage-now-text);
 	--build-success: var(--stage-done-text);
-	--build-warning: #80602f;
 	--build-failure: var(--fail);
 	--build-edge: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
-}
-
-html[data-theme="dark"] [data-tab-build] {
-	--build-warning: #d8bd92;
 }
 
 .build-run-meta {
@@ -2053,7 +1986,7 @@ html[data-theme="dark"] [data-tab-build] {
 .build-graph-decoration[data-kind="repair"] {
 	padding: 3px 7px;
 	border: 1px dashed var(--line);
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	background: color-mix(in srgb, var(--secondary) 45%, transparent);
 	font-family: var(--mono);
 }
@@ -2080,7 +2013,7 @@ html[data-theme="dark"] [data-tab-build] {
 	height: 100%;
 	padding: 9px 11px;
 	border: 1px solid transparent;
-	border-radius: 14px;
+	border-radius: var(--radius);
 	background: color-mix(in oklab, var(--foreground) 7%, var(--card));
 	font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
 	font-variant-numeric: tabular-nums;
@@ -2186,9 +2119,9 @@ html[data-theme="dark"] [data-tab-build] {
 	z-index: 5;
 	width: min(380px, calc(100% - 20px));
 	overflow: clip;
-	border-radius: 16px;
+	border-radius: var(--radius);
 	background: var(--drawer-bg);
-	box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+	box-shadow: var(--lift-panel);
 	overflow-wrap: anywhere;
 }
 
@@ -2231,7 +2164,7 @@ html[data-theme="dark"] [data-tab-build] {
 
 .node-inspector button {
 	padding: 4px 10px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: color-mix(in oklab, var(--foreground) 6%, var(--card));
 	font-size: var(--text-xs);
 	font-weight: 550;
@@ -2262,7 +2195,7 @@ html[data-theme="dark"] [data-tab-build] {
 	align-self: flex-start;
 	gap: 4px;
 	padding: 3px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: color-mix(in oklab, var(--foreground) 6%, var(--card));
 }
 
@@ -2355,7 +2288,7 @@ html[data-theme="dark"] [data-tab-build] {
 	max-height: 320px;
 	overflow: auto;
 	padding: 7px 9px;
-	border-radius: 10px;
+	border-radius: var(--corner);
 	background: var(--secondary);
 	font-family: var(--mono);
 	white-space: pre-wrap;
@@ -2445,7 +2378,7 @@ html[data-theme="dark"] [data-tab-build] {
 .tx-step {
 	padding: 4px 8px;
 	border: 1px solid var(--line);
-	border-radius: 5px;
+	border-radius: var(--corner-small);
 	background: var(--secondary);
 }
 
@@ -2485,7 +2418,7 @@ html[data-theme="dark"] [data-tab-build] {
 	flex-shrink: 0;
 	display: inline-block;
 	padding: 0 6px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	font-size: var(--text-xs);
 	font-weight: 600;
 	line-height: 1.5;
@@ -2518,7 +2451,7 @@ html[data-theme="dark"] [data-tab-build] {
 	max-height: 140px;
 	overflow: auto;
 	border: 1px solid var(--line);
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	background: var(--background);
 	font-family: var(--mono);
 	font-size: var(--text-xs);
@@ -2539,7 +2472,7 @@ html[data-theme="dark"] [data-tab-build] {
 .tx-file-list li {
 	padding: 1px 6px;
 	border: 1px solid var(--line);
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	background: var(--card);
 	font-family: var(--mono);
 	font-size: var(--text-xs);
@@ -2554,7 +2487,7 @@ html[data-theme="dark"] [data-tab-build] {
 .tx-error {
 	padding: 6px 9px;
 	border: 1px solid color-mix(in srgb, var(--build-failure) 40%, var(--line));
-	border-radius: 5px;
+	border-radius: var(--corner-small);
 	background: var(--fail-bg);
 	color: var(--build-failure);
 }
@@ -2566,7 +2499,7 @@ html[data-theme="dark"] [data-tab-build] {
 	width: 2rem;
 	height: 2rem;
 	border: 1px solid var(--line);
-	border-radius: 0.375rem;
+	border-radius: var(--corner);
 	background: transparent;
 	color: var(--ink);
 	cursor: pointer;

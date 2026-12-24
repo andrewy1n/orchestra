@@ -73,6 +73,6 @@
 {/if}
 
 <style>
-  .added { background: color-mix(in srgb, #278843 18%, var(--color-card)); }
-  .removed { background: color-mix(in srgb, #c14b4b 18%, var(--color-card)); }
+  .added { background: color-mix(in srgb, var(--done) 18%, var(--color-card)); }
+  .removed { background: color-mix(in srgb, var(--fail) 18%, var(--color-card)); }
 </style>

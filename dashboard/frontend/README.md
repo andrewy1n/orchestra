@@ -29,36 +29,24 @@ npm run e2e        # Playwright
 
 ## Dashboard design
 
-Work puts phase progress first and keeps actions alongside it on wider screens.
-Task and requirement counts describe progress. Explicit gates appear as blockers,
-with draft check details in a panel. [Carbon dashboard
-guidance](https://carbon-website-git-pictograms-docs.carbon-design-system.vercel.app/data-visualization/dashboards)
+See [DESIGN.md](DESIGN.md) for the intent, the hard rules, the shared parts and the tokens.
 
-Ideas scopes the backlog by area and groups results by type. Each group starts
-with two ideas and can expand independently. Search includes the full group.
+The current pages work as follows.
 
-Keep Work, Areas and Ideas visible at every width. At 900 CSS pixels and below,
-put the contextual navigation behind a disclosure above the page. Target
-320 CSS pixels for reflow and keep horizontal scrolling local to content
-that requires two dimensions. [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
+Work puts phase progress first and keeps actions beside it on wider screens. Task and requirement
+counts describe progress. Explicit gates appear as blockers, with draft check details in a panel.
 
-Use the shared Inter type scale and theme tokens in `src/app.css`. Dark is the
-default appearance. Keep controls neutral. Progress uses the muted
-`--stage-done` and `--stage-now` tokens. Use muted red for an actual block or
-failure. Pair status color with a label or icon. Pointer-coarse navigation
-and primary controls use 44-pixel targets. Work, Ideas and phase details
-show layout-shaped placeholders after a brief delay on the initial read.
+Ideas groups results by type within an area. Each group starts with two ideas and expands on its
+own. Search includes the full group.
 
-Pages share the parts in `src/lib/screens/shared.css`. Page titles, section
-headings and descriptive text sit directly on the page. Use `SectionHeading`
-for a section and separate sections with space, not lines. Use `surface` for a
-discrete item or one list, and do not nest surfaces. Use `surface-band` for a
-surface's title row and `control` for a text field or select.
+A phase page opens on Overview: the task graph, the timeline, and for a done phase the deviations
+and deferred work. Contract, Plan and Proof hold the full text.
 
-A phase page opens on Overview: the task graph, the timeline, and for a done
-phase the deviations and deferred work. Contract, Plan and Proof hold the full
-text. Use `LinkPeek` for a hover panel on a link and `Peek` for a panel behind
-a button. A panel repeats or shortens detail. Its link opens the full page.
+Keep Work, Areas and Ideas visible at every width. At 900 CSS pixels and below, put the contextual
+navigation behind a disclosure above the page. Target 320 CSS pixels for
+[reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html), and keep horizontal scrolling
+local to content that needs two dimensions. Navigation and primary controls use 44-pixel targets on
+a touch screen.
 
 ## Cursor Cloud
 

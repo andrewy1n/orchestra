@@ -87,7 +87,6 @@
       {#if data.details.cost}<span>{data.details.cost}</span>{/if}
     </span>
   {:else}
-    <span class="graph-signal" aria-hidden="true"></span>
     <span class="graph-node-body">
       <span class="graph-node-title">{data.label}</span>
       <span class="graph-node-meta">{data.status}</span>
