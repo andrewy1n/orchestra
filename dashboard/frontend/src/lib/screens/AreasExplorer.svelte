@@ -323,3 +323,54 @@
     {/if}
   </section>
 {/if}
+
+<style>
+  .area-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 0;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .product-index {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+  }
+
+  .area-page-head {
+    display: grid;
+    gap: 8px;
+  }
+
+  .area-dir-card {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    padding: 18px 20px;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .area-dir-card:hover {
+    background: color-mix(in oklab, var(--foreground) 4%, var(--card));
+  }
+
+  .area-effort-origin {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .area-effort-origin :global(code) {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    background: var(--sunken);
+    padding: 1px 4px;
+    border-radius: var(--corner-small);
+  }
+</style>

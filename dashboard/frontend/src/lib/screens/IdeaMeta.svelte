@@ -20,3 +20,13 @@
     {#if effort}<span class="idea-where" data-idea-effort>{effort}</span>{/if}
   </span>
 {/if}
+
+<style>
+  .idea-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    align-items: center;
+    justify-self: start;
+  }
+</style>
