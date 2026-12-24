@@ -28,6 +28,6 @@
 
 	.surface-band {
 		border-radius: var(--surface-radius) var(--surface-radius) 0 0;
-		background: color-mix(in oklab, var(--foreground) 9%, var(--card));
+		background: var(--surface-band);
 	}
 }

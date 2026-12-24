@@ -228,7 +228,7 @@ button.pc-blocked {
 
 button.pc-running {
 	background: color-mix(in oklab, var(--stage-now) 14%, var(--card));
-	color: var(--stage-now);
+	color: var(--stage-now-text);
 }
 
 .pc-progress {
@@ -438,11 +438,11 @@ button.pc-running {
 }
 
 .peek-status[data-segment="done"] {
-	color: var(--stage-done);
+	color: var(--stage-done-text);
 }
 
 .peek-status[data-segment="running"] {
-	color: var(--stage-now);
+	color: var(--stage-now-text);
 }
 
 .peek-panel code {
