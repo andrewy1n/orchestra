@@ -103,6 +103,85 @@ index 8de1c607d..021fec620 100644
  
      def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
          def load() -> schemas.PhaseResponse:
+diff --git a/dashboard/deployment/__main__.py b/dashboard/deployment/__main__.py
+index 38e3e2103..1b9ad2d9e 100644
+--- a/dashboard/deployment/__main__.py
++++ b/dashboard/deployment/__main__.py
+@@ -20,6 +20,7 @@ from urllib.request import urlopen
+ from orchestra.canon.backend import open_backend
+ from orchestra.canon.errors import StoreError
+ from orchestra.canon.project import CANON_STORE_ENV
++from orchestra.canon.turso_backend import TursoBackend
+ from orchestra.canon.workspace import ORCHESTRA_STORE_ENV, Access, StoreNotReady, Workspace
+ from orchestra.tools import CliTool, Git, JsonValue, ToolError, ToolTimeoutError
+ 
+@@ -129,8 +130,8 @@ class Deployment:
+         if self.source != self.project:
+             raise DeployError(f"Run deploy install from the primary checkout at {self.project}.")
+         git_path = _fetch_git_path() if git_fetch else None
+-        if git_path is not None:
+-            self.check_fetch_safe(Git(self.project, timeout=120))
++        if git_path is not None and Git(self.project).branch_or_none() is not None:
++            raise DeployError(_FETCH_HEAD_FIX)
+         launcher = self.source / "dashboard" / "bin" / "deploy"
+         if not launcher.is_file():
+             raise DeployError(f"Dashboard deploy launcher is missing: {launcher}")
+@@ -203,38 +204,6 @@ WantedBy=timers.target
+         if git_path is not None:
+             self.control("enable", "--now", self.fetch_timer)
+ 
+-    def check_fetch_safe(self, git: Git) -> None:
+-        if git.branch_or_none() is not None:
+-            raise DeployError(_FETCH_HEAD_FIX)
+-        fetched = f"refs/orchestra/dashboard/{self.port}/fetch-check"
+-        git.text(
+-            "fetch",
+-            "--no-tags",
+-            "--prune",
+-            "--no-write-fetch-head",
+-            "origin",
+-            f"+refs/heads/main:{fetched}/main",
+-            f"+refs/heads/phase/*:{fetched}/phase/*",
+-        )
+-        remote = git.ref_names(f"{fetched}/")
+-        problems: list[str] = []
+-        for ref, sha in sorted(git.ref_names("refs/heads/main", "refs/heads/phase/").items()):
+-            branch = ref.removeprefix("refs/heads/")
+-            upstream = remote.get(f"{fetched}/{branch}")
+-            if upstream is None:
+-                problems.append(f"{branch} is not on origin")
+-            elif sha != upstream and not git.is_ancestor(sha, upstream):
+-                problems.append(f"{branch} has commits that origin does not have")
+-        for line in git.text("worktree", "list", "--porcelain").splitlines():
+-            branch = line.removeprefix("branch refs/heads/")
+-            if line.startswith("branch ") and (branch == "main" or branch.startswith("phase/")):
+-                problems.append(f"{branch} is checked out in a worktree")
+-        if problems:
+-            raise DeployError(
+-                "--git-fetch overwrites local main and phase/* branches with origin. "
+-                "Push or delete these branches first: " + "; ".join(problems) + "."
+-            )
+-
+     def _write_fetch_units(self, git_path: Path, working_directory: str, path: str) -> None:
+         fetch_command = (
+             f"{_unit_quote(str(git_path), command=True)} fetch --no-tags --prune origin "
+@@ -317,14 +286,9 @@ WantedBy=timers.target
+         failed.unlink(missing_ok=True)
+ 
+     def build(self, git: Git, sha: str) -> str:
+-        binding = self.state / "store"
+-        if not binding.is_file():
+-            raise DeployError(f"Store binding is missing: {binding}. Run deploy install again.")
+-        store = Path(binding.read_text(encoding="utf-8").strip())
+-        if not store.is_dir():
+-            raise DeployError(f"Bound Canon store is missing: {store}. Run deploy install again.")
++        store = Path((self.state / "store").read_text(encoding="utf-8"))
+         backend = open_backend(store, read_only=True)
+-        extras = ("--extra", "turso") if backend.remote else ()
++        extras = ("--extra", "turso") if isinstance(backend, TursoBackend) else ()
+         releases = self.state / "versions"
+         releases.mkdir(exist_ok=True)
+         release = Path(tempfile.mkdtemp(prefix=f"{sha}-", dir=releases))
 diff --git a/dashboard/frontend/e2e/work-phase-progress.spec.ts b/dashboard/frontend/e2e/work-phase-progress.spec.ts
 index 74ca2f439..91536cda7 100644
 --- a/dashboard/frontend/e2e/work-phase-progress.spec.ts
@@ -368,6 +447,73 @@ index 36e40e10c..0aebadfba 100644
  
  To keep the user service running after you log out, run `loginctl enable-linger $USER`.
  
+diff --git a/orchestra/canon/backend.py b/orchestra/canon/backend.py
+index 0f4b46828..0e7756c65 100644
+--- a/orchestra/canon/backend.py
++++ b/orchestra/canon/backend.py
+@@ -90,8 +90,6 @@ class Backend(Protocol):
+     def change_token(self) -> str: ...
+     def backup(self, keep: int = 14) -> str: ...
+     def backup_due(self, max_age: timedelta) -> bool: ...
+-    @property
+-    def remote(self) -> bool: ...
+     def sync(self) -> bool: ...
+ 
+ 
+diff --git a/orchestra/canon/project.py b/orchestra/canon/project.py
+index 4ad8c6f4b..de953390b 100644
+--- a/orchestra/canon/project.py
++++ b/orchestra/canon/project.py
+@@ -35,6 +35,7 @@ from orchestra.canon.modules import InstalledModule
+ from orchestra.canon.query import RecordQuery
+ from orchestra.canon.record import base_record, normalize_body, now
+ from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
++from orchestra.canon.sqlite_backend import SqliteBackend
+ from orchestra.canon.types import (
+     DerivedValues,
+     JsonObject,
+@@ -119,7 +120,10 @@ class Project:
+     def sync(self) -> bool:
+         """Sync a remote-backed store. Return `False` for a local store."""
+         # Writable SQLite opens re-run schema initialization and take a write lock.
+-        if not open_backend(self.store_path, read_only=True).remote:
++        if (
++            not self.read_only
++            and type(open_backend(self.store_path, read_only=True)) is SqliteBackend
++        ):
+             return False
+         return self._backend().sync()
+ 
+diff --git a/orchestra/canon/sqlite_backend.py b/orchestra/canon/sqlite_backend.py
+index 604e05797..9dae8bf25 100644
+--- a/orchestra/canon/sqlite_backend.py
++++ b/orchestra/canon/sqlite_backend.py
+@@ -401,10 +401,6 @@ class SqliteBackend:
+ 
+     _db_errors: tuple[type[Exception], ...] = (sqlite3.Error,)
+ 
+-    @property
+-    def remote(self) -> bool:
+-        return False
+-
+     def sync(self) -> bool:
+         return False
+ 
+diff --git a/orchestra/canon/turso_backend.py b/orchestra/canon/turso_backend.py
+index df1e0a596..e8190d033 100644
+--- a/orchestra/canon/turso_backend.py
++++ b/orchestra/canon/turso_backend.py
+@@ -113,10 +113,6 @@ class TursoBackend(SqliteBackend):
+         except self._db_errors as exc:
+             raise StoreError(f"Turso sync failed for {self.db_path}: {exc}") from exc
+ 
+-    @property
+-    def remote(self) -> bool:
+-        return True
+-
+     def sync(self) -> bool:
+         self._require_writable()
+         if self._active is not None or self._read_connection.get() is not None:
 diff --git a/tests/dashboard/fixtures/hub.json b/tests/dashboard/fixtures/hub.json
 index f2b3ba568..2020d6ec8 100644
 --- a/tests/dashboard/fixtures/hub.json
@@ -392,6 +538,94 @@ index 74c168e35..79e2dc482 100644
      "token": "<token>"
    },
    "status": 200
+diff --git a/tests/dashboard/test_deploy.py b/tests/dashboard/test_deploy.py
+index 575e16bbf..617d17f58 100644
+--- a/tests/dashboard/test_deploy.py
++++ b/tests/dashboard/test_deploy.py
+@@ -243,7 +243,6 @@ def test_git_fetch_install_preserves_default_service(
+ 
+     git = Git(store)
+     git.text("remote", "add", "origin", str(store))
+-    git.text("branch", "-M", "main")
+     git.text("switch", "--detach")
+     git_path = shutil.which("git")
+     assert git_path is not None
+@@ -281,75 +280,6 @@ def test_git_fetch_install_preserves_default_service(
+     assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
+ 
+ 
+-@pytest.fixture
+-def fetch_checkout(tmp_path: Path) -> tuple[Deployment, Git, Git]:
+-    origin = Git(tmp_path / "origin")
+-    (tmp_path / "origin").mkdir()
+-    origin.text("init", "-b", "main")
+-    commit(origin, "Initial")
+-    origin.text("branch", "phase/shared")
+-    source = tmp_path / "source"
+-    origin.text("clone", str(tmp_path / "origin"), str(source))
+-    git = Git(source)
+-    git.text("switch", "--detach")
+-    git.text("branch", "phase/shared", "origin/phase/shared")
+-    deployment = Deployment(source, source, tmp_path / "state", tmp_path / "units", 8765)
+-    return deployment, git, origin
+-
+-
+-def test_fetch_check_accepts_branches_that_match_or_trail_origin(
+-    fetch_checkout: tuple[Deployment, Git, Git],
+-) -> None:
+-    deployment, git, origin = fetch_checkout
+-    origin.text("switch", "phase/shared")
+-    commit(origin, "Pushed from the laptop")
+-    deployment.check_fetch_safe(git)
+-
+-
+-@pytest.mark.parametrize(
+-    ("change", "problem"),
+-    [
+-        ("local-only", "phase/local is not on origin"),
+-        ("ahead", "phase/shared has commits that origin does not have"),
+-        ("worktree", "phase/shared is checked out in a worktree"),
+-    ],
+-)
+-def test_fetch_check_refuses_branches_that_fetch_would_overwrite(
+-    fetch_checkout: tuple[Deployment, Git, Git], tmp_path: Path, change: str, problem: str
+-) -> None:
+-    deployment, git, _origin = fetch_checkout
+-    if change == "local-only":
+-        git.text("branch", "phase/local")
+-    elif change == "ahead":
+-        git.text("switch", "phase/shared")
+-        commit(git, "Unpushed work")
+-        git.text("switch", "--detach")
+-    else:
+-        git.text("worktree", "add", str(tmp_path / "phase-worktree"), "phase/shared")
+-    with pytest.raises(DeployError, match="Push or delete these branches first") as error:
+-        deployment.check_fetch_safe(git)
+-    assert problem in str(error.value)
+-
+-
+-def test_fetch_check_refuses_an_attached_head(
+-    fetch_checkout: tuple[Deployment, Git, Git],
+-) -> None:
+-    deployment, git, _origin = fetch_checkout
+-    git.text("switch", "main")
+-    with pytest.raises(DeployError, match="git switch --detach"):
+-        deployment.check_fetch_safe(git)
+-
+-
+-def test_build_reports_a_missing_store_binding(tmp_path: Path) -> None:
+-    deployment = Deployment(tmp_path, tmp_path, tmp_path / "state", tmp_path / "units", 8765)
+-    (tmp_path / "state").mkdir()
+-    with pytest.raises(DeployError, match="Store binding is missing"):
+-        deployment.build(Git(tmp_path), "a" * 40)
+-    (tmp_path / "state" / "store").write_text(str(tmp_path / "gone"), encoding="utf-8")
+-    with pytest.raises(DeployError, match="Bound Canon store is missing"):
+-        deployment.build(Git(tmp_path), "a" * 40)
+-
+-
+ @pytest.mark.parametrize("extras", [(), ("--extra", "turso")], ids=["sqlite", "turso"])
+ def test_build_installs_dependencies_for_the_bound_store(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extras: tuple[str, ...]
 diff --git a/tests/dashboard/test_hub_endpoint.py b/tests/dashboard/test_hub_endpoint.py
 index 96c828950..38abed361 100644
 --- a/tests/dashboard/test_hub_endpoint.py

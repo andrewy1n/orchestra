@@ -33,6 +33,34 @@ index f440fce6b..5084e73e4 100644
            ]
          }
        }
+diff --git a/CONCEPTS.md b/CONCEPTS.md
+index 13bc0a006..0d8d5637b 100644
+--- a/CONCEPTS.md
++++ b/CONCEPTS.md
+@@ -94,7 +94,7 @@ deviated, what is deferred, and which milestone Exit criteria now hold.
+ | **Effort** | A continuing objective that can span several phases. |
+ | **Focus** | The effort the current chat is working on. |
+ | **Idea** | A proposal that can be organized in the backlog or promoted into work. |
+-| **Landed** | The landing operation published the phase commit. With GitHub, a Ready PR holds it. The record says `success`, or `pending` when nothing waited for CI or judged it. When landing evaluates CI, `success` also requires acceptable check results. |
++| **Landed** | The landing operation reported success. With GitHub, the phase commit was published to the PR. When landing evaluates CI, success also requires acceptable check results. |
+ | **Milestone** | An optional grouping of phases within an effort around one time-bounded outcome. |
+ | **Phase** | A scoped outcome within an effort. Its blueprint and work-items hold the plan. |
+ | **Placement** | The association between an effort and its product area. |
+diff --git a/README.md b/README.md
+index b49b24c5e..aa428e0e1 100644
+--- a/README.md
++++ b/README.md
+@@ -719,8 +719,8 @@ After the check-runs, `verify ingest` writes one `tuner:finding` for each failed
+ blocking check-run of a `post-merge` or `schedule` level. It reads the gate and the area from
+ `orchestra.toml` at the result revision. An unknown level or check blocks.
+ 
+-- A `post-merge` finding goes to the phase that landed the commit. A `success`
+-  or `pending` `conductor:landing` matches when the commit or a parent is its `head_sha`, or
++- A `post-merge` finding goes to the phase that landed the commit. A successful
++  `conductor:landing` matches when the commit or a parent is its `head_sha`, or
+   both have the same tree. Without such a match, GitHub names the pull requests
+   of the commit.
+ - With no matching phase or more than one, the finding goes to the level area
 diff --git a/docs/plugins.md b/docs/plugins.md
 index d06144a85..b601254ef 100644
 --- a/docs/plugins.md

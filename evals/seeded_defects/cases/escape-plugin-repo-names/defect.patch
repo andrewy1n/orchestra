@@ -97,7 +97,7 @@ index c70e1cae5..d33a7c00c 100644
 -    return backend.data_root
 +    return backend.data_root if isinstance(backend, SqliteBackend) else project.store_path
 diff --git a/orchestra/conductor/cli/coverage_map_commands.py b/orchestra/conductor/cli/coverage_map_commands.py
-index b7be09615..f534f139a 100644
+index b7be09615..790409623 100644
 --- a/orchestra/conductor/cli/coverage_map_commands.py
 +++ b/orchestra/conductor/cli/coverage_map_commands.py
 @@ -5,8 +5,20 @@ from __future__ import annotations
@@ -121,7 +121,16 @@ index b7be09615..f534f139a 100644
  
  
  def _configure_build(parser: argparse.ArgumentParser) -> None:
-@@ -29,9 +41,8 @@ def _build(args: argparse.Namespace) -> int:
+@@ -20,18 +32,11 @@ def _configure_fetch(parser: argparse.ArgumentParser) -> None:
+ 
+ 
+ def _build(args: argparse.Namespace) -> int:
+-    from orchestra.canon.errors import StoreError
+-    from orchestra.canon.project import StoreBindingError
+-    from orchestra.canon.project_config import load_project_config
+-    from orchestra.tuner.selection.coverage_map import build_coverage_map
+-    from orchestra.tuner.selection.settings import pytest_batches
+-
      root = work_dir(args).resolve()
      out = Path(args.out).expanduser()
      try:
@@ -133,8 +142,17 @@ index b7be09615..f534f139a 100644
          raise CommandError(f"cannot build the coverage map: {error}") from error
      emit_json(
          {
-@@ -55,15 +66,9 @@ def _fetch(args: argparse.Namespace) -> int:
+@@ -46,24 +51,11 @@ def _build(args: argparse.Namespace) -> int:
  
+ 
+ def _fetch(args: argparse.Namespace) -> int:
+-    from orchestra.canon.errors import StoreError
+-    from orchestra.canon.project import StoreBindingError
+-    from orchestra.canon.project_config import load_project_config
+-    from orchestra.canon.workspace import Access, data_dir
+-    from orchestra.tuner.selection.coverage_map_fetch import fetch_coverage_map
+-    from orchestra.tuner.selection.settings import base_branch, schedule_workflow
+-
      root = work_dir(args).resolve()
      try:
 -        config = load_project_config(root)
