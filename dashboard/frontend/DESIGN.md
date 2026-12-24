@@ -63,6 +63,9 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 These are a starting point. Use one when it fits. Make a new one when it does not, and share it when
 a second page needs it.
 
+Run `npm run dev` and open `/gallery.html` to see them and the tokens in both themes. Add a new
+shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
+
 | Need                                          | Part                                                  |
 | --------------------------------------------- | ----------------------------------------------------- |
 | Heading for a section, with an optional count | `SectionHeading`                                      |
