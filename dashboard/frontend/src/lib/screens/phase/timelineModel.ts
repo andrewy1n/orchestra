@@ -82,7 +82,7 @@ function waveSpans(
 				key: `wave-${number}`,
 				label: `Wave ${number}`,
 				from: wave.from,
-				to: live ? now : Math.max(wave.from, ...seen),
+				to: Math.max(wave.from, ...(live ? [now] : seen)),
 				note: [
 					plural(wave.tasks.size, "task", "tasks"),
 					attempts.length ? plural(attempts.length, "try", "tries") : "",
@@ -120,11 +120,13 @@ function checkSpan(
 		key: "checks",
 		label: "Checks and reviews",
 		from: Math.min(...times),
-		to: live ? now : Math.max(...times),
+		to: Math.max(...times, ...(live ? [now] : [])),
 		note: [
 			reviews
 				? plural(reviews, "review", "reviews")
-				: plural(runs, "check run", "check runs"),
+				: runs
+					? plural(runs, "check run", "check runs")
+					: "",
 			repairs ? plural(repairs, "repair", "repairs") : "",
 		]
 			.filter(Boolean)

@@ -31,7 +31,10 @@ export function ideaTitle(text: string): string {
 
 /** The body without its heading and without the sentence that titles the idea. */
 export function ideaDetail(text: string, body: string): string {
-	const title = ideaTitle(text);
-	const detail = body.replace(/^\s*# .*\n?/, "").trim();
-	return detail.startsWith(title) ? detail.slice(title.length).trim() : detail;
+	const { head, rest } = splitSentence(text);
+	const content = body.replace(/^\s*# .*\n?/, "").trim();
+	const detail = content.startsWith(head)
+		? content.slice(head.length).trim()
+		: content;
+	return detail || rest;
 }

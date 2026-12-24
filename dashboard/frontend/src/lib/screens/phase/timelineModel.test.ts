@@ -109,6 +109,34 @@ describe("timelineRows", () => {
 		expect(rows[0]).toMatchObject({ live: false, duration: "2h 00m" });
 	});
 
+	it("keeps every live row at or after its start when the clock is behind", () => {
+		const events = [WAVE_ONE, event("MERGE", 2, { merged: ["a"] }), WAVE_TWO];
+		const waves = timelineRows(run("running", events), Date.parse(at(1)));
+		expect(waves[1]).toMatchObject({ start: 1, end: 1, live: true });
+		const checks = timelineRows(
+			run("running", [
+				WAVE_ONE,
+				event("MERGE", 2, { merged: ["a"] }),
+				event("VERIFY", 3, { passed: true }),
+				event("REPAIR", 4, { round: 1 }),
+			]),
+			Date.parse(at(1)),
+		);
+		expect(checks[1]).toMatchObject({ start: 0.75, end: 1, live: true });
+	});
+
+	it("names only the repairs when no check ran", () => {
+		const rows = timelineRows(
+			run("done", [
+				WAVE_ONE,
+				event("MERGE", 2, { merged: ["a"] }),
+				event("REPAIR", 3, { round: 1 }),
+			]),
+			0,
+		);
+		expect(rows.at(-1)?.note).toBe("1 repair");
+	});
+
 	it("shows nothing before a wave starts", () => {
 		expect(timelineRows(null, 0)).toEqual([]);
 		expect(timelineRows(run("running", []), 0)).toEqual([]);
