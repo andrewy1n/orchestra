@@ -229,3 +229,15 @@
 		transition: none !important;
 	}
 }
+
+.explorer-link {
+	color: var(--brand);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+@media (pointer: coarse) {
+	.control {
+		min-height: 44px;
+	}
+}

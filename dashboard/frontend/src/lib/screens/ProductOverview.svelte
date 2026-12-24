@@ -44,3 +44,30 @@
 {:else}
   <p class="empty-note" role="status">Loading product overview…</p>
 {/if}
+
+<style>
+  .product-overview {
+    display: grid;
+    gap: 20px;
+  }
+
+  .product-overview [data-statement-purpose] {
+    font-size: var(--text-xl);
+    line-height: 1.5;
+    font-weight: 500;
+    white-space: pre-line;
+    max-width: 68ch;
+  }
+
+  .product-overview [data-statement-audience] {
+    margin-top: 8px;
+    color: var(--text-muted);
+    white-space: pre-line;
+    max-width: 68ch;
+  }
+
+  .product-overview [data-item-description] {
+    margin-top: 2px;
+    white-space: pre-line;
+  }
+</style>
