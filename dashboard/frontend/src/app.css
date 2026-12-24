@@ -9,7 +9,7 @@
 @import "./lib/screens/work/work.css";
 @import "./lib/screens/ideas.css";
 @import "./lib/screens/milestones.css";
-@import "./lib/screens/rail.css";
+@import "./lib/screens/shell.css";
 @import "./lib/parts/markdown.css";
 
 /* Tailwind v4 class-based dark mode: `dark:` utilities apply when an
