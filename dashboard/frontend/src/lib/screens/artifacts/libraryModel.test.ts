@@ -6,6 +6,7 @@ import {
 	libraryFilters,
 	libraryHref,
 	linkedArtifacts,
+	sharedTitleContext,
 } from "./libraryModel";
 
 const entry: ArtifactLibraryEntry = {
@@ -83,5 +84,42 @@ describe("linked artifacts", () => {
 				linkedArtifacts([entry, linked], kind, `${kind}-a`),
 			);
 		}
+	});
+});
+
+describe("sharedTitleContext", () => {
+	const named = (subject: string, title: string, phases: string[] = []) => ({
+		...entry,
+		subject,
+		latest: { ...entry.latest, title },
+		efforts: [],
+		ideas: [],
+		pinned_by: [],
+		phases,
+	});
+
+	it("tells entries with the same title apart by their subject", () => {
+		const contexts = sharedTitleContext([
+			named("old-artifacts-build-view-prototype.html", "prototype"),
+			named("old-artifacts-page-views-prototype.html", "prototype"),
+			named("old-artifacts-plan.md", "plan"),
+		]);
+		expect(Object.fromEntries(contexts)).toEqual({
+			"old-artifacts-build-view-prototype.html": "build view",
+			"old-artifacts-page-views-prototype.html": "page views",
+		});
+	});
+
+	it("prefers the phase that uses the artifact", () => {
+		const contexts = sharedTitleContext([
+			named("one", "plan", ["phase-a"]),
+			named("two", "plan", ["phase-b"]),
+		]);
+		expect([...contexts.values()]).toEqual(["phase-a", "phase-b"]);
+	});
+
+	it("stops when two subjects are equal", () => {
+		const twin = named("same", "plan");
+		expect(sharedTitleContext([twin, twin]).get("same")).toBe("");
 	});
 });

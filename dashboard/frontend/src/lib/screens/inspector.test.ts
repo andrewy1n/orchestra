@@ -198,7 +198,7 @@ describe("node inspector", () => {
 			[...document.querySelectorAll("[data-build-drawer] [role=tab]")].map(
 				(tab) => tab.textContent?.replace(/\s*\(\d+\)/, ""),
 			),
-		).toEqual(["Routing & Attempts", "Attributes", "Transcript"]);
+		).toEqual(["Summary", "Attempts", "Transcript"]);
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
@@ -247,6 +247,7 @@ describe("node inspector", () => {
 		};
 		await start(BUILD);
 		await pick("a");
+		await openTab("attempts");
 		const text = drawer()?.textContent ?? "";
 		expect(text).toContain("codex-std");
 		expect(text).toContain("claude-sonnet: paused");
@@ -266,8 +267,8 @@ describe("node inspector", () => {
 		];
 		await start(BUILD);
 		await pick("a");
-		await openTab("attributes");
-		const text = q("[data-inspector-attributes]")?.textContent ?? "";
+		await openTab("summary");
+		const text = q("[data-inspector-summary]")?.textContent ?? "";
 		expect(text).toContain("x.py");
 		expect(text).toContain("Not recorded");
 		expect(q("[data-inspector-unavailable]")).toBeNull();
@@ -334,7 +335,7 @@ describe("node inspector", () => {
 		await pick("a");
 		await openTab("transcript");
 		expect(q('[data-inspector-transcript="absent"]')).not.toBeNull();
-		await openTab("routing");
+		await openTab("attempts");
 		transcript = () => json({ error: "boom" }, 500);
 		await openTab("transcript");
 		expect(q('[data-inspector-transcript="error"]')).not.toBeNull();
@@ -377,7 +378,7 @@ describe("node inspector", () => {
 		await start(BUILD);
 		await pick("a");
 		await openTab("transcript");
-		await openTab("attributes");
+		await openTab("summary");
 		const before = transcriptCalls().length;
 		await advance(6000);
 		expect(transcriptCalls()).toHaveLength(before);
@@ -513,21 +514,21 @@ describe("node inspector", () => {
 		runningFixture();
 		await start(BUILD);
 		await pick("a");
-		q("#drawer-tab-routing")?.dispatchEvent(
+		q("#drawer-tab-summary")?.dispatchEvent(
 			new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
 		);
 		await settle();
-		expect(q("#drawer-tab-attributes")?.getAttribute("aria-selected")).toBe(
+		expect(q("#drawer-tab-attempts")?.getAttribute("aria-selected")).toBe(
 			"true",
 		);
-		expect(document.activeElement?.id).toBe("drawer-tab-attributes");
+		expect(document.activeElement?.id).toBe("drawer-tab-attempts");
 	});
 
 	it("R3 closes the drawer with Escape and returns focus to the node", async () => {
 		runningFixture();
 		await start(BUILD);
 		await pick("a");
-		q("#drawer-tab-routing")?.dispatchEvent(
+		q("#drawer-tab-summary")?.dispatchEvent(
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
 		await settle();
@@ -544,7 +545,8 @@ describe("node inspector", () => {
 		expand?.click();
 		await settle();
 		expect(dialog()).not.toBeNull();
-		expect(document.activeElement?.id).toBe("dialog-tab-routing");
+		expect(document.activeElement?.id).toBe("dialog-tab-summary");
+		await openTab("attempts", "dialog");
 		expect(dialog()?.textContent).toContain("codex-std");
 		await openTab("transcript", "dialog");
 		expect(
@@ -694,7 +696,7 @@ describe("node inspector", () => {
 			[...document.querySelectorAll("[data-build-drawer] [role=tab]")].map(
 				(tab) => tab.textContent?.replace(/\s*\(\d+\)/, ""),
 			),
-		).toEqual(["Routing & Attempts", "Attributes", "Transcript"]);
+		).toEqual(["Summary", "Attempts", "Transcript"]);
 	});
 
 	it("R6 opens a repair lane and shows its attempts, transcript, expand, and focus return", async () => {
@@ -814,11 +816,12 @@ describe("node inspector", () => {
 		);
 	});
 
-	it("formats Touches as a file list and collapses when more than 3 files", async () => {
+	it("opens on what the task delivers and the files in scope", async () => {
 		tasks = [
 			taskRow("a", {
 				wave: 1,
 				size: "M",
+				requirements: ["R1"],
 				touches: [
 					"orchestra/a/one.py",
 					"orchestra/a/two.py",
@@ -827,15 +830,35 @@ describe("node inspector", () => {
 				],
 			}),
 		];
+		phaseBlueprint = blueprint({
+			requirements: [
+				{
+					id: "R1",
+					text: "The page loads fast. It also caches.\n- Pre: none.",
+					proof_intent: "",
+					status: "built",
+					work_items: ["a"],
+				},
+				{
+					id: "R2",
+					text: "Another task owns this.",
+					proof_intent: "",
+					status: "built",
+					work_items: ["b"],
+				},
+			],
+		});
 		await start(BUILD);
 		await pick("a");
-		await openTab("attributes");
+		expect(q("[data-inspector-delivers] .md")?.textContent?.trim()).toBe(
+			"The page loads fast.",
+		);
+		expect(q("[data-inspector-delivers]")?.textContent).not.toContain(
+			"Another task",
+		);
 		const touches = q("[data-inspector-touches]");
 		expect(touches).not.toBeNull();
-		expect(touches?.hasAttribute("open")).toBe(false);
-		expect(touches?.querySelector("summary")?.textContent).toContain(
-			"4 files in orchestra/a, tests/a +1 more",
-		);
+		expect(touches?.querySelectorAll("li")).toHaveLength(4);
 		expect(touches?.textContent).toContain("one.py");
 		expect(q("[data-inspector-unrecorded]")).not.toBeNull();
 	});

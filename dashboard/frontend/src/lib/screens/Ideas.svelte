@@ -5,13 +5,15 @@
   import Layers from "@lucide/svelte/icons/layers";
   import Search from "@lucide/svelte/icons/search";
   import { areaHref, backlogHref, openHash } from "../../detail";
-  import { ideaKind, ideasHref, readIdeaFilters } from "../../ideas";
+  import { ideaKind, ideasHref, ideaTitle, readIdeaFilters } from "../../ideas";
   import { renderInlineMarkdown } from "../../markdown";
   import { currentRoute } from "../../router";
   import { ideas } from "../state/ideas.svelte";
   import { navigation } from "../state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
+  import LinkPeek from "./LinkPeek.svelte";
   import LoadingSkeleton from "./LoadingSkeleton.svelte";
+  import IdeaPeek from "./peeks/IdeaPeek.svelte";
   import SectionHeading from "./SectionHeading.svelte";
 
   const standardKinds = [
@@ -163,11 +165,16 @@
                     <div>
                       {#if idea.effort && idea.backlog_available}
                         {@const href = backlogHref(idea.effort, idea.id)}
-                        <a class="idea-title" {href} onclick={(event) => {
-                          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                          event.preventDefault();
-                          openHash(href);
-                        }}>{@html renderInlineMarkdown(idea.text || idea.subject)}</a>
+                        <LinkPeek>
+                          {#snippet trigger(props)}
+                            <a {...props} class="idea-title" {href} onclick={(event) => {
+                              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                              event.preventDefault();
+                              openHash(href);
+                            }}>{@html renderInlineMarkdown(ideaTitle(idea.text || idea.subject))}</a>
+                          {/snippet}
+                          <IdeaPeek effort={idea.effort} id={idea.id} />
+                        </LinkPeek>
                       {:else}
                         <span class="idea-title">{@html renderInlineMarkdown(idea.text || idea.subject)}</span>
                       {/if}

@@ -4,7 +4,7 @@
 }
 
 .graph-node.build-flow-node[data-graph-node="stabilize"] {
-	border-style: dashed;
+	border: 1px dashed var(--line);
 }
 
 .bn-marks {
@@ -27,43 +27,36 @@
 }
 
 .build-view-control {
-	min-inline-size: 0;
 	display: inline-flex;
+	min-inline-size: 0;
 	gap: 2px;
-	margin: 0 0 8px;
-	padding: 2px;
-	border: 1px solid var(--line);
-	border-radius: 7px;
-	background: var(--card);
+	margin: 0;
+	padding: 3px;
+	border: 0;
+	border-radius: 999px;
+	background: color-mix(in oklab, var(--foreground) 6%, var(--background));
 }
 
 .build-view-control button {
-	padding: 4px 12px;
-	border: 0;
-	border-radius: 5px;
-	background: none;
-	color: var(--muted-foreground);
-	font: inherit;
+	min-height: 28px;
+	padding: 2px 14px;
+	border-radius: 999px;
+	color: var(--text-muted);
 	font-size: var(--text-xs);
 	font-weight: 550;
 	cursor: pointer;
 }
 
 .build-view-control button[aria-pressed="true"] {
-	background: var(--secondary);
-	color: var(--foreground);
+	background: var(--card);
+	box-shadow: var(--lift);
+	color: var(--ink);
 }
 
 .build-view-count {
-	display: inline-block;
-	min-width: 18px;
-	margin-left: 4px;
-	padding: 0 5px;
-	border-radius: 9px;
-	background: var(--secondary);
-	color: var(--muted-foreground);
-	font-size: 11px;
-	text-align: center;
+	margin-inline-start: 6px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
 }
 
 .stabilize-view {
@@ -83,10 +76,6 @@
 
 .stabilize-panel {
 	min-width: 0;
-	padding: 14px 16px;
-	border: 1px solid var(--line);
-	border-radius: 8px;
-	background: var(--card);
 	font-size: var(--text-xs);
 }
 
@@ -169,7 +158,8 @@
 
 .stabilize-cell[data-state="failing"],
 .stabilize-chip[data-state="failing"] {
-	background: var(--build-failure);
+	background: color-mix(in oklab, var(--build-failure) 55%, var(--card));
+	color: var(--ink);
 }
 
 .stabilize-cell[data-state="fixed"],

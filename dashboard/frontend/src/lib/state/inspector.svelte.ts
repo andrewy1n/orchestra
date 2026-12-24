@@ -9,8 +9,8 @@ import { phase } from "./phase.svelte";
 export const TRANSCRIPT_POLL_MS = 2000;
 
 export const INSPECTOR_TABS = [
-	{ id: "routing", label: "Routing & Attempts" },
-	{ id: "attributes", label: "Attributes" },
+	{ id: "summary", label: "Summary" },
+	{ id: "attempts", label: "Attempts" },
 	{ id: "transcript", label: "Transcript" },
 ] as const;
 
@@ -26,7 +26,7 @@ export type TranscriptStatus =
 class InspectorState {
 	selectedId: string | null = $state(null);
 	view: InspectorView | null = $state(null);
-	tab: InspectorTab = $state("routing");
+	tab: InspectorTab = $state("summary");
 	expanded = $state(false);
 	returnFocus: HTMLElement | null = null;
 	opener: HTMLElement | null = null;
@@ -96,7 +96,7 @@ class InspectorState {
 
 	reset() {
 		this.close();
-		this.tab = "routing";
+		this.tab = "summary";
 		this.returnFocus = null;
 		this.resetTranscript();
 	}

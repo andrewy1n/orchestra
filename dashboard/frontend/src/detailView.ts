@@ -4,6 +4,7 @@
  */
 
 import { areaHref } from "./detail";
+import { ideaDetail, ideaTitle } from "./ideas";
 
 export type DetailKind = "task" | "record" | "backlog";
 
@@ -25,6 +26,7 @@ export interface DetailLink {
 
 export interface DetailViewModel {
 	who: string;
+	subject: string;
 	ctx: string;
 	chips: DetailChip[];
 	sections: DetailSection[];
@@ -40,6 +42,15 @@ function obj(value: unknown): Record<string, unknown> {
 
 function str(value: unknown): string {
 	return value == null ? "" : String(value);
+}
+
+function sentenceCase(text: string): string {
+	return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** "tuner:investigation-observation" reads as "Investigation observation". */
+export function recordTypeLabel(type: string): string {
+	return sentenceCase((type.split(":").at(-1) ?? type).replaceAll("-", " "));
 }
 
 function lines(...parts: unknown[]): string {
@@ -71,12 +82,12 @@ function taskDetail(payload: unknown): DetailViewModel {
 	const chips: DetailChip[] = [];
 	if (status) {
 		chips.push({
-			label: status,
+			label: sentenceCase(status),
 			tone: status === "done" ? "ok" : status === "running" ? "accent" : "",
 		});
 	}
 	if (detail.phase) chips.push({ label: str(detail.phase) });
-	if (detail.wave != null) chips.push({ label: `wave ${detail.wave}` });
+	if (detail.wave != null) chips.push({ label: `Wave ${detail.wave}` });
 	if (detail.size) chips.push({ label: str(detail.size) });
 	if (detail.estimate_minutes != null) {
 		chips.push({ label: `${detail.estimate_minutes} min` });
@@ -97,6 +108,7 @@ function taskDetail(payload: unknown): DetailViewModel {
 
 	return {
 		who: title,
+		subject,
 		ctx: [str(detail.effort), str(detail.phase)].filter(Boolean).join(", "),
 		chips,
 		sections: sections.length ? sections : [{ title: "Task", body: title }],
@@ -111,9 +123,10 @@ function recordDetail(payload: unknown): DetailViewModel {
 	const body = str(record.body);
 	return {
 		who: subject || typeName || "record",
-		ctx: typeName,
-		chips: typeName ? [{ label: typeName }] : [],
-		sections: [{ title: "Record", body: body || subject }],
+		subject,
+		ctx: typeName ? recordTypeLabel(typeName) : "",
+		chips: [],
+		sections: [{ title: "", body: body || subject }],
 		probe: lines(typeName, subject, body),
 	};
 }
@@ -128,30 +141,19 @@ function backlogDetail(payload: unknown): DetailViewModel {
 	const area = str(item.area);
 	const state = str(item.state);
 	const labels = (item.labels as unknown[]).map(str);
-	const chips: DetailChip[] = [
-		...(status ? [{ label: status }] : []),
-		...(kind ? [{ label: `kind: ${kind}` }] : []),
-		...labels.map((label) => ({ label: `label: ${label}` })),
-		...(area ? [{ label: `area: ${area}`, href: areaHref(area) }] : []),
-	];
-	const facts = [
-		status ? `- status: ${status}` : "",
-		source ? `- source: ${source}` : "",
-		kind ? `- kind: ${kind}` : "",
-		labels.length ? `- labels: ${labels.join(", ")}` : "",
-		area ? `- area: ${area}` : "",
-		state ? `- state: ${state}` : "",
-	].filter(Boolean);
+	const detail = ideaDetail(text, str(item.body));
 	return {
-		who: subject || "backlog",
-		ctx: [status, source].filter(Boolean).join(", "),
-		chips,
-		sections: [
-			{
-				title: "Backlog",
-				body: [text, facts.join("\n")].filter(Boolean).join("\n\n"),
-			},
+		who: ideaTitle(text) || subject || "Idea",
+		subject,
+		ctx: [status && `${sentenceCase(status)} idea`, source && `from ${source}`]
+			.filter(Boolean)
+			.join(", "),
+		chips: [
+			...(kind ? [{ label: sentenceCase(kind) }] : []),
+			...labels.map((label) => ({ label })),
+			...(area ? [{ label: area, href: areaHref(area) }] : []),
 		],
+		sections: detail ? [{ title: "", body: detail }] : [],
 		probe: lines(
 			subject,
 			text,

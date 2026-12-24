@@ -5,6 +5,7 @@
   import type { ArtifactHistoryRevision } from "../../../api-types";
   import { effortHref, phaseHref } from "../../../detail";
   import { artifactHref } from "../../../router";
+  import SectionHeading from "../SectionHeading.svelte";
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { recordedDate, revisionLabel } from "./libraryModel";
 
@@ -37,14 +38,14 @@
 
 {#snippet lead()}
   <h1 class="min-w-0 font-semibold">{revision.summary.title}</h1>
-  <select class="rounded-md border border-border bg-card px-2 py-1 text-xs" aria-label="Revision"
+  <select class="control" aria-label="Revision"
     value={revision.summary.id} onchange={(event) => open(event.currentTarget.value)}>
     {#each newestFirst as entry (entry.summary.id)}
       <option value={entry.summary.id}>{revisionLabel(entry)}</option>
     {/each}
   </select>
   {#if revision.summary.id !== latest.summary.id}
-    <span class="rounded border border-current px-1 text-xs" role="status">Not latest</span>
+    <span class="phase-pill" role="status">Not latest</span>
   {/if}
 {/snippet}
 
@@ -64,9 +65,9 @@
     <ArtifactPreview artifact={artifactPreview(revision.summary)} fill {lead} {actions} />
   </div>
   {#if details}
-    <aside bind:this={panel} class="shrink-0 space-y-4 overflow-auto text-sm lg:w-64" aria-label="Details">
+    <aside bind:this={panel} class="shrink-0 space-y-7 overflow-auto text-sm lg:w-64" aria-label="Details">
       <section>
-        <h2 class="mb-1 font-semibold">Used by</h2>
+        <SectionHeading title="Used by" />
         <ul>
           {#each revision.pinned_by as pin (pin.phase)}
             <li class="py-1"><a class="hover:underline" href={phaseHref(pin.effort, pin.phase, "contract")}>{pin.phase}</a><p class="text-xs text-muted-foreground">Contract pins r{revision.ordinal}</p></li>
@@ -86,7 +87,7 @@
         {/if}
       </section>
       <section>
-        <h2 class="mb-1 font-semibold">Revision r{revision.ordinal}</h2>
+        <SectionHeading title="Revision r{revision.ordinal}" />
         <p class="text-xs text-muted-foreground">{recordedDate(revision.summary.recorded_at)}</p>
         <p class="text-xs text-muted-foreground">{revision.summary.byte_count.toLocaleString()} bytes</p>
         {#if !revision.content_changed}

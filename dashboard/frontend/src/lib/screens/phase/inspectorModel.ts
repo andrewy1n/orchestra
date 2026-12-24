@@ -1,7 +1,12 @@
-import type { DeliverEvent, TaskAttempt } from "../../../api-types";
+import type {
+	BlueprintRequirement,
+	DeliverEvent,
+	TaskAttempt,
+} from "../../../api-types";
 import type { GraphNode } from "../../../taskGraph";
 import { formatDuration, formatTokens } from "./buildStatus";
 import { formatModelName, sentenceCase } from "./nodeLabels";
+import { firstParagraph, splitSentence } from "./sentences";
 import { CHECK_ID_PREFIX, LANE_ID_PREFIX } from "./stabilizeModel";
 
 export const NOT_RECORDED = "Not recorded";
@@ -57,6 +62,7 @@ interface InspectorBase {
 export interface TaskInspector extends InspectorBase {
 	kind: "task";
 	deviation?: string;
+	delivers: string[];
 	pick: Fact[];
 	dropped: string[];
 	moves: string[];
@@ -195,7 +201,7 @@ function transcriptSource(
 		file: null,
 		running: false,
 		reason: hasChecks
-			? "No agent transcript. Verification results are under Attributes."
+			? "No agent transcript. Verification results are under Summary."
 			: "No agent attempt has run for this node yet.",
 	};
 }
@@ -243,13 +249,19 @@ function inspectLane(node: GraphNode): LaneInspector {
 	};
 }
 
-export function inspectNode(node: GraphNode): InspectorView {
+export function inspectNode(
+	node: GraphNode,
+	requirements: readonly BlueprintRequirement[] = [],
+): InspectorView {
 	if (node.id.startsWith(CHECK_ID_PREFIX)) return inspectCheck(node);
 	if (node.id.startsWith(LANE_ID_PREFIX)) return inspectLane(node);
-	return inspectTask(node);
+	return inspectTask(node, requirements);
 }
 
-function inspectTask(node: GraphNode): TaskInspector {
+function inspectTask(
+	node: GraphNode,
+	requirements: readonly BlueprintRequirement[],
+): TaskInspector {
 	const details = node.details;
 	const evidence = details?.evidence;
 	const task = evidence?.task;
@@ -340,6 +352,11 @@ function inspectTask(node: GraphNode): TaskInspector {
 		subject: details?.subject ?? node.id,
 		status: node.status,
 		deviation: details?.deviation,
+		delivers: requirements
+			.filter((requirement) => task?.requirements.includes(requirement.id))
+			.map(
+				(requirement) => splitSentence(firstParagraph(requirement.text)).head,
+			),
 		pick,
 		dropped,
 		moves,

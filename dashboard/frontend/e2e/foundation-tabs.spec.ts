@@ -13,7 +13,13 @@ async function openPhase(page: Page, theme: Theme = "light") {
 		await expect(page.locator("html")).toHaveClass(/(^|\s)dark(\s|$)/);
 		await page.evaluate(() =>
 			Promise.all(
-				document.getAnimations().map((animation) => animation.finished),
+				document
+					.getAnimations()
+					.filter(
+						(animation) =>
+							animation.effect?.getComputedTiming().iterations !== Infinity,
+					)
+					.map((animation) => animation.finished),
 			),
 		);
 	}

@@ -2,6 +2,8 @@
   import type { HTMLAnchorAttributes } from "svelte/elements";
   import { phaseHref } from "../../detail";
   import type { PhaseRow } from "../../types";
+  import LinkPeek from "./LinkPeek.svelte";
+  import PhasePeek from "./peeks/PhasePeek.svelte";
 
   let { effort, phase, ...rest }: { effort: string; phase: PhaseRow } & HTMLAnchorAttributes = $props();
 
@@ -11,26 +13,32 @@
   );
 </script>
 
-<a
-  {...rest}
-  class="phase-row"
-  class:done={phase.state === "done"}
-  class:live={phase.state === "in_progress"}
-  data-phase={phase.subject}
-  data-phase-row={phase.subject}
-  href={phaseHref(effort, phase.subject)}
->
-  <span class="name">{name}</span>
-  {#if phase.state === "in_progress"}<span class="phase-state">In progress</span>{/if}
-  <span class="cnt">{phase.done}/{phase.total}</span>
-  <span
-    class="bar"
-    role="progressbar"
-    aria-label="{name} progress"
-    aria-valuemin="0"
-    aria-valuemax="100"
-    aria-valuenow={percent}
-  >
-    <span class="bar-fill" style="width: {percent}%"></span>
-  </span>
-</a>
+<LinkPeek>
+  {#snippet trigger(props)}
+    <a
+      {...rest}
+      {...props}
+      class="phase-row"
+      class:done={phase.state === "done"}
+      class:live={phase.state === "in_progress"}
+      data-phase={phase.subject}
+      data-phase-row={phase.subject}
+      href={phaseHref(effort, phase.subject)}
+    >
+      <span class="name">{name}</span>
+      {#if phase.state === "in_progress"}<span class="phase-state">In progress</span>{/if}
+      <span class="cnt">{phase.done}/{phase.total}</span>
+      <span
+        class="bar"
+        role="progressbar"
+        aria-label="{name} progress"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={percent}
+      >
+        <span class="bar-fill" style="width: {percent}%"></span>
+      </span>
+    </a>
+  {/snippet}
+  <PhasePeek {effort} phase={phase.subject} />
+</LinkPeek>

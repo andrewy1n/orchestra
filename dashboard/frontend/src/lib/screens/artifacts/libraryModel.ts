@@ -103,3 +103,45 @@ export function recordedDate(value: string): string {
 	const date = new Date(value);
 	return Number.isNaN(date.getTime()) ? value : dates.format(date);
 }
+
+/** Says which entry is which when several entries share a title. */
+export function sharedTitleContext(
+	entries: ArtifactLibraryEntry[],
+): Map<string, string> {
+	const byTitle = new Map<string, ArtifactLibraryEntry[]>();
+	for (const entry of entries)
+		byTitle.set(entry.latest.title, [
+			...(byTitle.get(entry.latest.title) ?? []),
+			entry,
+		]);
+	const contexts = new Map<string, string>();
+	for (const [title, group] of byTitle) {
+		if (group.length < 2) continue;
+		const names = group.map((entry) =>
+			entry.subject.replace(/\.[a-z]+$/, "").split("-"),
+		);
+		let start = 0;
+		while (
+			names.every(
+				(name) =>
+					name[start] !== undefined && name[start] === names[0]?.[start],
+			)
+		)
+			start++;
+		const tail = title.toLowerCase();
+		for (const [index, entry] of group.entries()) {
+			const linked = [
+				...entry.phases,
+				...entry.pinned_by.map((pin) => pin.phase),
+				...entry.efforts,
+				...entry.ideas,
+			][0];
+			const rest = names[index]?.slice(start).join("-") ?? "";
+			const own = rest.toLowerCase().endsWith(`-${tail}`)
+				? rest.slice(0, -tail.length - 1)
+				: rest;
+			contexts.set(entry.subject, linked ?? own.replaceAll("-", " "));
+		}
+	}
+	return contexts;
+}

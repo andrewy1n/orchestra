@@ -90,14 +90,14 @@ describe("backlog overlay chips", () => {
 			"[data-detail-chips] a[data-chip-link]",
 		);
 		expect(link?.getAttribute("href")).toBe("#/area/billing");
-		expect(link?.textContent).toContain("area: billing");
+		expect(link?.textContent).toBe("billing");
 	});
 
 	it("a repeated label still renders one chip per label", async () => {
 		await openOverlay();
 		const chips = [
 			...document.querySelectorAll("[data-detail-chips] *"),
-		].filter((node) => node.textContent?.trim() === "label: docs");
+		].filter((node) => node.textContent?.trim() === "docs");
 		expect(chips.length).toBeGreaterThanOrEqual(2);
 	});
 });

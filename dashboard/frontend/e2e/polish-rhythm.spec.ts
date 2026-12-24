@@ -5,7 +5,7 @@ const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
 const BLOCKS = [
 	["title row", "[data-phase-title]"],
-	["summary card", "[data-phase-chrome]"],
+	["stage progress", "[data-phase-stepper]"],
 	["phase tabs", "[data-phase-tabs]"],
 ] as const;
 
@@ -47,14 +47,14 @@ function gaps(page: Page) {
 }
 
 for (const theme of ["light", "dark"] as const) {
-	test(`R9 the phase page blocks are 16px apart in ${theme} mode`, async ({
+	test(`R9 the phase page blocks are 24px apart in ${theme} mode`, async ({
 		page,
 	}) => {
 		await openPhase(page, theme);
 		const measured = await gaps(page);
 		expect(measured).toHaveLength(BLOCKS.length - 1);
 		for (const { pair, gap } of measured) {
-			expect(gap, pair).toBe(16);
+			expect(gap, pair).toBe(24);
 		}
 	});
 }

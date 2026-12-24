@@ -9,6 +9,7 @@
   } from "@xyflow/svelte";
   import "@xyflow/svelte/dist/style.css";
   import BuildDecorationNode from "./BuildDecorationNode.svelte";
+  import KeepNodeVisible from "./KeepNodeVisible.svelte";
   import TaskFlowNode from "./TaskFlowNode.svelte";
   import {
     BUILD_COLUMN_W,
@@ -231,11 +232,10 @@
 </script>
 
 <div class="task-graph" class:build-graph={build} data-task-graph>
+  {#if !build}
   <div class="task-graph-head">
-    <span class="section-title">{build ? "Execution Graph" : "Workflow"}</span>
-    {#if build}
-      <span class="build-graph-hint">Drag to pan, scroll to zoom, select a node to inspect</span>
-    {:else if legend.length}
+    <span class="section-title">Workflow</span>
+    {#if legend.length}
       <div class="task-graph-legend">
         {#each legend as item (item.signal)}
           <span class="legend-item signal-{item.signal}">{item.label}</span>
@@ -243,8 +243,9 @@
       </div>
     {/if}
   </div>
+  {/if}
   <div class="task-graph-board" bind:this={boardEl} data-build-canvas={build ? "" : undefined}>
-    <div class="task-graph-stage">
+    <div class="task-graph-stage" style:--graph-height={build ? `${model.height}px` : undefined}>
       {#if !build}
         <div class="task-graph-lanes is-fitted">
           {#each graph.lanes as lane (lane.wave)}
@@ -278,6 +279,7 @@
           onnodeclick={build ? undefined : onNodeClick}
           disableKeyboardA11y={build}
         >
+          {#if build}<KeepNodeVisible id={selectedId} />{/if}
           <Controls
             showLock={false}
             {fitViewOptions}

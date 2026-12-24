@@ -83,7 +83,7 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 	{
 		name: "Overlay backlog",
 		hash: `#/backlog/alpha/${enc(IDEA_ID)}`,
-		text: "status: open",
+		text: "Open idea",
 	},
 ];
 

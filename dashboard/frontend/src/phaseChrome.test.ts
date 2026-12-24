@@ -108,7 +108,7 @@ describe("buildPhaseChrome", () => {
 		).toMatchObject({ label: "PR #170", tone: "dim" });
 	});
 
-	it("R1 a done phase carries the Outcome with item counts", () => {
+	it("R1 a done phase carries the Outcome as separate notes", () => {
 		const payload = phaseResponse(
 			{
 				state: "done",
@@ -132,10 +132,22 @@ describe("buildPhaseChrome", () => {
 		expect(chrome.next).toBe("Closed. Nothing to do.");
 		expect(chrome.outcome).toEqual({
 			landed: "- shipped",
-			deviations: { count: 2, body: "- one\n- two" },
-			deferred: { count: 0, body: "" },
+			deviations: [
+				{ head: "one", rest: "" },
+				{ head: "two", rest: "" },
+			],
+			deferred: [],
 		});
 		expect(chrome.steps.every((step) => step.state === "done")).toBe(true);
+	});
+
+	it("leads with the first sentence of the Problem section", () => {
+		const chrome = buildPhaseChrome(
+			phaseResponse({
+				body: "## Problem\n\nIt is slow. It also breaks.\n\n## Approach\n\nFix it.",
+			}),
+		);
+		expect(chrome.lead).toBe("It is slow.");
 	});
 
 	it("R1 missing progress gives no steps and a fallback Next line", () => {
@@ -167,18 +179,18 @@ describe("default phase tab", () => {
 		["plan", "contract"],
 		["build", "build"],
 		["verify", "build"],
-		["land", "proof"],
-		["merge", "proof"],
-		["close", "proof"],
+		["land", "build"],
+		["merge", "build"],
+		["close", "build"],
 		["", "contract"],
 		["unknown", "contract"],
 	] as const)("R3 stage %s opens %s", (stage, tab) => {
 		expect(defaultPhaseTab(stage, false)).toBe(tab);
 	});
 
-	it("R3 a done phase opens Contract at every stage", () => {
+	it("R3 a done phase opens Overview at every stage", () => {
 		for (const stage of ["plan", "build", "verify", "land", "merge", "close"]) {
-			expect(defaultPhaseTab(stage, true)).toBe("contract");
+			expect(defaultPhaseTab(stage, true)).toBe("build");
 		}
 	});
 
@@ -189,12 +201,12 @@ describe("default phase tab", () => {
 
 	it("R3 an unknown URL tab falls back to the default", () => {
 		expect(resolvePhaseTab("decisions", "build", false)).toBe("build");
-		expect(resolvePhaseTab(undefined, "merge", false)).toBe("proof");
+		expect(resolvePhaseTab(undefined, "merge", false)).toBe("build");
 	});
 
 	it("R3 the payload tab reads the stage and the done state", () => {
 		expect(payloadPhaseTab(atStage("verify"), undefined)).toBe("build");
-		expect(payloadPhaseTab(atStage("done"), undefined)).toBe("contract");
+		expect(payloadPhaseTab(atStage("done"), undefined)).toBe("build");
 		expect(payloadPhaseTab(atStage("done"), "proof")).toBe("proof");
 		expect(payloadPhaseTab(phaseResponse({}, null), undefined)).toBe(
 			"contract",

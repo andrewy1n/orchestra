@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { NeedsYouItem } from "../../api-types";
   import { firstSentence } from "../../hubText";
-  import { NEED_KIND_LABELS } from "../../needKinds";
+  import { NEED_KIND_LABELS, needTitle } from "../../needKinds";
   import CopyPrompt from "./CopyPrompt.svelte";
   import Peek from "./Peek.svelte";
   import { plainReasons, type Reason } from "./work/blockers";
@@ -23,7 +23,7 @@
   const checksPassed = $derived(draft && item.details != null && details.length === 0);
   const alert = $derived(draft && !checksPassed);
   const pullRequest = $derived(/^Unblock draft PR (#\d+): /.exec(item.title)?.[1]);
-  const title = $derived(item.title.replace(/^(Unmet exit criteria|Unblock draft PR #\d+): /, ""));
+  const title = $derived(needTitle(item.title));
   const heading = $derived(
     alert ? "What blocks it" : item.kind === "milestone-unmet" ? "What is not met" : "Details",
   );

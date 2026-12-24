@@ -184,6 +184,12 @@ describe("build refresh", () => {
 		node?.click();
 		await settle();
 		const drawer = () => document.querySelector("[data-build-drawer]");
+		const attempts = drawer()?.querySelector<HTMLElement>(
+			"#drawer-tab-attempts",
+		);
+		attempts?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+		attempts?.click();
+		await settle();
 		expect(drawer()?.textContent).toContain("codex-mini");
 		expect(node?.getAttribute("aria-pressed")).toBe("true");
 		expect(
@@ -192,10 +198,10 @@ describe("build refresh", () => {
 		expect(
 			document.querySelector("main [data-tab-build] .graph-signal"),
 		).toBeNull();
-		const stage = document.querySelector(
+		const stage = document.querySelector<HTMLElement>(
 			"main [data-build-canvas] .task-graph-stage",
 		);
-		expect(stage?.getAttribute("style")).toBeNull();
+		expect(stage?.style.height).toBe("");
 		tasks = [taskRow("a", { runner: "codex-std", status: "done" })];
 		token = "tok-2";
 		FakeEventSource.emit("tok-2");

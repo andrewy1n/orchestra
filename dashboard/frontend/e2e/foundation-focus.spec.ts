@@ -57,7 +57,13 @@ async function focusByKeys(page: Page, selector: string) {
 async function readFocus(page: Page): Promise<FocusReading> {
 	await page.evaluate(() =>
 		Promise.all(
-			document.getAnimations().map((animation) => animation.finished),
+			document
+				.getAnimations()
+				.filter(
+					(animation) =>
+						animation.effect?.getComputedTiming().iterations !== Infinity,
+				)
+				.map((animation) => animation.finished),
 		),
 	);
 	return page.evaluate(() => {

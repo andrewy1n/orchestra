@@ -1,12 +1,19 @@
 import type { PhaseOutcome, PhaseResponse, Progress } from "./api-types";
+import {
+	firstParagraph,
+	listItems,
+	markdownSection,
+	type SplitText,
+	splitSentence,
+} from "./lib/screens/phase/sentences";
 
-export const PHASE_TABS = ["contract", "plan", "build", "proof"] as const;
+export const PHASE_TABS = ["build", "contract", "plan", "proof"] as const;
 export type PhaseTab = (typeof PHASE_TABS)[number];
 
 export const PHASE_TAB_LABELS: Record<PhaseTab, string> = {
+	build: "Overview",
 	contract: "Contract",
 	plan: "Plan",
-	build: "Build",
 	proof: "Proof",
 };
 
@@ -35,15 +42,10 @@ export interface PrBadge {
 	url: string;
 }
 
-export interface OutcomeListView {
-	count: number;
-	body: string;
-}
-
 export interface OutcomeView {
 	landed: string;
-	deviations: OutcomeListView;
-	deferred: OutcomeListView;
+	deviations: SplitText[];
+	deferred: SplitText[];
 }
 
 export interface BlockersView {
@@ -53,9 +55,11 @@ export interface BlockersView {
 
 export interface PhaseChromeModel {
 	title: string;
+	lead: string;
 	state: string;
 	stateTone: "ok" | "accent" | "";
 	steps: StepView[];
+	current: string;
 	next: string;
 	pr: PrBadge;
 	blockers: BlockersView | null;
@@ -83,12 +87,16 @@ export function isPhaseDone(payload: PhaseResponse): boolean {
 	return payload.detail.state === "done";
 }
 
+const BUILT_STAGES: ReadonlySet<string> = new Set([
+	"build",
+	"verify",
+	"land",
+	"merge",
+	"close",
+]);
+
 export function defaultPhaseTab(current: string, phaseDone: boolean): PhaseTab {
-	if (phaseDone) return "contract";
-	if (current === "build" || current === "verify") return "build";
-	if (current === "land" || current === "merge" || current === "close")
-		return "proof";
-	return "contract";
+	return phaseDone || BUILT_STAGES.has(current) ? "build" : "contract";
 }
 
 export function resolvePhaseTab(
@@ -154,19 +162,16 @@ function nextLine(
 	}
 }
 
-function listView(body: string): OutcomeListView {
-	const count = body
-		.split("\n")
-		.filter((line) => /^\s*[-*]\s+\S/.test(line)).length;
-	return { count, body };
+function notes(body: string): SplitText[] {
+	return listItems(body).map(splitSentence);
 }
 
 export function outcomeView(outcome: PhaseOutcome | null): OutcomeView | null {
 	if (!outcome) return null;
 	return {
 		landed: outcome.landed,
-		deviations: listView(outcome.deviations),
-		deferred: listView(outcome.deferred),
+		deviations: notes(outcome.deviations),
+		deferred: notes(outcome.deferred),
 	};
 }
 
@@ -188,6 +193,8 @@ export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
 			: null;
 	return {
 		title: detail.title || detail.subject,
+		lead: splitSentence(firstParagraph(markdownSection(detail.body, "Problem")))
+			.head,
 		state: detail.state.replace(/_/g, " "),
 		stateTone: phaseDone
 			? "ok"
@@ -195,6 +202,7 @@ export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
 				? "accent"
 				: "",
 		steps,
+		current: progress?.current ?? "",
 		next: nextLine(progress, phaseDone, blocked, draft),
 		pr,
 		blockers,

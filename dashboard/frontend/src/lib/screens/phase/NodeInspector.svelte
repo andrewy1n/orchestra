@@ -1,7 +1,8 @@
 <script lang="ts">
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
+  import { md } from "$lib/state/refs";
   import { nodeTone } from "./buildStatus";
-  import type { AttemptRow, Fact, TouchesSummary, TranscriptSource } from "./inspectorModel";
+  import { type AttemptRow, type Fact, NOT_RECORDED, type TouchesSummary, type TranscriptSource } from "./inspectorModel";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { sentenceCase } from "./nodeLabels";
   import { parseTranscript } from "./transcriptModel";
@@ -51,8 +52,8 @@
 {/snippet}
 
 {#snippet touchesSection(touches: TouchesSummary)}
-  <details class="node-inspector-disclosure" data-inspector-touches open={touches.count <= 3}>
-    <summary>Touches <span class="ml-2 text-muted-foreground">{touches.summary}</span></summary>
+  <section data-inspector-touches>
+    <h3>Files in scope <span class="text-muted-foreground">{touches.count}</span></h3>
     <ul class="node-inspector-files">
       {#each touches.files as file (file.path)}
         <li title={file.path}>
@@ -63,24 +64,23 @@
         </li>
       {/each}
     </ul>
-  </details>
+  </section>
 {/snippet}
 
 {#snippet attempts(rows: AttemptRow[])}
   <ul class="node-inspector-list" data-inspector-attempts>
     {#each rows as attempt (attempt.key)}
-      <li data-attempt-status={attempt.status}>
-        <div class="build-node-pair">
-          <span><b>{attempt.role}</b> {attempt.runner}</span>
-          <span class="build-status-text" data-build-tone={nodeTone(attempt.status)}>{attempt.status}</span>
-        </div>
-        <div class="build-node-pair build-node-meta">
-          <span>{attempt.detail}</span>
-          <span class="inline-flex gap-2">
-            <span>{attempt.duration}</span>
-            <span>{attempt.cost}</span>
-          </span>
-        </div>
+      <li class="attempt-row" data-attempt-status={attempt.status}>
+        <span class="attempt-role">{sentenceCase(attempt.role)}</span>
+        <span class="attempt-runner">
+          {attempt.runner}
+          {#if attempt.status !== "ok"}<span class="build-status-text" data-build-tone={attempt.running ? "run" : "bad"}>{sentenceCase(attempt.status)}</span>{/if}
+        </span>
+        <span class="attempt-figures">
+          <span>{attempt.duration}</span>
+          {#if attempt.cost !== NOT_RECORDED}<span>{attempt.cost}</span>{/if}
+        </span>
+        {#if attempt.detail}<span class="attempt-detail">{attempt.detail}</span>{/if}
       </li>
     {/each}
   </ul>
@@ -221,7 +221,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <h2 id="{placement}-title" tabindex="-1">{view.title}</h2>
         <div class="build-node-meta">{view.subject}</div>
-        <span class="build-status-text" data-build-tone={nodeTone(view.status)}>{view.kind === "task" ? view.status.replaceAll("_", " ") : sentenceCase(view.status)}</span>
+        <span class="build-status-text" data-build-tone={nodeTone(view.status)}>{sentenceCase(view.status)}</span>
       </div>
       <div class="node-inspector-actions">
         {#if placement === "drawer"}
@@ -245,73 +245,80 @@
             tabindex={inspector.tab === tab.id ? 0 : -1}
             data-inspector-tab={tab.id}
             onclick={() => (inspector.tab = tab.id)}
-          >{tab.label}{tab.id === "routing" ? ` (${view.attempts.length})` : ""}</button>
+          >{tab.label}{tab.id === "attempts" ? ` (${view.attempts.length})` : ""}</button>
         {/each}
       </div>
       <div role="tabpanel" id="{placement}-panel" aria-labelledby="{placement}-tab-{inspector.tab}" data-inspector-panel={inspector.tab}>
-        {#if inspector.tab === "routing"}
-          {#if view.pick.length || view.dropped.length || view.moves.length}
-            <dl data-inspector-pick>
-              {#each view.pick as fact (fact.label)}
-                <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
-              {/each}
-              {#each view.dropped as item (item)}
-                <div><dt>Dropped</dt><dd>{item}</dd></div>
-              {/each}
-              {#each view.moves as item (item)}
-                <div><dt>Tier move</dt><dd class="build-node-deviation">{item}</dd></div>
-              {/each}
-            </dl>
-          {/if}
-          {#if view.routing.length}
-            <ul class="node-inspector-list" data-inspector-routing>
-              {#each view.routing as event (event.key)}
-                <li>
-                  <div>{event.summary}</div>
-                  {#if wide && event.detail.length}
-                    <div class="build-node-meta flex flex-col gap-0.5">
-                      {#each event.detail as item (item)}
-                        <span>{item}</span>
-                      {/each}
-                    </div>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if view.attempts.length}
-            {@render attempts(view.attempts)}
-          {/if}
-          {#each view.unavailable as note (note)}
-            <p class="build-node-meta" data-inspector-unavailable>{note}</p>
-          {/each}
-        {:else if inspector.tab === "attributes"}
-          {#if view.attributes.length || view.touches || view.unrecordedAttributes.length}
-            <div data-inspector-attributes>
-              {#if view.attributes.length}
-                <dl>
-                  {#each view.attributes as fact (fact.label)}
+        {#if inspector.tab === "summary"}
+          <div class="node-inspector-sections" data-inspector-summary>
+            {#if view.delivers.length}
+              <section data-inspector-delivers>
+                <h3>Delivers</h3>
+                {#each view.delivers as sentence (sentence)}
+                  <div class="md">{@html md(sentence, null)}</div>
+                {/each}
+              </section>
+            {/if}
+            {#if view.touches}
+              {@render touchesSection(view.touches)}
+            {/if}
+            {#if view.attributes.length}
+              <section>
+                <h3>Details</h3>
+                {@render fields(view.attributes)}
+              </section>
+            {/if}
+            {#if view.unrecordedAttributes.length}
+              <p class="build-node-meta m-0" data-inspector-unrecorded>
+                Not recorded: {view.unrecordedAttributes.join(", ")}
+              </p>
+            {/if}
+            {#if !view.attributes.length && !view.touches}
+              <p class="build-node-meta m-0" data-inspector-unavailable>No planned attributes for this node.</p>
+            {/if}
+          </div>
+        {:else if inspector.tab === "attempts"}
+          <div class="node-inspector-sections">
+            {#if view.attempts.length}
+              {@render attempts(view.attempts)}
+            {/if}
+            {#if view.pick.length || view.dropped.length || view.moves.length}
+              <section>
+                <h3>Routing</h3>
+                <dl data-inspector-pick>
+                  {#each view.pick as fact (fact.label)}
                     <div><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
                   {/each}
+                  {#each view.dropped as item (item)}
+                    <div><dt>Dropped</dt><dd>{item}</dd></div>
+                  {/each}
+                  {#each view.moves as item (item)}
+                    <div><dt>Tier move</dt><dd>{item}</dd></div>
+                  {/each}
                 </dl>
-              {/if}
-              {#if view.touches}
-                {@render touchesSection(view.touches)}
-              {/if}
-              {#if view.unrecordedAttributes.length}
-                <details class="node-inspector-disclosure" data-inspector-unrecorded>
-                  <summary>
-                    {view.unrecordedAttributes.length} unrecorded {view.unrecordedAttributes.length === 1 ? "field" : "fields"}
-                  </summary>
-                  <p class="build-node-meta m-0 mt-1.5">
-                    {view.unrecordedAttributes.join(", ")} — Not recorded
-                  </p>
-                </details>
-              {/if}
-            </div>
-          {:else}
-            <p class="build-node-meta" data-inspector-unavailable>No planned attributes for this node.</p>
-          {/if}
+              </section>
+            {/if}
+            {#if wide && view.routing.length}
+              <section>
+                <h3>Routing events</h3>
+                <ul class="node-inspector-list" data-inspector-routing>
+                  {#each view.routing as event (event.key)}
+                    <li>
+                      <div>{event.summary}</div>
+                      <div class="build-node-meta flex flex-col gap-0.5">
+                        {#each event.detail as item (item)}
+                          <span>{item}</span>
+                        {/each}
+                      </div>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {/if}
+            {#each view.unavailable as note (note)}
+              <p class="build-node-meta m-0" data-inspector-unavailable>{note}</p>
+            {/each}
+          </div>
         {:else}
           {@render transcript(view.transcript)}
         {/if}
@@ -319,10 +326,10 @@
     {:else if view.kind === "check"}
       {@render fields(view.fields)}
       {#if view.excerpt}
-        <h3 class="mb-2 mt-0 text-xs font-semibold text-muted-foreground">Verify</h3>
+        <h3>Verify</h3>
         <pre class="node-inspector-transcript" data-inspector-excerpt>{view.excerpt}</pre>
       {/if}
-      <h3 class="mb-2 mt-0 text-xs font-semibold text-muted-foreground">History</h3>
+      <h3>History</h3>
       <ul class="node-inspector-list" data-inspector-history>
         {#each view.history as row (row.label)}
           <li class="flex justify-between gap-3" data-history={row.label}>
@@ -333,14 +340,14 @@
       </ul>
     {:else}
       {@render fields(view.fields)}
-      <h3 class="mb-2 mt-0 text-xs font-semibold text-muted-foreground">Attempts</h3>
+      <h3>Attempts</h3>
       {#if view.attempts.length}
         {@render attempts(view.attempts)}
       {/if}
       {#each view.unavailable as note (note)}
         <p class="build-node-meta" data-inspector-unavailable>{note}</p>
       {/each}
-      <h3 class="mb-2 mt-0 text-xs font-semibold text-muted-foreground">Transcript</h3>
+      <h3>Transcript</h3>
       {@render transcript(view.transcript)}
     {/if}
   </div>

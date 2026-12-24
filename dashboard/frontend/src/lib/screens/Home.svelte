@@ -5,13 +5,16 @@
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { areaHref, backlogHref, journalHref, openHash } from "../../detail";
+  import { ideaTitle } from "../../ideas";
   import { finishedSummary, milestonePhaseEntries, unfinishedGroups } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
+  import LinkPeek from "./LinkPeek.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
+  import IdeaPeek from "./peeks/IdeaPeek.svelte";
   import SectionHeading from "./SectionHeading.svelte";
 
   let { effort }: { effort: EffortView } = $props();
@@ -55,7 +58,7 @@
       <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
       {#if polling.showJournalTeaser}
         <a
-          class="inline-flex items-center gap-1.5 rounded-[var(--corner)] border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 text-xs font-medium text-[var(--ink)] hover:bg-[var(--sunken)]"
+          class="phase-pill"
           data-side-journal-teaser
           data-journal-teaser
           href={journalHref(effort.effort)}
@@ -64,9 +67,9 @@
             openHash(journalHref(effort.effort));
           }}
         >
-          <span class="font-semibold text-[var(--brand)]">Journal</span>
+          Journal
           {#if journal.openCount !== null && journal.openCount > 0}
-            <span class="text-muted-foreground tabular-nums">{journal.openCount} open</span>
+            <span class="ml-1 tabular-nums">{journal.openCount} open</span>
           {/if}
         </a>
       {/if}
@@ -165,20 +168,26 @@
       <SectionHeading title="Backlog" count={polling.backlogItems.length} />
       <div class="surface surface-list">
       {#each polling.backlogItems as item (item.id)}
-        <button
-          type="button"
-          class="lrow clickable"
-          data-backlog={item.id}
-          onclick={() => openHash(backlogHref(effort.effort, item.id))}
-        >
-          <span class="text">{item.text || item.subject}</span>
-          {#if item.subject && item.subject !== item.text}
-            <span class="truncate text-xs text-muted-foreground" data-record-id>
-              {item.subject}
-            </span>
-          {/if}
-          <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
-        </button>
+        <LinkPeek>
+          {#snippet trigger(props)}
+            <button
+              {...props}
+              type="button"
+              class="lrow clickable"
+              data-backlog={item.id}
+              onclick={() => openHash(backlogHref(effort.effort, item.id))}
+            >
+              <span class="text">{ideaTitle(item.text || item.subject)}</span>
+              {#if item.subject && item.subject !== item.text}
+                <span class="truncate text-xs text-muted-foreground" data-record-id>
+                  {item.subject}
+                </span>
+              {/if}
+              <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
+            </button>
+          {/snippet}
+          <IdeaPeek effort={effort.effort} id={item.id} />
+        </LinkPeek>
       {/each}
       </div>
     </section>

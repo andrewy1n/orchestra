@@ -25,11 +25,7 @@ async function expectHeaderPinned(
 	drawer: import("@playwright/test").Locator,
 ) {
 	const size = page.viewportSize();
-	if (size) await page.setViewportSize({ width: size.width, height: 460 });
-	const unrecorded = drawer.locator(
-		"[data-inspector-unrecorded]:not([open]) summary",
-	);
-	if (await unrecorded.count()) await unrecorded.click();
+	if (size) await page.setViewportSize({ width: size.width, height: 340 });
 	const fill = await drawer.evaluate((node) => ({
 		content: (node.querySelector(".node-inspector") as HTMLElement)
 			.scrollHeight,
@@ -125,20 +121,19 @@ test("@r1 a draft phase marks the blocked stage and lists the blockers", async (
 	);
 	const blockers = page.locator("[data-phase-blockers]");
 	await expect(blockers).toContainText("Draft PR blockers");
-	await expect(blockers).toContainText(
+	await expect(blockers).toContainText("Unfinished work items");
+	await blockers.locator("[data-blocker-overflow]").hover();
+	await expect(page.locator("[data-peek]")).toContainText(
 		"prerequisite phase not done: bp-planned",
 	);
-	await expect(blockers).toContainText("Unfinished work items");
-	const border = await page
-		.locator('[data-stage="build"]')
-		.evaluate((node) => getComputedStyle(node).borderTopColor);
-	const plan = await page
-		.locator('[data-stage="plan"]')
-		.evaluate((node) => getComputedStyle(node).borderTopColor);
-	expect(border).not.toBe(plan);
+	const dot = (stage: string) =>
+		page
+			.locator(`[data-stage="${stage}"] .pc-node`)
+			.evaluate((node) => getComputedStyle(node).backgroundColor);
+	expect(await dot("build")).not.toBe(await dot("plan"));
 });
 
-test("@r1 a merged phase shows the merged badge and opens on Proof", async ({
+test("@r1 a merged phase shows the merged badge and opens on Overview", async ({
 	page,
 	request,
 }) => {
@@ -154,32 +149,25 @@ test("@r1 a merged phase shows the merged badge and opens on Proof", async ({
 		"data-state",
 		"current",
 	);
-	await expect(selectedTab(page)).toHaveAttribute("data-phase-tab", "proof");
+	await expect(selectedTab(page)).toHaveAttribute("data-phase-tab", "build");
 	await expect(page.locator("[data-phase-next]")).toContainText("Run close.");
 });
 
-test("@r1 a done phase shows the Outcome card with Landed, Deviations, and Deferred", async ({
+test("@r1 a done phase shows its notes on Overview and what landed on Proof", async ({
 	page,
 	request,
 }) => {
 	await openPhase(page, request, "bp-done");
 	await expect(page.locator("[data-phase-state]")).toHaveText("done");
-	await expect(page.locator("[data-phase-next]")).toContainText(
-		"Closed. Nothing to do.",
-	);
+	await expect(page.locator("[data-phase-next]")).toHaveCount(0);
 	await expect(page.locator("[data-phase-blockers]")).toHaveCount(0);
 	const outcome = page.locator("[data-phase-outcome]");
-	await expect(outcome.locator("[data-outcome-landed]")).toContainText(
-		"Blueprint pages landed.",
-	);
 	const deviations = outcome.locator('[data-outcome-list="deviations"]');
-	await expect(deviations.locator("summary")).toHaveText("Deviations (2)");
-	await expect(deviations).not.toHaveAttribute("open", "");
-	await deviations.locator("summary").click();
+	await expect(deviations.locator("h2")).toHaveText("Worth knowing");
+	await expect(deviations.locator("li")).toHaveCount(2);
 	await expect(deviations).toContainText("Deviation two.");
 	const deferred = outcome.locator('[data-outcome-list="deferred"]');
-	await expect(deferred.locator("summary")).toHaveText("Deferred (1)");
-	await deferred.locator("summary").click();
+	await expect(deferred.locator("h2")).toHaveText("Left for later");
 	await expect(deferred).toContainText("Deferred one.");
 	await expect(page.locator("[data-phase-stepper] [data-stage]")).toHaveCount(
 		6,
@@ -190,14 +178,18 @@ test("@r1 a done phase shows the Outcome card with Landed, Deviations, and Defer
 			"done",
 		);
 	}
+	await openTab(page, "proof");
+	await expect(page.locator("[data-outcome-landed]")).toContainText(
+		"Blueprint pages landed.",
+	);
 });
 
 test("@r2 the default tab follows the stage", async ({ page, request }) => {
 	const expected: [string, string][] = [
 		["bp-planned", "contract"],
 		["bp-build", "build"],
-		["bp-done", "contract"],
-		["bp-merged", "proof"],
+		["bp-done", "build"],
+		["bp-merged", "build"],
 	];
 	for (const [phase, tab] of expected) {
 		await openPhase(page, request, phase);
@@ -249,6 +241,7 @@ test("@r2 a done phase shows proven requirements", async ({
 	request,
 }) => {
 	await openPhase(page, request, "bp-done");
+	await openTab(page, "contract");
 	for (const id of ["R1", "R2"]) {
 		await expect(
 			page.locator(`[data-requirement="${id}"] [data-requirement-status]`),
@@ -268,7 +261,7 @@ test("@r2 the Plan tab shows the Implementation Plan", async ({
 	await expect(plan).toContainText("seeds the store");
 });
 
-test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspector", async ({
+test("@r2 the task graph keeps its height and Stabilize opens the inspector", async ({
 	page,
 	request,
 }) => {
@@ -285,12 +278,9 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	await expect(summary).toBeVisible();
 	const stage = build.locator("[data-build-canvas] .task-graph-stage");
 	const canvasHeight = () =>
-		stage.evaluate((node) => {
-			const viewport = Math.min(720, Math.max(360, window.innerHeight * 0.7));
-			return { height: node.getBoundingClientRect().height, viewport };
-		});
+		stage.evaluate((node) => node.getBoundingClientRect().height);
 	const fitted = await canvasHeight();
-	expect(Math.abs(fitted.height - fitted.viewport)).toBeLessThan(1);
+	expect(fitted).toBeLessThanOrEqual(720);
 	await first.focus();
 	await page.keyboard.press("Enter");
 	const drawer = build.getByRole("complementary", { name: "Node inspector" });
@@ -309,16 +299,16 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	await page.locator("main").evaluate((main) => {
 		main.scrollTop = 0;
 	});
-	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await drawer.locator("[data-inspector-tab=summary]").click();
 	await expectHeaderPinned(page, drawer);
-	await drawer.locator("[data-inspector-tab=routing]").click();
+	await drawer.locator("[data-inspector-tab=attempts]").click();
 	await expect(build.locator(".graph-signal")).toHaveCount(0);
 	await expect(build).not.toContainText("·");
 	await expect(
 		build.locator("[data-build-canvas] .svelte-flow__controls"),
 	).toBeVisible();
 	const covered = await canvasHeight();
-	expect(Math.abs(covered.height - fitted.height)).toBeLessThan(1);
+	expect(Math.abs(covered - fitted)).toBeLessThan(1);
 	await expectNoHorizontalScroll(page);
 	await drawer.getByRole("button", { name: "Close" }).click();
 	await expect(drawer).toHaveCount(0);
@@ -422,12 +412,10 @@ test("@r2 the Build canvas stays a fixed height and Stabilize opens the inspecto
 	expect(await isTopmost(costHeader)).toBe(true);
 	await build.locator('[data-build-view="waves"]').click();
 	await expect(summary).toBeVisible();
-	const narrow = await canvasHeight();
-	expect(Math.abs(narrow.height - narrow.viewport)).toBeLessThan(1);
 	await first.focus();
 	await page.keyboard.press("Enter");
 	await expect(drawer).toContainText("bp-build-1");
-	await drawer.locator("[data-inspector-tab=attributes]").click();
+	await drawer.locator("[data-inspector-tab=summary]").click();
 	await expectHeaderPinned(page, drawer);
 	await expectNoHorizontalScroll(page);
 });

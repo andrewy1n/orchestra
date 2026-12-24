@@ -17,6 +17,7 @@
   let {
     artifact,
     thumbnail = false,
+    large = false,
     linkCtx = null,
     fill = false,
     lead,
@@ -24,6 +25,7 @@
   }: {
     artifact: PreviewArtifact;
     thumbnail?: boolean;
+    large?: boolean;
     linkCtx?: RefContext | null;
     fill?: boolean;
     lead?: Snippet;
@@ -143,16 +145,16 @@
     <p class="error-note m-0 p-2 text-sm" role="alert">{artifact.id}: {error}</p>
   {:else if content}
     {#if thumbnail && content.kind === "markdown"}
-      <div class="page"><ArtifactMarkdown source={content.source.split("\n", 24).join("\n")} linkCtx={null} /></div>
+      <div class="page"><ArtifactMarkdown source={content.source.split("\n", large ? 60 : 24).join("\n")} linkCtx={null} /></div>
     {:else if thumbnail && content.kind === "text"}
-      <pre>{content.source.split("\n", 8).join("\n")}</pre>
+      <pre>{content.source.split("\n", large ? 40 : 8).join("\n")}</pre>
     {:else if content.kind === "markdown"}
       <ArtifactMarkdown source={content.source} {linkCtx} />
     {:else if content.kind === "text"}
       <pre>{content.preview}</pre>
     {:else if content.kind === "html"}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keep thumbnail frames out of the tab order.) -->
-      <iframe {title} tabindex={thumbnail ? -1 : undefined} sandbox="allow-scripts" src={artifact.url} style:zoom={thumbnail ? 0.35 : zoom} style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}></iframe>
+      <iframe {title} tabindex={thumbnail ? -1 : undefined} sandbox="allow-scripts" src={artifact.url} style:zoom={thumbnail ? undefined : zoom} style:width={thumbnail ? undefined : `${100 * Math.max(1, zoom)}%`}></iframe>
     {:else if content.kind === "image"}
       <div class="image-stage" bind:clientWidth={stageWidth} bind:clientHeight={stageHeight}>
         <img
@@ -178,7 +180,7 @@
 {/snippet}
 
 {#if thumbnail}
-  <div class="thumbnail relative h-32 overflow-hidden bg-muted" inert>
+  <div class={["thumbnail relative overflow-hidden bg-muted", large ? "is-large" : "h-32"]} inert>
     {@render stage()}
   </div>
 {:else}
@@ -221,11 +223,11 @@
     gap: 0.25rem;
   }
   .stage {
-    margin-top: 0.5rem;
+    margin-top: 0.875rem;
     overflow: auto;
-    border: 1px solid var(--border);
-    border-radius: 0.5rem;
+    border-radius: var(--surface-radius);
     background: var(--card);
+    box-shadow: var(--lift);
     max-height: 75vh;
   }
   iframe {
@@ -255,7 +257,7 @@
   }
   pre {
     margin: 0;
-    padding: 0.5rem;
+    padding: 1rem 1.25rem;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-size: var(--text-xs);
@@ -273,9 +275,23 @@
   .thumbnail pre {
     padding: 0.75rem;
   }
+  .thumbnail {
+    --thumb-scale: 0.35;
+    --thumb-height: 8rem;
+  }
+  .thumbnail.is-large {
+    --thumb-scale: 0.45;
+    --thumb-height: 20rem;
+    height: 20rem;
+    border-radius: 10px;
+  }
+  .thumbnail.is-large .page {
+    zoom: 0.75;
+  }
   .thumbnail iframe {
-    width: calc(100% / 0.35);
-    height: calc(8rem / 0.35);
+    zoom: var(--thumb-scale);
+    width: 100%;
+    height: calc(var(--thumb-height) / var(--thumb-scale));
   }
   .thumbnail .image-stage {
     height: 100%;

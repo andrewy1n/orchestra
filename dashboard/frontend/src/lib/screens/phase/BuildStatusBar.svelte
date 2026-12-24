@@ -2,7 +2,11 @@
   import type { DeliverResponse } from "../../../api-types";
   import { buildStatus, isLive, type StatusTone } from "./buildStatus";
 
-  let { data, receivedAt }: { data: DeliverResponse; receivedAt: number } = $props();
+  let {
+    data,
+    receivedAt,
+    done = false,
+  }: { data: DeliverResponse; receivedAt: number; done?: boolean } = $props();
 
   let now = $state(Date.now());
   const live = $derived(isLive(data));
@@ -17,6 +21,9 @@
   });
 
   const status = $derived(buildStatus(data, Math.max(0, (now - receivedAt) / 1000)));
+  const metrics = $derived(
+    done ? status.metrics.filter(({ label }) => label === "cost" || label === "tokens") : status.metrics,
+  );
   const tones: Record<StatusTone, string> = {
     run: "text-[var(--build-info)]",
     warn: "text-[var(--build-warning)]",
@@ -26,28 +33,25 @@
   };
 </script>
 
-<div
-  class="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border px-3 py-2 text-xs"
-  data-build-status
-  data-run-state={status.state}
->
-  <div class="flex min-w-0 flex-wrap items-center gap-2.5">
-    <b class="font-mono uppercase tracking-wider {tones[status.tone]}" data-run-state-label>{status.state}</b>
-    <span class="build-run-meta font-mono text-muted-foreground" data-run-meta>
-      {#each status.meta as value}
-        <span>{value}</span>
-      {/each}
-    </span>
-    {#each status.notes as note (note)}
-      <span class="font-mono {tones[status.tone]}" data-run-note>{note}</span>
-    {/each}
-  </div>
-  <div class="flex flex-wrap items-baseline gap-4 tabular-nums" data-run-metrics>
-    {#each status.metrics as metric (metric.label)}
-      <span data-metric={metric.label}>
-        <b class="font-mono">{metric.value}</b>
-        <span class="text-muted-foreground">{metric.label}</span>
+<div class="run-status" class:is-done={done} data-build-status data-run-state={status.state}>
+  {#if !done}
+    <div class="run-state">
+      <b class={tones[status.tone]} data-run-state-label>{status.state}</b>
+      <span class="build-run-meta text-muted-foreground" data-run-meta>
+        {#each status.meta as value}
+          <span>{value}</span>
+        {/each}
       </span>
-    {/each}
-  </div>
+      {#each status.notes as note (note)}
+        <span class={tones[status.tone]} data-run-note>{note}</span>
+      {/each}
+    </div>
+  {/if}
+  {#if data.run}
+    <div class="run-metrics" data-run-metrics>
+      {#each metrics as metric (metric.label)}
+        <span data-metric={metric.label}><b>{metric.value}</b> {metric.label}</span>
+      {/each}
+    </div>
+  {/if}
 </div>

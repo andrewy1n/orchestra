@@ -464,6 +464,49 @@ button.pc-running {
 	list-style: circle;
 }
 
+.peek-panel.is-wide {
+	max-width: min(30rem, calc(100vw - 24px));
+}
+
+.peek-panel.is-wide .peek-body {
+	width: 28rem;
+}
+
+.peek-body {
+	display: grid;
+	gap: 8px;
+	width: 20rem;
+	max-width: 100%;
+}
+
+.peek-body p {
+	margin: 0;
+}
+
+.peek-body .md {
+	color: var(--ink);
+	font-size: var(--text-xs);
+}
+
+.peek-body .md.is-clamped {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 9;
+}
+
+.peek-needs {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.peek-needs .peek-label {
+	display: block;
+}
+
 .peek-requirements {
 	display: grid;
 	gap: 8px;

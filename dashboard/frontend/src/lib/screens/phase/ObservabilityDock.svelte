@@ -54,7 +54,7 @@
   }
 </script>
 
-<section class="mt-3 min-w-0 rounded-md border bg-card" aria-label="Deliver observability" data-observability-dock>
+<section class="surface px-2 py-3" aria-label="Deliver observability" data-observability-dock>
   <Tabs.Root bind:value={tab} class="gap-0">
     <Tabs.List class="dock-tabs" variant="line" aria-label="Deliver observability views">
       <Tabs.Trigger value="activity">Activity</Tabs.Trigger>
@@ -64,8 +64,8 @@
 
     <Tabs.Content value="activity" class="p-3">
       <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
-        <input class="min-w-44 flex-1 rounded border bg-background px-2 py-1.5" aria-label="Search activity" placeholder="Search events, tasks, runners…" type="search" bind:value={search} />
-        <select class="rounded border bg-background px-2 py-1.5" aria-label="Event type" bind:value={kind}>
+        <input class="control min-w-44 flex-1" aria-label="Search activity" placeholder="Search events, tasks, runners…" type="search" bind:value={search} />
+        <select class="control" aria-label="Event type" bind:value={kind}>
           <option value="">All event types</option>
           {#if kind && !kinds.includes(kind)}<option value={kind}>{kind}</option>{/if}
           {#each kinds as name (name)}
@@ -86,8 +86,8 @@
         {@const showAll = filtering || expandedGroups.has(group.key) || group.rows.length <= DEFAULT_GROUP_ROWS}
         {@const visibleRows = showAll ? group.rows : group.rows.slice(0, DEFAULT_GROUP_ROWS)}
         {@const hiddenCount = group.rows.length - visibleRows.length}
-        <div class="mb-2 overflow-hidden rounded border last:mb-0">
-          <button type="button" class="flex w-full flex-wrap items-baseline justify-between gap-x-3 bg-secondary/60 px-2.5 py-1.5 text-left text-xs hover:bg-secondary" aria-expanded={open} onclick={() => openGroups.set(group.key, !open)}>
+        <div class="mb-2 last:mb-0">
+          <button type="button" class="flex w-full flex-wrap items-baseline justify-between gap-x-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary/60" aria-expanded={open} onclick={() => openGroups.set(group.key, !open)}>
             <span class="font-semibold capitalize"><span aria-hidden="true">{open ? "▾" : "▸"}</span> {group.label}</span>
             <span class="flex gap-2 text-muted-foreground tabular-nums">
               {#if group.active}<span data-build-tone="run">Active</span>{/if}
@@ -99,8 +99,8 @@
             {#each visibleRows as row (row.key)}
               {@const event = row.event}
               {@const expanded = openEvents.has(row.key)}
-              <div class="border-t">
-                <button type="button" class="event-row w-full px-2.5 py-2 text-left text-xs hover:bg-secondary/50" aria-expanded={expanded} onclick={() => expanded ? openEvents.delete(row.key) : openEvents.add(row.key)}>
+              <div>
+                <button type="button" class="event-row w-full rounded-lg px-2.5 py-2 text-left text-xs hover:bg-secondary/50" aria-expanded={expanded} onclick={() => expanded ? openEvents.delete(row.key) : openEvents.add(row.key)}>
                   <div class="event-row-top">
                     <span class="text-muted-foreground" aria-hidden="true">{expanded ? "▾" : "▸"}</span>
                     <span class="event-kind-pill" data-build-tone={row.issue ? event.kind === "FAULT" ? "bad" : "warn" : "dim"}>{row.kindLabel}</span>
@@ -115,7 +115,7 @@
                   {/if}
                 </button>
                 {#if expanded}
-                  <div class="border-t border-dashed bg-secondary/30 py-2 pr-3 pl-7 text-xs">
+                  <div class="py-2 pr-3 pl-7 text-xs">
                     {#if row.summaryClipped}
                       <p class="m-0 mb-2 text-foreground [overflow-wrap:anywhere]">{event.summary}</p>
                     {/if}
@@ -129,7 +129,7 @@
                       </dl>
                     {/if}
                     {#if event.excerpt}
-                      <pre class="mt-2 max-h-36 overflow-auto rounded border bg-background p-2 font-mono text-xs whitespace-pre-wrap">{event.excerpt}</pre>
+                      <pre class="mt-2 max-h-36 overflow-auto rounded-lg bg-secondary p-2 font-mono text-xs whitespace-pre-wrap">{event.excerpt}</pre>
                     {/if}
                     {#if row.meta.length}
                       <p class="m-0 mt-2 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
@@ -143,7 +143,7 @@
               </div>
             {/each}
             {#if hiddenCount > 0}
-              <div class="border-t bg-secondary/20 px-2.5 py-1.5">
+              <div class="px-2.5 py-1.5">
                 <button
                   type="button"
                   class="text-xs font-medium text-muted-foreground hover:text-foreground"
@@ -249,7 +249,6 @@
     height: auto;
     padding: 0 .75rem;
     border-radius: 0;
-    border-bottom: 1px solid var(--border);
     background: transparent;
   }
   :global(.dock-tabs [data-slot="tabs-trigger"]) {
@@ -272,7 +271,6 @@
   .event-kind-pill {
     display: inline-block;
     border-radius: 999px;
-    border: 1px solid var(--border);
     background: var(--secondary);
     padding: 0 .45rem;
     font-size: var(--text-xs);
@@ -300,8 +298,7 @@
   dt { color: var(--muted-foreground); }
   dd { font-family: var(--font-mono); }
   table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-  th, td { padding: .375rem .5rem; vertical-align: top; text-align: left; border-bottom: 1px solid var(--border); }
-  thead th { font-size: var(--text-xs); letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
-  tbody tr:last-child > * { border-bottom: 0; }
+  th, td { padding: .375rem .5rem; vertical-align: top; text-align: left; }
+  thead th { font-size: var(--text-xs); color: var(--muted-foreground); }
   .empty { margin: 0; color: var(--muted-foreground); font-size: var(--text-xs); }
 </style>

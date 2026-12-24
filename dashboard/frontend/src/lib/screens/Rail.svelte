@@ -1,11 +1,12 @@
 <script lang="ts">
-  import Check from "@lucide/svelte/icons/check";
   import { Button } from "$lib/components/ui/button";
-  import { railItems, routePhase } from "$lib/state/areas";
+  import { groupByArea, type RailItem, railItems, routePhase } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
+  import LinkPeek from "./LinkPeek.svelte";
+  import NeedsPeek from "./peeks/NeedsPeek.svelte";
 
   let { onNavigate }: { onNavigate: () => void } = $props();
 
@@ -60,8 +61,60 @@
           : [],
     ),
   );
+  const needs = $derived.by(() => {
+    const efforts = polling.snapshot?.efforts ?? [];
+    const { groups, unplaced } = groupByArea(efforts, areas.items);
+    return new Map([
+      ...efforts.map((view) => [view.effort, view.needs_you] as const),
+      ...(rail.level === "area"
+        ? [
+            ...groups.map(({ area, efforts }) => [area.subject, efforts.flatMap((view) => view.needs_you)] as const),
+            ["__unassigned__", unplaced.flatMap((view) => view.needs_you)] as const,
+          ]
+        : []),
+    ]);
+  });
   const shown = $derived(rail.items.filter((item) => !hiddenKeys.has(item.key)));
 </script>
+
+{#snippet row(item: RailItem, props: Record<string, unknown>)}
+  <a
+    {...props}
+    class={[
+      "flex w-full items-baseline gap-2 rounded-lg border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+      item.current &&
+        "bg-accent text-[var(--brand)]",
+      item.finished && !item.current && "text-muted-foreground",
+    ]}
+    data-rail-item={item.key}
+    href={item.href}
+    onclick={followLink}
+    aria-current={item.current ? "page" : undefined}
+  >
+    <span class="min-w-0 flex-1">
+      <span class={["name block text-sm", item.current ? "font-semibold" : "font-medium"]}>
+        {item.label}
+      </span>
+      {#if rail.level === "effort"}
+        {@const kind = kinds.get(item.key)}
+        <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
+          {#if kind}<KindBadge {kind} />{/if}
+          {#if item.finished}<span>finished</span>{/if}
+          {#if item.dormant}<span>dormant</span>{/if}
+        </span>
+      {/if}
+    </span>
+    {#if item.needs > 0}
+      <span
+        class="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground"
+        data-rail-needs
+      >{item.needs}<span class="sr-only">{" needs you"}</span></span>
+    {/if}
+    {#if rail.level === "phase" && item.finished}
+      <span class="shrink-0 text-xs text-muted-foreground" data-rail-done>Done</span>
+    {/if}
+  </a>
+{/snippet}
 
 {#if rail.level !== "product"}
   <nav class="rail" id="context-navigation" data-rail-level={rail.level} aria-label={heading}>
@@ -89,44 +142,14 @@
       <p class="error-note">{polling.error}</p>
     {:else}
       {#each shown as item (item.key)}
-        <a
-          class={[
-            "flex w-full items-baseline gap-2 rounded-lg border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
-            item.current &&
-              "bg-accent text-[var(--brand)]",
-            item.finished && !item.current && "text-muted-foreground",
-          ]}
-          data-rail-item={item.key}
-          href={item.href}
-          onclick={followLink}
-          aria-current={item.current ? "page" : undefined}
-        >
-          <span class="min-w-0 flex-1">
-            <span class={["name block text-sm", item.current ? "font-semibold" : "font-medium"]}>
-              {item.label}
-            </span>
-            {#if rail.level === "effort"}
-              {@const kind = kinds.get(item.key)}
-              <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-                {#if kind}<KindBadge {kind} />{/if}
-                {#if item.finished}<span>finished</span>{/if}
-                {#if item.dormant}<span>dormant</span>{/if}
-              </span>
-            {/if}
-          </span>
-          {#if item.needs > 0}
-            <span
-              class="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground"
-              title="{item.needs} needs you"
-              data-rail-needs
-            >{item.needs}<span class="sr-only">{" needs you"}</span></span>
-          {/if}
-          {#if rail.level === "phase" && item.finished}
-            <span class="shrink-0 self-center text-[var(--done)]" title="Done" data-rail-done>
-              <Check size={14} aria-hidden="true" /><span class="sr-only">Done</span>
-            </span>
-          {/if}
-        </a>
+        {#if item.needs > 0}
+          <LinkPeek side="right">
+            {#snippet trigger(props)}{@render row(item, props)}{/snippet}
+            <NeedsPeek items={needs.get(item.key) ?? []} />
+          </LinkPeek>
+        {:else}
+          {@render row(item, {})}
+        {/if}
       {/each}
       {#if rail.level === "effort" && (hiddenKeys.size > 0 || polling.showFinished)}
         <Button

@@ -172,7 +172,9 @@ describe("phase page", () => {
 			"pending",
 			"pending",
 		]);
-		expect(steps[0]?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+		expect(steps[0]?.querySelector(".sr-only")?.textContent?.trim()).toBe(
+			"done",
+		);
 	});
 
 	it("R1 the page shows the Next line and the PR fallback", async () => {
@@ -209,7 +211,7 @@ describe("phase page", () => {
 		).toBe("blocked");
 	});
 
-	it("R1 a done phase shows the Outcome with collapsible lists", async () => {
+	it("a done phase shows its notes on Overview and what landed on Proof", async () => {
 		await mountApp(
 			PAGE,
 			phaseResponse(
@@ -232,20 +234,21 @@ describe("phase page", () => {
 			),
 		);
 		expect(text("[data-phase-pr]")).toContain("⇄ Merged #163");
-		expect(text("[data-outcome-landed]")).toContain("shipped");
+		expect(document.querySelector("main [data-phase-next]")).toBeNull();
+		const lists = [...document.querySelectorAll("main [data-outcome-list]")];
+		expect(
+			lists.map((el) => [
+				el.querySelector("h2")?.textContent?.trim(),
+				[...el.querySelectorAll("li")].map((li) => li.textContent?.trim()),
+			]),
+		).toEqual([
+			["Worth knowing", ["one", "two"]],
+			["Left for later", ["later"]],
+		]);
+		await visit(`${PAGE}/tab/proof`);
 		expect(
 			document.querySelector("main [data-outcome-landed] strong")?.textContent,
 		).toBe("it");
-		const lists = [
-			...document.querySelectorAll("main details[data-outcome-list]"),
-		];
-		expect(lists.map((el) => el.getAttribute("data-outcome-list"))).toEqual([
-			"deviations",
-			"deferred",
-		]);
-		expect(lists[0]?.querySelector("summary")?.textContent?.trim()).toBe(
-			"Deviations (2)",
-		);
 	});
 
 	it("R1 an open phase shows no Outcome", async () => {
@@ -258,7 +261,7 @@ describe("phase page", () => {
 		const tabs = [...document.querySelectorAll("main [data-phase-tab]")].map(
 			(el) => el.getAttribute("data-phase-tab"),
 		);
-		expect(tabs).toEqual(["contract", "plan", "build", "proof"]);
+		expect(tabs).toEqual(["build", "contract", "plan", "proof"]);
 		const panels = document.querySelectorAll("main [data-phase-panel]");
 		expect(panels).toHaveLength(1);
 		expect(panels[0]?.getAttribute("data-phase-panel")).toBe("build");
@@ -269,7 +272,7 @@ describe("phase page", () => {
 		expect(selectedTabs()).toEqual(["build"]);
 	});
 
-	it("R3 the default tab is Proof at the merge stage", async () => {
+	it("R3 the default tab stays Overview at the merge stage", async () => {
 		await mountApp(
 			PAGE,
 			phaseResponse(
@@ -277,7 +280,7 @@ describe("phase page", () => {
 				{ current: "merge", stages: stagesAt("merge") },
 			),
 		);
-		expect(selectedTabs()).toEqual(["proof"]);
+		expect(selectedTabs()).toEqual(["build"]);
 	});
 
 	it("R3 a tab in the URL overrides the default", async () => {
@@ -360,7 +363,7 @@ describe("phase page", () => {
 		);
 	});
 
-	it("groups multiple check blockers into a summary with a collapsed disclosure", async () => {
+	it("groups multiple check blockers into a summary with the names in a panel", async () => {
 		await mountApp(
 			PAGE,
 			phaseResponse(
@@ -388,10 +391,13 @@ describe("phase page", () => {
 		expect(text("[data-phase-blockers]")).toContain(
 			"Review not passing — no review check-run",
 		);
-		const checks = document.querySelector("main [data-blocker-checks]");
-		expect(checks).not.toBeNull();
-		expect(checks?.hasAttribute("open")).toBe(false);
-		expect(checks?.textContent).toContain("Show 2 checks");
+		const button = document.querySelector<HTMLButtonElement>(
+			"main [data-blocker-checks]",
+		);
+		expect(button?.textContent).toBe("Show 2 checks");
+		button?.click();
+		await settle();
+		const checks = document.querySelector("[data-blocker-check-list]");
 		expect(checks?.textContent).toContain("test-canon");
 		expect(checks?.textContent).toContain("not run at HEAD");
 	});
@@ -417,8 +423,12 @@ describe("phase page", () => {
 				},
 			),
 		);
+		document
+			.querySelector<HTMLButtonElement>("main [data-blocker-checks]")
+			?.click();
+		await settle();
 		const items = [
-			...document.querySelectorAll("main [data-blocker-checks] li"),
+			...document.querySelectorAll("[data-blocker-check-list] li"),
 		].map((el) => el.textContent?.trim());
 		expect(items).toHaveLength(2);
 		expect(items[0]).toContain("test-canon");
