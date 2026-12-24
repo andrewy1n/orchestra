@@ -8,3 +8,7 @@ export const NEED_KIND_LABELS: Record<NeedsYouItem["kind"], string> = {
 	"ideas-to-triage": "Triage ideas",
 	"milestone-unmet": "Unmet criteria",
 };
+
+export function needTitle(title: string): string {
+	return title.replace(/^(Unmet exit criteria|Unblock draft PR #\d+): /, "");
+}

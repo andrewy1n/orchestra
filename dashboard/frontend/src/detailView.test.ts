@@ -19,24 +19,13 @@ describe("detailView", () => {
 			},
 		});
 		const chips = view.chips.map((chip) => chip.label);
-		expect(chips).toEqual(
-			expect.arrayContaining([
-				"kind: repair",
-				"label: docs",
-				"label: security",
-				"area: billing",
-			]),
-		);
-		const areaChip = view.chips.find((chip) => chip.label === "area: billing");
+		expect(chips).toEqual(["Repair", "docs", "security", "billing"]);
+		const areaChip = view.chips.find((chip) => chip.label === "billing");
 		expect(areaChip?.href).toBe("#/area/billing");
-		expect(view.chips.find((chip) => chip.label === "kind: repair")?.href).toBe(
+		expect(view.chips.find((chip) => chip.label === "Repair")?.href).toBe(
 			undefined,
 		);
-		const body = view.sections[0]?.body ?? "";
-		expect(body).toContain("- kind: repair");
-		expect(body).toContain("- labels: docs, security");
-		expect(body).toContain("- area: billing");
-		expect(body).toContain("- state: open");
+		expect(view.ctx).toBe("Open idea, from chat");
 		expect(view.probe).toContain("billing");
 	});
 
@@ -54,11 +43,49 @@ describe("detailView", () => {
 				state: "open",
 			},
 		});
-		const body = view.sections[0]?.body ?? "";
-		expect(body).not.toContain("kind:");
-		expect(body).not.toContain("labels:");
-		expect(body).not.toContain("area:");
-		expect(body).toContain("- state: open");
+		expect(view.chips).toEqual([]);
+		expect(view.ctx).toBe("Open idea");
+	});
+
+	it("titles an idea with its first sentence and shows the rest as the body", () => {
+		const view = detailView("backlog", {
+			item: {
+				id: "b3",
+				subject: "measure-reviews",
+				text: "Measure the reviews. Compare them by category.",
+				body: "Measure the reviews. Compare them by category.\n",
+				status: "open",
+				source: "",
+				kind: "",
+				labels: [],
+				area: "",
+				state: "open",
+			},
+		});
+		expect(view.who).toBe("Measure the reviews.");
+		expect(view.subject).toBe("measure-reviews");
+		expect(view.sections).toEqual([
+			{ title: "", body: "Compare them by category." },
+		]);
+	});
+
+	it("drops the body heading that repeats the idea title", () => {
+		const view = detailView("backlog", {
+			item: {
+				id: "b4",
+				subject: "hover-panel",
+				text: "Hover panel",
+				body: "# Hover panel\n\nShow the first lines.\n",
+				status: "open",
+				source: "",
+				kind: "",
+				labels: [],
+				area: "",
+				state: "open",
+			},
+		});
+		expect(view.who).toBe("Hover panel");
+		expect(view.sections[0]?.body).toBe("Show the first lines.");
 	});
 
 	it("formats task links as list items and strips duplicate Description heading", () => {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
+  import SectionHeading from "../SectionHeading.svelte";
   import ArtifactList from "./ArtifactList.svelte";
   import ArtifactViewer from "./ArtifactViewer.svelte";
   import { diagramFence } from "./artifactModel";
@@ -17,40 +18,39 @@
 
   const model = $derived(contractModel(blueprint, effort, phase));
   const pins = $derived(pinRows(blueprint.artifact_pins));
-  const tones = { ok: "text-[var(--done)] bg-[var(--ok-bg)]", run: "text-[var(--running)]", dim: "text-muted-foreground" };
 </script>
 
-<div class="flex min-w-0 flex-col gap-3" data-tab-contract>
-  <h2 class="m-0 text-sm font-semibold">Requirements</h2>
-  <div>
-    {#each model.requirements as req (req.id)}
-      <div
-        class="grid grid-cols-[34px_minmax(0,1fr)] items-start gap-2 border-t py-2 first:border-t-0 min-[600px]:grid-cols-[34px_82px_minmax(0,1fr)]"
-        data-requirement={req.id}
-      >
-        <b>{req.id}</b>
-        <span
-          class="inline-block w-fit whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold {tones[req.tone]}"
-          data-requirement-status>{req.statusLabel}</span
-        >
-        <div class="col-span-full min-w-0 min-[600px]:col-span-1">
-          <MarkdownBlock body={req.text} {linkCtx} />
-          <div class="mt-0.5 text-xs text-muted-foreground" data-requirement-proof>
-            Proof: {req.proof}, Tasks: {req.tasks}
+<div class="phase-sections" data-tab-contract>
+  <section>
+    <SectionHeading title="Requirements" />
+    {#if model.requirements.length}
+      <div class="surface requirement-list">
+        {#each model.requirements as req (req.id)}
+          <div class="requirement" data-requirement={req.id}>
+            <b>{req.id}</b>
+            <span class="requirement-status" data-tone={req.tone} data-requirement-status>{req.statusLabel}</span>
+            <div class="requirement-body">
+              <MarkdownBlock body={req.text} {linkCtx} />
+              <div class="mt-1 text-xs text-muted-foreground" data-requirement-proof>
+                Proof: {req.proof}, Tasks: {req.tasks}
+              </div>
+            </div>
           </div>
-        </div>
+        {/each}
       </div>
-    {/each}
-  </div>
+    {:else}
+      <p class="m-0 text-sm text-muted-foreground">No requirements recorded.</p>
+    {/if}
+  </section>
   {#if model.nonGoals.trim()}
     <section data-contract-nongoals>
-      <h3 class="mb-1.5 text-sm font-semibold">Non-goals</h3>
+      <SectionHeading title="Non-goals" />
       <MarkdownBlock body={model.nonGoals} {linkCtx} />
     </section>
   {/if}
   {#if model.diagrams.length || model.pinnedDiagrams.length}
     <section data-contract-diagrams>
-      <h3 class="mb-1.5 text-sm font-semibold">Diagrams</h3>
+      <SectionHeading title="Diagrams" />
       {#each model.diagrams as source, index (index)}
         <MarkdownBlock body={diagramFence(source)} {linkCtx} />
       {/each}
@@ -61,7 +61,7 @@
   {/if}
   {#if model.artifacts.length || pins.length}
     <section data-contract-artifacts>
-      <h3 class="mb-1.5 text-sm font-semibold">Pinned artifacts</h3>
+      <SectionHeading title="Pinned artifacts" />
       <ArtifactList artifacts={model.artifacts} {linkCtx} {pins} />
     </section>
   {/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { BlockersView } from "../../../phaseChrome";
+  import Peek from "../Peek.svelte";
   import { summarizeBlockers } from "./blockerSummary";
 
   let { blockers }: { blockers: BlockersView } = $props();
@@ -8,7 +9,7 @@
 </script>
 
 <div
-  class="min-w-0 rounded-[10px] border border-[color-mix(in_srgb,var(--fail)_35%,var(--border))] bg-[var(--fail-bg)] p-3.5 text-sm"
+  class="min-w-0 rounded-[var(--surface-radius)] bg-[var(--fail-bg)] px-5 py-4 text-sm"
   data-phase-blockers
 >
   <div class="mb-2 flex items-center justify-between gap-2">
@@ -25,40 +26,31 @@
         <li class="my-1">{item}</li>
       {/each}
     </ul>
-    {#if summary.checks.length}
-      <details
-        class="mt-2.5 border-t border-[color-mix(in_srgb,var(--border)_70%,transparent)] pt-2"
-        data-blocker-checks
-      >
-        <summary class="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-          Show {summary.checks.length} checks
-        </summary>
-        <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0 text-xs">
-          {#each summary.checks as check, index (`${index}:${check.name}`)}
-            <li class="flex flex-wrap items-baseline justify-between gap-2 rounded bg-card/75 px-2 py-1">
-              <span class="font-mono text-foreground">{check.name}</span>
-              {#if check.detail}
-                <span class="text-muted-foreground">{check.detail}</span>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      </details>
-    {/if}
-    {#if summary.overflow.length}
-      <details
-        class="mt-2 border-t border-[color-mix(in_srgb,var(--border)_70%,transparent)] pt-2"
-        data-blocker-overflow
-      >
-        <summary class="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
-          Show {summary.overflow.length} more
-        </summary>
-        <ul class="m-0 mt-1.5 list-disc pl-[18px] text-xs text-foreground [overflow-wrap:anywhere]">
-          {#each summary.overflow as item, index (index)}
-            <li class="my-1">{item}</li>
-          {/each}
-        </ul>
-      </details>
+    {#if summary.checks.length || summary.overflow.length}
+      <div class="mt-2 flex flex-wrap gap-4">
+        {#if summary.checks.length}
+          <Peek>
+            {#snippet trigger(props)}
+              <button {...props} type="button" class="peek-hint" data-blocker-checks>Show {summary.checks.length} checks</button>
+            {/snippet}
+            <ul class="peek-needs" data-blocker-check-list>
+              {#each summary.checks as check, index (`${index}:${check.name}`)}
+                <li>{check.name} {#if check.detail}<span class="peek-label">{check.detail}</span>{/if}</li>
+              {/each}
+            </ul>
+          </Peek>
+        {/if}
+        {#if summary.overflow.length}
+          <Peek>
+            {#snippet trigger(props)}
+              <button {...props} type="button" class="peek-hint" data-blocker-overflow>Show {summary.overflow.length} more</button>
+            {/snippet}
+            <ul class="peek-list">
+              {#each summary.overflow as item, index (index)}<li>{item}</li>{/each}
+            </ul>
+          </Peek>
+        {/if}
+      </div>
     {/if}
   {:else}
     <p class="m-0 text-muted-foreground">No blockers recorded.</p>

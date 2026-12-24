@@ -2,7 +2,6 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Circle from "@lucide/svelte/icons/circle";
   import CircleCheck from "@lucide/svelte/icons/circle-check";
-  import { Badge } from "$lib/components/ui/badge/index.js";
   import { routeMilestone } from "$lib/state/areas";
   import { polling } from "$lib/state/polling.svelte";
   import { linkContext, md } from "$lib/state/refs";
@@ -32,9 +31,9 @@
   <div class="page milestone-page" data-milestone-page={group.key}>
     <header class="phase-head">
       <h1 data-milestone-title>{group.title}</h1>
-      <Badge class="h-6 capitalize" variant={isFinished(group) ? "secondary" : "outline"} data-milestone-state>
+      <span class="phase-pill capitalize" data-tone={isFinished(group) ? "ok" : ""} data-milestone-state>
         {milestone.state.replaceAll("_", " ")}
-      </Badge>
+      </span>
     </header>
 
     {#if goal.intro}

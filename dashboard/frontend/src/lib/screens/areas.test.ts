@@ -347,6 +347,18 @@ describe("areas", () => {
 		expect(meta?.querySelector("[data-idea-kind]")).toBeTruthy();
 	});
 
+	it("an idea row shows the whole text because the row has no detail view", async () => {
+		const text = "Measure the reviews. Compare them by category.";
+		const area = {
+			...tagged,
+			ideas: tagged.ideas.map((idea) => ({ ...idea, text })),
+		};
+		await mountApp([area], areaHref("tagged"));
+		expect(
+			document.querySelector('[data-idea="fix-crash"] .text')?.textContent,
+		).toBe(text);
+	});
+
 	it("R19 the kind filter narrows the ideas to one kind", async () => {
 		await mountApp([tagged], areaHref("tagged"));
 		expect(visibleIdeas()).toEqual(["fix-crash", "new-export", "no-kind"]);

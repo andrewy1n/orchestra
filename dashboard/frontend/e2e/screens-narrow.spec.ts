@@ -233,15 +233,12 @@ test("Work, Ideas and phase details reflow to 320px", async ({ page }) => {
 	}
 });
 
-test("the six-stage phase stepper fits one row at 390px and two balanced rows at 320px", async ({
+test("the six-stage phase stepper fits one row at 390px and at 320px", async ({
 	page,
 }) => {
 	await open(page, PHASES[0]);
 	const steps = page.locator("[data-phase-stepper] li");
-	for (const [width, rows] of [
-		[390, [6]],
-		[320, [3, 3]],
-	] as const) {
+	for (const width of [390, 320]) {
 		await page.setViewportSize({ width, height: 760 });
 		const counts = await steps.evaluateAll((items) => {
 			const rows = new Map<number, number>();
@@ -251,7 +248,7 @@ test("the six-stage phase stepper fits one row at 390px and two balanced rows at
 			}
 			return [...rows.values()];
 		});
-		expect(counts, `${width}px`).toEqual(rows);
+		expect(counts, `${width}px`).toEqual([6]);
 	}
 });
 

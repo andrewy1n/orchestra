@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
+  import SectionHeading from "../SectionHeading.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { planModel } from "./planModel";
 
@@ -9,7 +10,9 @@
   const model = $derived(planModel(blueprint));
 </script>
 
-<div class="min-w-0" data-tab-plan>
-  <h2 class="mb-2 text-sm font-semibold">Implementation Plan</h2>
-  <MarkdownBlock body={model.body} {linkCtx} />
+<div class="phase-sections" data-tab-plan>
+  <section>
+    <SectionHeading title="Implementation Plan" />
+    <MarkdownBlock body={model.body} {linkCtx} />
+  </section>
 </div>

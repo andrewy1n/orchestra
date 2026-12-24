@@ -27,12 +27,11 @@ test("R13 the journal Back control is a shadcn Button", async ({ page }) => {
 	await expect(back).toHaveAttribute("data-slot", "button");
 });
 
-test("R14 the journal filter is a shadcn Input 36px high", async ({ page }) => {
+test("the journal filter is a shared text field", async ({ page }) => {
 	await openJournal(page);
 	const filter = page.locator("[data-journal-filter]");
-	await expect(filter).toHaveAttribute("data-slot", "input");
 	const box = await filter.boundingBox();
-	expect(box?.height).toBe(36);
+	expect(box?.height).toBe(40);
 });
 
 test("R15 the journal list fills the main column at 1280px", async ({

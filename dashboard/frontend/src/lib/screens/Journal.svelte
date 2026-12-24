@@ -1,14 +1,43 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
-  import { Input } from "$lib/components/ui/input";
   import { journal } from "$lib/state/journal.svelte";
   import { leaveHref } from "$lib/state/polling.svelte";
+  import type { JournalItem } from "../../api-types";
   import { openHash, recordHref } from "../../detail";
+  import { recordTypeLabel } from "../../detailView";
+  import { recordedDate } from "./artifacts/libraryModel";
+  import SectionHeading from "./SectionHeading.svelte";
+
+  const open = $derived(journal.items.filter((item) => item.open));
+  const rest = $derived(journal.items.filter((item) => !item.open));
 </script>
 
-<section class="journal-screen" data-journal-screen>
-  <header class="flex items-center gap-2.5">
+{#snippet entries(items: JournalItem[])}
+  <div class="surface surface-list">
+    {#each items as item (item.id)}
+      <button
+        type="button"
+        class="lrow clickable journal-row"
+        data-journal="{item.id}"
+        data-record-type={item.record_type}
+        onclick={() => openHash(recordHref(item.id))}
+      >
+        <span class="text">{item.text || item.subject}</span>
+        <span class="journal-meta">
+          <span>{recordTypeLabel(item.record_type)}</span>
+          {#if item.phase}<span>{item.phase}</span>{/if}
+          <time datetime={item.recorded_at}>{recordedDate(item.recorded_at)}</time>
+        </span>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
+<section class="page journal-screen" data-journal-screen>
+  <header class="phase-head">
+    <h1>Journal</h1>
     <Button
+      class="ms-auto"
       variant="ghost"
       size="sm"
       data-act="close-journal"
@@ -16,13 +45,10 @@
     >
       Back
     </Button>
-    <h1 class="text-xl font-semibold text-foreground">
-      Journal{#if journal.effortName}
-        {", "}{journal.effortName}{/if}
-    </h1>
+    {#if journal.effortName}<p class="phase-lead">{journal.effortName}</p>{/if}
   </header>
-  <Input
-    class="max-w-sm"
+  <input
+    class="control w-full max-w-sm"
     type="search"
     data-journal-filter
     aria-label="Filter journal"
@@ -36,22 +62,19 @@
   {:else if journal.items.length === 0}
     <p class="empty-note">No journal entries</p>
   {:else}
-    <div class="journal-list" data-journal-list>
-      {#each journal.items as item (item.id)}
-        <button
-          type="button"
-          class="lrow clickable"
-          data-journal="{item.id}"
-          data-record-type={item.record_type}
-          onclick={() => openHash(recordHref(item.id))}
-        >
-          <span class="kind">{item.record_type}</span>
-          <span class="text">{item.subject || item.text || ""}</span>
-          {#if item.text && item.subject && item.text !== item.subject}
-            <span class="meta">{item.text}</span>
-          {/if}
-        </button>
-      {/each}
+    <div class="phase-sections" data-journal-list>
+      {#if open.length}
+        <section>
+          <SectionHeading title="Open" count={open.length} />
+          {@render entries(open)}
+        </section>
+      {/if}
+      {#if rest.length}
+        <section>
+          <SectionHeading title={open.length ? "Earlier" : "Entries"} count={rest.length} />
+          {@render entries(rest)}
+        </section>
+      {/if}
     </div>
   {/if}
 </section>

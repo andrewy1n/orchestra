@@ -31,7 +31,7 @@ npm run e2e        # Playwright
 
 Work puts phase progress first and keeps actions alongside it on wider screens.
 Task and requirement counts describe progress. Explicit gates appear as blockers,
-with draft check details available through a disclosure. [Carbon dashboard
+with draft check details in a panel. [Carbon dashboard
 guidance](https://carbon-website-git-pictograms-docs.carbon-design-system.vercel.app/data-visualization/dashboards)
 
 Ideas scopes the backlog by area and groups results by type. Each group starts
@@ -54,6 +54,11 @@ headings and descriptive text sit directly on the page. Use `SectionHeading`
 for a section and separate sections with space, not lines. Use `surface` for a
 discrete item or one list, and do not nest surfaces. Use `surface-band` for a
 surface's title row and `control` for a text field or select.
+
+A phase page opens on Overview: the task graph, the timeline, and for a done
+phase the deviations and deferred work. Contract, Plan and Proof hold the full
+text. Use `LinkPeek` for a hover panel on a link and `Peek` for a panel behind
+a button. A panel repeats or shortens detail. Its link opens the full page.
 
 ## Cursor Cloud
 

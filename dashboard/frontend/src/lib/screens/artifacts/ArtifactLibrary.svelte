@@ -3,10 +3,12 @@
   import List from "@lucide/svelte/icons/list";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import type { ArtifactLibraryResponse } from "../../../api-types";
+  import type { ArtifactLibraryEntry, ArtifactLibraryResponse } from "../../../api-types";
   import { artifactHref } from "../../../router";
+  import LinkPeek from "../LinkPeek.svelte";
+  import ArtifactPeek from "./ArtifactPeek.svelte";
   import ArtifactThumb from "./ArtifactThumb.svelte";
-  import { contextLabels, filterLibrary, formatLabels, libraryFilters, libraryHref, recordedDate } from "./libraryModel";
+  import { contextLabels, filterLibrary, formatLabels, libraryFilters, libraryHref, recordedDate, sharedTitleContext } from "./libraryModel";
 
   let { entries, error }: { entries?: ArtifactLibraryResponse; error?: string } = $props();
 
@@ -19,6 +21,7 @@
       default: return [];
     }
   }))].sort());
+  const contexts = $derived(sharedTitleContext(entries ?? []));
   const visible = $derived(filterLibrary(entries ?? [], filters));
 
   function update(change: Partial<ReturnType<typeof libraryFilters>>, replace = false): void {
@@ -31,6 +34,15 @@
     }
   }
 </script>
+
+{#snippet name(entry: ArtifactLibraryEntry, className: string)}
+  <LinkPeek side="right" wide>
+    {#snippet trigger(props)}
+      <a {...props} class={className} href={artifactHref(entry.subject)}>{entry.latest.title}</a>
+    {/snippet}
+    <ArtifactPeek {entry} />
+  </LinkPeek>
+{/snippet}
 
 <h1>Artifacts</h1>
 <div class="flex flex-wrap items-center gap-2 text-sm">
@@ -78,7 +90,8 @@
       <article class="surface artifact-card">
         <ArtifactThumb artifact={artifactPreview(entry.latest)} />
         <div class="space-y-1 px-4.5 pt-3.5 pb-4">
-          <a class="font-semibold after:absolute after:inset-0" href={artifactHref(entry.subject)}>{entry.latest.title}</a>
+          {@render name(entry, "font-semibold after:absolute after:inset-0")}
+          {#if contexts.get(entry.subject)}<p class="text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</p>{/if}
           <div class="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
             <span class="uppercase">{entry.latest.format}</span>
             <time datetime={entry.latest.recorded_at}>{recordedDate(entry.latest.recorded_at)}</time>
@@ -96,7 +109,7 @@
       <tbody>
         {#each visible as entry (entry.subject)}
           <tr>
-            <td class="p-2"><a class="hover:underline" href={artifactHref(entry.subject)}>{entry.latest.title}</a></td>
+            <td class="p-2">{@render name(entry, "hover:underline")}{#if contexts.get(entry.subject)}<span class="block text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</span>{/if}</td>
             <td class="whitespace-nowrap p-2 text-xs uppercase">{entry.latest.format}</td>
             <td class="hidden p-2 text-xs sm:table-cell">{[...entry.efforts, ...entry.phases, ...entry.ideas].join(", ") || "Unlinked"}</td>
             <td class="p-2">{entry.revision_count}</td>

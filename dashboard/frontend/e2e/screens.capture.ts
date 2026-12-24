@@ -144,6 +144,13 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				await openTab(page, tab);
 				await capture(`phase-${tab}`);
 			}
+			await page.goto(phaseUrl("bp-done"));
+			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
+			await capture("phase-done");
+			await page.goto("/#/ideas");
+			await page.locator("a.idea-title").first().click();
+			await expect(page.locator('[data-detail="backlog"]')).toBeVisible();
+			await capture("idea-detail");
 		} finally {
 			await context.close();
 		}
