@@ -1617,6 +1617,7 @@ COMMAND_WRITES_SUCCESS = [
             "actions",
             "message",
             "milestone",
+            "provides",
         ),
     ),
     orchestra(
