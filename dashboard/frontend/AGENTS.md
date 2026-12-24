@@ -3,8 +3,8 @@
 - Use strict types. Give a one-line reason for any `any` or `@ts-ignore`.
 - Use one component per `.svelte` file. Put tests beside the source as `*.test.ts`.
 - Format with Biome.
-- Read [DESIGN.md](DESIGN.md) before you change what the dashboard shows. Show a mockup and get
-  approval before you write a new page, a new shared part or a new layout.
+- Read [DESIGN.md](DESIGN.md) before you change what the dashboard shows. Show a mockup before you
+  build a new page or make a large layout change.
 - Take colours, text sizes and corners from the tokens. `src/designRules.test.ts`,
   `src/typeScale.test.ts` and `src/separators.test.ts` check the source.
 - Do not join text with dots and do not put a status dot beside a word, in the UI or in mockups.
