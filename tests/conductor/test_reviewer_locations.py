@@ -201,3 +201,29 @@ def test_an_empty_block_requirement_gives_no_basis() -> None:
     block = block.replace("kind: behavior-bug", "kind: spec-gap")
     parsed = validate_reviewer_output(review("NEEDS_WORK", block))
     assert parsed["demoted"] == ["task-a:spec-gap"]
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ('"no silent fallback"', "no silent fallback"),
+        ("'no silent fallback'", "no silent fallback"),
+        ('"R1" and "R2"', '"R1" and "R2"'),
+        ('"R1: say \\"stop\\""', 'R1: say "stop"'),
+    ],
+)
+def test_a_quoted_field_reads_as_its_text(written: str, read: str) -> None:
+    block = finding_block().replace("R1: findings name every instance", written)
+    parsed, canonical = canonical_review(review("NEEDS_WORK", block))
+    assert parsed["findings"][0].get("requirement") == read
+    assert parse_recorded_review(canonical) == parsed
+
+
+def test_a_quoted_rule_name_keeps_a_repo_rule_blocking() -> None:
+    block = finding_block().replace("R1: findings name every instance", '"no silent fallback"')
+    block = block.replace("kind: behavior-bug", "kind: repo-rule")
+    parsed = validate_reviewer_output(
+        review("NEEDS_WORK", block), rule_names=("no silent fallback",)
+    )
+    assert parsed["demoted"] == []
+    assert parsed["verdict"] == "NEEDS_WORK"

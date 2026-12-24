@@ -144,6 +144,7 @@ _FIELD_LINE = re.compile(
     r":[ \t]*(?P<value>\S.*?)[ \t]*$"
 )
 _BLOCK_SCALAR = re.compile(r"[|>][+-]?")
+_QUOTED = re.compile(r'"((?:[^"\\]|\\.)+)"|\'((?:[^\']|\'\')+)\'')
 _LINES = re.compile(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?")
 
 
@@ -289,6 +290,16 @@ def _strip_fence(text: str) -> str:
     return stripped
 
 
+def _unquote_field(line: str) -> str:
+    match = _FIELD_LINE.match(line)
+    quoted = _QUOTED.fullmatch(match["value"]) if match is not None else None
+    if match is None or quoted is None:
+        return line
+    double, single = quoted.groups()
+    text = double.replace('\\"', '"') if double is not None else single.replace("''", "'")
+    return line[: match.start("value")] + text
+
+
 def _fold_fields(text: str) -> str:
     """Join a field value that continues on deeper lines, such as a YAML block scalar."""
     folded: list[str] = []
@@ -305,7 +316,7 @@ def _fold_fields(text: str) -> str:
             if _BLOCK_SCALAR.fullmatch(match["value"]):
                 line = line[: match.start("value")].rstrip()
         folded.append(line)
-    return "\n".join(folded)
+    return "\n".join(_unquote_field(line) for line in folded)
 
 
 def _plain_text(text: str) -> str:
