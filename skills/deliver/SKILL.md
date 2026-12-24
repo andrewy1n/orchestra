@@ -29,8 +29,8 @@ orchestra deliver start <phase-slug>
 orchestra deliver poll <phase-slug> --wait 300
 ```
 
-Report the pull request URL and whether the run merged, awaits approval, or
-stopped at a blocker. Include any
+Report the pull request URL and whether it is Ready or Draft. Report whether
+the run merged, awaits approval, or stopped at a blocker. Include any
 blocker with a Draft pull request. If the worker reports `reason: crashed`,
 poll again with `--wait 300` to restart it. For other errors, use the error
 and worker log to diagnose the failure before starting it again.

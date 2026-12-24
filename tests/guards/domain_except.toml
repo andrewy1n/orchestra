@@ -927,6 +927,14 @@ contract = "docs/guides/failure-contracts.md#Deliver blocks on unreadable merge 
 [[handler]]
 path = "orchestra/stage/deliver/merge_loop.py"
 function = "merge_loop"
+catches = ["EvidenceError"]
+index = 1
+reason = "records an unreadable evidence blocker when the merge lock rereads the evidence"
+contract = "docs/guides/failure-contracts.md#Deliver blocks on unreadable merge evidence"
+
+[[handler]]
+path = "orchestra/stage/deliver/merge_loop.py"
+function = "merge_loop"
 catches = ["ToolError"]
 index = 0
 reason = "reads the pull request again after GitHub refuses the merge"
