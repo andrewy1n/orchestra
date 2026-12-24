@@ -36,6 +36,7 @@ class GitHubCheck:
 class GitHubRun:
     number: int
     status: str
+    conclusion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -388,6 +389,20 @@ class GitHubGh(CliTool):
         if not isinstance(data, dict) or data.get("merged") is not True:
             raise GitHubError("GitHub did not squash merge the pull request")
 
+    def merge_commit_sha(self, number: int) -> str:
+        data = self._json(
+            "pr", "view", str(number), "--json", "state,mergeCommit", *self._repository_flags()
+        )
+        commit = (
+            data.get("mergeCommit")
+            if isinstance(data, dict) and data.get("state") == "MERGED"
+            else None
+        )
+        sha = commit.get("oid") if isinstance(commit, dict) else None
+        if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}", sha):
+            raise GitHubError(f"pull request {number} has no merge commit")
+        return sha
+
     def pull_request_state(self, number: int) -> tuple[str, str]:
         data = self._json(
             "pr", "view", str(number), "--json", "state,headRefOid", *self._repository_flags()
@@ -448,7 +463,7 @@ class GitHubGh(CliTool):
             "--limit",
             str(_LIST_LIMIT),
             "--json",
-            "databaseId,status",
+            "databaseId,status,conclusion",
             *self._repository_flags(),
         )
         if not isinstance(data, list):
@@ -459,13 +474,15 @@ class GitHubGh(CliTool):
         for item in data:
             number = item.get("databaseId") if isinstance(item, dict) else None
             status = item.get("status") if isinstance(item, dict) else None
+            conclusion = item.get("conclusion") if isinstance(item, dict) else None
             if (
                 isinstance(number, bool)
                 or not isinstance(number, int)
                 or not isinstance(status, str)
+                or (conclusion is not None and not isinstance(conclusion, str))
             ):
                 raise GitHubError("gh run list returned an unexpected shape")
-            runs.append(GitHubRun(number, status))
+            runs.append(GitHubRun(number, status, conclusion or None))
         return tuple(runs)
 
     def latest_successful_run(self, workflow: str, branch: str) -> int | None:

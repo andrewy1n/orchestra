@@ -343,19 +343,64 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
         raise CommandError(f"{args.phase}: {exc}") from exc
     emit_json(
         {
-            "ok": not delivered.draft,
+            "ok": not delivered.blocked,
             "op": "deliver-respond" if respond else "deliver-run",
             "phase": args.phase,
-            "result": "draft" if delivered.draft else "ready",
+            "result": delivered.result,
             "url": delivered.url,
             "blocker": delivered.blocker,
         }
     )
-    return 1 if delivered.draft else 0
+    return 1 if delivered.blocked else 0
 
 
 def _deliver_run(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=False)
+
+
+def _configure_deliver_merge(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase")
+    parser.add_argument("--cwd")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("--head", help="Full SHA of the open pull request head")
+    action.add_argument("--cancel", action="store_true", help="Remove the pending merge request")
+
+
+def _deliver_merge(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.stage.deliver import job
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    workspace = resolve_for_command(start, Access.WRITE)
+    try:
+        repo = Git(start).primary_checkout()
+        job.change_merge_request(workspace.open(), repo, args.phase, args.head)
+        worker = None if args.cancel else job.start_for_merge(workspace, start, repo, args.phase)
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ValueError,
+    ) as error:
+        raise CommandError(f"{args.phase}: {error}") from error
+    emit_json(
+        {
+            "ok": True,
+            "op": "deliver-merge",
+            "phase": args.phase,
+            "head": args.head,
+            "cancelled": args.cancel,
+            "run_id": worker.run_id if worker is not None else None,
+        }
+    )
+    return 0
 
 
 def _deliver_start(args: argparse.Namespace) -> int:
@@ -605,6 +650,12 @@ def commands() -> list[Command]:
                     "Handle external review comments on a phase pull request",
                     configure=_configure_deliver_respond,
                     handle=_deliver_respond,
+                ),
+                Command(
+                    "merge",
+                    "Request or cancel a merge of the published head",
+                    configure=_configure_deliver_merge,
+                    handle=_deliver_merge,
                 ),
             ),
         ),

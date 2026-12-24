@@ -344,8 +344,8 @@ The phase body includes a `## Landing` section with branch
 `<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` handles landing from the
 phase worktree. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. Report the result
-`deliver run` prints.
+`[levels]` configure the checks. Deliver applies the configured merge policy
+after required CI passes. Report the result `deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
 
@@ -429,8 +429,8 @@ It refuses a phase with no active blueprint, no work item, a failing
 
 | Exit code | Result |
 |---|---|
-| 0 | A Ready pull request is open |
-| 1 | A Draft pull request names the blocker |
+| 0 | A Ready pull request is waiting for approval, or the phase merged and closed |
+| 1 | The run stopped at a blocker, which may be reported in a Draft pull request |
 | 2 | Usage, store, config, job or git error, or the phase is not ready |
 
 For runs that outlive a shell or tool timeout, run the driver detached instead:
@@ -438,7 +438,7 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
 - `orchestra deliver start <phase>` runs preflight, acquires the per-phase lock,
   and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
 - `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
-  (exit `3` while running, `0` when Ready, `1` when Draft, `2` on error).
+  (exit `3` while running, `0` when Ready or merged, `1` when blocked, `2` on error).
   With `--wait`, a crashed worker is started again once and the poll continues
   on the new run. A Draft or cancelled run stays stopped.
 - `orchestra deliver cancel <phase>` stops an active detached worker.
@@ -642,6 +642,22 @@ Deliver records the reason for a BLOCKED event in `fields.reason`.
 reasons give the owner `contract`, including `unspecified` for a job blocker
 without a recognized kind. A check that also fails at the merge base keeps its
 check-run owner `outside-the-diff`.
+
+## Deliver merge
+
+With a merge-evidence adapter configured, deliver waits for required CI on the
+published head. It can rerun checks that passed at the same head in
+`phase-verify`, then repair a remaining failure and publish the verified head.
+Deliver updates the branch from `main` when the pull request conflicts or both
+branches changed the same file.
+
+`orchestra deliver merge <phase> --head <sha>` requests squash merge for that
+head. An active run reads the request, and an idle phase starts a detached run.
+`orchestra deliver merge <phase> --cancel` cancels the request. A new head
+requires fresh approval. A blocked decision prevents merge.
+
+This repository sets `[land] merge = "human"`. Deliver closes a merged phase and
+reads the `post-merge` workflow for the merge commit.
 
 ## Deliver respond
 
@@ -911,8 +927,7 @@ proof packet of a blueprint phase at the worktree's current commit. It
 requires a configured `[land].adapter` in `orchestra.toml`. With
 `github-pr`, it pushes the branch,
 opens the PR with the packet body, and reports the completed check runs
-and commit statuses. It never merges; the merge decision stays with a
-human.
+and commit statuses. The deliver merge loop applies the merge policy separately.
 
 `orchestra verify` runs tuner, the evidence CLI. Flags live in each
 subcommand's `--help`:

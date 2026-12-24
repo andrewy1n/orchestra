@@ -7,7 +7,8 @@ description: >-
 
 # Close
 
-Run this after the pull request merges, from the primary checkout.
+Deliver closes the phase when it sees the pull request merge. Use this skill
+for a manual close or to address a refusal, from the primary checkout.
 Get the shared rules with `orchestra workflow brief --skill close`.
 If `orchestra` is not on PATH, stop and tell the user to install orchestra.
 

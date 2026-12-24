@@ -128,6 +128,11 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
     return {check_run.check_name: check_run for check_run in found}
 
 
+def phase_verify_passed(run: Run, head: str, check: str) -> bool:
+    result = _runs_at(run, head).get(check)
+    return result is not None and result.result == "pass"
+
+
 def _started_run(run: Run, head: str, only_checks: Sequence[str] | None = None) -> str:
     tree = run.ready.place.worktree
     state_path = run.progress.directory / _LEVELS_STATE

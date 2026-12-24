@@ -96,14 +96,29 @@ def fix_prompt(task: TaskPrompt, reasons: Sequence[str]) -> str:
 
 
 def resolve_prompt(
-    tree: Path, task: str, files: Sequence[str], briefs: Sequence[TaskPrompt]
+    tree: Path,
+    task: str,
+    files: Sequence[str],
+    briefs: Sequence[TaskPrompt],
+    *,
+    from_main: bool = False,
 ) -> str:
     listed = "\n".join(f"- `{path}`" for path in files)
     sides = [f"# Task `{side.task}`\n\n{side.brief.strip()}" for side in briefs]
+    heading = (
+        "Resolve the merge of `main` into the phase branch"
+        if from_main
+        else f"Resolve the merge of task `{task}`"
+    )
+    behaviour = (
+        "Keep the agreed phase behavior and the changes from `main`."
+        if from_main
+        else "Keep the behaviour of every task."
+    )
     return _join(
-        f"# Resolve the merge of task `{task}`\n\nWork only in `{tree}`.",
+        f"# {heading}\n\nWork only in `{tree}`.",
         f"## Conflicted files\n\n{listed}",
-        "Keep the behaviour of every task. Remove every conflict marker. Do not run `git add`.",
+        f"{behaviour} Remove every conflict marker. Do not run `git add`.",
         _rules(task),
         *sides,
     )

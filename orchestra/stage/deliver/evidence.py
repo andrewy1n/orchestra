@@ -6,14 +6,38 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, get_args
 
-from orchestra.canon.types import JsonObject
+from orchestra.canon.fields import record_optional_text
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents.telemetry import EventOwner
+from orchestra.score.lookups import corrected_ids
+from orchestra.score.workflow.workflow_blockers import is_open_finding
 
 if TYPE_CHECKING:
     from orchestra.stage.deliver.routing import RoutedResult
 
 BlockerKind = Literal["contract-gate", "contract-repo", "environment"]
 BLOCKER_KINDS: tuple[BlockerKind, ...] = get_args(BlockerKind)
+
+POST_MERGE_BASIS = "post-merge GitHub Actions run "
+
+
+def post_merge_blockers(records: list[Record]) -> list[str]:
+    corrected = corrected_ids(records)
+    bases = {
+        f"tuner:check-run {record['id']}"
+        for record in records
+        if record["record_type"] == "tuner:check-run"
+        and record_optional_text(record, "trigger") == "post-merge"
+    }
+    found: list[str] = []
+    for record in records:
+        if record["id"] in corrected or not is_open_finding(record):
+            continue
+        basis = record_optional_text(record, "basis") or ""
+        if basis in bases or basis.startswith(POST_MERGE_BASIS):
+            found.append(record["subject"])
+    return found
+
 
 StopReason = Literal[
     "base-failure",

@@ -78,7 +78,8 @@ Surfaced and advisory items do not block; the proof packet shows them to the
 human. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
-CI separately. A human merges the PR, and `close` then marks the phase `done`.
+CI separately. Deliver waits for CI and applies the configured merge policy.
+After a squash merge, `close` marks the phase `done`.
 Before landing, `deliver` adds an `## Outcome` to the phase: what landed, what
 deviated, what is deferred, and which milestone Exit criteria now hold.
 [Phase gate](orchestra/conductor/landing/gate.py) · [GitHub landing](orchestra/conductor/landing/github_pr.py)

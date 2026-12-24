@@ -36,6 +36,19 @@ class Delivered:
     url: str
     draft: bool
     blocker: str = ""
+    merge_commit: str | None = None
+
+    @property
+    def blocked(self) -> bool:
+        return self.draft or bool(self.blocker)
+
+    @property
+    def result(self) -> str:
+        if self.draft:
+            return "draft"
+        if self.blocked:
+            return "blocked"
+        return "merged" if self.merge_commit else "ready"
 
 
 def _phase(run: Run) -> Phase:
