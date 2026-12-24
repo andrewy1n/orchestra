@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { HTMLAnchorAttributes } from "svelte/elements";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import { phaseHref } from "../../detail";
   import type { PhaseRow } from "../../types";
-  import LinkPeek from "./LinkPeek.svelte";
   import PhasePeek from "./peeks/PhasePeek.svelte";
 
   let { effort, phase, ...rest }: { effort: string; phase: PhaseRow } & HTMLAnchorAttributes = $props();

@@ -1,8 +1,8 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
+  import Peek from "$lib/parts/Peek.svelte";
   import type { PreviewRequirement, RequirementProgress } from "../../../api-types";
   import { firstSentence } from "../../../hubText";
-  import Peek from "../Peek.svelte";
 
   let { progress, rows }: { progress: RequirementProgress; rows: PreviewRequirement[] } = $props();
 

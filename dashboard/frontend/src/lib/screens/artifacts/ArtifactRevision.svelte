@@ -1,11 +1,11 @@
 <script lang="ts">
   import GitCompare from "@lucide/svelte/icons/git-compare";
   import PanelRight from "@lucide/svelte/icons/panel-right";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import type { ArtifactHistoryRevision } from "../../../api-types";
   import { effortHref, phaseHref } from "../../../detail";
   import { artifactHref } from "../../../router";
-  import SectionHeading from "../SectionHeading.svelte";
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { recordedDate, revisionLabel } from "./libraryModel";
 

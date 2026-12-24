@@ -1,8 +1,8 @@
 <script lang="ts">
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import Peek from "$lib/parts/Peek.svelte";
   import type { HubItem, PreviewTask } from "../../../api-types";
   import { relativeTime } from "../../../hubText";
-  import Peek from "../Peek.svelte";
   import type { Reason } from "./blockers";
 
   let {

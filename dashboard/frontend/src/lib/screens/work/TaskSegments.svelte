@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Peek from "$lib/parts/Peek.svelte";
   import type { PreviewTask, TaskProgress } from "../../../api-types";
-  import Peek from "../Peek.svelte";
 
   let { progress, tasks }: { progress: TaskProgress; tasks: PreviewTask[] } = $props();
 

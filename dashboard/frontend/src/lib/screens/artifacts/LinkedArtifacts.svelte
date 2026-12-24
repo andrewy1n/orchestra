@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { artifactLibrary } from "$lib/state/artifacts.svelte";
   import { artifactHref } from "../../../router";
-  import SectionHeading from "../SectionHeading.svelte";
   import { libraryHref, linkedArtifacts } from "./libraryModel";
 
   let { kind, name }: { kind: "effort" | "idea"; name: string } = $props();

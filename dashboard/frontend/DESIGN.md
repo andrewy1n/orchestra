@@ -61,7 +61,7 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 ## Shared parts
 
 These are a starting point. Use one when it fits. Make a new one when it does not, and share it when
-a second page needs it.
+a second page needs it. They live in `src/lib/parts`, and a part carries its own styles where it can.
 
 Run `npm run dev` and open `/gallery.html` to see them and the tokens in both themes. Add a new
 shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
@@ -82,7 +82,7 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 
 ## Tokens
 
-The tokens are in the `:root` and `html.dark` blocks of `src/app.css`. Dark is the default appearance.
+The tokens are in the `:root` and `html.dark` blocks of `src/tokens.css`. Dark is the default appearance.
 
 | Token                                         | Use                                             |
 | --------------------------------------------- | ----------------------------------------------- |

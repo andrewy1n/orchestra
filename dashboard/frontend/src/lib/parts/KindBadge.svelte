@@ -21,3 +21,21 @@
     {kind}
   {/if}
 </span>
+
+<style>
+  .kind-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    width: max-content;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+
+  :global(.section-heading) .kind-badge {
+    gap: 7px;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+</style>

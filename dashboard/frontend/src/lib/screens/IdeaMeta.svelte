@@ -1,5 +1,5 @@
 <script lang="ts">
-  import KindBadge from "./KindBadge.svelte";
+  import KindBadge from "$lib/parts/KindBadge.svelte";
 
   let {
     kind = "",

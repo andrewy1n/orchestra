@@ -1,9 +1,9 @@
 <script lang="ts">
+  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { hub } from "../state/hub.svelte";
   import HubPanel from "./HubPanel.svelte";
-  import LoadingSkeleton from "./LoadingSkeleton.svelte";
   import PhaseCard from "./PhaseCard.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   const drafts = $derived(
     new Map((hub.data?.needs_you ?? [])

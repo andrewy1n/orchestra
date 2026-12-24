@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Button } from "$lib/components/ui/button";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -10,12 +12,10 @@
   import type { EffortView, PhaseRow } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
-  import LinkPeek from "./LinkPeek.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import IdeaPeek from "./peeks/IdeaPeek.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");

@@ -119,11 +119,11 @@ def test_r8_overlay_tabs_and_dialogs_import_shadcn_components():
 
 
 def test_r9_global_css_defines_the_shadcn_theme_variables():
-    css = require_file(SRC / "app.css")
+    css = require_file(SRC / "tokens.css")
     root = re.search(r":root\s*\{(.*?)\n\}", css, re.DOTALL)
     dark = re.search(r"^html\.dark[^{]*\{(.*?)\n\}", css, re.DOTALL | re.MULTILINE)
-    assert root, "app.css has no :root block"
-    assert dark, "app.css has no .dark block"
+    assert root, "tokens.css has no :root block"
+    assert dark, "tokens.css has no .dark block"
     for variable in ("--background", "--foreground", "--primary", "--border", "--radius"):
         assert re.search(rf"{re.escape(variable)}\s*:", root.group(1)), f":root lacks {variable}"
     assert re.search(r"--background\s*:", dark.group(1)), ".dark lacks --background"

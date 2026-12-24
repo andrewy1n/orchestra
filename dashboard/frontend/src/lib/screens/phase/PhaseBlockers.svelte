@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Peek from "$lib/parts/Peek.svelte";
   import type { BlockersView } from "../../../phaseChrome";
-  import Peek from "../Peek.svelte";
   import { summarizeBlockers } from "./blockerSummary";
 
   let { blockers }: { blockers: BlockersView } = $props();

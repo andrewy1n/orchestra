@@ -4,17 +4,17 @@
   import Inbox from "@lucide/svelte/icons/inbox";
   import Layers from "@lucide/svelte/icons/layers";
   import Search from "@lucide/svelte/icons/search";
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { areaHref, backlogHref, openHash } from "../../detail";
   import { ideaKind, ideasHref, ideaTitle, readIdeaFilters } from "../../ideas";
   import { renderInlineMarkdown } from "../../markdown";
   import { currentRoute } from "../../router";
   import { ideas } from "../state/ideas.svelte";
   import { navigation } from "../state/route.svelte";
-  import KindBadge from "./KindBadge.svelte";
-  import LinkPeek from "./LinkPeek.svelte";
-  import LoadingSkeleton from "./LoadingSkeleton.svelte";
   import IdeaPeek from "./peeks/IdeaPeek.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   const standardKinds = [
     { id: "deliver", label: "Deliver" },

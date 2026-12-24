@@ -1,7 +1,7 @@
 <script lang="ts">
+  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
   import { phase } from "$lib/state/phase.svelte";
   import { md } from "$lib/state/refs";
-  import LoadingSkeleton from "./LoadingSkeleton.svelte";
   import BuildTab from "./phase/BuildTab.svelte";
   import ContractTab from "./phase/ContractTab.svelte";
   import PhaseBlockers from "./phase/PhaseBlockers.svelte";
