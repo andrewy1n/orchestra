@@ -64,6 +64,8 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
         "semgrep-test-blocking",
         "semgrep-test-secrets",
         "semgrep-test-assertions",
+        "semgrep-assertion-baseline",
+        "semgrep-scan",
         "frontend-install",
         "frontend-lint",
         "frontend-check",
@@ -77,23 +79,43 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
         "canon-validate",
         "meta-trust-surface",
         "meta-test-churn",
-        "meta-base-replay",
-        "meta-diff-coverage",
-        "meta-sensitivity",
         "review",
     }
-    assert config.checks["meta-diff-coverage"].disposition == "advise"
     assert config.checks["review"].plugin == "review"
     assert config.checks["review"].gate == "block"
 
 
-def test_land_level_carries_every_former_land_check_and_ci_parity() -> None:
+def test_land_level_runs_only_static_checks() -> None:
     config = load_project_config(ROOT)
     level = config.levels["land"]
     assert level.trigger == "land"
-    assert {*PYTHON_SUITES, "ci-parity", "types", "wheel-smoke", "semgrep-scan"} <= set(
-        level.checks
-    )
+    assert {"ci-parity", "types", "ruff-check", "ruff-format"} <= set(level.checks)
+    assert {config.checks[name].kind for name in level.checks} == {"static"}
+
+
+def test_ci_must_run_every_suite_and_browser_check() -> None:
+    config = load_project_config(ROOT)
+    assert {
+        *PYTHON_SUITES,
+        "semgrep-scan",
+        "semgrep-assertion-baseline",
+        "frontend-test",
+        "frontend-e2e",
+        "wheel-smoke",
+    } <= set(config.ci.checks)
+
+
+def test_ci_or_a_store_check_covers_every_blocking_phase_check() -> None:
+    config = load_project_config(ROOT)
+    blocking = {
+        selected.check.id
+        for selected in select_checks(config, "phase-verify")
+        if selected.gate == "block" and selected.check.command is not None
+    }
+    assert blocking - {*config.ci.checks, *config.levels["land"].checks} == {
+        "canon-validate",
+        "frontend-capture",
+    }
 
 
 def test_real_ci_workflow_agrees_with_the_catalog() -> None:
@@ -109,26 +131,15 @@ def test_scheduled_level_builds_the_coverage_map() -> None:
     }
 
 
-def _land_order() -> list[str]:
-    return list(load_project_config(ROOT).levels["land"].checks)
-
-
-def test_frontend_install_precedes_frontend_checks_in_the_land_level() -> None:
-    order = _land_order()
-    frontend = [i for i, name in enumerate(order) if name.startswith("frontend-")]
-    assert order.index("frontend-install") == min(frontend)
-
-
-def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
+def test_frontend_e2e_runs_after_build_at_phase_verify() -> None:
     config = load_project_config(ROOT)
-    for name in ("phase", "land"):
-        order = config.levels[name].checks
-        assert order.index("frontend-install") < order.index("frontend-build")
-        assert order.index("frontend-build") < order.index("frontend-e2e")
-        assert order.index("frontend-build") < order.index("test-packaging")
-        assert order.index("frontend-install") < order.index("frontend-install-chromium")
-        assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
-        assert order.index("frontend-build") < order.index("wheel-smoke")
+    order = config.levels["phase"].checks
+    assert order.index("frontend-install") < order.index("frontend-build")
+    assert order.index("frontend-build") < order.index("frontend-e2e")
+    assert order.index("frontend-build") < order.index("test-packaging")
+    assert order.index("frontend-install") < order.index("frontend-install-chromium")
+    assert order.index("frontend-install-chromium") < order.index("frontend-e2e")
+    assert order.index("frontend-build") < order.index("wheel-smoke")
     for prerequisite in ("frontend-install", "frontend-build"):
         assert set(config.checks["wheel-smoke"].scope) <= set(config.checks[prerequisite].scope)
         assert set(config.checks["test-packaging"].scope) <= set(config.checks[prerequisite].scope)
@@ -161,7 +172,7 @@ def test_python_policy_runs_at_phase_verify_and_land() -> None:
 def test_split_python_suites_cover_the_catalog_and_coverage_map() -> None:
     config = load_project_config(ROOT)
     assert "test-orchestra" not in config.checks
-    for name in ("phase", "land", "scheduled"):
+    for name in ("phase", "scheduled"):
         assert SPLIT_SUITES.keys() <= set(config.levels[name].checks)
     impacted = config.verify_config["test-impacted"]
     assert isinstance(impacted, dict)

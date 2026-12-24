@@ -36,19 +36,18 @@ the code it exercises. Phase verification selects suites using the branch
 diff. The [architecture guards](tests/guards/) also run at task close because
 their source scans do not appear in the coverage map.
 
-Five meta-verifier plugins inspect the checks and tests of `base..head` at
-`phase-verify`: trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
+Five meta-verifier plugins inspect the checks and tests of `base..head`:
+trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), replay at
 `base` (`meta-base-replay`), diff coverage (`meta-diff-coverage`) and sensitivity
 (`meta-sensitivity`). `meta-trust-surface` and `meta-test-churn`
-also run on the task diff at task close. A local edit or commit hook can be skipped or
+run at `phase-verify` and at task close. The other three run by hand. A local edit or commit hook can be skipped or
 edited away by the agent it polices. A check-run that the gate reads at the exact clean
-`HEAD`, and CI on the PR head SHA, cannot. The plugins therefore replace mandatory red-first TDD. A diff-only scope keeps
-old debt out of the report. Only unruled policy weakenings, and a `repair` whose tests
-pass at `base`, block. [Calibration matrix](README.md#meta-verifiers) · [Plugins](orchestra/tuner/meta)
+`HEAD`, and CI on the PR head SHA, cannot. No gate requires red-first TDD. A diff-only scope keeps
+old debt out of the report. Only unruled policy weakenings block. [Calibration matrix](README.md#meta-verifiers) · [Plugins](orchestra/tuner/meta)
 
-**Trade-off.** `meta-base-replay` and `meta-sensitivity` add runtime to `phase-verify`.
-Hunk, mutant and time caps bound it. A capped run can miss a weak test, so the plugins
-surface the gap for the reviewer and do not block on it.
+**Trade-off.** `meta-base-replay`, `meta-diff-coverage` and `meta-sensitivity` were advisory
+and added about 20 minutes to each phase. No level runs them now, so a delivery can miss a
+weak test that they would report.
 
 ## Put the shared decision between data collection and presentation
 

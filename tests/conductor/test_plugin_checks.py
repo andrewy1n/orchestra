@@ -496,3 +496,21 @@ def test_phase_calibration_raises_for_an_unknown_phase_while_known_calibration_d
     with pytest.raises(ValueError, match="nope"):
         phase_calibration(project.records(), "nope")
     assert known_calibration(project.records(), "nope") == (None, None)
+
+
+def test_a_plugin_check_runs_by_hand_with_the_phase_calibration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen = _install(monkeypatch, _verdict("pass"), requires_calibration=True)
+    project = make_project(tmp_path)
+    _seed_phase(project, kind="repair", domain="guard-security")
+    _catalog(tmp_path)
+
+    argv = ["levels", "run", "--cwd", str(tmp_path), "--check", "meta", "--phase", "p1"]
+    code, doc, err = _run([*argv, "--revision", "rev9", "--base", "main"], capsys)
+
+    assert (code, doc["ok"]) == (0, True), err
+    (context,) = seen
+    assert (context.kind, context.domain, context.phase) == ("repair", "guard-security", "p1")
+    assert (context.base_revision, context.phase_head) == ("main", "rev9")
+    assert project.list("tuner:check-run") == []

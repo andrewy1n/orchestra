@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from orchestra.canon.project_config import (
-    DEFAULT_GATE,
     CheckSpec,
     LevelSpec,
     ProjectConfig,
+    effective_disposition,
     effective_gate,
 )
 
@@ -65,7 +65,7 @@ def validate_catalog(config: ProjectConfig) -> tuple[str, ...]:
         if placements:
             blocking = any(resolve_gate(check, lv) == "block" for lv in placements)
         else:
-            blocking = (check.gate or DEFAULT_GATE) == "block"
+            blocking = effective_disposition(check) == "block"
         if blocking and not any(lv.trigger in GATING_TRIGGERS for lv in placements):
             warnings.append(
                 f"blocking check {check.id} is in no level bound to land or phase-verify"

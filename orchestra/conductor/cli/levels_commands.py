@@ -120,9 +120,17 @@ def _required(args: argparse.Namespace, name: str) -> str:
     return str(value)
 
 
-def _base(args: argparse.Namespace, root: Path) -> str | None:
+def _phase_base(args: argparse.Namespace, root: Path) -> str:
     from orchestra.canon.workspace import Access
     from orchestra.conductor.landing.landing import landing_base
+
+    try:
+        return landing_base(open_project(args, root, Access.READ), str(args.phase))
+    except ValueError as exc:
+        raise CommandError(str(exc)) from exc
+
+
+def _base(args: argparse.Namespace, root: Path) -> str | None:
     from orchestra.conductor.verification.levels.runner import BASE_DIFF_TRIGGERS
 
     if args.base:
@@ -131,10 +139,7 @@ def _base(args: argparse.Namespace, root: Path) -> str | None:
         return None
     if not args.phase:
         raise CommandError(f"--base or --phase is required for trigger {args.trigger}")
-    try:
-        return landing_base(open_project(args, root, Access.READ), str(args.phase))
-    except ValueError as exc:
-        raise CommandError(str(exc)) from exc
+    return _phase_base(args, root)
 
 
 def _calibration(args: argparse.Namespace, root: Path) -> tuple[str | None, str | None]:
@@ -196,18 +201,43 @@ def _parity(args: argparse.Namespace) -> int:
     return 1 if found else 0
 
 
-def _refuse_ignored_flags(args: argparse.Namespace) -> None:
+def _runs_plugin(root: Path, check_id: str) -> bool:
+    from orchestra.canon.project_config import load_project_config
+
+    try:
+        check = load_project_config(root).checks.get(check_id)
+    except _failures() as exc:
+        raise CommandError(str(exc)) from exc
+    return check is not None and check.plugin is not None
+
+
+def _refuse_ignored_flags(args: argparse.Namespace, root: Path) -> None:
+    if args.phase and _runs_plugin(root, args.check):
+        return
     given = [f"--{name}" for name in _DIFF_FLAGS if getattr(args, name) is not None]
     if given:
         raise CommandError(f"levels run --check does not take {', '.join(given)}")
 
 
-def _run_single(root: Path, check: str, warnings: list[str]) -> int:
+def _run_single(args: argparse.Namespace, root: Path, warnings: list[str]) -> int:
     from orchestra.conductor.verification.levels.runner import PASS, run_single
     from orchestra.conductor.verification.levels.worker import outcome_to_json
 
+    check = str(args.check)
     try:
-        outcome = run_single(root, check)
+        if args.phase:
+            kind, domain = _calibration(args, root)
+            outcome = run_single(
+                root,
+                check,
+                revision=_revision(args, root),
+                base=args.base or _phase_base(args, root),
+                phase=str(args.phase),
+                kind=kind,
+                domain=domain,
+            )
+        else:
+            outcome = run_single(root, check)
     except _failures() as exc:
         raise CommandError(str(exc)) from exc
     _warn_stale(outcome, warnings)
@@ -287,14 +317,14 @@ def _run(args: argparse.Namespace) -> int:
     from orchestra.conductor.verification.levels.worker import outcome_to_json, timing_to_json
 
     _require_bundle_flags(args)
+    root = work_dir(args)
     if args.check:
-        _refuse_ignored_flags(args)
+        _refuse_ignored_flags(args, root)
     if args.level is not None and args.phase is not None:
         raise CommandError("levels run --level does not take --phase")
-    root = work_dir(args)
     warnings = _warnings(root)
     if args.check:
-        return _run_single(root, args.check, warnings)
+        return _run_single(args, root, warnings)
     try:
         trigger, base = _selection(args, root)
         revision = _revision(args, root)

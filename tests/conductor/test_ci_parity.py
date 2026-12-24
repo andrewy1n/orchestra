@@ -38,6 +38,14 @@ command = "uvx ruff@0.13.1 check ."
 kind = "static"
 command = "uv run basedpyright"
 
+[checks.suite]
+kind = "dynamic"
+command = "uv run pytest"
+
+[checks.judge]
+kind = "human"
+plugin = "review"
+
 [levels.land]
 trigger = "land"
 budget = 600
@@ -46,6 +54,7 @@ checks = ["ruff-check", "types"]
 [ci]
 workflow = ".github/workflows/ci.yml"
 python = "{python}"
+{ci_checks}
 
 [[ci.only]]
 run = "uv sync --locked --group dev"
@@ -61,6 +70,7 @@ def seed(
     *,
     steps: str = TYPES_STEP,
     only: str = "",
+    ci_checks: str = "",
     ci_python: str = PYTHON,
     workflow_python: str = PYTHON,
 ) -> Path:
@@ -68,7 +78,7 @@ def seed(
     workflow.parent.mkdir(parents=True)
     workflow.write_text(WORKFLOW.format(python=workflow_python, extra=steps), encoding="utf-8")
     (root / "orchestra.toml").write_text(
-        CONFIG.format(python=ci_python, only=only), encoding="utf-8"
+        CONFIG.format(python=ci_python, only=only, ci_checks=ci_checks), encoding="utf-8"
     )
     return root
 
@@ -80,6 +90,24 @@ def test_matching_workflow_has_no_problems(tmp_path: Path) -> None:
 def test_land_catalog_command_missing_from_workflow_fails(tmp_path: Path) -> None:
     found = ci_parity.problems(seed(tmp_path, steps=""))
     assert any("uv run basedpyright" in line for line in found)
+
+
+def test_ci_check_missing_from_workflow_fails(tmp_path: Path) -> None:
+    found = ci_parity.problems(seed(tmp_path, ci_checks='checks = ["suite"]'))
+    assert found == ["ci check command has no CI run line: uv run pytest"]
+
+
+def test_ci_check_covers_its_run_line_outside_the_land_level(tmp_path: Path) -> None:
+    steps = TYPES_STEP + "\n      - run: uv run pytest"
+    assert ci_parity.problems(seed(tmp_path, steps=steps, ci_checks='checks = ["suite"]')) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "message"), [("ghost", "unknown check: ghost"), ("judge", "no command: judge")]
+)
+def test_ci_checks_must_name_command_checks(tmp_path: Path, name: str, message: str) -> None:
+    with pytest.raises(ProjectConfigError, match=message):
+        ci_parity.problems(seed(tmp_path, ci_checks=f'checks = ["{name}"]'))
 
 
 def test_unlisted_run_line_fails(tmp_path: Path) -> None:
