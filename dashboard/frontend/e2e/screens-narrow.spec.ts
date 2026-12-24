@@ -222,6 +222,40 @@ test.describe("coarse pointer", () => {
 	});
 });
 
+test("a long project name never covers the top bar controls", async ({
+	page,
+}) => {
+	const name = "a-project-with-a-very-long-name-that-has-to-shorten";
+	await page.route(/\/api\/projects$/, (route) =>
+		route.fulfill({
+			json: [
+				{ id: null, name, root: "/srv/long", launch: true, error: "" },
+				{ id: "two", name: "Two", root: "/srv/two", launch: false, error: "" },
+			],
+		}),
+	);
+	for (const width of [390, 700, 800, 900, 901, 1000, 1056, 1057, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await open(page, HOME);
+		await expect(page.locator(".project-trigger")).toBeVisible();
+		const covered = await page
+			.locator(".brand, .project-trigger, .top-tab, .top-actions button")
+			.evaluateAll(
+				(controls) =>
+					controls.filter((control) => {
+						const box = control.getBoundingClientRect();
+						return [box.left + 2, box.right - 2].some(
+							(x) =>
+								!control.contains(
+									document.elementFromPoint(x, box.top + box.height / 2),
+								),
+						);
+					}).length,
+			);
+		expect(covered, `covered controls at ${width}px`).toBe(0);
+	}
+});
+
 test("Work, Ideas and phase details reflow to 320px", async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 760 });
 	for (const url of [HOME, "/#/ideas", PHASES[0]]) {

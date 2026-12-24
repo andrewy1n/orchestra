@@ -67,7 +67,7 @@
 <style>
   .topbar {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, auto) minmax(max-content, 1fr) auto;
     grid-template-rows: minmax(62px, auto) auto;
     align-items: center;
     column-gap: 28px;
@@ -77,6 +77,7 @@
 
   .brand {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 9px;
     width: fit-content;
@@ -176,19 +177,7 @@
     }
   }
 
-  @media (max-width: 37.5rem) {
-    .topbar {
-      grid-template-columns: minmax(0, 1fr) auto;
-      grid-template-rows: auto auto auto;
-      column-gap: 8px;
-      padding: 7px 16px 0;
-    }
-
-    .top-actions {
-      grid-column: 2;
-      grid-row: 1;
-    }
-
+  @media (max-width: 66rem) {
     .search-trigger {
       min-width: 38px;
     }
@@ -199,9 +188,23 @@
     }
   }
 
-  @media (max-width: 37.5rem) and (pointer: coarse) {
+  @media (max-width: 66rem) and (pointer: coarse) {
     .search-trigger {
       min-width: 44px;
+    }
+  }
+
+  @media (max-width: 56.25rem) {
+    .topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto;
+      column-gap: 8px;
+      padding: 7px 16px 0;
+    }
+
+    .top-actions {
+      grid-column: 2;
+      grid-row: 1;
     }
   }
 </style>
