@@ -76,7 +76,7 @@
     }
   }
 
-  @media (max-width: 37.5rem) {
+  @media (max-width: 56.25rem) {
     .top-tabs {
       grid-column: 1 / -1;
       justify-self: stretch;
