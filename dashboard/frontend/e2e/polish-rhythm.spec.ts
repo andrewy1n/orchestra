@@ -5,6 +5,7 @@ const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
 const BLOCKS = [
 	["title row", "[data-phase-title]"],
+	["pull request card", "main [data-phase-pr]"],
 	["stage progress", "[data-phase-stepper]"],
 	["phase tabs", "[data-phase-tabs]"],
 ] as const;

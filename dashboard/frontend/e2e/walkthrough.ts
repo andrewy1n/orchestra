@@ -55,6 +55,12 @@ async function drawPointer(page: Page): Promise<void> {
 			"box-shadow:0 0 0 2px #172554;pointer-events:none;translate:-50% -50%";
 		document.addEventListener("DOMContentLoaded", () => {
 			document.documentElement.append(pointer);
+			// The recorder can drop the last frame of a page that stops painting.
+			pointer.animate([{ opacity: 1 }, { opacity: 0.8 }], {
+				duration: 600,
+				direction: "alternate",
+				iterations: Number.POSITIVE_INFINITY,
+			});
 		});
 		document.addEventListener(
 			"pointermove",

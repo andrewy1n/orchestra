@@ -30,7 +30,7 @@
     <div class="pt">
       {#if model.url}
         <a href={model.url} target="_blank" rel="noreferrer" data-phase-pr-badge>
-          <b>{model.title}</b>{#if model.number !== null}<span> #{model.number}</span>{/if}
+          <b>{model.title}</b>{#if model.number !== null}{" "}<span>#{model.number}</span>{/if}
         </a>
       {:else}
         <span class="plain" data-phase-pr-badge>{model.title}</span>

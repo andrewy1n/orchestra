@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
+  import { openScreen } from "$lib/state/openScreen.svelte";
   import type { ReviewMedia } from "../../../api-types";
   import { mediaUrl, screensView, WIDTHS, type WidthId } from "./reviewModel";
 
@@ -6,15 +8,22 @@
 
   let width = $state<WidthId>("1280");
   let showUnchanged = $state(false);
-  let open = $state("");
 
   const view = $derived(screensView(media, width, showUnchanged));
   const url = (file: string): string => mediaUrl(effort, phase, media.revision, file);
   const phone = $derived(width === "390");
 
   function onKey(event: KeyboardEvent): void {
-    if (event.key === "Escape" && open) open = "";
+    if (event.key === "Escape") openScreen.name = "";
   }
+
+  function toggle(name: string): void {
+    openScreen.name = openScreen.name === name ? "" : name;
+  }
+
+  onDestroy(() => {
+    openScreen.name = "";
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />
@@ -36,7 +45,7 @@
   </div>
   <div class="grid" class:phone data-screens-grid>
     {#each view.rows as row (row.name)}
-      <article class="row" class:full={open === row.name} data-screen={row.name} data-screen-state={row.state}>
+      <article class="row" class:full={openScreen.name === row.name} data-screen={row.name} data-screen-state={row.state}>
         <h3>{row.label}</h3>
         <div class="pair">
           <div>
@@ -45,8 +54,8 @@
               <button
                 type="button"
                 class="shot"
-                aria-expanded={open === row.name}
-                onclick={() => (open = open === row.name ? "" : row.name)}
+                aria-expanded={openScreen.name === row.name}
+                onclick={() => toggle(row.name)}
               >
                 <img src={url(row.before)} alt="{row.label}, before" loading="lazy" decoding="async" />
               </button>
@@ -59,8 +68,8 @@
             <button
               type="button"
               class="shot"
-              aria-expanded={open === row.name}
-              onclick={() => (open = open === row.name ? "" : row.name)}
+              aria-expanded={openScreen.name === row.name}
+              onclick={() => toggle(row.name)}
             >
               <img src={url(row.after)} alt="{row.label}, after" loading="lazy" decoding="async" />
             </button>
