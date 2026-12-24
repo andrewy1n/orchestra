@@ -56,6 +56,9 @@ adapter = "github-actions"
 [deliver]
 worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
 
+[review]
+rules = "docs/review-rules.toml"
+
 [review.external]
 reviewers = ["andrewy1n"]
 
