@@ -261,7 +261,7 @@ def test_review_refreshes_pending_checks_and_drops_unavailable_answers(
     assert data["request_state"] == "requested"
     assert data["media_state"] == "available"
     before = client.get("/api/token").json()["token"]
-    now += 15
+    now += 30
     assert client.get(url, params=PARAMS).json()["github_state"] == "unavailable"
     offline = True
     work.pop()()
