@@ -292,6 +292,8 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
     covered = {path for path, _params in CASES.values()}
     # The bounded stream in tests/dashboard/test_events_endpoint.py exercises this route.
     covered.add("/api/events")
+    # tests/dashboard/test_phase_review_endpoint.py exercises the review and media routes.
+    covered.update({"/api/phase/review", "/api/phase/review/media"})
     assert routes <= covered
 
 
