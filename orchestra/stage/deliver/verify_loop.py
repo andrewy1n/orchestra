@@ -1,10 +1,10 @@
-"""Run phase-verify, the review and the repair rounds until both pass."""
+"""Run the review, phase-verify and the repair rounds until both pass."""
 
 from __future__ import annotations
 
 import json
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import asdict, dataclass
@@ -230,11 +230,30 @@ def _outside_diff_blocker(run: Run, head: str) -> str | None:
     return "outside-the-diff: " + "; ".join(parts)
 
 
-def _blocked(run: Run, head: str) -> bool:
-    """True when a blocking check failed at `head`; recorded results are not run again."""
+def _last_failed_checks(run: Run) -> frozenset[str]:
+    """The checks that the last repair round had to fix."""
+    passes = phase_repair_passes(run.project.records(), run.phase)
+    if not passes:
+        return frozenset()
+    return frozenset(
+        name.removeprefix("check:")
+        for name in passes[-1].failure_fingerprints
+        if name.startswith("check:")
+    )
+
+
+def _blocked(run: Run, head: str, only: Collection[str] | None = None) -> bool:
+    """True when a blocking check failed at `head`; recorded results are not run again.
+
+    With `only`, a check outside it is not started, and only a failure is reported.
+    """
     checks = _blocking_checks(run)
     recorded = _runs_at(run, head)
-    missing = [item.check.id for item in checks if item.check.id not in recorded]
+    missing = [
+        item.check.id
+        for item in checks
+        if item.check.id not in recorded and (only is None or item.check.id in only)
+    ]
     recorded_fail = any(
         recorded[item.check.id].result not in ("pass", "skip")
         for item in checks
@@ -243,6 +262,8 @@ def _blocked(run: Run, head: str) -> bool:
     blocked = recorded_fail
     if missing:
         blocked = _run_levels(run, head, missing) or recorded_fail
+    if only is not None and not blocked:
+        return False
     summary = f"{TRIGGER}: {'blocking checks failed' if blocked else 'no blocking failure'}"
     run.progress.event(summary)
     run.progress.structured_event(
@@ -265,8 +286,12 @@ def _judgments(text: str) -> str:
     )
 
 
-def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
-    records = run.ordered_records()
+def _reviewed_since(run: Run, head: str, check_id: str, *, response: bool) -> str | None:
+    """The passing review that lets this one read only the later changes.
+
+    Outside a response, a newer blueprint or a merge into the branch needs a full review.
+    """
+    records = run.ordered_records() if response else run.records_since_the_blueprint()
     corrected = corrected_ids(records, snapshot=False)
     git = Git(run.ready.place.worktree)
     for check_run in reversed(read_check_runs(records)):
@@ -276,10 +301,11 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
             and check_run.trigger == TRIGGER
             and check_run.check_name == check_id
             and check_run.result == "pass"
-            and (revision := git.resolve(check_run.revision)) is not None
+            and (revision := git.resolve(check_run.revision)) not in (None, head)
             and git.is_ancestor(revision, head)
         ):
-            return revision
+            merged = git.text("rev-list", "--merges", "--max-count=1", f"{revision}..{head}")
+            return revision if response or not merged else None
     return None
 
 
@@ -347,7 +373,7 @@ def _review(
             run.progress.event("review: the recorded pass does not cover the current capture")
             recorded = None
     if recorded is None:
-        since = _passed_revision(run, head, check_id) if response else None
+        since = _reviewed_since(run, head, check_id, response=response is not None)
         visual: VisualBrief | None = None
         digest: str | None = None
         if evidence is not None:
@@ -377,6 +403,7 @@ def _review(
             head,
             result.final_text,
             since=since,
+            delta_only=response is None,
             screens=visual.screens if visual else None,
         )
         for subject, finding in follow_ups.items():
@@ -700,7 +727,7 @@ def _record_surface(run: Run, head: str) -> None:
 
 
 def verify(run: Run, response: ResponseScope | None = None) -> str | None:
-    """Return None when phase-verify and the review pass at HEAD, else the blocker."""
+    """Return None when the review and phase-verify pass at HEAD, else the blocker."""
     run.progress.update_run(stage="verify")
     if blocker := resume_repair(run):
         return blocker
@@ -709,16 +736,16 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     while True:
         run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
-        if not _blocked(run, head):
+        if not _blocked(run, head, _last_failed_checks(run)):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             results = [_review(run, head, check_id, response) for check_id in reviews]
             outcomes = [outcome for outcome in results if outcome is not None]
             if len(outcomes) == len(results):
-                if all(passed for passed, _ in outcomes):
-                    _record_surface(run, head)
-                    return None
                 if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
                     return _stop(run, judged, "review-blocking")
+                if all(passed for passed, _ in outcomes) and not _blocked(run, head):
+                    _record_surface(run, head)
+                    return None
         if blocker := _outside_diff_blocker(run, head):
             return _stop(run, blocker, "base-failure")
         if blocker := repair(run, response):

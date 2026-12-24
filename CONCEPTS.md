@@ -41,9 +41,9 @@ one chat gets no records. [Kinds](README.md#kinds) ·
 
 A **requirement** describes an observable outcome. The project declares its
 **checks** in `orchestra.toml` and groups them in levels that run on a trigger.
-`task-close` checks run when a task lands. `phase-verify` checks run on the
-combined phase branch. An independent reviewer compares the blueprint contract
-with the phase diff.
+`task-close` checks run when a task lands. An independent reviewer compares the
+blueprint contract with the phase diff. When the review passes, `phase-verify`
+checks run on the combined phase branch.
 
 A **check-run** records one result at one code revision. The phase gate counts
 only results that apply to the revision it checks. That is why an earlier pass
@@ -91,7 +91,7 @@ deviated, what is deferred, and which milestone Exit criteria now hold.
 | **Area** | A named part of the product used to organize ideas and efforts. |
 | **Blueprint** | The one record that holds a phase's contract and implementation plan. |
 | **Check-run** | The recorded result of one check at one revision, such as `pass` or `fail`. |
-| **Meta-verifier** | A plugin that checks the checks and tests on a diff. All five run at `phase-verify`. Trust surface, test churn, and diff coverage also run at task close. |
+| **Meta-verifier** | A plugin that checks the checks and tests on a diff. Trust surface and test churn run at `phase-verify` and at task close. The other three run by hand. |
 | **Closed** | The phase has been marked `done`. For a phase landed through GitHub, close follows merge. |
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |

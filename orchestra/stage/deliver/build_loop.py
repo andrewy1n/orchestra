@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
+from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
@@ -62,6 +63,11 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
+def _builder_checks(run: Run) -> list[CheckSpec]:
+    config = load_project_config(run.ready.place.worktree)
+    return [config.checks[check_id] for check_id in config.deliver.builder_checks]
+
+
 def _batch_job(
     run: Run, route: JobRoute, tasks: Sequence[prompts.TaskPrompt]
 ) -> list[tuple[str, RoutedResult]]:
@@ -71,7 +77,7 @@ def _batch_job(
         result = run.job(
             "batch",
             name,
-            prompts.batch_prompt(tasks),
+            prompts.batch_prompt(tasks, _builder_checks(run)),
             first.write_root,
             [task.write_root for task in rest],
             route=route,
@@ -102,7 +108,7 @@ def _shares(result: RoutedResult, count: int) -> list[RoutedResult]:
 def _single_job(
     run: Run, route: JobRoute, task: prompts.TaskPrompt
 ) -> list[tuple[str, RoutedResult]]:
-    prompt = prompts.build_prompt(task)
+    prompt = prompts.build_prompt(task, _builder_checks(run))
     result = run.job("build", task.task, prompt, task.write_root, route=route)
     return [(task.task, result)]
 

@@ -48,7 +48,8 @@ The brief holds:
 - The Locked Contract, pinned artifacts, standing constraints and architecture
   context of the blueprint
 - A `## Verification Plan Summary`: the obligations that machine checks proved at
-  phase head, and the signals to audit
+  phase head, the blocking checks that run after this review, and the signals to
+  audit
 - `git diff <base>..<phase-head>`
 - Configured repository rules when present
 - A `## Visual evidence` section when the phase touches the UI scope: the
@@ -115,9 +116,10 @@ Compare the specs, acceptances and invariants to the phase diff and tree:
 - **invariant-violation** — design invariants broken by the change
 
 Do not re-check what the `## Verification Plan Summary` lists as mechanically
-proved. Inspect the diff for each signal under `Audit closely`. For an unbacked
-obligation, look for the unhandled edge or error case that the missing check
-would have found.
+proved. Do not run a check that it lists to run after this review, and do not
+report its missing result. Inspect the diff for each signal under
+`Audit closely`. For an unbacked obligation, look for the unhandled edge or error
+case that the missing check would have found.
 
 If the brief has a `## Trust-surface edits` section, audit each modified
 trust-surface file closely against the contract and standing constraints.

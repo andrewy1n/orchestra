@@ -634,7 +634,24 @@ fix_retries = 2
 poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
+builder_checks = []           # optional ids of command checks that a builder runs
 ```
+
+A build job runs the command of each `builder_checks` entry before it finishes. A
+fix or repair job does not. List suites that a change to one file can break
+anywhere, such as architecture guards. The command must hold no placeholder.
+
+### Review and checks
+
+After the last task lands, the review runs first. The blocking `phase-verify`
+checks start only when the review passes, so a repair of a review finding does not
+waste a suite run. After a failed check, the driver repairs it, runs that check
+again, reviews the repair, then runs the other checks at the new head. A phase
+needs a passing review and passing checks at the same head.
+
+A review after a passing review reads only the later changes. A finding outside
+them becomes a follow-up idea. The review reads the whole phase again after a merge
+into the branch or a newer blueprint.
 
 ### Stop events
 
@@ -760,8 +777,8 @@ the single configured runner is the pool.
 `orchestra levels record` refuses a review of a phase that needs a visual
 review, because the command has no visual evidence. Use `orchestra deliver`.
 
-The review job does not start the fixture server or Playwright. The
-`phase-verify` level runs the capture check before the review.
+The review job does not start the fixture server or Playwright. Orchestra runs
+the capture check before the review, and the other `phase-verify` checks after it.
 
 ### Visual report
 
@@ -814,8 +831,8 @@ phase has a contract contradiction since its blueprint.
 
 ### Results
 
-All `fix` comments go to one repair round. A new head gets `phase-verify` and a
-review before the pull request can be Ready. The command pushes before it
+All `fix` comments go to one repair round. A new head gets a review
+and `phase-verify` before the pull request can be Ready. The command pushes before it
 replies. The proof packet and the pull request body list each comment with its
 class and its commit or reason.
 

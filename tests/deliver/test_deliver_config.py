@@ -29,6 +29,42 @@ def test_the_deliver_section_sets_each_value(tmp_path: Path) -> None:
     )
 
 
+CHECKS = """
+[checks.guards]
+kind = "static"
+command = "true"
+
+[checks.impacted]
+kind = "static"
+plugin = "test-impacted"
+
+[checks.files]
+kind = "static"
+command = "lint {files}"
+"""
+
+
+def test_builder_checks_name_command_checks(tmp_path: Path) -> None:
+    assert _load(tmp_path, '[deliver]\nbuilder_checks = ["guards"]\n' + CHECKS).builder_checks == (
+        "guards",
+    )
+
+
+@pytest.mark.parametrize(
+    ("check", "message"),
+    [
+        ("absent", "deliver.builder_checks lists an unknown check: absent"),
+        ("impacted", "deliver.builder_checks lists a check with no command: impacted"),
+        ("files", "deliver.builder_checks lists a check with a placeholder command: files"),
+    ],
+)
+def test_a_builder_check_that_a_job_cannot_run_is_a_config_error(
+    tmp_path: Path, check: str, message: str
+) -> None:
+    with pytest.raises(ProjectConfigError, match=message):
+        _load(tmp_path, f'[deliver]\nbuilder_checks = ["{check}"]\n' + CHECKS)
+
+
 @pytest.mark.parametrize(
     ("line", "message"),
     [

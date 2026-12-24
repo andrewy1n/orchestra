@@ -74,20 +74,30 @@ def judge_review(
     text: str,
     *,
     since: str | None = None,
+    delta_only: bool = False,
     screens: Collection[str] | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
+    """Validate a review; a new finding outside the repair diff becomes a follow-up.
+
+    With `delta_only`, the changes after the passing review at `since` count as a repair diff.
+    """
     rules = load_review_rules(work, load_project_config(work).review.rules)
     parsed = validate_reviewer_output(text, rule_names=rules, screens=screens)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
-    if prior is None:
+    if prior is not None:
+        reviewed = read_check_run(prior).revision
+    elif since is not None and delta_only:
+        reviewed = since
+    else:
         return render_reviewer_output(parsed), {}
 
-    reviewed = read_check_run(prior).revision
     lines = _repair_lines(work, reviewed, head)
     callers = set(repeat_review.repair_callers(work, reviewed, head))
     prior_fingerprints = {
         finding_fingerprint(finding)
-        for finding in parse_recorded_review(prior.get("body") or "")["findings"]
+        for finding in (
+            parse_recorded_review(prior.get("body") or "")["findings"] if prior is not None else ()
+        )
         if finding.get("blocking")
     }
     follow_ups: dict[str, ReviewerFinding] = {}

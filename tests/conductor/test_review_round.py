@@ -126,6 +126,30 @@ def test_a_late_finding_outside_the_repair_and_its_callers_is_a_follow_up(tmp_pa
 
 
 @pytest.mark.parametrize(
+    ("location", "delta_only", "blocks"),
+    [("repair.py:1", True, True), ("a.py:1", True, False), ("a.py:1", False, True)],
+)
+def test_a_delta_review_blocks_only_on_the_changes_after_the_passing_review(
+    tmp_path: Path, location: str, delta_only: bool, blocks: bool
+) -> None:
+    project, root, reviewed, head = _repo(tmp_path)
+
+    text, follow_ups = judge_review(
+        project,
+        root,
+        PHASE,
+        head,
+        _review(_finding(locations=location)),
+        since=reviewed,
+        delta_only=delta_only,
+    )
+
+    (finding,) = parse_reviewer_output(text)["findings"]
+    assert finding.get("blocking") is blocks
+    assert bool(follow_ups) is not blocks
+
+
+@pytest.mark.parametrize(
     ("before", "after", "location"),
     [
         ("one\ntwo\nthree\n", "two\nthree\n", "f.py:1"),

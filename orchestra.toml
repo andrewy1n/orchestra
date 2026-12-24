@@ -55,6 +55,7 @@ adapter = "github-actions"
 
 [deliver]
 job_timeout_s = 3600
+builder_checks = ["test-guards", "test-contracts"]
 worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
 
 [review]
