@@ -193,3 +193,41 @@
     </section>
   {/if}
 </div>
+
+<style>
+  .effort-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .effort-head {
+    display: grid;
+    gap: 8px;
+  }
+
+  .area-chip {
+    justify-self: start;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .area-chip:hover {
+    color: var(--ink);
+  }
+
+  .goal {
+    max-width: 80ch;
+    color: var(--text-muted);
+  }
+
+  .phases-block {
+    min-width: 0;
+  }
+
+  .phases-block .milestone + .milestone {
+    margin-top: 14px;
+  }
+</style>

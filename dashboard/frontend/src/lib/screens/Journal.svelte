@@ -78,3 +78,24 @@
     </div>
   {/if}
 </section>
+
+<style>
+  .journal-screen {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .journal-row .text {
+    overflow-wrap: anywhere;
+  }
+
+  .journal-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+</style>

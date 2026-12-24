@@ -23,3 +23,16 @@
     </div>
   </section>
 {/if}
+
+<style>
+  .needs-block {
+    display: grid;
+    gap: 12px;
+  }
+
+  .needs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: 14px;
+  }
+</style>
