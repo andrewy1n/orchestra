@@ -3,6 +3,7 @@
 @import "shadcn-svelte/tailwind.css";
 @import "@fontsource-variable/inter";
 @import "./lib/screens/phase/stabilize.css";
+@import "./lib/screens/shared.css";
 @import "./lib/screens/work/work.css";
 
 /* Tailwind v4 class-based dark mode: `dark:` utilities apply when an
@@ -70,6 +71,15 @@
 	--sidebar-border: #d9dade;
 	--sidebar-ring: #383a41;
 	--radius: 0.75rem;
+	--surface-radius: 20px;
+	--page-width: 86rem;
+	--lift: 0 1px 2px #0000000f, 0 6px 20px -8px #00000026;
+	--stage-done: #6d9a7a;
+	--stage-done-text: #467053;
+	--stage-now: #6482a8;
+	--stage-now-text: #4d6a91;
+	--surface-band: color-mix(in oklab, var(--foreground) 7%, var(--card));
+	--stage-idle: color-mix(in oklab, var(--foreground) 22%, var(--card));
 }
 
 html.dark,
@@ -118,6 +128,11 @@ html[data-theme="dark"] {
 	--sidebar-accent-foreground: #edeef0;
 	--sidebar-border: #383a40;
 	--sidebar-ring: #f2f3f5;
+	--stage-done: #86a68f;
+	--stage-done-text: #86a68f;
+	--stage-now: #9db1cb;
+	--stage-now-text: #9db1cb;
+	--surface-band: color-mix(in oklab, var(--foreground) 9%, var(--card));
 }
 
 * {

@@ -1,0 +1,33 @@
+.page {
+	width: 100%;
+	max-width: var(--page-width);
+	margin-inline: auto;
+}
+
+.section-heading {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font-size: var(--text-sm);
+	font-weight: 670;
+}
+
+.section-count {
+	color: var(--text-muted);
+	font-weight: 500;
+	font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+	.surface {
+		min-width: 0;
+		border-radius: var(--surface-radius);
+		background: var(--card);
+		box-shadow: var(--lift);
+	}
+
+	.surface-band {
+		border-radius: var(--surface-radius) var(--surface-radius) 0 0;
+		background: var(--surface-band);
+	}
+}

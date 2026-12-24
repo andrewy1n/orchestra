@@ -43,11 +43,17 @@ put the contextual navigation behind a disclosure above the page. Target
 that requires two dimensions. [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
 
 Use the shared Inter type scale and theme tokens in `src/app.css`. Dark is the
-default appearance. Keep controls and routine progress neutral, with green
-for confirmed proof or completion and muted red for an actual block or
+default appearance. Keep controls neutral. Progress uses the muted
+`--stage-done` and `--stage-now` tokens. Use muted red for an actual block or
 failure. Pair status color with a label or icon. Pointer-coarse navigation
 and primary controls use 44-pixel targets. Work, Ideas and phase details
 show layout-shaped placeholders after a brief delay on the initial read.
+
+Pages share the parts in `src/lib/screens/shared.css`. Page titles, section
+headings and descriptive text sit directly on the page. Use `SectionHeading`
+for a section and separate sections with space, not lines. Use `surface` for a
+discrete item or one list, and do not nest surfaces. Use `surface-band` for a
+surface's title row.
 
 ## Cursor Cloud
 

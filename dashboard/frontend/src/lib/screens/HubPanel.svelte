@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { HubItem, NeedsYouItem } from "../../api-types";
   import NeedTile from "./NeedTile.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
 
   let { items, phases }: { items: NeedsYouItem[]; phases: HubItem[] } = $props();
   let expanded = $state(false);
@@ -13,7 +14,7 @@
 
 <section class="work-attention" class:expanded data-panel="needs-you">
   <header class="work-attention-head">
-    <h2 class="work-heading">Needs you <span class="work-count">{items.length}</span></h2>
+    <SectionHeading title="Needs you" count={items.length} />
     {#if items.length > 1}
       <button
         class="work-attention-toggle"
