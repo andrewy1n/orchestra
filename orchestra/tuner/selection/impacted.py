@@ -237,14 +237,19 @@ def choose_tests(
             if change.status != "D":
                 selected.add(change.path)
             continue
-        if change.status == "D" and unmapped_needs_full_suite(change.path, source_roots):
-            mapped = set(coverage.entries.get(change.path, ())) - deleted
-            if not present.issuperset(mapped):
+        is_mapped = change.path in coverage.entries
+        if change.status == "D" and (
+            is_mapped or unmapped_needs_full_suite(change.path, source_roots)
+        ):
+            covering = {
+                *coverage.entries.get(change.path, ()),
+                *_covering_tests(root, head, coverage, change.path, roots),
+            } - deleted
+            if not present.issuperset(covering):
                 return FullSuite("retired-test-path", change.path)
-            covering = {*mapped, *_covering_tests(root, head, coverage, change.path, roots)}
-            if not covering and change.path not in coverage.entries:
+            if not covering and not is_mapped:
                 return FullSuite("unmapped-path", change.path)
-            selected.update(covering & present)
+            selected.update(covering)
             continue
         mapped = coverage.entries.get(change.path) if change.status != "D" else None
         if mapped is None:

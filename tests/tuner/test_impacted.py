@@ -336,6 +336,51 @@ def test_a_deleted_unmapped_source_file_that_no_test_names_runs_the_full_suite(
     assert calls == _FULL_SUITE
 
 
+def _reader_of_fresh(repo: Repo) -> None:
+    _add_to_phase(repo, "pkg/fresh.py", "x = 1\n")
+    _add_to_phase(repo, "app.py", "import pkg.fresh\n")
+
+
+def test_a_deleted_source_file_with_a_retired_test_behind_its_reader_runs_the_full_suite(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _reader_of_fresh(repo)
+    _git(repo.root, "rm", "-q", "tests/test_app.py")
+    _git(repo.root, "commit", "-qm", "retire test")
+    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert (result.output["reason"], result.output["detail"]) == (
+        "retired-test-path",
+        "pkg/fresh.py",
+    )
+    assert calls == _FULL_SUITE
+
+
+def test_a_deleted_source_file_whose_only_covering_test_is_deleted_runs_the_full_suite(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _reader_of_fresh(repo)
+    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py", "tests/test_app.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert (result.output["reason"], result.output["detail"]) == ("unmapped-path", "pkg/fresh.py")
+    assert calls == _FULL_SUITE
+
+
+def test_a_deleted_mapped_file_outside_the_source_roots_selects_its_tests(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "delete-notes", _delete("notes.md"))
+
+    _result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_notes.py" in _pytest_files(calls)
+
+
 def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-notes", lambda root: _write(root / "notes.md", "changed\n"))
