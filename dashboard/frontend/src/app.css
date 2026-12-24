@@ -78,7 +78,7 @@
 	--stage-done-text: #467053;
 	--stage-now: #6482a8;
 	--stage-now-text: #4d6a91;
-	--surface-band: var(--card);
+	--surface-band: color-mix(in oklab, var(--foreground) 7%, var(--card));
 	--stage-idle: color-mix(in oklab, var(--foreground) 22%, var(--card));
 }
 
