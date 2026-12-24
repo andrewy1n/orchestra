@@ -313,6 +313,8 @@ def _decision(
         )
     config = load_project_config_at_revision(place.worktree, local)
     base = gh.details.base_sha
+    if git.resolve(base) is None:
+        git.text("fetch", "--no-tags", "origin", gh.details.base_branch)
     fork = git.merge_base(local, base)
     base_config = load_project_config_at_revision(place.worktree, base)
     deviations = land.detect_contract_deviations(

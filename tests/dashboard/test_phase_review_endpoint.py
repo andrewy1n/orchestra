@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import git
 from fastapi.testclient import TestClient
 
 from dashboard.backend import review
@@ -270,3 +271,94 @@ def test_review_refreshes_pending_checks_and_drops_unavailable_answers(
     assert response.json()["pull_request"] is None
     assert response.json()["merge_action"] is None
     assert client.get("/api/token").json()["token"] != before
+
+
+def _git(root: Path, *args: str) -> str:
+    result = git(root, *args)
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip()
+
+
+def test_review_fetches_a_github_base_that_moved_since_the_last_fetch(
+    review_project: Project,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    planned = review_project
+    _phase(planned)
+    create(
+        planned,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifacts": [],
+            "protected_paths": [],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(body_sections(CONTRACT)["Contract"]),
+        },
+        CONTRACT,
+    )
+    root = planned.project_root
+    worktree = _worktree(planned)
+    head = Git(worktree).head()
+    origin = tmp_path / "origin.git"
+    other = tmp_path / "other"
+    _git(root, "clone", "--bare", str(root), str(origin))
+    _git(root, "remote", "add", "origin", str(origin))
+    _git(tmp_path, "clone", str(origin), str(other))
+    _git(other, "config", "user.email", "test@example.com")
+    _git(other, "config", "user.name", "test")
+    (other / "later.txt").write_text("later\n", encoding="utf-8")
+    _git(other, "add", "later.txt")
+    _git(other, "commit", "-qm", "later")
+    _git(other, "push", "origin", "main")
+    moved = _git(other, "rev-parse", "HEAD")
+    assert Git(worktree).resolve(moved) is None
+    planned.create(
+        record_type="conductor:landing",
+        subject=PHASE,
+        payload=landing_payload(PHASE, 5, PR_URL, head, "pending", EFFORT),
+    )
+    work: list[Callable[[], None]] = []
+    cache = PhaseReviewCache[review.GitHubReview](start=work.append)
+    monkeypatch.setattr("dashboard.backend.server.service.PhaseReviewCache", lambda: cache)
+
+    def github(_client: review._ReviewGitHub, *_args: str) -> JsonObject:
+        return {
+            "number": 5,
+            "url": PR_URL,
+            "title": "Review this",
+            "body": "",
+            "state": "OPEN",
+            "isDraft": False,
+            "headRefName": "phase/p1",
+            "headRefOid": head,
+            "baseRefOid": moved,
+            "baseRefName": "main",
+            "mergeable": "MERGEABLE",
+            "isCrossRepository": False,
+            "mergeCommit": None,
+            "createdAt": "2026-12-24T00:00:00Z",
+            "updatedAt": "2026-12-24T00:00:00Z",
+            "mergedAt": None,
+            "closedAt": None,
+            "files": [{"path": "tests/test_phase.py", "additions": 7, "deletions": 2}],
+            "changedFiles": 1,
+        }
+
+    monkeypatch.setattr(review._ReviewGitHub, "_json", github)
+    client = TestClient(create_app(planned))
+    loading = client.get("/api/phase/review", params=PARAMS)
+    assert loading.status_code == 200, loading.text
+    assert loading.json()["github_state"] == "loading"
+    work.pop()()
+    response = client.get("/api/phase/review", params=PARAMS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["github_state"] == "available"
+    assert data["merge_decision"]["head"] == head
+    assert Git(worktree).resolve(moved) == moved
