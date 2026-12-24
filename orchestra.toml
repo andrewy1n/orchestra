@@ -59,6 +59,12 @@ worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm ru
 [review]
 rules = "docs/review-rules.toml"
 
+[review.visual]
+check = "frontend-capture"
+output_dir = ".suite/capture"
+runner_tag = "vision"
+dashboard_url = "http://localhost:8765"
+
 [review.external]
 reviewers = ["andrewy1n"]
 
