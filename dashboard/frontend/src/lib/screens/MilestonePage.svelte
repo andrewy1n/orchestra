@@ -131,3 +131,98 @@
     No milestone named {navigation.route.parts[2] ?? ""} in effort {navigation.route.parts[1] ?? ""}.
   </p>
 {/if}
+
+<style>
+  .milestone-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .milestone-page .md,
+  .milestone-page .crit {
+    max-width: 80ch;
+  }
+
+  .milestone-section {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 0 8px;
+    font-size: var(--text-base);
+    font-weight: 600;
+  }
+
+  .milestone-section .count {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .milestone-list {
+    overflow: hidden;
+    padding-block: 8px;
+  }
+
+  .milestone-entry {
+    display: flex;
+    align-items: center;
+    padding-left: 12px;
+  }
+
+  .milestone-entry :global(.phase-row) {
+    flex: 1;
+    min-width: 0;
+    padding-left: 6px;
+  }
+
+  .milestone-entry :global(.phase-row:first-child) {
+    padding-left: 34px;
+  }
+
+  .milestone-note {
+    padding: 8px 22px;
+    font-size: var(--text-sm);
+  }
+
+  .milestone-note summary {
+    cursor: pointer;
+    font-weight: 500;
+  }
+
+  .milestone-note .md {
+    margin-top: 6px;
+    padding-left: 16px;
+    color: var(--text-muted);
+  }
+
+  .crit {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+    padding: 4px 0;
+  }
+
+  .crit-mark {
+    display: flex;
+    align-items: center;
+    height: 1lh;
+    color: var(--text-muted);
+  }
+
+  .crit-mark.met {
+    color: var(--done);
+  }
+
+  .crit-text :global(code) {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+  }
+
+  .crit-text {
+    overflow-wrap: anywhere;
+  }
+</style>

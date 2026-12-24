@@ -4,6 +4,62 @@
 	margin-inline: auto;
 }
 
+.empty-note {
+	padding: 14px 0;
+	color: var(--text-muted);
+}
+
+.error-note {
+	padding: 14px 0;
+	color: var(--fail);
+}
+
+.lrow {
+	display: grid;
+	gap: 2px 8px;
+	align-items: baseline;
+	padding: 4px 2px;
+	border-radius: var(--corner-small);
+}
+
+.lrow + .lrow {
+	border-top: 1px solid var(--line);
+}
+
+.lrow .text {
+	color: var(--ink-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lrow .meta {
+	color: var(--text-muted);
+	font-size: var(--text-xs);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lrow.clickable {
+	cursor: pointer;
+}
+
+a.lrow {
+	text-decoration: none;
+	color: inherit;
+}
+
+.lrow.clickable:hover {
+	background: var(--sunken);
+}
+
+@media (pointer: coarse) {
+	.lrow.clickable {
+		min-height: 44px;
+	}
+}
+
 .surface-list {
 	padding: 8px 22px;
 }

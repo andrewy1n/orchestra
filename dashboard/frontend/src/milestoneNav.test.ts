@@ -12,10 +12,6 @@
  * is loaded (npm run from dashboard/frontend); otherwise helpers cover scoping.
  */
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MilestoneRow, TaskRow } from "./api-types";
@@ -24,10 +20,6 @@ import { effortHref, milestoneHref, phaseHref } from "./detail";
 import { groupPhasesByMilestone } from "./milestones";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, PhaseRow, Snapshot } from "./types";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-
-const cssSource = readFileSync(path.join(here, "app.css"), "utf8");
 
 let mounted: ReturnType<typeof mount> | undefined;
 
@@ -260,8 +252,6 @@ describe("milestone-nav Phases block", () => {
 		expect(appSource).toMatch(/data-phases-block/);
 		expect(appSource).toMatch(/hasMilestones/);
 		expect(appSource).toMatch(/\{#if hasMilestones\}/);
-		expect(cssSource).toMatch(/\.milestone-head/);
-		expect(cssSource).toMatch(/\.phase-row/);
 
 		const groups = groupPhasesByMilestone(milestoneEffort);
 		expect(groups.map((g) => g.key)).toEqual(["cutover", "harden"]);

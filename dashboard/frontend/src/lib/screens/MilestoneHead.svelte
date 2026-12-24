@@ -34,3 +34,37 @@
   {/if}
   <span class="milestone-meta">{groupMeta(group)}</span>
 </div>
+
+<style>
+  .milestone-head {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 22px 6px 12px;
+    color: var(--ink);
+    font-size: var(--text-sm);
+  }
+
+  .milestone-title {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  a.milestone-title:hover {
+    text-decoration: underline;
+  }
+
+  .milestone-meta {
+    font-size: var(--text-xs);
+    flex: 0 0 auto;
+    color: var(--text-muted);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+</style>

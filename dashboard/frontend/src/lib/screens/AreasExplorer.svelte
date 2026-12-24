@@ -373,4 +373,17 @@
     padding: 1px 4px;
     border-radius: var(--corner-small);
   }
+
+  .phase-list-more {
+    width: 100%;
+    padding: 8px 22px;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-align: left;
+  }
+
+  .phase-list-more:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
 </style>
