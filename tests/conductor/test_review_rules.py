@@ -137,7 +137,7 @@ def test_repository_catalog_ships_three_trusted_rules() -> None:
     root = Path(__file__).resolve().parents[2]
     config = load_project_config(root)
     rules_path = "docs/review-rules.toml"
-    assert config.review.rules is None
+    assert config.review.rules == rules_path
     assert rules_path in config.verification.trust_surface.paths
     assert set(load_review_rules(root, rules_path)) == {
         "no silent fallback",
