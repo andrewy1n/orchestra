@@ -85,7 +85,8 @@ def collect_evidence(root: Path, pull_request_url: str, config: ProjectConfig) -
     snapshot = _read(adapter, EvidenceRequest(root, pull_request_url, dict(parameters)))
     if not isinstance(snapshot, EvidenceSnapshot):
         raise EvidenceError("CI evidence adapter must return EvidenceSnapshot")
-    validate_evidence(snapshot)
+    if (problem := evidence_problem(snapshot)) is not None:
+        raise EvidenceError(problem)
     return snapshot
 
 
@@ -93,21 +94,22 @@ def _read(adapter: EvidenceAdapter, request: EvidenceRequest) -> object:
     return adapter.read(request)
 
 
-def validate_evidence(snapshot: EvidenceSnapshot) -> None:
+def evidence_problem(snapshot: EvidenceSnapshot) -> str | None:
     if not snapshot.head and not snapshot.unresolved:
-        raise EvidenceError("CI evidence has no pull request head")
+        return "CI evidence has no pull request head"
     required = set(snapshot.required_checks)
     if len(required) != len(snapshot.required_checks) or any(not item.name for item in required):
-        raise EvidenceError("CI evidence has an invalid required check set")
+        return "CI evidence has an invalid required check set"
     seen: set[RequiredCheck] = set()
     for result in snapshot.results:
         if result.check not in required or result.check in seen:
-            raise EvidenceError("CI evidence has an unexpected or duplicate check result")
+            return "CI evidence has an unexpected or duplicate check result"
         if result.state not in ("pass", "fail", "pending", "missing"):
-            raise EvidenceError("CI evidence has an invalid check state")
+            return "CI evidence has an invalid check state"
         if result.state != "missing" and not result.revision:
-            raise EvidenceError("CI check evidence has no checked revision")
+            return "CI check evidence has no checked revision"
         seen.add(result.check)
+    return None
 
 
 def _phase_evidence(

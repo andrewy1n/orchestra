@@ -6,6 +6,7 @@ import fcntl
 import os
 import re
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 
 _REQUEST_NAME = "merge-request"
@@ -25,13 +26,13 @@ def read_merge_request(directory: Path) -> str | None:
     """Read the requested head. An absent request returns None."""
     path = directory / _REQUEST_NAME
     try:
-        head = path.read_text(encoding="ascii").removesuffix("\n")
-    except FileNotFoundError:
-        return None
+        with suppress(FileNotFoundError):
+            head = path.read_text(encoding="ascii").removesuffix("\n")
+            _validate_head(head)
+            return head
     except UnicodeError as error:
         raise MergeRequestError(f"{path}: invalid merge request") from error
-    _validate_head(head)
-    return head
+    return None
 
 
 def write_merge_request(directory: Path, head: str) -> None:

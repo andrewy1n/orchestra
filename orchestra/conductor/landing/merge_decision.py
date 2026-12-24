@@ -12,11 +12,10 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.landing.gate import Term
 from orchestra.conductor.landing.merge_evidence import (
     CIIssueKind,
-    EvidenceError,
     EvidenceSnapshot,
     ci_issues,
+    evidence_problem,
     phase_blockers,
-    validate_evidence,
 )
 from orchestra.conductor.verification.path_match import is_protected
 from orchestra.tools.github import GitHubPullRequestDetails
@@ -129,10 +128,8 @@ def decide_merge(
         blocked.append(MergeReason("visual-evidence", "visual report belongs to another head"))
     elif ui and visual_report_head is None:
         blocked.append(MergeReason("visual-evidence", "visual report for this head is unavailable"))
-    try:
-        validate_evidence(snapshot)
-    except EvidenceError as error:
-        blocked.append(MergeReason("ci-unreadable", str(error)))
+    if (problem := evidence_problem(snapshot)) is not None:
+        blocked.append(MergeReason("ci-unreadable", problem))
     else:
         blocked.extend(MergeReason(issue.kind, issue.detail) for issue in ci_issues(snapshot))
     if blocked:
