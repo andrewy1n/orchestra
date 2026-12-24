@@ -1,13 +1,13 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
-  import KindBadge from "$lib/screens/KindBadge.svelte";
-  import LinkPeek from "$lib/screens/LinkPeek.svelte";
-  import LoadingSkeleton from "$lib/screens/LoadingSkeleton.svelte";
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import Peek from "$lib/parts/Peek.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import NeedTile from "$lib/screens/NeedTile.svelte";
-  import Peek from "$lib/screens/Peek.svelte";
   import PhaseCard from "$lib/screens/PhaseCard.svelte";
-  import SectionHeading from "$lib/screens/SectionHeading.svelte";
   import { applyTheme, currentTheme, saveTheme, toggle } from "../theme";
   import Sample from "./Sample.svelte";
   import { colours, corners, kinds, needs, phases, textSizes } from "./samples";

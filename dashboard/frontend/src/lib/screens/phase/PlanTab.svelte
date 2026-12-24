@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { PhaseBlueprint } from "../../../api-types";
   import type { RefContext } from "../../../links";
-  import SectionHeading from "../SectionHeading.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { planModel } from "./planModel";
 

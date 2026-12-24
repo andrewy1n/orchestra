@@ -1,12 +1,12 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { leaveHref } from "$lib/state/polling.svelte";
   import type { JournalItem } from "../../api-types";
   import { openHash, recordHref } from "../../detail";
   import { recordTypeLabel } from "../../detailView";
   import { recordedDate } from "./artifacts/libraryModel";
-  import SectionHeading from "./SectionHeading.svelte";
 
   const open = $derived(journal.items.filter((item) => item.open));
   const rest = $derived(journal.items.filter((item) => !item.open));

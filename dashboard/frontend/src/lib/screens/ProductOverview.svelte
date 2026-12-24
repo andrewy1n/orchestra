@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { product } from "$lib/state/product.svelte";
   import type { ProductEntry } from "../../api-types";
-  import SectionHeading from "./SectionHeading.svelte";
 </script>
 
 {#snippet entries(title: string, key: string, items: ProductEntry[])}

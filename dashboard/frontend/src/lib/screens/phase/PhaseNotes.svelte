@@ -1,9 +1,9 @@
 <script lang="ts">
+  import Peek from "$lib/parts/Peek.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { md } from "$lib/state/refs";
   import type { RefContext } from "../../../links";
   import type { OutcomeView } from "../../../phaseChrome";
-  import Peek from "../Peek.svelte";
-  import SectionHeading from "../SectionHeading.svelte";
 
   let { outcome, linkCtx }: { outcome: OutcomeView | null; linkCtx: RefContext | null } = $props();
 

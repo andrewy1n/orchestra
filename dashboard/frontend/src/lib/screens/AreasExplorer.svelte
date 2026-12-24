@@ -1,4 +1,6 @@
 <script lang="ts">
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { areaRollup, groupByArea } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -8,12 +10,10 @@
   import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import Area from "./Area.svelte";
-  import KindBadge from "./KindBadge.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import ProductOverview from "./ProductOverview.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let phaseQuery = $state("");
   let activeOnly = $state(false);

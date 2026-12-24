@@ -1,11 +1,11 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import { groupByArea, type RailItem, railItems, routePhase } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import KindBadge from "./KindBadge.svelte";
-  import LinkPeek from "./LinkPeek.svelte";
   import NeedsPeek from "./peeks/NeedsPeek.svelte";
 
   let { onNavigate }: { onNavigate: () => void } = $props();

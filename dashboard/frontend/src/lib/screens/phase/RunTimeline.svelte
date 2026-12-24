@@ -1,6 +1,6 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { DeliverResponse } from "../../../api-types";
-  import SectionHeading from "../SectionHeading.svelte";
   import { isLive } from "./buildStatus";
   import { timelineRows } from "./timelineModel";
 

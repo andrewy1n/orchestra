@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
   import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
-  import SectionHeading from "../SectionHeading.svelte";
   import BuildStatusBar from "./BuildStatusBar.svelte";
   import { buildModel } from "./buildModel";
   import { inspectNode } from "./inspectorModel";

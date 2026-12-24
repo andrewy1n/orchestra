@@ -80,3 +80,76 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .loading-skeleton {
+    display: grid;
+    gap: 16px;
+    visibility: hidden;
+  }
+
+  .loading-skeleton.visible {
+    visibility: visible;
+  }
+
+  .skeleton-rows,
+  .skeleton-row {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .skeleton-row {
+    padding: 18px 22px;
+  }
+
+  .skeleton-line {
+    display: block;
+    width: 100%;
+    height: 0.7rem;
+    border-radius: var(--corner-small);
+    background: var(--line);
+  }
+
+  .skeleton-title {
+    width: 68%;
+    height: 1rem;
+  }
+
+  .skeleton-short {
+    width: min(7rem, 45%);
+  }
+
+  .skeleton-medium {
+    width: 48%;
+  }
+
+  .skeleton-control {
+    height: 2.25rem;
+  }
+
+  .skeleton-stages {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .skeleton-stages .skeleton-line {
+    height: 4px;
+  }
+
+  @keyframes dashboard-skeleton-pulse {
+    from {
+      opacity: 0.65;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .loading-skeleton.visible .skeleton-line {
+      animation: dashboard-skeleton-pulse 1.1s ease-in-out 2 alternate;
+    }
+  }
+</style>

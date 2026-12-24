@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { PhaseBlueprint, Progress, ProofView } from "../../../api-types";
   import type { RefContext } from "../../../links";
-  import SectionHeading from "../SectionHeading.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { NO_CHECKS, NO_PACKET, proofModel } from "./proofModel";
 

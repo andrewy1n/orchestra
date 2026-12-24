@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { inspector } from "$lib/state/inspector.svelte";
   import { overlay } from "$lib/state/overlay.svelte";
   import { leaveHref } from "$lib/state/polling.svelte";
@@ -9,7 +10,6 @@
   import { renderInlineMarkdown } from "../../markdown";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import NodeInspector from "./phase/NodeInspector.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   const target = $derived(overlay.target);
   const view = $derived(overlay.overlayView);

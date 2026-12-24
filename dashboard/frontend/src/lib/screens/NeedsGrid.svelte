@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { EffortView } from "../../types";
   import NeedTile from "./NeedTile.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let { efforts, showEffort = false }: { efforts: EffortView[]; showEffort?: boolean } = $props();
 
