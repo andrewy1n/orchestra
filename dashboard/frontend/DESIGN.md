@@ -8,7 +8,7 @@ Rules marked **tested** fail `npm test` or `npm run e2e`. A person must review t
 
 For a new page, a new shared part, or a new layout:
 
-1. Build a mockup from the parts below, with real data. Show it in light and dark.
+1. Build a mockup from the parts in the gallery, with real data. Show it in light and dark.
 2. Name each new part and say why no current part fits.
 3. Get approval, then write the code.
 
@@ -54,6 +54,9 @@ A small change to a current part does not need a mockup. Review the result in th
 | Action                                        | `Button` from `src/lib/components/ui/button`          |
 | Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`              |
 | First load                                    | `LoadingSkeleton`                                     |
+
+Run `npm run dev` and open `/gallery.html` to see these parts and the tokens in both themes. Add a
+new shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
 
 A hover panel repeats or shortens detail. Its link opens the full page, so touch users lose nothing.
 

@@ -1,0 +1,151 @@
+<script lang="ts">
+  import { Button } from "$lib/components/ui/button/index.js";
+  import * as Tabs from "$lib/components/ui/tabs/index.js";
+  import KindBadge from "$lib/screens/KindBadge.svelte";
+  import LinkPeek from "$lib/screens/LinkPeek.svelte";
+  import LoadingSkeleton from "$lib/screens/LoadingSkeleton.svelte";
+  import NeedTile from "$lib/screens/NeedTile.svelte";
+  import Peek from "$lib/screens/Peek.svelte";
+  import PhaseCard from "$lib/screens/PhaseCard.svelte";
+  import SectionHeading from "$lib/screens/SectionHeading.svelte";
+  import { applyTheme, currentTheme, saveTheme, toggle } from "../theme";
+  import Sample from "./Sample.svelte";
+  import { colours, corners, kinds, needs, phases, textSizes } from "./samples";
+
+  let theme = $state(currentTheme());
+
+  function switchTheme(): void {
+    theme = toggle(theme);
+    saveTheme(theme);
+    applyTheme(theme);
+  }
+</script>
+
+<main class="page grid gap-10 px-4 py-8 sm:px-8" data-gallery>
+  <header class="flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1 class="text-3xl font-semibold">Part gallery</h1>
+      <p class="text-sm text-muted-foreground">Use these parts first. DESIGN.md says when to use each one.</p>
+    </div>
+    <Button variant="outline" onclick={switchTheme}>Show {toggle(theme)} theme</Button>
+  </header>
+
+  <Sample title="PhaseCard" use="Summary of one phase.">
+    <div class="grid items-start gap-5 lg:grid-cols-2">
+      {#each phases as { state, item } (state)}
+        <div class="grid min-w-0 gap-2" data-state-sample={state}>
+          <span class="text-xs text-muted-foreground">{state}</span>
+          <PhaseCard {item} />
+        </div>
+      {/each}
+    </div>
+  </Sample>
+
+  <Sample title="NeedTile" use="An item that waits on a person. Only a blocked item is red.">
+    <div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {#each needs as item (item.id)}
+        <NeedTile {item} titles={new Map()} />
+      {/each}
+    </div>
+  </Sample>
+
+  <Sample title="surface" use="One discrete item, or one list. Do not put a surface inside a surface.">
+    <div class="grid items-start gap-5 lg:grid-cols-2">
+      <div class="surface p-5 text-sm">One discrete item.</div>
+      <div class="surface">
+        <div class="surface-band px-5 py-3 text-sm font-semibold">Title row with surface-band</div>
+        <p class="p-5 text-sm">The body of the item.</p>
+      </div>
+      <ul class="surface surface-list" data-surface-list>
+        {#each ["Read the saved filters", "Show the filter menu", "Remember the last filter"] as row (row)}
+          <li class="lrow"><span class="text">{row}</span></li>
+        {/each}
+      </ul>
+    </div>
+  </Sample>
+
+  <Sample title="SectionHeading" use="A heading that sits directly on the page, with an optional count.">
+    <div class="flex flex-wrap gap-10">
+      <SectionHeading title="In progress" count={3} />
+      <SectionHeading title="Timeline" />
+    </div>
+  </Sample>
+
+  <Sample title="Peek and LinkPeek" use="More detail in a panel. Peek opens from a button and LinkPeek opens from a link.">
+    <div class="flex flex-wrap gap-10 text-sm">
+      <Peek>
+        {#snippet trigger(props)}
+          <button {...props} type="button" class="peek-hint">Full weight</button>
+        {/snippet}
+        <strong>How much process this phase gets</strong>
+        <p>The spec and design are reviewed before the build.</p>
+      </Peek>
+      <LinkPeek>
+        {#snippet trigger(props)}
+          <a {...props} href="#/">Save the filters</a>
+        {/snippet}
+        <strong>Save the filters</strong>
+        <p>People set the same filters each time they open the page.</p>
+      </LinkPeek>
+    </div>
+  </Sample>
+
+  <Sample title="Controls" use="Controls are neutral. Use one primary button in a group.">
+    <div class="flex flex-wrap items-center gap-4">
+      <Button>Primary</Button>
+      <Button variant="outline">Outline</Button>
+      <Button variant="ghost">Ghost</Button>
+      <Button disabled>Disabled</Button>
+      <input class="control" aria-label="Search sample" placeholder="Search" />
+      <select class="control" aria-label="Area sample"><option>All areas</option></select>
+    </div>
+    <Tabs.Root value="overview">
+      <Tabs.List class="phase-tabs" aria-label="Sample tabs">
+        {#each ["Overview", "Contract", "Plan", "Proof"] as tab (tab)}
+          <Tabs.Trigger class="phase-tab" value={tab.toLowerCase()}>{tab}</Tabs.Trigger>
+        {/each}
+      </Tabs.List>
+    </Tabs.Root>
+  </Sample>
+
+  <Sample title="KindBadge" use="The kind of an idea or effort.">
+    <div class="flex flex-wrap gap-6">
+      {#each kinds as kind (kind)}<KindBadge {kind} />{/each}
+    </div>
+  </Sample>
+
+  <Sample title="LoadingSkeleton" use="The first load of a page.">
+    <LoadingSkeleton screen="work" />
+  </Sample>
+
+  <Sample title="Colour" use="Colour means progress, a block or a failure.">
+    <div class="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-7">
+      {#each colours as [token, label] (token)}
+        <div class="grid gap-1 text-xs">
+          <span class="h-12 rounded-[var(--corner)]" style:background="var(--{token})"></span>
+          <b>{label}</b>
+          <code class="text-muted-foreground">--{token}</code>
+        </div>
+      {/each}
+    </div>
+  </Sample>
+
+  <Sample title="Text size" use="All text uses one of these sizes.">
+    <div class="grid gap-2">
+      {#each textSizes as size (size)}
+        <p class={size}>Save the filters <code class="text-xs text-muted-foreground">{size}</code></p>
+      {/each}
+    </div>
+  </Sample>
+
+  <Sample title="Corner" use="Larger parts have larger corners.">
+    <div class="grid grid-cols-2 gap-4 sm:grid-cols-5">
+      {#each corners as token (token)}
+        <div class="grid gap-1 text-xs">
+          <span class="h-14 bg-accent" style:border-radius="var(--{token})"></span>
+          <code class="text-muted-foreground">--{token}</code>
+        </div>
+      {/each}
+    </div>
+  </Sample>
+</main>
