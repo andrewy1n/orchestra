@@ -27,6 +27,12 @@ def finding(observed: str = "", *, blocking: bool = True, **fields: str) -> Revi
     return base
 
 
+def located(*locations: str) -> ReviewerFinding:
+    result = finding("unrelated")
+    result["locations"] = list(locations)
+    return result
+
+
 def parsed(*findings: ReviewerFinding) -> Complete:
     output: ParsedReviewerOutput = {
         "verdict": "NEEDS_WORK" if any(f.get("blocking") for f in findings) else "PASS",
@@ -67,6 +73,8 @@ VERDICT_CATCH_CASES = [
 ]
 
 LOCATED_CATCH_CASES = [
+    pytest.param(DEFECT, parsed(located("orchestra/store/db.py:4")), True, id="location"),
+    pytest.param(DEFECT, parsed(located("orchestra/store/dba.py:4")), False, id="other-location"),
     pytest.param(
         DEFECT, parsed(finding("tests removed from orchestra/store/db.py")), True, id="full-path"
     ),

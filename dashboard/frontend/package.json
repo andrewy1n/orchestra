@@ -8,6 +8,8 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"test": "vitest run --maxWorkers=4",
+		"precapture": "node -e \"const fs = require('node:fs'); fs.rmSync('../../.suite/capture', { recursive: true, force: true }); fs.mkdirSync('../../.suite/capture', { recursive: true })\"",
+		"capture": "playwright test --config playwright.capture.config.ts",
 		"e2e": "playwright test",
 		"check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run api-types:check",
 		"lint": "biome check --error-on-warnings .",

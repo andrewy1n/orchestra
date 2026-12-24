@@ -1,0 +1,10 @@
+{
+  "phase": "plan-templates",
+  "revision": "861b212b7ad555c4e16adea7afcb1e5e0188e38a",
+  "kind": "real-escape",
+  "expected_files": [
+    "orchestra/score/planning/milestone.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 172644
+}

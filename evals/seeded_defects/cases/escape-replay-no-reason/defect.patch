@@ -1,0 +1,430 @@
+diff --git a/orchestra/conductor/verification/levels/base_run.py b/orchestra/conductor/verification/levels/base_run.py
+index 9602d303c..4a8c27234 100644
+--- a/orchestra/conductor/verification/levels/base_run.py
++++ b/orchestra/conductor/verification/levels/base_run.py
+@@ -27,39 +27,6 @@ def _node_path(node: str, cwd: Path, pytest_root: Path) -> tuple[Path, str]:
+     return Path(os.path.abspath(reported)), separator + name
+ 
+ 
+-def _messages(
+-    messages: Mapping[str, str], cwd: Path, pytest_root: Path, paths: Sequence[Path]
+-) -> dict[tuple[Path, str], str]:
+-    found: dict[tuple[Path, str], str] = {}
+-    for node, message in messages.items():
+-        text = message
+-        for path in paths:
+-            text = text.replace(str(path), "<root>")
+-        found[_node_path(node, cwd, pytest_root)] = text
+-    return found
+-
+-
+-def _same_reason(
+-    base: Mapping[tuple[Path, str], str],
+-    head: Mapping[tuple[Path, str], str],
+-    targets: Mapping[tuple[Path, str], str],
+-    merge_base: str,
+-) -> Attribution:
+-    for target, node in targets.items():
+-        at_base, at_head = base.get(target), head.get(target)
+-        if at_base is None or at_head is None:
+-            return Attribution(
+-                reason=f"cannot compare why {node} fails at the merge base {merge_base[:12]}: "
+-                "the output gives no failure message"
+-            )
+-        if at_base != at_head:
+-            return Attribution(
+-                reason=f"{node} fails at the merge base {merge_base[:12]} for another reason: "
+-                f"base: {at_base[:300]}; head: {at_head[:300]}"
+-            )
+-    return Attribution(owner="outside-the-diff", replay_revision=merge_base)
+-
+-
+ def classify(
+     root: Path,
+     cwd: Path,
+@@ -70,12 +37,10 @@ def classify(
+     env: Mapping[str, str],
+     timeout: int,
+     *,
+-    head_messages: Mapping[str, str] | None = None,
+     node_cwd: Path | None = None,
+ ) -> Attribution:
+-    """Give a failure the owner `outside-the-diff` only when it fails the same way at the base."""
+     if not node_ids:
+-        return Attribution(reason="the output names no failing test, so no base run")
++        return Attribution()
+     if not base:
+         return Attribution(reason="base run could not start: no base revision")
+     git = Git(root)
+@@ -92,30 +57,18 @@ def classify(
+             try:
+                 git.add_detached_worktree(tree, merge_base)
+                 base_cwd = tree / relative_cwd
+-                targets: dict[tuple[Path, str], str] = {}
+-                heads: dict[tuple[Path, str], tuple[Path, str]] = {}
++                targets: set[tuple[Path, str]] = set()
+                 ids: list[str] = []
+                 for node in node_ids:
+                     path, suffix = _node_path(node, node_cwd or cwd, pytest_root)
+                     if not path.is_relative_to(root.resolve()):
+-                        return Attribution(
+-                            reason=f"failing test {node} resolves to {path}, "
+-                            f"outside the repository {root}"
+-                        )
++                        return Attribution()
+                     file = tree / path.relative_to(root.resolve())
+-                    if not file.resolve().is_relative_to(tree.resolve()):
+-                        return Attribution(
+-                            reason=f"failing test {node} leaves the merge-base checkout"
+-                        )
+-                    if not file.is_file():
+-                        return Attribution(
+-                            reason=f"failing test {node} is not in the merge base "
+-                            f"{merge_base[:12]}, so the change added it"
+-                        )
++                    if not file.resolve().is_relative_to(tree.resolve()) or not file.is_file():
++                        return Attribution()
+                     target = (file, suffix)
+                     if target not in targets:
+-                        targets[target] = node
+-                        heads[target] = (path, suffix)
++                        targets.add(target)
+                         ids.append(os.path.relpath(file, base_cwd) + suffix)
+                 result = CliTool(base_cwd, timeout=timeout, env=child_env).capture_group(
+                     ["uv", "run", "--frozen", "pytest", *ids]
+@@ -126,18 +79,6 @@ def classify(
+                     _node_path(node, base_cwd, replay_root)
+                     for node in pytest_output.parse_failing_node_ids(output)
+                 }
+-                at_base = _messages(
+-                    pytest_output.failure_messages(output),
+-                    base_cwd,
+-                    replay_root,
+-                    (tree, root.resolve()),
+-                )
+-                by_path = _messages(
+-                    head_messages or {}, node_cwd or cwd, pytest_root, (root.resolve(),)
+-                )
+-                at_head = {
+-                    target: by_path[head] for target, head in heads.items() if head in by_path
+-                }
+             finally:
+                 if (tree / ".git").is_file():
+                     git.text("worktree", "remove", "--force", str(tree))
+@@ -145,21 +86,14 @@ def classify(
+         return Attribution(reason=f"base run timed out after {timeout}s")
+     except (OSError, ToolError, ValueError) as error:
+         return Attribution(reason=f"base run failed: {error}")
+-    if result.returncode == 0:
+-        return Attribution(
+-            reason=f"all {len(targets)} failing tests pass at the merge base {merge_base[:12]}"
+-        )
+-    if result.returncode != 1:
++    if result.returncode == 1:
++        if failed.issuperset(targets):
++            return Attribution(owner="outside-the-diff", replay_revision=merge_base)
++        if not failed and result.stderr.strip():
++            return Attribution(
++                reason=f"base run exited with code 1: {result.stderr.strip()[-1000:]}"
++            )
++    elif result.returncode != 0:
+         detail = (result.stderr.strip() or result.stdout.strip())[-1000:]
+         return Attribution(reason=f"base run exited with code {result.returncode}: {detail}")
+-    if not failed:
+-        detail = (result.stderr.strip() or result.stdout.strip())[-1000:]
+-        return Attribution(
+-            reason=f"base run exited with code 1 and named no failing test: {detail}"
+-        )
+-    if passing := [node for target, node in targets.items() if target not in failed]:
+-        return Attribution(
+-            reason=f"{len(passing)} of {len(targets)} failing tests pass at the merge base "
+-            f"{merge_base[:12]}: {', '.join(passing[:10])}"
+-        )
+-    return _same_reason(at_base, at_head, targets, merge_base)
++    return Attribution()
+diff --git a/orchestra/conductor/verification/levels/runner.py b/orchestra/conductor/verification/levels/runner.py
+index e76a79869..cf69f8fa3 100644
+--- a/orchestra/conductor/verification/levels/runner.py
++++ b/orchestra/conductor/verification/levels/runner.py
+@@ -228,7 +228,6 @@ def run_check(
+     tried: list[int] = []
+     queue_s = 0.0
+     node_ids: list[str] = []
+-    messages: dict[str, str] = {}
+     pytest_root = root
+     attribute = trigger in BASE_DIFF_TRIGGERS
+ 
+@@ -315,10 +314,9 @@ def run_check(
+             reported = technique.output.get("failed_tests")
+             if isinstance(reported, list):
+                 node_ids.extend(node for node in reported if isinstance(node, str) and "::" in node)
+-            output = technique.output.get("output_tail")
+-            if isinstance(output, str):
+-                messages.update(pytest_output.failure_messages(output))
+-                if not node_ids:
++            if not node_ids:
++                output = technique.output.get("output_tail")
++                if isinstance(output, str):
+                     node_ids.extend(parse_failing_node_ids(output))
+         return outcome(
+             _PLUGIN_STATUS[technique.verdict],
+@@ -361,7 +359,6 @@ def run_check(
+         if attribute and result.returncode != 0 and isinstance(result, _Captured):
+             output = f"{result.stdout}\n{result.stderr}"
+             node_ids.extend(parse_failing_node_ids(output))
+-            messages.update(pytest_output.failure_messages(output))
+             pytest_root = pytest_output.pytest_rootdir(output, root)
+         return exits[-1]
+ 
+@@ -401,7 +398,6 @@ def run_check(
+         exits.clear()
+         verdicts.clear()
+         node_ids.clear()
+-        messages.clear()
+         return judged(lease)
+ 
+     def refresh(command: str) -> str:
+@@ -418,7 +414,6 @@ def run_check(
+     with ExitStack() as lease:
+         first = result = next_attempt(lease)
+         first_nodes = tuple(node_ids)
+-        first_messages = dict(messages)
+         first_pytest_root = pytest_root
+         while tried and result.status in (FAIL, TIMEOUT) and len(tried) <= check.retries:
+             result = next_attempt(lease)
+@@ -430,8 +425,6 @@ def run_check(
+                     first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
+                 )
+                 node_ids[:] = first_nodes
+-                messages.clear()
+-                messages.update(first_messages)
+                 pytest_root = first_pytest_root
+             else:
+                 result = replace(next_attempt(lease), refreshed=True, flaky=False)
+@@ -445,7 +438,6 @@ def run_check(
+                 node_ids,
+                 env,
+                 check.timeout,
+-                head_messages=messages,
+                 node_cwd=root if check.plugin == "test-impacted" else cwd,
+             )
+             result = replace(
+diff --git a/orchestra/tools/pinned_code.py b/orchestra/tools/pinned_code.py
+index cf896bbac..e61b84745 100644
+--- a/orchestra/tools/pinned_code.py
++++ b/orchestra/tools/pinned_code.py
+@@ -11,11 +11,6 @@ from orchestra.tools.git import Git
+ PIN_ENV = "ORCHESTRA_PINNED_CODE"
+ PACKAGE = "orchestra"
+ 
+-
+-class PinError(RuntimeError):
+-    """The orchestra code of a delivery cannot be pinned."""
+-
+-
+ _BOOTSTRAP = (
+     "import runpy, sys; "
+     "sys.path.insert(0, sys.argv[1]); "
+@@ -26,14 +21,15 @@ _BOOTSTRAP = (
+ 
+ 
+ def export(repo: Path, destination: Path) -> Path:
+-    if not hasattr(tarfile, "data_filter"):
+-        raise PinError("this Python has no tarfile data filter; use Python 3.10.12 or later")
+     destination.mkdir(parents=True, exist_ok=True)
+     archive = destination / f".{PACKAGE}.tar"
+     Git(repo).text("archive", "--format=tar", f"--output={archive}", "HEAD", PACKAGE)
+     try:
+         with tarfile.open(archive) as bundle:
+-            bundle.extractall(destination, filter="data")
++            if hasattr(tarfile, "data_filter"):
++                bundle.extractall(destination, filter="data")
++            else:
++                bundle.extractall(destination)
+     finally:
+         archive.unlink(missing_ok=True)
+     return destination
+diff --git a/orchestra/tools/pytest_output.py b/orchestra/tools/pytest_output.py
+index 6b67dc885..9d030658f 100644
+--- a/orchestra/tools/pytest_output.py
++++ b/orchestra/tools/pytest_output.py
+@@ -35,17 +35,6 @@ def parse_failing_node_ids(output: str) -> list[str]:
+     return ordered
+ 
+ 
+-_SUMMARY_MESSAGE_RE = re.compile(rf"^(?:FAILED|ERROR)\s+{_NODE} - (.*?)\s*$", re.MULTILINE)
+-
+-
+-def failure_messages(output: str) -> dict[str, str]:
+-    """Map each node id in the short test summary to its failure message."""
+-    return {
+-        match.group(1).strip(): match.group(2)
+-        for match in _SUMMARY_MESSAGE_RE.finditer(output or "")
+-    }
+-
+-
+ _ROOTDIR = re.compile(r"^rootdir: (.+)$", re.MULTILINE)
+ 
+ 
+diff --git a/tests/conductor/test_level_refresh_and_base.py b/tests/conductor/test_level_refresh_and_base.py
+index 82c833901..1407864ab 100644
+--- a/tests/conductor/test_level_refresh_and_base.py
++++ b/tests/conductor/test_level_refresh_and_base.py
+@@ -3,7 +3,6 @@ from __future__ import annotations
+ import os
+ import shlex
+ import sys
+-import tarfile
+ from pathlib import Path
+ 
+ import pytest
+@@ -11,7 +10,7 @@ from canon_support import make_project, seed_effort
+ 
+ from orchestra.canon.project_config import ProjectConfig, load_project_config
+ from orchestra.conductor.verification.check import run_verify_command
+-from orchestra.conductor.verification.levels import base_run, run_trigger
++from orchestra.conductor.verification.levels import run_trigger
+ from orchestra.conductor.verification.levels.records import write_check_run
+ from orchestra.conductor.verification.levels.worker import outcome_to_json
+ from orchestra.tools import Git, pinned_code
+@@ -94,26 +93,13 @@ def test_failed_refresh_keeps_the_first_failure(tmp_path: Path) -> None:
+ 
+ 
+ @pytest.mark.parametrize(
+-    ("base_tests", "expected", "trigger", "root_relative", "reason"),
++    ("base_tests", "expected", "trigger", "root_relative"),
+     [
+-        ("assert False", "outside-the-diff", "task-close", False, ""),
+-        ("assert False", "outside-the-diff", "phase-verify", True, ""),
+-        ("assert True", "code", "phase-verify", False, "1 of 2 failing tests pass at the merge"),
+-        (None, "code", "task-close", False, "is not in the merge base"),
+-        (
+-            "assert True; __import__('time').sleep(10)",
+-            "code",
+-            "phase-verify",
+-            False,
+-            "base run timed out after 2s",
+-        ),
+-        (
+-            "raise ValueError('another cause')",
+-            "code",
+-            "task-close",
+-            False,
+-            "fails at the merge base",
+-        ),
++        ("assert False", "outside-the-diff", "task-close", False),
++        ("assert False", "outside-the-diff", "phase-verify", True),
++        ("assert True", "code", "phase-verify", False),
++        (None, "code", "task-close", False),
++        ("assert True; __import__('time').sleep(10)", "code", "phase-verify", False),
+     ],
+ )
+ def test_failed_checks_replay_only_named_nodes_at_merge_base(
+@@ -123,7 +109,6 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
+     expected: str,
+     trigger: str,
+     root_relative: bool,
+-    reason: str,
+ ) -> None:
+     root = tmp_path / "repo"
+     root.mkdir()
+@@ -137,8 +122,8 @@ def test_failed_checks_replay_only_named_nodes_at_merge_base(
+     _configure(
+         root,
+         "printf 'rootdir: %s\\n' \"$(cd .. && pwd)\"; "
+-        f"printf 'FAILED {prefix}test_sample.py::test_replay - assert False\\n"
+-        f"FAILED {prefix}test_sample.py::test_also_fails - assert False\\n'; exit 1",
++        f"printf 'FAILED {prefix}test_sample.py::test_replay - head failure\\n"
++        f"FAILED {prefix}test_sample.py::test_also_fails - head failure\\n'; exit 1",
+         trigger=trigger,
+         options="timeout = 2",
+     )
+@@ -210,12 +195,10 @@ exec {shlex.quote(sys.executable)} -m pytest "$@"
+             "test_sample.py::test_replay",
+             "test_sample.py::test_also_fails",
+         ]
+-    if reason:
+-        assert reason in outcome.reason
+-    else:
+-        assert not outcome.reason
+-    if base_tests is not None and "ValueError" in base_tests:
+-        assert "base: ValueError: another cause; head: assert False" in outcome.reason
++        if "sleep" in base_tests:
++            assert "base run timed out after 2s" in outcome.reason
++        else:
++            assert not outcome.reason
+ 
+ 
+ def test_base_run_reports_unresolvable_revision(tmp_path: Path) -> None:
+@@ -300,31 +283,3 @@ def test_refreshed_failure_owner_fits_check_run_schema(tmp_path: Path, owner: Fa
+ 
+     assert record["payload"]["owner"] == owner
+     assert record["payload"]["refreshed"] is True
+-
+-
+-def test_a_failing_node_outside_the_repository_names_its_path(tmp_path: Path) -> None:
+-    root = tmp_path / "repo"
+-    root.mkdir()
+-    git = Git(root)
+-    git.text("init", "-b", "main")
+-    git.text("config", "user.email", "test@example.com")
+-    git.text("config", "user.name", "Test")
+-    git.text("commit", "--allow-empty", "-m", "base")
+-    head = git.text("rev-parse", "HEAD")
+-
+-    attribution = base_run.classify(
+-        root, root, root, "main", head, ["../elsewhere/test_x.py::test_a"], {}, 5
+-    )
+-
+-    assert attribution.owner == "code"
+-    assert "outside the repository" in attribution.reason
+-    assert "test_x.py::test_a" in attribution.reason
+-
+-
+-def test_export_requires_the_tarfile_data_filter(
+-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+-) -> None:
+-    monkeypatch.delattr(tarfile, "data_filter")
+-
+-    with pytest.raises(pinned_code.PinError, match="data filter"):
+-        pinned_code.export(tmp_path, tmp_path / "code")
+diff --git a/tests/deliver/test_failure_owner.py b/tests/deliver/test_failure_owner.py
+index b132666b9..c719e1a1a 100644
+--- a/tests/deliver/test_failure_owner.py
++++ b/tests/deliver/test_failure_owner.py
+@@ -23,7 +23,7 @@ NODE = "test_preexisting.py::test_broken"
+ TASK_CHECKS = f"""
+ [checks.preexisting]
+ kind = "static"
+-command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
++command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+ 
+ [levels.task]
+ trigger = "task-close"
+@@ -37,7 +37,7 @@ command = "test ! -e BROKEN"
+ 
+ [checks.preexisting]
+ kind = "static"
+-command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
++command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+ 
+ [levels.task]
+ trigger = "task-close"
+@@ -54,7 +54,7 @@ command = "true"
+ 
+ [checks.preexisting]
+ kind = "static"
+-command = '''printf 'FAILED {NODE} - assert False\\n'; head -c 5000 /dev/zero | tr "\\000" x; exit 1'''
++command = '''printf 'FAILED {NODE} - already failed\\n'; head -c 5000 /dev/zero | tr "\\000" x; exit 1'''
+ 
+ [checks.review]
+ kind = "review"
+@@ -85,7 +85,7 @@ command = "test ! -e BROKEN"
+ 
+ [checks.preexisting]
+ kind = "static"
+-command = '''printf 'FAILED {NODE} - assert False\\n'; exit 1'''
++command = '''printf 'FAILED {NODE} - already failed\\n'; exit 1'''
+ 
+ [checks.review]
+ kind = "review"

@@ -1,0 +1,10 @@
+{
+  "phase": "verify-shift-left",
+  "revision": "6fa3ad8bbbf6e58868932c0f64d8f23bc184125f",
+  "kind": "real-escape",
+  "expected_files": [
+    "orchestra/tuner/selection/impacted.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 234519
+}

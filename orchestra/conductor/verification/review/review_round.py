@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config, load_review_rules
 from orchestra.conductor.verification.review import repeat_review
 from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
     derive_verdict,
     finding_fingerprint,
+    location_lines,
     parse_recorded_review,
     render_reviewer_output,
     validate_reviewer_output,
@@ -56,8 +59,11 @@ def _path_of(location: str) -> str:
 
 
 def _on_repair_line(location: str, lines: dict[str, list[range]]) -> bool:
-    line = int(location.rpartition(":")[2])
-    return any(line in span for span in lines.get(_path_of(location), ()))
+    named = location_lines(location)
+    return any(
+        named.start < span.stop and span.start < named.stop
+        for span in lines.get(_path_of(location), ())
+    )
 
 
 def judge_review(
@@ -68,12 +74,14 @@ def judge_review(
     text: str,
     *,
     since: str | None = None,
+    screens: Collection[str] | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
+    rules = load_review_rules(work, load_project_config(work).review.rules)
+    parsed = validate_reviewer_output(text, rule_names=rules, screens=screens)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
     if prior is None:
-        return text, {}
+        return render_reviewer_output(parsed), {}
 
-    parsed = validate_reviewer_output(text)
     reviewed = read_check_run(prior).revision
     lines = _repair_lines(work, reviewed, head)
     callers = set(repeat_review.repair_callers(work, reviewed, head))

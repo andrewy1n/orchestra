@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TypeAlias, TypedDict
 
 from orchestra.canon.types import JsonValue, Record
@@ -42,15 +42,25 @@ class ReviewerFinding(_FindingBasis):
 
 
 def finding_fingerprint(finding: ReviewerFinding) -> str:
-    identity = "\0".join((finding["task"], finding["kind"], finding.get("requirement", "")))
+    requirement = finding.get("requirement")
+    paths = {
+        PurePosixPath(location.rpartition(":")[0]).as_posix()
+        for location in finding.get("locations", ())
+    }
+    basis = requirement or "\0".join(sorted(paths))
+    identity = "\0".join((finding["task"], finding["kind"], basis))
     return hashlib.sha256(identity.encode()).hexdigest()[:12]
 
 
-class IntegrationFields(TypedDict):
+class _IntegrationBasis(TypedDict):
     interfaces: str
     assumptions: str
     invariants: str
     conflicts: str
+
+
+class IntegrationFields(_IntegrationBasis, total=False):
+    visual: str
 
 
 class ParsedReviewerOutput(TypedDict):
@@ -109,20 +119,33 @@ ALLOWED_KINDS = frozenset(
 )
 
 # NEEDS_WORK finding kinds that may become retry-loop fix tasks.
-FIXABLE_FINDING_KINDS = frozenset(
-    {
-        "spec-gap",
-        "behavior-bug",
-        "missing-test",
-        "invariant-violation",
-    }
-)
-REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 BASIS_FIELDS = ("requirement", "trigger", "consequence")
+_DEFECT_BASIS = ("trigger", "consequence")
+_REQUIRED_BASIS = {
+    "spec-gap": BASIS_FIELDS,
+    "behavior-bug": _DEFECT_BASIS,
+    "missing-test": (*BASIS_FIELDS, "escape"),
+    "invariant-violation": BASIS_FIELDS,
+    "data-loss": _DEFECT_BASIS,
+    "repo-rule": BASIS_FIELDS,
+    "visual-defect": _DEFECT_BASIS,
+}
+FIXABLE_FINDING_KINDS = frozenset(_REQUIRED_BASIS)
+REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 _FINDINGS_BLOCK = re.compile(
     r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
     re.MULTILINE,
 )
+
+
+_FIELD_LINE = re.compile(
+    r"[ \t]*(?:-[ \t]+)?(?P<name>task|kind|expected|observed|severity|blocking|requirement|trigger"
+    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual)"
+    r":[ \t]*(?P<value>\S.*?)[ \t]*$"
+)
+_BLOCK_SCALAR = re.compile(r"[|>][+-]?")
+_QUOTED = re.compile(r'"((?:[^"\\]|\\.)+)"|\'((?:[^\']|\'\')+)\'')
+_LINES = re.compile(r"([1-9][0-9]*)(?:-([1-9][0-9]*))?")
 
 
 def _short_kind(record_type: str) -> str:
@@ -212,7 +235,7 @@ def build_reviewer_brief(
         "# Reviewer brief",
         "",
         "Inputs are limited to work-item descriptions/Approach goals, "
-        "acceptances, requirements/invariants, and the phase diff. "
+        "acceptances, requirements/invariants, configured repository rules, and the phase diff. "
         "Execution reports, check-runs, assessments, and assignment notes "
         "are excluded.",
         "",
@@ -267,32 +290,69 @@ def _strip_fence(text: str) -> str:
     return stripped
 
 
+def _unquote_field(line: str) -> str:
+    match = _FIELD_LINE.match(line)
+    quoted = _QUOTED.fullmatch(match["value"]) if match is not None else None
+    if match is None or quoted is None:
+        return line
+    double, single = quoted.groups()
+    text = double.replace('\\"', '"') if double is not None else single.replace("''", "'")
+    return line[: match.start("value")] + text
+
+
+def _fold_fields(text: str) -> str:
+    """Join a field value that continues on deeper lines, such as a YAML block scalar."""
+    folded: list[str] = []
+    indent: int | None = None
+    for line in text.splitlines():
+        depth = len(line) - len(line.lstrip())
+        if indent is not None and (not line.strip() or depth > indent):
+            folded[-1] = f"{folded[-1]} {line.strip()}".rstrip()
+            continue
+        indent = None
+        match = _FIELD_LINE.match(line)
+        if match is not None:
+            indent = match.start("name")
+            if _BLOCK_SCALAR.fullmatch(match["value"]):
+                line = line[: match.start("value")].rstrip()
+        folded.append(line)
+    return "\n".join(_unquote_field(line) for line in folded)
+
+
+def _plain_text(text: str) -> str:
+    return _fold_fields(_strip_fence(text))
+
+
 def _is_blocking(finding: ReviewerFinding) -> bool:
     return bool(finding.get("blocking"))
 
 
 def classify_findings(
     findings: Sequence[ReviewerFinding],
+    *,
+    rule_names: Collection[str] | None = None,
 ) -> tuple[list[ReviewerFinding], list[str]]:
-    """Demote each blocking finding that lacks its basis; return the findings and the demotions.
-
-    A blocking `judgment` finding needs the requirement it contradicts. Any other blocking
-    finding needs a requirement, a trigger and a consequence, and a `missing-test` finding
-    also needs an escaping regression. Every blocking finding also needs `locations`.
-    """
+    """Demote blocking findings missing their basis or naming an unknown configured rule."""
     classified: list[ReviewerFinding] = []
     demoted: list[str] = []
     for finding in findings:
         updated = finding.copy()
         if _is_blocking(finding):
-            if finding["severity"] == "judgment":
-                needed = ["requirement"]
-            else:
-                escape = ("escape",) if finding["kind"] == "missing-test" else ()
-                needed = [*BASIS_FIELDS, *escape]
+            kind = finding["kind"]
+            needed = _REQUIRED_BASIS.get(kind, BASIS_FIELDS)
+            if finding["severity"] == "judgment" and kind in {
+                "spec-gap",
+                "missing-test",
+                "invariant-violation",
+            }:
+                needed = ("requirement",)
             missing_basis = any(not str(finding.get(name) or "").strip() for name in needed)
-            missing_locations = not finding.get("locations")
-            if missing_basis or missing_locations:
+            unknown_rule = (
+                kind == "repo-rule"
+                and rule_names is not None
+                and finding.get("requirement") not in rule_names
+            )
+            if missing_basis or not finding.get("locations") or unknown_rule:
                 updated["blocking"] = False
                 demoted.append(f"{finding['task']}:{finding['kind']}")
         classified.append(updated)
@@ -325,7 +385,7 @@ def _parse_locations(rest: str) -> list[str]:
 
 
 def _findings_block(text: str) -> str:
-    raw = _strip_fence(text)
+    raw = _plain_text(text)
     findings_m = _FINDINGS_BLOCK.search(raw)
     return findings_m.group(1) if findings_m else ""
 
@@ -339,22 +399,28 @@ def _is_repo_relative_path(path: str) -> bool:
     return ".." not in candidate.parts
 
 
+def location_lines(location: str) -> range:
+    """Lines of a `<path>:<line>` or `<path>:<first>-<last>` location, empty when malformed."""
+    match = _LINES.fullmatch(location.rpartition(":")[2])
+    if match is None:
+        return range(0)
+    return range(int(match[1]), int(match[2] or match[1]) + 1)
+
+
 def _validate_location(entry: str) -> None:
-    path, separator, line = entry.rpartition(":")
-    if (
-        not separator
-        or not _is_repo_relative_path(path)
-        or re.fullmatch(r"[1-9][0-9]*", line) is None
-    ):
+    path, separator, _ = entry.rpartition(":")
+    if not separator or not _is_repo_relative_path(path) or not location_lines(entry):
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
-def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
+def parse_reviewer_output(
+    text: str, *, rule_names: Collection[str] | None = None
+) -> ParsedReviewerOutput:
     """Parse the structured PASS/NEEDS_WORK block from the reviewer.
 
     The returned verdict follows the findings, not the verdict line.
     """
-    raw = _strip_fence(text)
+    raw = _plain_text(text)
     verdict_m = re.search(r"(?im)^\s*verdict:\s*(\S+)", raw)
     verdict = (verdict_m.group(1) if verdict_m else "").strip().upper()
     if verdict in {"NEEDS_WORK", "NEEDS-WORK"}:
@@ -385,7 +451,7 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             if blocking is not None:
                 finding["blocking"] = blocking
             for name in (*BASIS_FIELDS, "escape"):
-                match = re.search(rf"(?im)^\s*{name}:\s*(.+)$", rest)
+                match = re.search(rf"(?im)^[ \t]*{name}:[ \t]*(.+)$", rest)
                 if match:
                     finding[name] = match.group(1).strip()
             follow_up = re.search(r"(?im)^\s*follow_up:[ \t]*(\S+)", rest)
@@ -407,8 +473,11 @@ def parse_reviewer_output(text: str) -> ParsedReviewerOutput:
             km = re.search(rf"(?im)^\s*{key}:\s*(.*)$", block)
             if km:
                 integration[key] = km.group(1).strip()
+        visual = re.search(r"(?im)^[ \t]*visual:[ \t]*(.*)$", block)
+        if visual:
+            integration["visual"] = visual.group(1).strip()
 
-    classified, demoted = classify_findings(findings)
+    classified, demoted = classify_findings(findings, rule_names=rule_names)
     if verdict in {"PASS", "NEEDS_WORK"}:
         verdict = derive_verdict(classified)
     return {
@@ -427,18 +496,47 @@ def parse_recorded_review(text: str) -> ParsedReviewerOutput:
             "recorded review is not canonical: blocking findings "
             f"{', '.join(parsed['demoted'])} lack a basis or locations; review the phase again"
         )
+    return _with_recorded_demotions(parsed, _plain_text(text))
+
+
+def _with_recorded_demotions(parsed: ParsedReviewerOutput, text: str) -> ParsedReviewerOutput:
+    prior_demotions = re.findall(r"(?m)^demoted:[ \t]*(\S[^\n]*)$", text)
+    parsed["demoted"] = [*prior_demotions, *parsed["demoted"]]
     return parsed
 
 
-def canonical_review(text: str) -> tuple[ParsedReviewerOutput, str]:
+def canonical_review(
+    text: str, *, rule_names: Collection[str] | None = None
+) -> tuple[ParsedReviewerOutput, str]:
     """Validate a reviewer response and return it with the canonical text to record."""
-    parsed = validate_reviewer_output(text)
+    parsed = validate_reviewer_output(text, rule_names=rule_names)
     return parsed, render_reviewer_output(parsed)
 
 
-def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
-    """Require a complete, internally consistent host reviewer response."""
-    raw = _strip_fence(text)
+def _require_visual_line(visual: str, screens: Collection[str]) -> None:
+    if not visual:
+        raise ValueError("reviewer integration visual must not be empty")
+    missing = [
+        screen
+        for screen in sorted(screens)
+        if re.search(rf"(?<![\w.-]){re.escape(screen)}(?![\w-]|\.\w)", visual) is None
+    ]
+    if missing:
+        raise ValueError(
+            "reviewer integration visual must name every listed screen; "
+            f"missing: {', '.join(missing)}"
+        )
+
+
+def validate_reviewer_output(
+    text: str, *, rule_names: Collection[str] | None = None, screens: Collection[str] | None = None
+) -> ParsedReviewerOutput:
+    """Require a complete, internally consistent host reviewer response.
+
+    A visual review passes `screens`, possibly empty. It requires an `integration.visual`
+    line that names each of them.
+    """
+    raw = _plain_text(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:
             raise ValueError(f"reviewer output must contain exactly one {section}: section")
@@ -449,7 +547,7 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
     finding_markers = re.findall(r"(?m)^\s*-\s+task:\s*", findings_block)
     if findings_block not in {"", "[]", "-"} and not finding_markers:
         raise ValueError("reviewer findings must be an empty list or structured finding entries")
-    parsed = parse_reviewer_output(raw)
+    parsed = parse_reviewer_output(raw, rule_names=rule_names)
     if len(finding_markers) != len(parsed["findings"]):
         raise ValueError("reviewer findings contain malformed entries")
     verdict = parsed["verdict"]
@@ -464,6 +562,11 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
             raise ValueError(f"reviewer integration must contain exactly one {field_name}: field")
         if field_name != "conflicts" and not parsed["integration"][field_name].strip():
             raise ValueError(f"reviewer integration {field_name} must not be empty")
+    visual_lines = len(re.findall(r"(?im)^[ \t]*visual:", integration))
+    if visual_lines > 1 or (screens is not None and visual_lines != 1):
+        raise ValueError("reviewer integration must contain exactly one visual: field")
+    if screens is not None:
+        _require_visual_line(parsed["integration"].get("visual", ""), screens)
     for finding in parsed["findings"]:
         if "blocking" not in finding:
             raise ValueError("reviewer findings must include blocking: true or false")
@@ -480,12 +583,13 @@ def validate_reviewer_output(text: str) -> ParsedReviewerOutput:
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
         for entry in finding.get("locations") or []:
             _validate_location(entry)
-    return parsed
+    return _with_recorded_demotions(parsed, raw)
 
 
 def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
     """Write a parsed reviewer result back to the canonical reviewer text."""
     lines = [f"verdict: {parsed['verdict']}"]
+    lines.extend(f"demoted: {finding}" for finding in parsed["demoted"])
     findings = parsed["findings"]
     if not findings:
         lines.append("findings: []")
@@ -510,6 +614,8 @@ def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
     lines.append("integration:")
     for key in ("interfaces", "assumptions", "invariants", "conflicts"):
         lines.append(f"  {key}: {integration[key]}")
+    if visual := integration.get("visual"):
+        lines.append(f"  visual: {visual}")
     return "\n".join(lines) + "\n"
 
 

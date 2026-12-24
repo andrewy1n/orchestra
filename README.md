@@ -667,6 +667,90 @@ nothing.
 - The phase branch diverged from the pull request head. The command
   fast-forwards a branch that is only behind.
 
+### Repository review rules
+
+Set `[review] rules` to a TOML file inside the phase worktree. Each
+`[[rule]]` entry supplies a unique one-line `name` and a one-line
+`description`. First and repeat review briefs list these rules. A reviewer
+can block with the exact rule name in `requirement`, a trigger, a consequence,
+and locations. This repository lists its rules in
+[docs/review-rules.toml](docs/review-rules.toml) and includes that file in
+`[verification.trust_surface].paths`.
+
+### Visual review
+
+Set `[review.visual]` to give the review the rendered screens of a UI phase.
+
+```toml
+[review.visual]
+check = "frontend-capture"
+output_dir = ".suite/capture"
+runner_tag = "vision"
+dashboard_url = "http://localhost:8765"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `check` | yes | The id of a command check that renders the screens. Its `scope` decides which phases get a visual review. |
+| `output_dir` | yes | A relative directory in the phase worktree. It must not overlap `.suite/capture-base` or `.suite/capture-head`. The check writes `manifest.json`, the PNG screens and `walkthrough.webm` there. |
+| `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
+| `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
+
+A phase gets a visual review when its diff touches a path in the `scope` of
+`check`. Other phases get no visual section and need no `visual:` line.
+
+The capture writes each screen at 390 and 1280 pixels wide. Orchestra pairs
+each after image with the image from the merge base. The review gets only the
+images whose pixels changed and the new images. The report shows every
+screen at both widths, with the changed screens first. It runs the check once at the merge
+base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
+result under the delivery log directory by merge-base SHA. When that capture
+fails, the screens have no before image. The brief states the reason.
+
+The first and the repeat review briefs then hold a `## Visual evidence`
+section. It lists the path of each changed or new after image and its before
+image. Orchestra copies the before images to `.suite/capture-base/` and the
+after images to `.suite/capture-head/` in the phase worktree. The review job
+reads these copies, and the recorded pass covers them. The review job reads
+images, not the video.
+
+Before the review, and before it reuses a recorded pass, Orchestra reads
+`output_dir` at the phase head. A recorded pass covers only the images that
+the reviewer got. When they differ, Orchestra runs the review again. When the
+output is absent, or its manifest names another revision, Orchestra runs `check`
+once through the phase-verify level run and reads the output again. When it is
+still unusable, the delivery stops with an error and no review passes.
+
+A review of listed screens must carry an `integration.visual` line that names
+each listed screen by its image file name. A review that omits a listed screen
+is invalid. When no screen changed, the line says so.
+Without `runner_tag`, any runner can take the review. With it, a pool in which
+no runner has the tag stops the review with an error that names the tag. Tag a
+runner only after it has read one image successfully. With no `[agents]` table,
+the single configured runner is the pool.
+
+`orchestra levels record` refuses a review of a phase that needs a visual
+review, because the command has no visual evidence. Use `orchestra deliver`.
+
+The review job does not start the fixture server or Playwright. The
+`phase-verify` level runs the capture check before the review.
+
+### Visual report
+
+The visual report gives a person the same screens as the review. It is one HTML
+file that embeds the images as WebP data and the walkthrough as WebM data.
+Orchestra publishes it as a planning artifact whose title holds the full
+revision of the phase head. A phase outside the `scope` of `check` has no report.
+A Ready landing publishes the report or stops. It stops when the screens differ
+from the screens that the passing review covered, or when no delivery recorded
+those screens. The error names the `orchestra deliver start` command. A Draft landing publishes it when
+the capture names the phase head. Lookup by phase and revision returns the matching
+report, including an earlier revision of the same phase. The pull request body
+gets a section that links to the exact report revision at `dashboard_url`. The section also names the revision ID, so
+`orchestra artifact export --id <revision-id> --output report.html` returns the
+exact bytes. The artifact page policy allows `media-src data:` and no network
+source. A screen with no before image states that in the report.
+
 ### Reviewers
 
 ```toml

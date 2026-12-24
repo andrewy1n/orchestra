@@ -39,6 +39,11 @@ def test_review_external_reviewers_loads_logins_in_order(tmp_path: Path) -> None
     )
 
 
+def test_owned_rules_and_repository_rules_can_coexist(tmp_path: Path) -> None:
+    section = '[review]\nowned_rules = "owners.toml"\nrules = "rules.toml"\n'
+    assert _load(tmp_path, section) == ReviewSettings(owned_rules="owners.toml", rules="rules.toml")
+
+
 @pytest.mark.parametrize(
     ("section", "message"),
     [
@@ -50,6 +55,7 @@ def test_review_external_reviewers_loads_logins_in_order(tmp_path: Path) -> None
             "review.external has an unknown key: reviewer",
         ),
         ("[review]\nexternal = 1\n", "review.external must be a TOML table"),
+        ("[review]\nrules = 1\n", r"review\.rules must be a non-empty string"),
     ],
 )
 def test_an_unknown_review_key_is_rejected(tmp_path: Path, section: str, message: str) -> None:

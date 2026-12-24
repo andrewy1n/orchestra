@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal, TypeGuard
@@ -28,15 +29,30 @@ from orchestra.conductor.verification.levels.calibration import phase_calibratio
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
-from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.conductor.verification.review.review_brief import (
+    VisualBrief,
+    build_review_brief,
+    stage_evidence,
+    visual_applies,
+    visual_brief,
+)
 from orchestra.conductor.verification.review.review_round import judge_review
 from orchestra.conductor.verification.review.reviewer import parse_recorded_review
+from orchestra.conductor.verification.review.visual_evidence import (
+    VisualEvidence,
+    VisualEvidenceError,
+    read_visual_evidence,
+    record_reviewed_images,
+    reviewed_images,
+    visual_digest,
+)
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, StopReason, blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
+from orchestra.stage.deliver.routing import JobRoute
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -262,12 +278,77 @@ def _passed_revision(run: Run, head: str, check_id: str) -> str | None:
     return None
 
 
-def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) -> tuple[bool, str]:
-    """Return whether the review passed, and the blocker when only a human can settle it."""
+def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
+    """Read the capture at `head`; after a refusal, run the capture check once and read again.
+
+    Return None when that capture run fails as a blocking check.
+    """
+    place = run.ready.place
+    config = load_project_config(place.worktree)
+    visual = config.review.visual
+    if visual is None:
+        raise JobFailed("review.visual is not configured")
+    evidence: VisualEvidence | None = None
+    with suppress(VisualEvidenceError):
+        evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
+    if evidence is not None:
+        return evidence
+    run.progress.event(f"review: no usable capture at {head[:12]}; running {visual.check}")
+    if _run_levels(run, head, [visual.check]):
+        return None
+    try:
+        return read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
+    except VisualEvidenceError as error:
+        raise JobFailed(
+            f"visual review: no usable capture at {head[:12]} after one {visual.check} run: {error}"
+        ) from error
+
+
+def _visual_applies(run: Run, head: str) -> bool:
+    place = run.ready.place
+    config = load_project_config(place.worktree)
+    return visual_applies(place.worktree, config, base=place.base, phase_head=head)
+
+
+def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
+    settings = load_project_config(run.ready.place.worktree).review.visual
+    tag = settings.runner_tag if settings is not None else None
+    if visual is None or tag is None:
+        return run.role_route("review")
+    route = run.role_route("review", frozenset({tag}))
+    if not run.can_serve(route):
+        raise JobFailed(
+            f"visual review needs a runner with the tag {tag!r}, and no configured runner has it"
+        )
+    return route
+
+
+def _review(
+    run: Run, head: str, check_id: str, response: ResponseScope | None
+) -> tuple[bool, str] | None:
+    """Return whether the review passed, and the blocker when only a human can settle it.
+
+    Return None when the visual capture check blocks, so the caller repairs first.
+    """
     recorded = _runs_at(run, head).get(check_id)
+    place = run.ready.place
+    evidence: VisualEvidence | None = None
+    log_dir = run.progress.directory
+    if (recorded is None or recorded.result == "pass") and _visual_applies(run, head):
+        evidence = _visual_evidence(run, head)
+        if evidence is None:
+            return None
+        if recorded is not None and reviewed_images(log_dir, head) != visual_digest(evidence):
+            run.progress.event("review: the recorded pass does not cover the current capture")
+            recorded = None
     if recorded is None:
-        place = run.ready.place
         since = _passed_revision(run, head, check_id) if response else None
+        visual: VisualBrief | None = None
+        digest: str | None = None
+        if evidence is not None:
+            evidence = stage_evidence(place.worktree, evidence)
+            digest = visual_digest(evidence)
+            visual = visual_brief(place.worktree, evidence)
         brief = build_review_brief(
             run.project,
             place.worktree,
@@ -277,14 +358,21 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
             architecture_context=run.architecture_context,
             since=since,
             requested=response.requested if response else (),
+            visual=visual,
         )
         prompt = prompts.review_prompt(brief)
+        route = _review_route(run, visual)
         with run.job_group(f"review {run.phase}", [place.worktree]):
-            route = run.role_route("review")
             result = run.job("review", run.phase, prompt, place.worktree, route=route)
         require("review", run.phase, result)
         text, follow_ups = judge_review(
-            run.project, place.worktree, run.phase, head, result.final_text, since=since
+            run.project,
+            place.worktree,
+            run.phase,
+            head,
+            result.final_text,
+            since=since,
+            screens=visual.screens if visual else None,
         )
         for subject, finding in follow_ups.items():
             if run.project.find(IDEA, subject) is None:
@@ -318,6 +406,7 @@ def _review(run: Run, head: str, check_id: str, response: ResponseScope | None) 
             open_project=lambda: run.project,
         )
         passed = outcome.passed
+        record_reviewed_images(log_dir, head, digest if passed else None)
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
     judged = "" if passed else _judgments(text)
@@ -617,12 +706,14 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
         head = Git(run.ready.place.worktree).head()
         if not _blocked(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
-            outcomes = [_review(run, head, check_id, response) for check_id in reviews]
-            if all(passed for passed, _ in outcomes):
-                _record_surface(run, head)
-                return None
-            if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
-                return _stop(run, judged, "review-blocking")
+            results = [_review(run, head, check_id, response) for check_id in reviews]
+            outcomes = [outcome for outcome in results if outcome is not None]
+            if len(outcomes) == len(results):
+                if all(passed for passed, _ in outcomes):
+                    _record_surface(run, head)
+                    return None
+                if judged := "; ".join(blocker for _, blocker in outcomes if blocker):
+                    return _stop(run, judged, "review-blocking")
         if blocker := _outside_diff_blocker(run, head):
             return _stop(run, blocker, "base-failure")
         if blocker := repair(run, response):

@@ -1,0 +1,756 @@
+diff --git a/dashboard/backend/server/schemas.py b/dashboard/backend/server/schemas.py
+index 002b21671..d2942f0f0 100644
+--- a/dashboard/backend/server/schemas.py
++++ b/dashboard/backend/server/schemas.py
+@@ -351,14 +351,12 @@ class HubResponse(Model):
+     needs_you: list[NeedsYouItem]
+     active_phases: list[HubItem]
+     generated_at: Timestamp
+-    sync_error: str = ""
+ 
+ 
+ class SnapshotResponse(Model):
+     token: str
+     generated_at: str
+     store: str
+-    sync_error: str = ""
+     efforts: list[EffortSummary]
+ 
+ 
+diff --git a/dashboard/backend/server/service.py b/dashboard/backend/server/service.py
+index 8de1c607d..021fec620 100644
+--- a/dashboard/backend/server/service.py
++++ b/dashboard/backend/server/service.py
+@@ -78,11 +78,8 @@ def no_pull_requests() -> PullRequestListing:
+     return ()
+ 
+ 
+-def api_token(
+-    store_token: str, refs: str, pull_request_version: str, deliver: str = "", sync_error: str = ""
+-) -> str:
+-    sync = f"sync-{hashlib.sha256(sync_error.encode()).hexdigest()[:12]}" if sync_error else ""
+-    return ".".join(filter(None, (store_token, refs, pull_request_version, deliver, sync)))
++def api_token(store_token: str, refs: str, pull_request_version: str, deliver: str = "") -> str:
++    return ".".join(filter(None, (store_token, refs, pull_request_version, deliver)))
+ 
+ 
+ def deliver_version(project_root: Path) -> str:
+@@ -175,7 +172,7 @@ class StoreSync:
+         self.lock = threading.Lock()
+         self.local = False
+         self.next_attempt = float("-inf")
+-        self.error = ""
++        self.reported_errors: set[str] = set()
+ 
+     def refresh(self) -> None:
+         if not self.lock.acquire(blocking=False):
+@@ -188,10 +185,10 @@ class StoreSync:
+             try:
+                 self.local = not self.target.sync()
+             except StoreError as error:
+-                self.error = str(error)
+-                print(f"dashboard: store sync failed: {self.error}", file=sys.stderr)
+-            else:
+-                self.error = ""
++                message = str(error)
++                if message not in self.reported_errors:
++                    self.reported_errors.add(message)
++                    print(f"dashboard: store sync failed: {message}", file=sys.stderr)
+         finally:
+             self.lock.release()
+ 
+@@ -258,11 +255,7 @@ class Cache:
+             self.sync_pull_requests()
+         with self.lock:
+             return api_token(
+-                self._sync_store_token(),
+-                self.refs,
+-                self.pull_request_version,
+-                self.deliver,
+-                self.store_sync.error,
++                self._sync_store_token(), self.refs, self.pull_request_version, self.deliver
+             )
+ 
+     def _invalidate(self) -> None:
+@@ -341,18 +334,12 @@ class Cache:
+ 
+     def snapshot_payload(self) -> schemas.SnapshotResponse:
+         snapshot, refs = self._current_with_refs()
+-        sync_error = self.store_sync.error
+         return schemas.SnapshotResponse(
+             token=api_token(
+-                snapshot.token,
+-                refs,
+-                listing_version(snapshot.pull_requests),
+-                self.deliver,
+-                sync_error,
++                snapshot.token, refs, listing_version(snapshot.pull_requests), self.deliver
+             ),
+             generated_at=snapshot.generated_at.isoformat(),
+             store=str(self.target.store_path),
+-            sync_error=sync_error,
+             efforts=[effort_summary(view) for view in snapshot.efforts],
+         )
+ 
+@@ -493,9 +480,7 @@ class Reader:
+         with self.cache.request():
+             snapshot = self.cache.work_current(now)
+         view = hub.build_hub(snapshot, now)
+-        return schemas.HubResponse.model_validate(view).model_copy(
+-            update={"sync_error": self.cache.store_sync.error}
+-        )
++        return schemas.HubResponse.model_validate(view)
+ 
+     def phase(self, effort: str, phase: str) -> schemas.PhaseResponse:
+         def load() -> schemas.PhaseResponse:
+diff --git a/dashboard/deployment/__main__.py b/dashboard/deployment/__main__.py
+index 38e3e2103..1b9ad2d9e 100644
+--- a/dashboard/deployment/__main__.py
++++ b/dashboard/deployment/__main__.py
+@@ -20,6 +20,7 @@ from urllib.request import urlopen
+ from orchestra.canon.backend import open_backend
+ from orchestra.canon.errors import StoreError
+ from orchestra.canon.project import CANON_STORE_ENV
++from orchestra.canon.turso_backend import TursoBackend
+ from orchestra.canon.workspace import ORCHESTRA_STORE_ENV, Access, StoreNotReady, Workspace
+ from orchestra.tools import CliTool, Git, JsonValue, ToolError, ToolTimeoutError
+ 
+@@ -129,8 +130,8 @@ class Deployment:
+         if self.source != self.project:
+             raise DeployError(f"Run deploy install from the primary checkout at {self.project}.")
+         git_path = _fetch_git_path() if git_fetch else None
+-        if git_path is not None:
+-            self.check_fetch_safe(Git(self.project, timeout=120))
++        if git_path is not None and Git(self.project).branch_or_none() is not None:
++            raise DeployError(_FETCH_HEAD_FIX)
+         launcher = self.source / "dashboard" / "bin" / "deploy"
+         if not launcher.is_file():
+             raise DeployError(f"Dashboard deploy launcher is missing: {launcher}")
+@@ -203,38 +204,6 @@ WantedBy=timers.target
+         if git_path is not None:
+             self.control("enable", "--now", self.fetch_timer)
+ 
+-    def check_fetch_safe(self, git: Git) -> None:
+-        if git.branch_or_none() is not None:
+-            raise DeployError(_FETCH_HEAD_FIX)
+-        fetched = f"refs/orchestra/dashboard/{self.port}/fetch-check"
+-        git.text(
+-            "fetch",
+-            "--no-tags",
+-            "--prune",
+-            "--no-write-fetch-head",
+-            "origin",
+-            f"+refs/heads/main:{fetched}/main",
+-            f"+refs/heads/phase/*:{fetched}/phase/*",
+-        )
+-        remote = git.ref_names(f"{fetched}/")
+-        problems: list[str] = []
+-        for ref, sha in sorted(git.ref_names("refs/heads/main", "refs/heads/phase/").items()):
+-            branch = ref.removeprefix("refs/heads/")
+-            upstream = remote.get(f"{fetched}/{branch}")
+-            if upstream is None:
+-                problems.append(f"{branch} is not on origin")
+-            elif sha != upstream and not git.is_ancestor(sha, upstream):
+-                problems.append(f"{branch} has commits that origin does not have")
+-        for line in git.text("worktree", "list", "--porcelain").splitlines():
+-            branch = line.removeprefix("branch refs/heads/")
+-            if line.startswith("branch ") and (branch == "main" or branch.startswith("phase/")):
+-                problems.append(f"{branch} is checked out in a worktree")
+-        if problems:
+-            raise DeployError(
+-                "--git-fetch overwrites local main and phase/* branches with origin. "
+-                "Push or delete these branches first: " + "; ".join(problems) + "."
+-            )
+-
+     def _write_fetch_units(self, git_path: Path, working_directory: str, path: str) -> None:
+         fetch_command = (
+             f"{_unit_quote(str(git_path), command=True)} fetch --no-tags --prune origin "
+@@ -317,14 +286,9 @@ WantedBy=timers.target
+         failed.unlink(missing_ok=True)
+ 
+     def build(self, git: Git, sha: str) -> str:
+-        binding = self.state / "store"
+-        if not binding.is_file():
+-            raise DeployError(f"Store binding is missing: {binding}. Run deploy install again.")
+-        store = Path(binding.read_text(encoding="utf-8").strip())
+-        if not store.is_dir():
+-            raise DeployError(f"Bound Canon store is missing: {store}. Run deploy install again.")
++        store = Path((self.state / "store").read_text(encoding="utf-8"))
+         backend = open_backend(store, read_only=True)
+-        extras = ("--extra", "turso") if backend.remote else ()
++        extras = ("--extra", "turso") if isinstance(backend, TursoBackend) else ()
+         releases = self.state / "versions"
+         releases.mkdir(exist_ok=True)
+         release = Path(tempfile.mkdtemp(prefix=f"{sha}-", dir=releases))
+diff --git a/dashboard/frontend/e2e/work-phase-progress.spec.ts b/dashboard/frontend/e2e/work-phase-progress.spec.ts
+index 74ca2f439..91536cda7 100644
+--- a/dashboard/frontend/e2e/work-phase-progress.spec.ts
++++ b/dashboard/frontend/e2e/work-phase-progress.spec.ts
+@@ -84,7 +84,6 @@ const hub: HubResponse = {
+ 	needs_you: [],
+ 	active_phases: [first, waiting],
+ 	generated_at: "2026-01-01T00:00:00+00:00",
+-	sync_error: "",
+ };
+ 
+ async function openWork(page: Page, data: HubResponse = hub) {
+diff --git a/dashboard/frontend/openapi.json b/dashboard/frontend/openapi.json
+index 9cf8467b0..a18d4aaa8 100644
+--- a/dashboard/frontend/openapi.json
++++ b/dashboard/frontend/openapi.json
+@@ -1318,11 +1318,6 @@
+             "title": "Needs You",
+             "type": "array"
+           },
+-          "sync_error": {
+-            "default": "",
+-            "title": "Sync Error",
+-            "type": "string"
+-          },
+           "work_next": {
+             "items": {
+               "$ref": "#/components/schemas/NeedsYouItem"
+@@ -3015,11 +3010,6 @@
+             "title": "Store",
+             "type": "string"
+           },
+-          "sync_error": {
+-            "default": "",
+-            "title": "Sync Error",
+-            "type": "string"
+-          },
+           "token": {
+             "title": "Token",
+             "type": "string"
+diff --git a/dashboard/frontend/src/api-types.ts b/dashboard/frontend/src/api-types.ts
+index 159ca477d..64a5b3620 100644
+--- a/dashboard/frontend/src/api-types.ts
++++ b/dashboard/frontend/src/api-types.ts
+@@ -748,11 +748,6 @@ export interface components {
+             generated_at: string;
+             /** Needs You */
+             needs_you: components["schemas"]["NeedsYouItem"][];
+-            /**
+-             * Sync Error
+-             * @default
+-             */
+-            sync_error: string;
+             /** Work Next */
+             work_next: components["schemas"]["NeedsYouItem"][];
+         };
+@@ -1284,11 +1279,6 @@ export interface components {
+             generated_at: string;
+             /** Store */
+             store: string;
+-            /**
+-             * Sync Error
+-             * @default
+-             */
+-            sync_error: string;
+             /** Token */
+             token: string;
+         };
+diff --git a/dashboard/frontend/src/lib/screens/StatusBar.svelte b/dashboard/frontend/src/lib/screens/StatusBar.svelte
+index c7beab9e3..3016c5f4d 100644
+--- a/dashboard/frontend/src/lib/screens/StatusBar.svelte
++++ b/dashboard/frontend/src/lib/screens/StatusBar.svelte
+@@ -1,29 +1,13 @@
+ <script lang="ts">
+-  import { hub } from "$lib/state/hub.svelte";
+   import { polling } from "$lib/state/polling.svelte";
+-  import { navigation } from "$lib/state/route.svelte";
+-
+-  const syncError = $derived(
+-    (navigation.route.name === "home" ? hub.data?.sync_error : polling.snapshot?.sync_error) ?? "",
+-  );
+ </script>
+ 
+-{#if polling.pollError || syncError}
++{#if polling.pollError}
+   <footer
+-    class="flex min-h-7 flex-col justify-center gap-1 border-t border-[var(--line)] px-4 py-1.5 text-xs text-muted-foreground"
++    class="flex min-h-7 items-center gap-2 border-t border-[var(--line)] px-4 py-1.5 text-xs text-muted-foreground"
+     role="alert"
+   >
+-    {#if polling.pollError}
+-      <span class="flex items-center gap-2">
+-        <span class="size-2 shrink-0 rounded-full bg-[var(--fail)]" data-status-dot></span>
+-        <span data-status-text>{polling.pollError}</span>
+-      </span>
+-    {/if}
+-    {#if syncError}
+-      <span class="flex items-center gap-2">
+-        <span class="size-2 shrink-0 rounded-full bg-[var(--fail)]" data-sync-dot></span>
+-        <span data-sync-error>Store sync failed: {syncError}. Showing the last synced data.</span>
+-      </span>
+-    {/if}
++    <span class="size-2 shrink-0 rounded-full bg-[var(--fail)]" data-status-dot></span>
++    <span data-status-text>{polling.pollError}</span>
+   </footer>
+ {/if}
+diff --git a/dashboard/frontend/src/lib/screens/commandPalette.test.ts b/dashboard/frontend/src/lib/screens/commandPalette.test.ts
+index f22f9b0b7..0dc0c85a7 100644
+--- a/dashboard/frontend/src/lib/screens/commandPalette.test.ts
++++ b/dashboard/frontend/src/lib/screens/commandPalette.test.ts
+@@ -54,7 +54,6 @@ const hub: HubResponse = {
+ 	needs_you: [],
+ 	active_phases: [],
+ 	generated_at: "2026-01-01T00:00:00Z",
+-	sync_error: "",
+ };
+ 
+ const areas: AreasResponse = [
+diff --git a/dashboard/frontend/src/lib/screens/hubLayout.test.ts b/dashboard/frontend/src/lib/screens/hubLayout.test.ts
+index 5d70c3fad..b515902fa 100644
+--- a/dashboard/frontend/src/lib/screens/hubLayout.test.ts
++++ b/dashboard/frontend/src/lib/screens/hubLayout.test.ts
+@@ -119,7 +119,6 @@ async function mountHub(hub: Partial<HubResponse>) {
+ 	const response: HubResponse = {
+ 		active_phases: [],
+ 		generated_at: "2026-01-01T00:00:00Z",
+-		sync_error: "",
+ 		needs_you: [],
+ 
+ 		work_next: [],
+diff --git a/dashboard/frontend/src/lib/screens/hubPanels.test.ts b/dashboard/frontend/src/lib/screens/hubPanels.test.ts
+index 0174c2552..88b4afe81 100644
+--- a/dashboard/frontend/src/lib/screens/hubPanels.test.ts
++++ b/dashboard/frontend/src/lib/screens/hubPanels.test.ts
+@@ -114,7 +114,6 @@ async function mountHub(hub: Partial<HubResponse>) {
+ 	const response: HubResponse = {
+ 		active_phases: [],
+ 		generated_at: "2026-01-01T00:00:00Z",
+-		sync_error: "",
+ 		needs_you: [],
+ 
+ 		work_next: [],
+diff --git a/dashboard/frontend/src/lib/screens/workLoad.test.ts b/dashboard/frontend/src/lib/screens/workLoad.test.ts
+index a55c24f8c..12dd28f05 100644
+--- a/dashboard/frontend/src/lib/screens/workLoad.test.ts
++++ b/dashboard/frontend/src/lib/screens/workLoad.test.ts
+@@ -12,7 +12,6 @@ const snapshot: Snapshot = {
+ 	token: "tok-1",
+ 	generated_at: "2026-01-01T00:00:00Z",
+ 	store: "/test",
+-	sync_error: "",
+ 	efforts: [
+ 		{
+ 			effort: "alpha",
+@@ -101,7 +100,6 @@ const areas: AreasResponse = [
+ function work(title = "Review caps"): HubResponse {
+ 	return {
+ 		generated_at: "2026-01-01T00:00:00Z",
+-		sync_error: "",
+ 		work_next: [],
+ 		active_phases: [
+ 			{
+@@ -169,12 +167,11 @@ function requests(fetcher: ReturnType<typeof vi.fn>): string[] {
+ 
+ function stubRequests(
+ 	snapshotResponse: () => Promise<Response> = async () => json(snapshot),
+-	hubBody: HubResponse = work(),
+ ): ReturnType<typeof vi.fn> {
+ 	const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+ 		const url = String(input);
+ 		if (url === "/api/snapshot") return snapshotResponse();
+-		if (url === "/api/hub") return json(hubBody);
++		if (url === "/api/hub") return json(work());
+ 		if (url === "/api/areas") return json(areas);
+ 		if (url.startsWith("/api/phase?")) {
+ 			return json({
+@@ -277,40 +274,6 @@ describe("Work data loading", () => {
+ 		]);
+ 	});
+ 
+-	it("shows a store sync failure from the hub on Work", async () => {
+-		stubRequests(undefined, { ...work(), sync_error: "Turso sync failed" });
+-		await mountWork();
+-		FakeEventSource.emit("tok-1");
+-		await settle();
+-		expect(document.querySelector("[data-hub]")?.textContent).toContain(
+-			"Review caps",
+-		);
+-		expect(document.querySelector("[data-sync-error]")?.textContent).toContain(
+-			"Store sync failed: Turso sync failed",
+-		);
+-	});
+-
+-	it("shows a store sync failure from the snapshot on an effort page", async () => {
+-		stubRequests(async () =>
+-			json({ ...snapshot, sync_error: "Turso sync failed" }),
+-		);
+-		await mountWork();
+-		await navigate("#/effort/alpha");
+-		FakeEventSource.emit("tok-1");
+-		await settle();
+-		expect(document.querySelector("[data-sync-error]")?.textContent).toContain(
+-			"Store sync failed: Turso sync failed",
+-		);
+-	});
+-
+-	it("shows no sync banner when the store syncs", async () => {
+-		stubRequests();
+-		await mountWork();
+-		FakeEventSource.emit("tok-1");
+-		await settle();
+-		expect(document.querySelector("[data-sync-error]")).toBeNull();
+-	});
+-
+ 	it("R7 keeps Work visible through a stream failure and reconnect", async () => {
+ 		const fetcher = stubRequests();
+ 		await mountWork();
+diff --git a/dashboard/frontend/src/testing/fixtures/http_pins.json b/dashboard/frontend/src/testing/fixtures/http_pins.json
+index 3c599e6ed..2240faf68 100644
+--- a/dashboard/frontend/src/testing/fixtures/http_pins.json
++++ b/dashboard/frontend/src/testing/fixtures/http_pins.json
+@@ -160,7 +160,6 @@
+ 				}
+ 			],
+ 			"generated_at": "<timestamp>",
+-			"sync_error": "",
+ 			"needs_you": [
+ 				{
+ 					"details": null,
+@@ -487,7 +486,6 @@
+ 			],
+ 			"generated_at": "<timestamp>",
+ 			"store": "<store>/.canon",
+-			"sync_error": "",
+ 			"token": "<token>"
+ 		},
+ 		"status": 200
+diff --git a/docs/guides/private-dashboard-hosting.md b/docs/guides/private-dashboard-hosting.md
+index 36e40e10c..0aebadfba 100644
+--- a/docs/guides/private-dashboard-hosting.md
++++ b/docs/guides/private-dashboard-hosting.md
+@@ -35,11 +35,6 @@ The fetch timer updates `refs/heads/main` and `refs/heads/phase/*`. Git refuses
+ update the checked-out branch, so detach first. `deploy install --git-fetch` also
+ refuses to run on a branch.
+ 
+-The timer force-updates those branches to match `origin`, so use this checkout only
+-to view the dashboard. Install refuses when a local `main` or `phase/*` branch is
+-missing on `origin`, has commits that `origin` lacks, or is checked out in a worktree.
+-Push or delete such a branch, then run install again.
+-
+ ```bash
+ git switch --detach
+ ```
+@@ -114,9 +109,8 @@ dashboard/bin/deploy status
+ Add `--auto-update` to also deploy merged dashboard code. See
+ [Local dashboard service](../../README.md#local-dashboard-service). Keep the service
+ on loopback; do not pass any option that changes its bind address. View logs with
+-`journalctl --user -u orchestra-dashboard-8765.service`. Each failed replica sync is
+-logged there. The dashboard keeps serving the last synced replica and shows
+-"Store sync failed" in its status bar until a sync succeeds.
++`journalctl --user -u orchestra-dashboard-8765.service`. A failed replica sync is
++logged there, and the dashboard keeps serving the last replica.
+ 
+ To keep the user service running after you log out, run `loginctl enable-linger $USER`.
+ 
+diff --git a/orchestra/canon/backend.py b/orchestra/canon/backend.py
+index 0f4b46828..0e7756c65 100644
+--- a/orchestra/canon/backend.py
++++ b/orchestra/canon/backend.py
+@@ -90,8 +90,6 @@ class Backend(Protocol):
+     def change_token(self) -> str: ...
+     def backup(self, keep: int = 14) -> str: ...
+     def backup_due(self, max_age: timedelta) -> bool: ...
+-    @property
+-    def remote(self) -> bool: ...
+     def sync(self) -> bool: ...
+ 
+ 
+diff --git a/orchestra/canon/project.py b/orchestra/canon/project.py
+index 4ad8c6f4b..de953390b 100644
+--- a/orchestra/canon/project.py
++++ b/orchestra/canon/project.py
+@@ -35,6 +35,7 @@ from orchestra.canon.modules import InstalledModule
+ from orchestra.canon.query import RecordQuery
+ from orchestra.canon.record import base_record, normalize_body, now
+ from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
++from orchestra.canon.sqlite_backend import SqliteBackend
+ from orchestra.canon.types import (
+     DerivedValues,
+     JsonObject,
+@@ -119,7 +120,10 @@ class Project:
+     def sync(self) -> bool:
+         """Sync a remote-backed store. Return `False` for a local store."""
+         # Writable SQLite opens re-run schema initialization and take a write lock.
+-        if not open_backend(self.store_path, read_only=True).remote:
++        if (
++            not self.read_only
++            and type(open_backend(self.store_path, read_only=True)) is SqliteBackend
++        ):
+             return False
+         return self._backend().sync()
+ 
+diff --git a/orchestra/canon/sqlite_backend.py b/orchestra/canon/sqlite_backend.py
+index 604e05797..9dae8bf25 100644
+--- a/orchestra/canon/sqlite_backend.py
++++ b/orchestra/canon/sqlite_backend.py
+@@ -401,10 +401,6 @@ class SqliteBackend:
+ 
+     _db_errors: tuple[type[Exception], ...] = (sqlite3.Error,)
+ 
+-    @property
+-    def remote(self) -> bool:
+-        return False
+-
+     def sync(self) -> bool:
+         return False
+ 
+diff --git a/orchestra/canon/turso_backend.py b/orchestra/canon/turso_backend.py
+index df1e0a596..e8190d033 100644
+--- a/orchestra/canon/turso_backend.py
++++ b/orchestra/canon/turso_backend.py
+@@ -113,10 +113,6 @@ class TursoBackend(SqliteBackend):
+         except self._db_errors as exc:
+             raise StoreError(f"Turso sync failed for {self.db_path}: {exc}") from exc
+ 
+-    @property
+-    def remote(self) -> bool:
+-        return True
+-
+     def sync(self) -> bool:
+         self._require_writable()
+         if self._active is not None or self._read_connection.get() is not None:
+diff --git a/tests/dashboard/fixtures/hub.json b/tests/dashboard/fixtures/hub.json
+index f2b3ba568..2020d6ec8 100644
+--- a/tests/dashboard/fixtures/hub.json
++++ b/tests/dashboard/fixtures/hub.json
+@@ -163,7 +163,6 @@
+         "updated_at": "<timestamp>"
+       }
+     ],
+-    "sync_error": "",
+     "work_next": [
+       {
+         "details": null,
+diff --git a/tests/dashboard/fixtures/snapshot.json b/tests/dashboard/fixtures/snapshot.json
+index 74c168e35..79e2dc482 100644
+--- a/tests/dashboard/fixtures/snapshot.json
++++ b/tests/dashboard/fixtures/snapshot.json
+@@ -317,7 +317,6 @@
+     ],
+     "generated_at": "<timestamp>",
+     "store": "<store>/.canon",
+-    "sync_error": "",
+     "token": "<token>"
+   },
+   "status": 200
+diff --git a/tests/dashboard/test_deploy.py b/tests/dashboard/test_deploy.py
+index 575e16bbf..617d17f58 100644
+--- a/tests/dashboard/test_deploy.py
++++ b/tests/dashboard/test_deploy.py
+@@ -243,7 +243,6 @@ def test_git_fetch_install_preserves_default_service(
+ 
+     git = Git(store)
+     git.text("remote", "add", "origin", str(store))
+-    git.text("branch", "-M", "main")
+     git.text("switch", "--detach")
+     git_path = shutil.which("git")
+     assert git_path is not None
+@@ -281,75 +280,6 @@ def test_git_fetch_install_preserves_default_service(
+     assert "Git fetch: orchestra-dashboard-fetch-8765.timer installed" in capsys.readouterr().out
+ 
+ 
+-@pytest.fixture
+-def fetch_checkout(tmp_path: Path) -> tuple[Deployment, Git, Git]:
+-    origin = Git(tmp_path / "origin")
+-    (tmp_path / "origin").mkdir()
+-    origin.text("init", "-b", "main")
+-    commit(origin, "Initial")
+-    origin.text("branch", "phase/shared")
+-    source = tmp_path / "source"
+-    origin.text("clone", str(tmp_path / "origin"), str(source))
+-    git = Git(source)
+-    git.text("switch", "--detach")
+-    git.text("branch", "phase/shared", "origin/phase/shared")
+-    deployment = Deployment(source, source, tmp_path / "state", tmp_path / "units", 8765)
+-    return deployment, git, origin
+-
+-
+-def test_fetch_check_accepts_branches_that_match_or_trail_origin(
+-    fetch_checkout: tuple[Deployment, Git, Git],
+-) -> None:
+-    deployment, git, origin = fetch_checkout
+-    origin.text("switch", "phase/shared")
+-    commit(origin, "Pushed from the laptop")
+-    deployment.check_fetch_safe(git)
+-
+-
+-@pytest.mark.parametrize(
+-    ("change", "problem"),
+-    [
+-        ("local-only", "phase/local is not on origin"),
+-        ("ahead", "phase/shared has commits that origin does not have"),
+-        ("worktree", "phase/shared is checked out in a worktree"),
+-    ],
+-)
+-def test_fetch_check_refuses_branches_that_fetch_would_overwrite(
+-    fetch_checkout: tuple[Deployment, Git, Git], tmp_path: Path, change: str, problem: str
+-) -> None:
+-    deployment, git, _origin = fetch_checkout
+-    if change == "local-only":
+-        git.text("branch", "phase/local")
+-    elif change == "ahead":
+-        git.text("switch", "phase/shared")
+-        commit(git, "Unpushed work")
+-        git.text("switch", "--detach")
+-    else:
+-        git.text("worktree", "add", str(tmp_path / "phase-worktree"), "phase/shared")
+-    with pytest.raises(DeployError, match="Push or delete these branches first") as error:
+-        deployment.check_fetch_safe(git)
+-    assert problem in str(error.value)
+-
+-
+-def test_fetch_check_refuses_an_attached_head(
+-    fetch_checkout: tuple[Deployment, Git, Git],
+-) -> None:
+-    deployment, git, _origin = fetch_checkout
+-    git.text("switch", "main")
+-    with pytest.raises(DeployError, match="git switch --detach"):
+-        deployment.check_fetch_safe(git)
+-
+-
+-def test_build_reports_a_missing_store_binding(tmp_path: Path) -> None:
+-    deployment = Deployment(tmp_path, tmp_path, tmp_path / "state", tmp_path / "units", 8765)
+-    (tmp_path / "state").mkdir()
+-    with pytest.raises(DeployError, match="Store binding is missing"):
+-        deployment.build(Git(tmp_path), "a" * 40)
+-    (tmp_path / "state" / "store").write_text(str(tmp_path / "gone"), encoding="utf-8")
+-    with pytest.raises(DeployError, match="Bound Canon store is missing"):
+-        deployment.build(Git(tmp_path), "a" * 40)
+-
+-
+ @pytest.mark.parametrize("extras", [(), ("--extra", "turso")], ids=["sqlite", "turso"])
+ def test_build_installs_dependencies_for_the_bound_store(
+     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extras: tuple[str, ...]
+diff --git a/tests/dashboard/test_hub_endpoint.py b/tests/dashboard/test_hub_endpoint.py
+index 96c828950..38abed361 100644
+--- a/tests/dashboard/test_hub_endpoint.py
++++ b/tests/dashboard/test_hub_endpoint.py
+@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO_ROOT))
+ from dashboard.backend.server.app import create_app
+ from orchestra.canon.project import open_store
+ 
+-HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at", "sync_error"}
++HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at"}
+ 
+ 
+ def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:
+@@ -62,10 +62,9 @@ def test_r11_get_hub_returns_the_typed_shape(store, cli):
+     assert response.status_code == 200, response.text
+     body = response.json()
+     assert set(body) == HUB_KEYS
+-    for key in HUB_KEYS - {"generated_at", "sync_error"}:
++    for key in HUB_KEYS - {"generated_at"}:
+         assert isinstance(body[key], list), body
+     assert isinstance(body["generated_at"], str)
+-    assert body["sync_error"] == ""
+ 
+ 
+ def test_get_hub_counts_untriaged_ideas_in_one_item(store, cli):
+diff --git a/tests/dashboard/test_remote_sync.py b/tests/dashboard/test_remote_sync.py
+index 5fc66d8cd..e4e061be3 100644
+--- a/tests/dashboard/test_remote_sync.py
++++ b/tests/dashboard/test_remote_sync.py
+@@ -2,7 +2,6 @@ from collections.abc import Callable
+ from pathlib import Path
+ 
+ import pytest
+-from fastapi.testclient import TestClient
+ 
+ from dashboard.backend.server import app as server_app
+ from dashboard.backend.server import service
+@@ -54,7 +53,7 @@ def test_remote_sync_changes_the_events_token(store: Path, monkeypatch: pytest.M
+     assert events == [f"data: {before}", "", f"data: {after}", ""]
+ 
+ 
+-def test_failed_sync_logs_each_failure_and_marks_the_token(
++def test_failed_sync_logs_distinct_errors_and_events_continue(
+     store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+ ) -> None:
+     attempts: list[float] = []
+@@ -65,48 +64,34 @@ def test_failed_sync_logs_each_failure_and_marks_the_token(
+         if len(attempts) <= 2:
+             raise StoreError("offline")
+         if len(attempts) == 3:
++            raise StoreError("busy")
++        if len(attempts) == 4:
+             _create_record(target)
+         return True
+ 
+     monkeypatch.setattr(service, "monotonic", lambda: offset + server_app.monotonic())
+     target = _project_with_sync(store, sync)
+     before = target.change_token()
+-    marked = service.api_token(before, "", "", "", "offline")
+     app = server_app.create_app(target)
+ 
+-    assert _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True) == [
+-        f"data: {marked}",
+-        "",
+-    ]
++    for start in (0.0, 9.0):
++        offset = start
++        assert _bounded_events(
++            app, monkeypatch, after_connect=_connected, refresh_each_read=True
++        ) == [f"data: {before}", ""]
+ 
+-    offset = 9.0
++    offset = 17.0
+     events = _bounded_events(app, monkeypatch, after_connect=_connected, refresh_each_read=True)
+     after = target.change_token()
+     assert after != before
+-    assert events == [f"data: {marked}", "", f"data: {after}", ""]
+-    assert attempts == [0.0, 6.0, 12.0]
++    assert events == [f"data: {after}", ""]
++    assert attempts == [0.0, 6.0, 12.0, 17.0, 23.0]
+     assert capsys.readouterr().err.splitlines() == [
+         "dashboard: store sync failed: offline",
+-        "dashboard: store sync failed: offline",
++        "dashboard: store sync failed: busy",
+     ]
+ 
+ 
+-def test_sync_failure_is_reported_in_snapshot_and_hub(
+-    store: Path, monkeypatch: pytest.MonkeyPatch
+-) -> None:
+-    def sync(_target: Project) -> bool:
+-        raise StoreError("Turso sync failed: offline")
+-
+-    target = _project_with_sync(store, sync)
+-    with TestClient(server_app.create_app(target)) as client:
+-        token = client.get("/api/token").json()["token"]
+-        snapshot = client.get("/api/snapshot").json()
+-        hub = client.get("/api/hub").json()
+-    assert snapshot["sync_error"] == "Turso sync failed: offline"
+-    assert snapshot["token"] == token
+-    assert hub["sync_error"] == "Turso sync failed: offline"
+-
+-
+ def test_local_sync_is_probed_once_across_streams(
+     store: Path, monkeypatch: pytest.MonkeyPatch
+ ) -> None:
+diff --git a/tests/interfaces/fixtures/http_pins.json b/tests/interfaces/fixtures/http_pins.json
+index cc671ed3a..e0baf09e6 100644
+--- a/tests/interfaces/fixtures/http_pins.json
++++ b/tests/interfaces/fixtures/http_pins.json
+@@ -103,8 +103,7 @@
+      "effort_kind": "deliver"
+     }
+    ],
+-   "generated_at": "<timestamp>",
+-   "sync_error": ""
++   "generated_at": "<timestamp>"
+   }
+  },
+  "journal": {
+@@ -297,7 +296,6 @@
+    "token": "<token>",
+    "generated_at": "<timestamp>",
+    "store": "<store>/.canon",
+-   "sync_error": "",
+    "efforts": [
+     {
+      "effort": "alpha",

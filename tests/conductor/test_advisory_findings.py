@@ -71,8 +71,8 @@ def test_pass_with_only_advisory_findings_accepts_a_pass_verdict_line() -> None:
     assert reviewer.validate_reviewer_output(text)["verdict"] == "PASS"
 
 
-def test_blocking_finding_names_requirement() -> None:
-    text = review("NEEDS_WORK", finding_block(requirement=None))
+def test_blocking_spec_gap_names_requirement() -> None:
+    text = review("NEEDS_WORK", finding_block(kind="spec-gap", requirement=None))
     parsed = reviewer.validate_reviewer_output(text)
     assert parsed["findings"][0].get("blocking") is False
     assert parsed["verdict"] == "PASS"
@@ -149,6 +149,7 @@ def test_judgment_finding_blocks_only_when_it_contradicts_a_requirement(
     text = review(
         "PASS",
         finding_block(
+            kind="spec-gap",
             severity="judgment",
             blocking=blocking,
             requirement=requirement,

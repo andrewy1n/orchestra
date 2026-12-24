@@ -62,6 +62,7 @@ reviewers = ["andrewy1n"]
 [verification.trust_surface]
 paths = [
   "orchestra.toml",
+  "docs/review-rules.toml",
   "pyproject.toml",
   ".githooks/pre-commit",
   ".semgrep/**",
@@ -533,12 +534,21 @@ cwd = "dashboard/frontend"
 command = "npm run e2e"
 scope = ["dashboard/frontend/**", "dashboard/backend/**"]
 
+[checks.frontend-capture]
+kind = "dynamic"
+dimension = "integration"
+fidelity = "system"
+disposition = "block"
+cwd = "dashboard/frontend"
+command = "npm run capture"
+scope = ["dashboard/frontend/**", "dashboard/backend/**"]
+
 [checks.canon-validate]
 kind = "dynamic"
 dimension = "invariant"
 fidelity = "system"
 disposition = "block"
-command = "uv run canon validate"
+command = "uv run --extra turso canon validate"
 scope = [".canon/**", "orchestra/canon/**", "orchestra/*/schemas/**"]
 
 [checks.wheel-smoke]
@@ -652,6 +662,7 @@ checks = [
   "frontend-build",
   "frontend-install-chromium",
   "frontend-e2e",
+  "frontend-capture",
   "python-policy",
   "canon-validate",
   "test-guards",

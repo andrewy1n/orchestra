@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import shutil
@@ -9,9 +10,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+from collections.abc import Generator
+from contextlib import contextmanager, nullcontext
+from datetime import datetime, timedelta, timezone, tzinfo
 from io import BytesIO
+from itertools import count
 from pathlib import Path
 from typing import Protocol
+from unittest.mock import patch
 
 import uvicorn
 from fastapi import HTTPException
@@ -23,6 +29,12 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Access, Workspace
+from orchestra.conductor.landing.visual_report import (
+    build_visual_report,
+    report_subject,
+    report_title,
+)
+from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
 from orchestra.score.planning.artifact_records import current_artifacts, publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.git import Git
@@ -111,6 +123,27 @@ SPEC_BODY = "\n\n".join(
         ),
     ]
 )
+
+
+SEEDED_AT = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
+SERVED_AT = SEEDED_AT + timedelta(minutes=30)
+
+
+class FixedDatetime(datetime):
+    @classmethod
+    def now(cls, tz: tzinfo | None = None) -> datetime:
+        return SERVED_AT.astimezone(tz)
+
+
+@contextmanager
+def seed_clock() -> Generator[None]:
+    ticks = count()
+
+    def now() -> str:
+        return (SEEDED_AT + timedelta(seconds=next(ticks))).isoformat()
+
+    with patch("orchestra.canon.record.now", now), patch("orchestra.canon.project.now", now):
+        yield
 
 
 def free_port() -> int:
@@ -315,6 +348,49 @@ def seed(
         )
         transition("score:phase", "e2e-beta-phase", "in_progress")
 
+    seed_visual_report(project, store_root)
+
+
+_WALKTHROUGH_WEBM = base64.b64decode(
+    "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAKlEU2bdLpNu4tT"
+    "q4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEnTbuMU6uEHFO7a1OsggKP7AEA"
+    "AAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZm"
+    "NjEuMS4xMDBXQYxMYXZmNjEuMS4xMDBEiYhAj0AAAAAAABZUrmvMrgEAAAAAAABD14EBc8WIQCZC"
+    "GovIY1icgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QHc1lA4JSwgSC6gSCagQJVsIhVt4ECVbiB"
+    "AhJUw2f6c3OfY8CAZ8iZRaOHRU5DT0RFUkSHjExhdmY2MS4xLjEwMHNz1WPAi2PFiEAmQhqLyGNY"
+    "Z8igRaOHRU5DT0RFUkSHk0xhdmM2MS4zLjEwMCBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAw"
+    "OjAxLjAwMDAwMDAwMAAfQ7Z1QOPngQCjvYEAAIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AII"
+    "IQg9AP7/TRL//FhX8WFfxYV/8WFf/PzO7cX85gCjlYEAfQCxAQAFEKwAGAAYWC/0AAhwAKOVgQD6"
+    "ALEBAAUQrAAYABhYL/QACHAAo5WBAXcAsQEABRCsABgAGFgv9AAIcACjlYEB9ACxAQAFEKwAGAAY"
+    "WC/0AAhwAKOVgQJxALEBAAUQrAAYABhYL/QACHAAo5WBAu4AsQEABRCsABgAGFgv9AAIcACjlYED"
+    "awCxAQAFEBAUYABhYL/QACHAABxTu2uRu4+zgQC3iveBAfGCAabwgQM="
+)
+
+
+def seed_visual_report(project: Project, store_root: Path) -> None:
+    revision = "e2e0" * 10
+    capture = store_root / ".e2e-visual-report"
+    capture.mkdir()
+    pairs: list[ImagePair] = []
+    for width in (390, 1280):
+        before = capture / f"home-{width}-before.png"
+        after = capture / f"home-{width}.png"
+        Image.new("RGB", (width, 8), "navy").save(before)
+        Image.new("RGB", (width, 8), "teal").save(after)
+        pairs.append(ImagePair(before, after))
+    video = capture / "walkthrough.webm"
+    video.write_bytes(_WALKTHROUGH_WEBM)
+    html = build_visual_report(PHASE, revision, VisualEvidence(tuple(pairs), video, None))
+    publish(
+        project,
+        report_subject(PHASE),
+        Path(f"{report_subject(PHASE)}.html"),
+        html,
+        title=report_title(PHASE, revision),
+        phase=PHASE,
+    )
+
 
 class Create(Protocol):
     def __call__(
@@ -410,7 +486,10 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
     return pinned
 
 
-def serve_seeded(port: int) -> None:
+def serve_seeded(port: int, fixed_clock: bool) -> None:
+    if fixed_clock:
+        for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
+            patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
     app = create_app(target, PullRequestCache(target.project_root).current)
 
@@ -752,9 +831,10 @@ def main() -> int:
     parser.add_argument("--work-walkthrough", action="store_true")
     parser.add_argument("--blueprints", action="store_true")
     parser.add_argument("--serve-seeded", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--fixed-clock", action="store_true")
     args = parser.parse_args()
     if args.serve_seeded:
-        serve_seeded(args.port)
+        serve_seeded(args.port, args.fixed_clock)
         return 0
     port = args.port or free_port()
 
@@ -776,18 +856,26 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:
-        if args.work_walkthrough or args.blueprints:
-            seed(
-                store_root,
-                env,
-                work_walkthrough=args.work_walkthrough,
-                blueprints=args.blueprints,
-            )
-        else:
-            seed(store_root, env)
+        with seed_clock() if args.fixed_clock else nullcontext():
+            if args.work_walkthrough or args.blueprints:
+                seed(
+                    store_root,
+                    env,
+                    work_walkthrough=args.work_walkthrough,
+                    blueprints=args.blueprints,
+                )
+            else:
+                seed(store_root, env)
         write_fake_gh(bin_dir)
         server = subprocess.Popen(
-            [sys.executable, __file__, "--serve-seeded", "--port", str(port)],
+            [
+                sys.executable,
+                __file__,
+                "--serve-seeded",
+                "--port",
+                str(port),
+                *(["--fixed-clock"] if args.fixed_clock else []),
+            ],
             cwd=store_root,
             env={**env, "PATH": os.pathsep.join([str(bin_dir), env.get("PATH", "")])},
         )

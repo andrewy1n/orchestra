@@ -1,0 +1,10 @@
+{
+  "phase": "failure-routing",
+  "revision": "c4e6e186fd3d0475cf81f36a158822bb3587f219",
+  "kind": "real-escape",
+  "expected_files": [
+    "orchestra/conductor/verification/levels/base_run.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 159701
+}

@@ -4,11 +4,14 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
 from evals.seeded_defects.cases import Case
 from evals.seeded_defects.trees import build_case_tree
+from orchestra.canon.project_config import load_review_rules
+from orchestra.conductor.verification.review.review_brief import repo_rules_section
 from orchestra.conductor.verification.review.reviewer import (
     ParsedReviewerOutput,
     ReviewerRecord,
@@ -20,6 +23,7 @@ from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
 
 CALLS_PER_CASE = 3
 REVIEWER_AGENT = Path(__file__).resolve().parents[2] / "agents" / "reviewer.md"
+RULES_FILE = "docs/review-rules.toml"
 USAGE_FIELDS = (
     "input_tokens",
     "cache_creation_input_tokens",
@@ -98,7 +102,7 @@ def _tokens(usage: JsonValue) -> int:
     )
 
 
-def _interpret(stdout: str) -> CallResult:
+def _interpret(stdout: str, rule_names: Collection[str]) -> CallResult:
     try:
         envelope: JsonValue = json.loads(stdout)
     except ValueError:
@@ -111,7 +115,7 @@ def _interpret(stdout: str) -> CallResult:
     if envelope.get("is_error") is True:
         return CallResult(None, tokens, "usage_limit" if USAGE_LIMIT.search(text) else "failed")
     try:
-        return CallResult(validate_reviewer_output(text), tokens, None)
+        return CallResult(validate_reviewer_output(text, rule_names=rule_names), tokens, None)
     except ValueError:
         return CallResult(None, tokens, "unparsable")
 
@@ -126,10 +130,14 @@ def review_call(
     source_repo: Path,
 ) -> CallResult:
     records = _load_records(case_dir)
+    rule_names = load_review_rules(source_repo, RULES_FILE)
+    rules = repo_rules_section(source_repo, RULES_FILE)
     with tempfile.TemporaryDirectory() as scratch:
         tree = build_case_tree(source_repo, case.revision, case.patch, Path(scratch) / "tree")
         diff = git_phase_diff(tree, base="HEAD~1")
         brief = build_reviewer_brief(records=records, phase_diff=diff, base="HEAD~1")
+        if rules:
+            brief = f"{brief.rstrip()}\n\n{rules}\n"
         env = {**os.environ, "CANON_READONLY": "1"}
         tool = Claude(tree, run=run, timeout=1800.0, env=env)
         try:
@@ -137,4 +145,4 @@ def review_call(
         except ToolError as error:
             limited = USAGE_LIMIT.search(f"{error} {error.stderr}") is not None
             return CallResult(None, 0, "usage_limit" if limited else "failed")
-    return _interpret(stdout)
+    return _interpret(stdout, tuple(rule_names))

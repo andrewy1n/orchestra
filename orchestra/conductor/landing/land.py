@@ -13,6 +13,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.external_comments import render_external_comments
 from orchestra.conductor.landing.github_pr import (
@@ -31,6 +32,8 @@ from orchestra.conductor.landing.landing import (
     pull_request_title,
 )
 from orchestra.conductor.landing.proof import create_proof_packet, render_proof_body
+from orchestra.conductor.landing.visual_report import landing_visual_section, publish_visual_report
+from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import current_blueprint
@@ -53,6 +56,7 @@ class LandRequest:
     contract_deviations: tuple[str, ...] = ()
     stabilize_log: str = ""
     blocker_section: str = ""
+    visual_section: str = ""
     client: GitHubClient | None = None
     wait_for_ci: bool = True
 
@@ -125,6 +129,7 @@ class GitHubPRAdapter:
             contract_deviations=request.contract_deviations,
             stabilize_log=request.stabilize_log,
             blocker_section=request.blocker_section,
+            visual_section=request.visual_section,
             client=request.client,
             wait_for_ci=request.wait_for_ci,
         )
@@ -155,6 +160,7 @@ def dispatch_land(
     contract_deviations: Sequence[str] = (),
     stabilize_log: str = "",
     blocker_section: str = "",
+    visual_section: str = "",
     client: GitHubClient | None = None,
     wait_for_ci: bool = True,
 ) -> LandingResult:
@@ -194,6 +200,7 @@ def dispatch_land(
             contract_deviations=tuple(contract_deviations),
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
+            visual_section=visual_section,
             client=client,
             wait_for_ci=wait_for_ci,
         ),
@@ -330,6 +337,7 @@ def land_phase(
     blocker_summary: str = "",
     contract_deviations: Sequence[str] = (),
     wait_for_ci: bool = True,
+    visual_log: Path | None = None,
 ) -> LandingResult:
     """Gate a phase, land a Ready or Draft PR from `work`, and record the landing."""
     if not draft and blocker_summary.strip():
@@ -344,6 +352,16 @@ def land_phase(
     if current is None:
         raise StoreError(f"unknown record: no score:phase with subject {phase!r}")
     head = Git(work).head()
+    reviewed, _ = gate.evidence_head(EvidenceIndex(records), current, work, base)
+    report = publish_visual_report(
+        project,
+        work,
+        phase,
+        base,
+        visual_log if visual_log is not None else phase_deliver_dir(work, phase),
+        reviewed=None if draft else reviewed,
+    )
+    visual_section = landing_visual_section(work, report)
     passes = phase_repair_passes(records, phase)
     stabilize_log = render_stabilize_log(passes)
     deviations = detect_contract_deviations(
@@ -385,6 +403,7 @@ def land_phase(
             contract_deviations=deviations,
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
+            visual_section=visual_section,
             client=client,
         )
         return _record_landing(project, phase, effort, result)
@@ -423,6 +442,7 @@ def land_phase(
         draft=False,
         contract_deviations=deviations,
         stabilize_log=stabilize_log,
+        visual_section=visual_section,
         client=client,
         wait_for_ci=wait_for_ci,
     )

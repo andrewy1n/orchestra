@@ -48,6 +48,9 @@ The brief holds:
 - A `## Verification Plan Summary`: the obligations that machine checks proved at
   phase head, and the signals to audit
 - `git diff <base>..<phase-head>`
+- Configured repository rules when present
+- A `## Visual evidence` section when the phase touches the UI scope: the
+  path of each changed or new image after the change, with its before image
 - Prior findings and the repair diff, on a repeat review
 
 For a phase with no blueprint, the brief holds work-item descriptions, recorded
@@ -69,7 +72,12 @@ Compare intent (specs, acceptances, invariants) to the phase diff and tree:
 
 - **spec-gap** — description/requirements promise more than acceptances or
   delivered code cover
-- **behavior-bug** — delivered code contradicts stated requirements
+- **behavior-bug** — delivered behavior fails for an input or state that a user
+  or a run can reach
+- **data-loss** — a reachable operation loses or overwrites data that should be kept
+- **repo-rule** — a reachable case violates a named rule in `## Repository rules`
+- **visual-defect** — a reachable UI state has a visible defect such as clipped
+  content or overlapping controls
 - **missing-test** — acceptance/`verify_command` claims unbacked by tests
   visible in the diff/tree
 - **invariant-violation** — design invariants broken by the change
@@ -98,12 +106,12 @@ Return **only** this structured block (YAML-like). No prose outside it.
 verdict: PASS | NEEDS_WORK
 findings:
   - task: <work-item subject or "phase">
-    kind: spec-gap | behavior-bug | missing-test | invariant-violation
-    expected: <what specs/acceptances/invariants require>
+    kind: spec-gap | behavior-bug | missing-test | invariant-violation | data-loss | repo-rule | visual-defect
+    expected: <what should happen>
     observed: <what the diff/tree shows>
     severity: blocker | major | minor | judgment
     blocking: true | false
-    requirement: <agreed requirement or invariant the change violates>
+    requirement: <agreed requirement, invariant, or exact repository rule name if applicable>
     trigger: <condition under which the violation shows>
     consequence: <what breaks when it triggers>
     escape: <missing-test only: a regression that passes every existing check>
@@ -113,6 +121,7 @@ integration:
   assumptions: <assumptions you relied on>
   invariants: <invariant checks performed and outcome>
   conflicts: <conflicts or empty>
+  visual: <only when the brief has Visual evidence: each screen file name and what you saw>
 ```
 
 Rules:
@@ -120,15 +129,26 @@ Rules:
 - Write one finding per defect class. List every instance of that class in the
   reviewed diff on one `locations:` line as comma-separated `<path>:<line>`
   entries, using a repo-relative path and a positive integer line.
-- Every finding carries `blocking`. Set `blocking: true` only when you can fill
-  `requirement`, `trigger`, `consequence` and `locations` (and `escape` for
-  `missing-test`). A finding that lacks one is advisory: set `blocking: false`.
-- A `judgment` finding is for a choice that changes what was agreed. It blocks
-  only when it contradicts an explicit contract requirement: set `blocking: true`
-  and name that `requirement`. Otherwise set `blocking: false`; the pull request
-  shows it to the human.
+- Every finding carries `blocking`. Blocking findings need `locations`.
+- A blocking `behavior-bug`, `data-loss` or `visual-defect` needs a reachable
+  `trigger` and a concrete `consequence`. The `requirement` is optional.
+- A blocking `repo-rule` needs a `trigger`, a `consequence` and the exact
+  configured rule name in `requirement`.
+- For the other kinds, a blocking finding needs `requirement`, `trigger` and
+  `consequence`, plus `escape` for `missing-test`.
+- A `judgment` finding is for a choice that changes what was agreed. Use it for
+  a spec gap, missing test or invariant violation. It can block with an
+  explicit contract requirement and locations.
+- Set `blocking: false` when the basis is incomplete. Keep style, naming
+  preferences and scope notes advisory.
 - `verdict: PASS` when no finding is blocking. A `PASS` may list advisory findings.
 - `verdict: NEEDS_WORK` when any finding is blocking. Orchestra derives the final
   verdict from the findings and ignores a verdict line that disagrees.
 - Always fill `integration`.
+- When `## Visual evidence` lists screens, open each image with the Read tool,
+  after and before. Write one `visual:` line that names every listed screen by
+  its file name and states what you saw. Orchestra rejects a review that omits a
+  listed screen. Do not describe an image that you did not open. When the
+  section lists no screen, the line says that no screen changed. Without that
+  section, write no `visual:` line.
 - Do not invent check-run or store record IDs. Do not write records yourself.

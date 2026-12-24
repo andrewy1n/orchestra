@@ -192,6 +192,7 @@ def pull_request_body(
     contract_deviations: Sequence[str] = (),
     stabilize_log: str = "",
     blocker_section: str = "",
+    visual_section: str = "",
 ) -> str:
     """Say what the pull request is for, surface deviations/blockers, and include proof."""
     parts: list[str] = []
@@ -208,6 +209,8 @@ def pull_request_body(
         parts.append(f"## Blockers & Options\n\n{blocker_section.strip()}")
     if packet.strip():
         parts.append(f"## Proof packet\n\n{_demote(_without_diff(packet.strip()))}")
+    if visual_section.strip():
+        parts.append(visual_section.strip())
     if stabilize_log.strip():
         parts.append(f"## Stabilize Log\n\n{stabilize_log.strip()}")
     return "\n\n".join(parts) + ("\n" if parts else "")

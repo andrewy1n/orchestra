@@ -72,6 +72,7 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
         "wheel-smoke",
         "frontend-build",
         "frontend-e2e",
+        "frontend-capture",
         "python-policy",
         "canon-validate",
         "meta-trust-surface",
@@ -142,7 +143,7 @@ def test_frontend_e2e_runs_after_build_in_phase_and_land() -> None:
 def test_canon_validate_runs_only_at_phase_verify() -> None:
     config = load_project_config(ROOT)
     check = config.checks["canon-validate"]
-    assert check.command == "uv run canon validate"
+    assert check.command == "uv run --extra turso canon validate"
     assert check.scope == (".canon/**", "orchestra/canon/**", "orchestra/*/schemas/**")
     assert [level.trigger for level in config.levels.values() if check.id in level.checks] == [
         "phase-verify"
@@ -204,6 +205,7 @@ def test_frontend_diff_selects_browser_and_dashboard_checks() -> None:
         "frontend-install",
         "frontend-build",
         "frontend-e2e",
+        "frontend-capture",
         "frontend-lint",
         "frontend-check",
         "frontend-test",
@@ -325,3 +327,25 @@ def test_python_checks_run_through_uv() -> None:
         if check.command is not None and check.command.startswith(("python3 ", "python "))
     ]
     assert not bare
+
+
+def test_frontend_capture_follows_e2e_only_at_phase_verify() -> None:
+    config = load_project_config(ROOT)
+    capture = config.checks["frontend-capture"]
+    assert not capture.cache
+    assert (
+        next(
+            selected.gate
+            for selected in select_checks(config, "phase-verify")
+            if selected.check.id == capture.id
+        )
+        == "block"
+    )
+    assert capture.command == "npm run capture"
+    assert capture.cwd == "dashboard/frontend"
+    assert capture.scope == config.checks["frontend-e2e"].scope
+    order = config.levels["phase"].checks
+    assert order[order.index("frontend-e2e") + 1] == capture.id
+    assert [level.trigger for level in config.levels.values() if capture.id in level.checks] == [
+        "phase-verify"
+    ]

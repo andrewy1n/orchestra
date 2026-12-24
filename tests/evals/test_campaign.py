@@ -42,6 +42,7 @@ RECORDS = [
     {"record_type": "work-item", "subject": "wi-1", "title": "Add two", "body": "BODY"},
     {"record_type": "acceptance", "subject": "wi-1", "criterion": "C", "body": ""},
 ]
+RULES = '[[rule]]\nname = "no swallowed failure"\ndescription = "Surface a failed operation."\n'
 PATCH = (
     "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+DEFECT\n"
 )
@@ -139,12 +140,14 @@ def yes(message: str) -> bool:
 def repo(tmp_path: Path) -> Path:
     path = tmp_path / "source"
     (path / "agents").mkdir(parents=True)
+    (path / "docs").mkdir()
     (path / "orchestra" / "conductor" / "verification" / "review").mkdir(parents=True)
     git(path, "init", "-q", "-b", "main")
     git(path, "config", "user.email", "t@example.com")
     git(path, "config", "user.name", "t")
     (path / "a.txt").write_text("one\n")
     (path / "agents" / "reviewer.md").write_text("prompt v1\n")
+    (path / "docs" / "review-rules.toml").write_text(RULES)
     (path / "orchestra" / "conductor" / "verification" / "review" / "reviewer.py").write_text(
         "X = 1\n"
     )
@@ -367,6 +370,18 @@ def test_resume_refused_on_changed_inputs_prompt_commit(
     assert run.claude_calls() == []
 
 
+def test_resume_refused_on_changed_inputs_review_rules(
+    repo: Path, cases: Path, tmp_path: Path
+) -> None:
+    campaign = tmp_path / "camp"
+    review(Recording(GOOD, LIMIT), repo, cases, campaign)
+    (repo / "docs" / "review-rules.toml").write_text(RULES.replace("Surface", "Report"))
+    git(repo, "commit", "-qam", "change rules")
+    run = Recording(default=GOOD)
+    assert review(run, repo, cases, campaign) != 0
+    assert run.claude_calls() == []
+
+
 def test_resume_refused_on_changed_inputs_case_set(repo: Path, cases: Path, tmp_path: Path) -> None:
     campaign = tmp_path / "camp"
     review(Recording(GOOD, LIMIT), repo, cases, campaign)
@@ -394,7 +409,12 @@ def test_invalid_case_set_stops_before_any_call(repo: Path, cases: Path, tmp_pat
 
 
 @pytest.mark.parametrize(
-    "path", ["agents/reviewer.md", "orchestra/conductor/verification/review/reviewer.py"]
+    "path",
+    [
+        "agents/reviewer.md",
+        "orchestra/conductor/verification/review/reviewer.py",
+        "docs/review-rules.toml",
+    ],
 )
 def test_refused_when_reviewer_prompt_file_is_dirty(
     repo: Path, cases: Path, tmp_path: Path, path: str

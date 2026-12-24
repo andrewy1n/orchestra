@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypeGuard
+from urllib.parse import urlsplit
 
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
@@ -14,6 +15,8 @@ from orchestra.tools.errors import ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 
 CONFIG_PATH = "orchestra.toml"
+BEFORE_IMAGES = ".suite/capture-base"
+AFTER_IMAGES = ".suite/capture-head"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 DEFAULT_JOB_TIMEOUT_SECONDS = 900
@@ -130,9 +133,19 @@ class ReviewExternalSettings:
 
 
 @dataclass(frozen=True)
+class ReviewVisualSettings:
+    check: str
+    output_dir: str
+    dashboard_url: str
+    runner_tag: str | None = None
+
+
+@dataclass(frozen=True)
 class ReviewSettings:
     external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
     owned_rules: str | None = None
+    rules: str | None = None
+    visual: ReviewVisualSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +313,13 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
     evidence_adapter, evidence_config = _parse_merge_evidence(root.get("merge_evidence"))
     checks = _parse_checks(root.get("checks"))
     levels = _parse_levels(root.get("levels"), checks)
+    review = _parse_review(root.get("review"))
+    if review.visual is not None:
+        capture = checks.get(review.visual.check)
+        if capture is None or capture.command is None:
+            raise ProjectConfigError(
+                f"review.visual.check must name a command check: {review.visual.check}"
+            )
     return ProjectConfig(
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
@@ -317,7 +337,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         ci=_parse_ci(root.get("ci")),
         verification=_parse_verification(root.get("verification")),
         deliver=_parse_deliver(root.get("deliver")),
-        review=_parse_review(root.get("review")),
+        review=review,
     )
 
 
@@ -370,9 +390,9 @@ def _parse_review(value: object) -> ReviewSettings:
         return ReviewSettings()
     raw = toml_table(value, "review")
     for key in raw:
-        if key not in {"external", "owned_rules"}:
+        if key not in {"external", "owned_rules", "rules", "visual"}:
             raise ProjectConfigError(
-                f"review has an unknown key: {key}; use external or owned_rules"
+                f"review has an unknown key: {key}; use external, owned_rules, rules or visual"
             )
     owned_rules = raw.get("owned_rules")
     if owned_rules is not None and (not isinstance(owned_rules, str) or not owned_rules.strip()):
@@ -380,7 +400,81 @@ def _parse_review(value: object) -> ReviewSettings:
     return ReviewSettings(
         external=_parse_review_external(raw.get("external")),
         owned_rules=owned_rules,
+        rules=optional_string(raw, "rules", "review"),
+        visual=_parse_review_visual(raw["visual"]) if "visual" in raw else None,
     )
+
+
+def _parse_review_visual(value: object) -> ReviewVisualSettings:
+    label = "review.visual"
+    raw = toml_table(value, label)
+    for key in raw.keys() - {"check", "output_dir", "runner_tag", "dashboard_url"}:
+        raise ProjectConfigError(f"{label} has an unknown key: {key}")
+    check = optional_string(raw, "check", label)
+    if check is None:
+        raise ProjectConfigError(f"{label}.check is required")
+    output_dir = optional_string(raw, "output_dir", label)
+    if output_dir is None:
+        raise ProjectConfigError(f"{label}.output_dir is required")
+    path = Path(output_dir)
+    if path.is_absolute() or not path.parts or ".." in path.parts:
+        raise ProjectConfigError(
+            f"{label}.output_dir must be a relative directory inside the worktree"
+        )
+    for reserved in (BEFORE_IMAGES, AFTER_IMAGES):
+        if path.is_relative_to(reserved) or Path(reserved).is_relative_to(path):
+            raise ProjectConfigError(f"{label}.output_dir must not overlap {reserved}")
+    dashboard_url = optional_string(raw, "dashboard_url", label)
+    if dashboard_url is None:
+        raise ProjectConfigError(f"{label}.dashboard_url is required")
+    message = f"{label}.dashboard_url must be an HTTP or HTTPS URL with no query or fragment"
+    try:
+        url = urlsplit(dashboard_url)
+        _ = url.port
+    except ValueError as error:
+        raise ProjectConfigError(message) from error
+    spaced = any(char.isspace() for char in dashboard_url)
+    suffixed = "?" in dashboard_url or "#" in dashboard_url
+    if url.scheme not in {"http", "https"} or not url.hostname or spaced or suffixed:
+        raise ProjectConfigError(message)
+    return ReviewVisualSettings(
+        check=check,
+        output_dir=output_dir,
+        runner_tag=optional_string(raw, "runner_tag", label),
+        dashboard_url=dashboard_url,
+    )
+
+
+def load_review_rules(work: Path, configured_path: str | None) -> dict[str, str]:
+    if configured_path is None:
+        return {}
+    path = (work / configured_path).resolve()
+    if not path.is_relative_to(work.resolve()):
+        raise ProjectConfigError(f"review.rules must name a file in the phase worktree: {path}")
+    try:
+        data = toml_table(load_toml(path.read_text(encoding="utf-8")), str(path))
+    except (OSError, ValueError) as exc:
+        raise ProjectConfigError(f"cannot load review rules from {path}: {exc}") from exc
+    entries = data.get("rule")
+    if not _is_object_list(entries) or not entries:
+        raise ProjectConfigError(f"{path}: expected non-empty [[rule]] entries")
+    rules: dict[str, str] = {}
+    for index, entry in enumerate(entries, start=1):
+        label = f"{path}: rule {index}"
+        row = toml_table(entry, label)
+        name = _review_rule_line(row, "name", label)
+        description = _review_rule_line(row, "description", label)
+        if name in rules:
+            raise ProjectConfigError(f"{path}: duplicate rule {name!r}")
+        rules[name] = description
+    return rules
+
+
+def _review_rule_line(row: Mapping[str, object], key: str, label: str) -> str:
+    value = row.get(key)
+    if not isinstance(value, str) or not value.strip() or value.splitlines() != [value]:
+        raise ProjectConfigError(f"{label} needs a one-line {key}")
+    return value.strip()
 
 
 def _parse_review_external(value: object) -> ReviewExternalSettings:

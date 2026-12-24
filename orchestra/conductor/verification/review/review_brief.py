@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
 
@@ -11,9 +13,12 @@ from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
+    AFTER_IMAGES,
+    BEFORE_IMAGES,
     ProjectConfig,
     is_string_mapping,
     load_project_config,
+    load_review_rules,
     load_toml,
 )
 from orchestra.canon.types import JsonValue, Record
@@ -29,6 +34,7 @@ from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     read_pinned_constraints,
 )
+from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
 from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
@@ -39,11 +45,14 @@ from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.tools import Git
+from orchestra.tuner.catalog.scope import paths_in_scope
+
+_REASON_LIMIT = 500
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, owned rules, the phase diff, and prior reviewer findings on repeat "
-    "reviews. "
+    "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, "
+    "and prior reviewer findings on repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
@@ -75,6 +84,7 @@ def build_review_brief(
     architecture_context: ArchitectureContext,
     since: str | None = None,
     requested: Sequence[JsonValue] = (),
+    visual: VisualBrief | None = None,
 ) -> str:
     if phase is not None:
         records = project.records()
@@ -91,6 +101,7 @@ def build_review_brief(
                 architecture_context=architecture_context,
                 since=since,
                 requested=requested,
+                visual=visual,
             )
     records = load_review_records(project)
     diff_base = since or base
@@ -117,8 +128,11 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{section}"
     config = load_project_config(work)
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
-    if owned_rules:
-        brief = f"{brief.rstrip()}\n\n{owned_rules}\n"
+    for section in (owned_rules, repo_rules_section(work, config.review.rules)):
+        if section:
+            brief = f"{brief.rstrip()}\n\n{section}\n"
+    if visual is not None:
+        brief = f"{brief.rstrip()}\n\n{visual.section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if prior is None:
@@ -139,6 +153,7 @@ def _blueprint_review_brief(
     architecture_context: ArchitectureContext,
     since: str | None,
     requested: Sequence[JsonValue],
+    visual: VisualBrief | None,
 ) -> str:
     diff_base = since or base
     blocks = [
@@ -173,8 +188,11 @@ def _blueprint_review_brief(
         blocks.append(trust_surface.trust_surface_section(trust_hits))
     config = load_project_config(work)
     owned_rules = _owned_rules_section(work, config.review.owned_rules)
-    if owned_rules:
-        blocks.append(owned_rules)
+    blocks.extend(
+        section
+        for section in (owned_rules, repo_rules_section(work, config.review.rules))
+        if section
+    )
     blocks.append(
         _plan_summary(
             project, work, records, phase, base=base, phase_head=phase_head, config=config
@@ -199,11 +217,95 @@ def _blueprint_review_brief(
                 ]
             )
         )
+    if visual is not None:
+        blocks.append(visual.section)
     if requested:
         blocks.append(_requested_section(requested))
     if prior is not None:
         blocks.append(_repeat_sections(work, prior, phase_head=phase_head).rstrip("\n"))
     return "\n\n".join(blocks) + "\n"
+
+
+@dataclass(frozen=True)
+class VisualBrief:
+    section: str
+    screens: tuple[str, ...]
+
+
+def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: str) -> bool:
+    """True when `[review.visual]` is set and the phase diff touches the scope of its check."""
+    visual = config.review.visual
+    if visual is None:
+        return False
+    check = config.checks[visual.check]
+    return bool(paths_in_scope(check.scope, _changed_paths(work, base, phase_head)))
+
+
+def stage_evidence(work: Path, evidence: VisualEvidence) -> VisualEvidence:
+    """Copy the images of each changed screen into the worktree and return the copies."""
+    before_dir, after_dir = work / BEFORE_IMAGES, work / AFTER_IMAGES
+    for directory in (before_dir, after_dir):
+        if directory.exists():
+            shutil.rmtree(directory)
+        if evidence.pairs:
+            directory.mkdir(parents=True)
+    pairs: list[ImagePair] = []
+    for pair in evidence.pairs:
+        name = pair.after.name
+        before = None
+        if pair.before is not None:
+            before = shutil.copyfile(pair.before, before_dir / name)
+        pairs.append(ImagePair(before, shutil.copyfile(pair.after, after_dir / name)))
+    return replace(evidence, pairs=tuple(pairs))
+
+
+def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
+    """Describe each changed screen of staged evidence."""
+    if not evidence.pairs:
+        section = (
+            "## Visual evidence\n\n"
+            "No rendered screen differs from the merge base. Add one `visual:` line under "
+            "`integration:` that says so."
+        )
+        return VisualBrief(section, ())
+    reason = " ".join((evidence.before_reason or "").split())[:_REASON_LIMIT]
+    lines = [
+        "## Visual evidence",
+        "",
+        "These rendered screens changed in this phase or are new. Open each image with "
+        "the Read tool and compare the after image to its before image. Report a visible "
+        "defect as a `visual-defect` finding with the code location that causes it.",
+        "",
+        "Add one `visual:` line under `integration:`. Name every screen below by its file name "
+        "and say what you saw. A review that omits a listed screen is invalid.",
+        "",
+    ]
+    if reason:
+        lines += [f"No before image exists for any screen. The reason: {reason}", ""]
+    screens: list[str] = []
+    for pair in evidence.pairs:
+        screens.append(pair.after.name)
+        lines.append(f"- `{pair.after.name}`")
+        lines.append(f"  - after: `{pair.after.relative_to(work).as_posix()}`")
+        if pair.before is None:
+            note = "see the reason above" if reason else "new screen, the merge base has no image"
+            lines.append(f"  - before: none, {note}")
+        else:
+            lines.append(f"  - before: `{pair.before.relative_to(work).as_posix()}`")
+    return VisualBrief("\n".join(lines), tuple(screens))
+
+
+def repo_rules_section(work: Path, configured_path: str | None) -> str:
+    rules = load_review_rules(work, configured_path)
+    if not rules:
+        return ""
+    return "\n".join(
+        [
+            "## Repository rules",
+            "",
+            *(f"- `{name}` — {description}" for name, description in rules.items()),
+        ]
+    )
 
 
 def _owned_rules_section(work: Path, configured_path: str | None) -> str:
@@ -343,7 +445,7 @@ def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:
     lines += [
         "Check that each prior finding is fixed. Look for defects in the repair diff and in "
         "the affected callers. "
-        "Restate an unfixed prior finding with the same task, kind and requirement.",
+        "Restate an unfixed prior finding with the same task, kind and requirement, or the same location files if it has no requirement.",
         "",
     ]
     lines += ["## Repair diff", "", f"`git diff {reviewed}..{phase_head}`", ""]

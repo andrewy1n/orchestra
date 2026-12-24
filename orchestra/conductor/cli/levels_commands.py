@@ -463,6 +463,25 @@ def _collect(args: argparse.Namespace) -> int:
     return _AWAITING_EXIT if collected.pending else 0
 
 
+def _refuse_visual_review(args: argparse.Namespace, root: Path, phase: str, revision: str) -> None:
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import landing_base
+    from orchestra.conductor.verification.evidence.head_evidence import is_review_check
+    from orchestra.conductor.verification.review.review_brief import visual_applies
+
+    config = load_project_config(root)
+    check = config.checks.get(args.check)
+    if check is None or not is_review_check(check) or config.review.visual is None:
+        return
+    base = landing_base(open_project(args, root, Access.READ), phase)
+    if visual_applies(root, config, base=base, phase_head=revision):
+        raise ValueError(
+            f"phase {phase} needs a visual review, and this command has no visual evidence; "
+            f"run `orchestra deliver start {phase}`"
+        )
+
+
 def _record(args: argparse.Namespace) -> int:
     from orchestra.canon.workspace import Access
     from orchestra.conductor.verification.levels.record_input import record_input_check
@@ -471,11 +490,13 @@ def _record(args: argparse.Namespace) -> int:
     phase = _required(args, "phase")
     effort = _required(args, "effort")
     try:
+        revision = _revision(args, root)
+        _refuse_visual_review(args, root, phase, revision)
         recorded = record_input_check(
             root,
             check_id=args.check,
             trigger=args.trigger,
-            revision=_revision(args, root),
+            revision=revision,
             text=Path(args.input).expanduser().read_text(encoding="utf-8"),
             phase=phase,
             effort=effort,

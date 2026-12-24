@@ -1,0 +1,10 @@
+{
+  "phase": "deliver-observability-backend",
+  "revision": "93a98c9bc7099db8b03938085ae9fc3eca87335d",
+  "kind": "real-escape",
+  "expected_files": [
+    "orchestra/stage/deliver/routing.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 363022
+}

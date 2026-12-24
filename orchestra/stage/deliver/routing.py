@@ -100,10 +100,12 @@ def task_route(settings: AgentSettings, item: WorkItem) -> JobRoute:
 
 
 def role_route(
-    settings: AgentSettings, role: Literal["repair", "review", "outcome", "triage"]
+    settings: AgentSettings,
+    role: Literal["repair", "review", "outcome", "triage"],
+    needs: frozenset[str] = frozenset(),
 ) -> JobRoute:
     tier = settings.roles.get(role) or settings.roles["review"]
-    return JobRoute(tier)
+    return JobRoute(tier, needs=needs)
 
 
 def _climb(

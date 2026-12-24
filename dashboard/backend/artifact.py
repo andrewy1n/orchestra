@@ -30,7 +30,7 @@ from orchestra.views.read.store import catalog_records
 SANDBOX_HEADERS: dict[str, str] = {
     "Content-Security-Policy": (
         "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; "
-        "style-src 'unsafe-inline'; img-src data:"
+        "style-src 'unsafe-inline'; img-src data:; media-src data:"
     ),
     "X-Content-Type-Options": "nosniff",
 }

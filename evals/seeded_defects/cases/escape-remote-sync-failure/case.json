@@ -1,0 +1,10 @@
+{
+  "phase": "private-dashboard-hosting",
+  "revision": "1e1c301f6a6cdfe8e56ed07d3832351be722e217",
+  "kind": "real-escape",
+  "expected_files": [
+    "dashboard/backend/server/service.py"
+  ],
+  "expected_requirement_ids": [],
+  "diff_bytes": 52795
+}

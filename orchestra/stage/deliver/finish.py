@@ -122,6 +122,7 @@ def _land(
         draft=bool(blocker),
         blocker_summary=blocker,
         wait_for_ci=False,
+        visual_log=run.progress.directory,
     )
 
 
