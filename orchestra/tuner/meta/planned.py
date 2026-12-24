@@ -86,10 +86,9 @@ def required_deletions(
 def head_test_names(root: Path, revision: str, destinations: Sequence[str]) -> dict[str, set[str]]:
     """Map each destination test file at ``revision`` to the test names it defines."""
     git = Git(root)
-    listed = git.text("ls-tree", "-r", "--name-only", revision)
     found: dict[str, set[str]] = {}
     prefixes = tuple(destinations)
-    for path in listed.splitlines():
+    for path in git.tracked_paths(revision):
         if not path.endswith(".py") or not any(path.startswith(prefix) for prefix in prefixes):
             continue
         found[path] = set(collect_tests(parse_source(git.show_text(revision, path))))

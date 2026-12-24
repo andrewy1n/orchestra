@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from canon_support import REPO
 from test_wave_end import PHASE, _git, _land, _world
 
@@ -20,6 +21,10 @@ def _conflict(tmp_path: Path) -> tuple[Project, Path, Path]:
     result = wave.end(project, repo, PHASE)
     assert result.conflict == "b"
     return project, repo, repo / ".worktrees" / PHASE
+
+
+def _trials(repo: Path) -> list[Path]:
+    return list((repo / ".worktrees").glob(f"{PHASE}--resolve-*"))
 
 
 def _open_questions(project: Project) -> list[str]:
@@ -44,6 +49,47 @@ def test_resolve_refuses_while_a_conflict_marker_remains(tmp_path: Path) -> None
     assert not result.ready
     assert not any("unmerged" in reason for reason in result.refusals)
     assert any("conflict marker" in reason and "shared.txt" in reason for reason in result.refusals)
+
+
+def test_resolve_finds_a_conflict_marker_in_a_non_ascii_path(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path, {"a": "true", "b": "true"})
+    _land(project, repo, "a", "café.txt", "from a\n")
+    _land(project, repo, "b", "café.txt", "from b\n")
+    assert wave.end(project, repo, PHASE).conflict == "b"
+    tree = repo / ".worktrees" / PHASE
+    unmerged = wave.resolve(project, repo, PHASE, "b")
+    assert any("unmerged" in reason and "café.txt" in reason for reason in unmerged.refusals)
+    _git(tree, "add", "café.txt")
+
+    result = wave.resolve(project, repo, PHASE, "b")
+
+    assert result.refusals == ("conflict marker remains in: café.txt",)
+
+
+def test_resolve_runs_again_after_a_killed_run_left_its_trial_worktree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo, tree = _conflict(tmp_path)
+    (tree / "shared.txt").write_text("from a\nfrom b\n")
+    _git(tree, "add", "shared.txt")
+    git_text = wave._git_text
+
+    def killed(cwd: Path, *args: str) -> str:
+        if args[:2] == ("worktree", "remove"):
+            raise KeyboardInterrupt
+        return git_text(cwd, *args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(wave, "_git_text", killed)
+        with pytest.raises(KeyboardInterrupt):
+            wave.resolve(project, repo, PHASE, "b")
+    left = _trials(repo)
+    assert len(left) == 1
+
+    result = wave.resolve(project, repo, PHASE, "b")
+
+    assert result.ready, result.refusals
+    assert _trials(repo) == left
 
 
 def test_resolve_marker_check_ignores_unchanged_files_that_hold_marker_text(
@@ -149,7 +195,7 @@ def test_resolve_commits_merge_with_both_parents(tmp_path: Path) -> None:
     assert _git(tree, "status", "--porcelain") == ""
     assert not (Path(_git(tree, "rev-parse", "--git-dir")) / "MERGE_HEAD").exists()
     assert (tree / "shared.txt").read_text() == "from a\nfrom b\n"
-    assert not (repo / ".worktrees" / f"{PHASE}--resolve-b").exists()
+    assert _trials(repo) == []
 
 
 def test_resolve_records_check_runs_at_the_merge_commit(tmp_path: Path) -> None:

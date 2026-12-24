@@ -422,12 +422,12 @@ def _plan_summary(
 
 
 def _changed_paths(work: Path, base: str, phase_head: str) -> list[str]:
-    result = Git(work).run("diff", "--name-only", f"{base}..{phase_head}")
+    result = Git(work).run("diff", "--name-only", "-z", f"{base}..{phase_head}")
     if result.returncode != 0:
         raise RuntimeError(
             f"cannot list changed paths {base}..{phase_head}: {result.stderr.strip()}"
         )
-    return [line for line in result.stdout.splitlines() if line]
+    return [path for path in result.stdout.split("\0") if path]
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:

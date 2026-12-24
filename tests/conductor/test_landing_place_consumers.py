@@ -409,4 +409,4 @@ def test_r15_wave_resolve_commits_the_merge_in_the_named_worktree(tmp_path: Path
     assert _git(world.tree, "rev-parse", "HEAD") == _git(world.repo, "rev-parse", BRANCH)
     assert _git(world.tree, "rev-parse", "HEAD") != result.commit or result.commit
     assert not world.default_tree.exists()
-    assert not world.task_tree("resolve-b").exists()
+    assert not list((world.repo / ".worktrees").glob(f"{PHASE}--resolve-*"))

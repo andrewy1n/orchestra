@@ -299,7 +299,7 @@ def _side(run: Run, item: WorkItem) -> prompts.TaskPrompt:
 def _resolve(run: Run, task: str) -> _Stop | None:
     tree = run.ready.place.worktree
     git = Git(tree)
-    files = git.text("diff", "--name-only", "--diff-filter=U").splitlines()
+    files = git.unmerged_paths()
     if files:
         run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
         run.progress.structured_event(

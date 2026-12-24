@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 from orchestra.canon import record_payload
 from orchestra.canon.job import refuse_job_write
@@ -503,10 +504,6 @@ class WaveResolve:
 _CONFLICT_MARKER = re.compile(r"^(<<<<<<<|>>>>>>>)( |$)")
 
 
-def _lines(output: str) -> list[str]:
-    return [line for line in output.splitlines() if line]
-
-
 def _marker_paths(tree: Path, paths: list[str]) -> list[str]:
     found: list[str] = []
     for path in paths:
@@ -521,12 +518,15 @@ def _marker_paths(tree: Path, paths: list[str]) -> list[str]:
 
 def _guard_refusals(tree: Path) -> list[str]:
     refusals: list[str] = []
-    unmerged = _lines(_git_text(tree, "diff", "--name-only", "--diff-filter=U"))
+    try:
+        unmerged = Git(tree).unmerged_paths()
+        changed = Git(tree).differing_paths("HEAD")
+    except ToolError as error:
+        raise _wave_error(error) from error
     if unmerged:
         refusals.append(
             "unmerged paths remain: " + ", ".join(unmerged) + " (edit them, then run git add)"
         )
-    changed = _lines(_git_text(tree, "diff", "--name-only", "HEAD"))
     markers = _marker_paths(tree, sorted({*changed, *unmerged}))
     if markers:
         refusals.append("conflict marker remains in: " + ", ".join(markers))
@@ -574,7 +574,7 @@ def resolve(project: Project, repo: Path, phase: str, task: str) -> WaveResolve:
         "-m",
         f"Merge branch '{branch}' into {place.branch}",
     )
-    trial = task_worktree(place, phase, f"resolve-{task}")
+    trial = task_worktree(place, phase, f"resolve-{task}-{uuid4().hex[:8]}")
     _git_text(place.repo, "worktree", "add", "--detach", "--force", str(trial), commit)
     failures: list[str] = []
     outcomes: list[tuple[str, int]] = []

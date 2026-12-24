@@ -144,7 +144,7 @@ def _choose(
     phase_branch = context.base_revision
     head = context.phase_head
     task_changes = changed_files(root, phase_branch, head)
-    tracked = _tracked(root, head)
+    tracked = Git(root).tracked_paths(head)
     forced = _suite_wide(task_changes, tracked)
     if forced is not None:
         return forced
@@ -297,14 +297,13 @@ def _readers(root: Path, head: str, path: str) -> tuple[str, ...]:
         needles.append(path[:-3].replace("/", "."))
     found: set[str] = set()
     for needle in needles:
-        result = git.run("grep", "-l", "-F", "--", needle, head)
+        result = git.run("grep", "-l", "-z", "-F", "--", needle, head)
         if result.returncode == 1:
             continue
         if result.returncode != 0:
-            git.text("grep", "-l", "-F", "--", needle, head)
-        listed = result.stdout.strip()
+            git.text("grep", "-l", "-z", "-F", "--", needle, head)
         prefix = f"{head}:"
-        for line in listed.splitlines():
+        for line in result.stdout.split("\0"):
             name = line[len(prefix) :] if line.startswith(prefix) else line
             if name and name != path:
                 found.add(name)
@@ -319,11 +318,6 @@ def _suite_wide(changes: Sequence[ChangedFile], tracked: Sequence[str]) -> FullS
         if change.path in _POLICY_PATHS or PurePosixPath(change.path).name == "conftest.py":
             return FullSuite("suite-wide-change", change.path)
     return None
-
-
-def _tracked(root: Path, revision: str) -> tuple[str, ...]:
-    listed = Git(root).text("ls-tree", "-r", "--name-only", revision)
-    return tuple(listed.splitlines())
 
 
 def _full_commands(config: ProjectConfig) -> tuple[str, ...]:
