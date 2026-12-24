@@ -279,7 +279,7 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def test_review_fetches_a_github_base_that_moved_since_the_last_fetch(
+def test_review_blocks_without_fetching_a_github_base_missing_locally(
     review_project: Project,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -305,17 +305,13 @@ def test_review_fetches_a_github_base_that_moved_since_the_last_fetch(
     root = planned.project_root
     worktree = _worktree(planned)
     head = Git(worktree).head()
-    origin = tmp_path / "origin.git"
     other = tmp_path / "other"
-    _git(root, "clone", "--bare", str(root), str(origin))
-    _git(root, "remote", "add", "origin", str(origin))
-    _git(tmp_path, "clone", str(origin), str(other))
+    _git(tmp_path, "clone", str(root), str(other))
     _git(other, "config", "user.email", "test@example.com")
     _git(other, "config", "user.name", "test")
     (other / "later.txt").write_text("later\n", encoding="utf-8")
     _git(other, "add", "later.txt")
     _git(other, "commit", "-qm", "later")
-    _git(other, "push", "origin", "main")
     moved = _git(other, "rev-parse", "HEAD")
     assert Git(worktree).resolve(moved) is None
     planned.create(
@@ -361,4 +357,8 @@ def test_review_fetches_a_github_base_that_moved_since_the_last_fetch(
     data = response.json()
     assert data["github_state"] == "available"
     assert data["merge_decision"]["head"] == head
-    assert Git(worktree).resolve(moved) == moved
+    assert data["merge_decision"]["decision"] == "blocked"
+    assert [reason["kind"] for reason in data["merge_decision"]["reasons"]] == ["phase-gate"]
+    assert "not in the local repository" in data["merge_decision"]["reasons"][0]["detail"]
+    assert data["merge_action"] is None
+    assert Git(worktree).resolve(moved) is None
