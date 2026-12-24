@@ -443,7 +443,7 @@ def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
     assert (
         choose_tests(
             coverage,
-            (ChangedFile("src/a.py", "D"), ChangedFile("missing.py", "M")),
+            (ChangedFile("missing.py", "M"),),
             (),
             ("tests",),
             (),

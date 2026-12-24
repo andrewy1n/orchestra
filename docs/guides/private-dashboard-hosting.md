@@ -66,45 +66,43 @@ there:
 mkdir -p ~/.canon/orchestra
 ```
 
+Put the token in a private file:
+
+```bash
+mkdir -p ~/.config/orchestra
+install -m 600 /dev/null ~/.config/orchestra/turso-token
+printf '%s\n' '<token>' > ~/.config/orchestra/turso-token
+```
+
 Save this as `~/.canon/orchestra/remote.json`:
 
 ```json
 {
   "backend": "turso",
-  "sync_url": "libsql://<database>-<org>.turso.io"
+  "sync_url": "libsql://<database>-<org>.turso.io",
+  "auth_token_file": "~/.config/orchestra/turso-token"
 }
 ```
 
-Use the same database URL as your laptop. The auth token is not in this file. The
-store reads it from `CANON_TURSO_AUTH_TOKEN`.
+Use the same database URL as your laptop. The dashboard service, the automatic
+updater and your shell all read the token from that file. Do not supply it as
+`CANON_TURSO_AUTH_TOKEN` in a systemd drop-in for the dashboard service: the updater
+is a separate service and does not get it, so every automatic update fails.
 
-Put the token in a private file and load it into the service environment with a
-systemd drop-in. The drop-in survives later `deploy install` runs, which rewrite the
-unit file itself. The service name includes the port; `8765` is the default.
+If you set up the drop-in from an earlier version of this guide, add
+`auth_token_file` to `remote.json`. Then remove the drop-in and run
+`systemctl --user daemon-reload`.
 
-```bash
-mkdir -p ~/.config/orchestra ~/.config/systemd/user/orchestra-dashboard-8765.service.d
-install -m 600 /dev/null ~/.config/orchestra/turso.env
-printf 'CANON_TURSO_AUTH_TOKEN=%s\n' '<token>' > ~/.config/orchestra/turso.env
-cat > ~/.config/systemd/user/orchestra-dashboard-8765.service.d/turso.conf <<'EOF'
-[Service]
-EnvironmentFile=%h/.config/orchestra/turso.env
-EOF
-```
-
-Export the token and pull the initial replica. `deploy install` opens the store
-read-only and needs that replica, including its record collection, to already
-exist.
+Pull the initial replica. `deploy install` opens the store read-only and needs that
+replica, including its record collection, to already exist.
 
 ```bash
-set -a; . ~/.config/orchestra/turso.env; set +a
 uv run canon sync
 ```
 
 ## 5. Install the service with the git fetch timer
 
-`install` checks that the new service can read Work, so keep the token exported in
-the shell that runs it. Run it from the primary checkout.
+`install` checks that the new service can read Work. Run it from the primary checkout.
 
 ```bash
 dashboard/bin/deploy install --git-fetch

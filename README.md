@@ -1272,7 +1272,7 @@ phase verification against the repository's bound store. CI runners lack that
 store.
 
 `test-impacted` reads the coverage map and runs the test files that cover each
-changed source file, plus each test file the task diff or the phase branch adds
+changed or deleted source file, plus each test file the task diff or the phase branch adds
 or changes. It also runs the guard tests named by `[verify.test-impacted].always`
 (`tests/guards/**` and `tests/deliver/test_deliver_guard.py`). Those tests read source as text,
 so coverage never records the link. Selected files run in separate `pytest -n auto`
@@ -1280,12 +1280,12 @@ calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process. The check runs the commands of `full_suite`
 in any of these cases.
 
-- A changed Python file has no map entry, and no test or mapped source names that file.
+- A changed or deleted Python file has no map entry, and no test or mapped source names that file.
 - A map entry for a changed file names a test path absent at the tested revision.
-- A changed file that is not Python has no map entry, sits inside a `source_roots`
+- A changed or deleted file that is not Python has no map entry, sits inside a `source_roots`
   directory, and no test or mapped source names that file. Code there loads schemas
   and templates at run time.
-- The diff changes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
+- The diff changes or deletes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
 
 When the full suite runs, the check summary names the path that forced it. The
 check runs every `full_suite` command, even after a failure. For each failing

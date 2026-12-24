@@ -264,6 +264,78 @@ def test_a_new_source_file_selects_its_test_with_a_non_ascii_name(tmp_path: Path
     assert "tests/test_café.py" in _pytest_files(calls)
 
 
+def _delete(*paths: str) -> Callable[[Path], None]:
+    def remove(root: Path) -> None:
+        for path in paths:
+            (root / path).unlink()
+
+    return remove
+
+
+def _add_to_phase(repo: Repo, path: str, text: str) -> None:
+    _git(repo.root, "checkout", "-q", "phase/ph")
+    _write(repo.root / path, text)
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", path)
+
+
+def test_a_deleted_source_file_selects_the_tests_that_cover_it(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "delete-app", _delete("app.py"))
+
+    _result, calls = _run(repo, "phase/ph", head)
+
+    assert _pytest_files(calls) == _MAPPED
+
+
+def test_a_source_file_deleted_with_its_test_runs_neither(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "delete-both", _delete("app.py", "tests/test_app.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert result.output["mode"] == "selected"
+    assert _pytest_files(calls) == ("tests/test_phase.py", "tests/test_store_guard.py")
+
+
+def test_a_deleted_conftest_runs_the_full_suite(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _add_to_phase(repo, "nested/conftest.py", "x = 1\n")
+    head = _commit(repo.root, "delete-conftest", _delete("nested/conftest.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert (result.output["reason"], result.output["detail"]) == (
+        "suite-wide-change",
+        "nested/conftest.py",
+    )
+    assert calls == _FULL_SUITE
+
+
+def test_a_deleted_unmapped_source_file_selects_a_test_that_names_it(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _add_to_phase(repo, "pkg/fresh.py", "x = 1\n")
+    _add_to_phase(repo, "tests/test_fresh.py", "import pkg.fresh\n")
+    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py"))
+
+    _result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_fresh.py" in _pytest_files(calls)
+
+
+def test_a_deleted_unmapped_source_file_that_no_test_names_runs_the_full_suite(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _add_to_phase(repo, "pkg/fresh.py", "x = 1\n")
+    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert result.output["reason"] == "unmapped-path"
+    assert calls == _FULL_SUITE
+
+
 def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-notes", lambda root: _write(root / "notes.md", "changed\n"))
