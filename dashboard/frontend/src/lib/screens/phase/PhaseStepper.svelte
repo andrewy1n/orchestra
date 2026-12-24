@@ -1,6 +1,6 @@
 <script lang="ts">
+  import StageDots from "$lib/parts/StageDots.svelte";
   import type { PhaseChromeModel } from "../../../phaseChrome";
-  import StageDots from "../work/StageDots.svelte";
 
   let { chrome }: { chrome: PhaseChromeModel } = $props();
 </script>

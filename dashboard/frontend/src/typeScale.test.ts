@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
-const cssPath = path.join(srcDir, "app.css");
+const cssPath = path.join(srcDir, "tokens.css");
 
 const TYPE_TOKENS = ["xs", "sm", "base", "xl", "2xl", "3xl"] as const;
 const ALLOWED_SIZE = new RegExp(
@@ -101,7 +101,7 @@ describe("type scale source scan", () => {
 		expect(report(hits)).toBe("");
 	});
 
-	it("R10 app.css defines the type scale in @theme", () => {
+	it("R10 tokens.css defines the type scale in @theme", () => {
 		const css = stripCssComments(readFileSync(cssPath, "utf8"));
 		const theme = [...css.matchAll(/@theme[^{]*\{([\s\S]*?)\n\}/g)]
 			.map((match) => match[1])
@@ -114,13 +114,13 @@ describe("type scale source scan", () => {
 		expect(theme).toMatch(/--text-3xl:\s*1\.875rem/);
 	});
 
-	it("R11 app.css does not define the --sans token", () => {
+	it("R11 tokens.css does not define the --sans token", () => {
 		const css = stripCssComments(readFileSync(cssPath, "utf8"));
 		expect(css).not.toMatch(/--sans\s*:/);
 		expect(css).not.toMatch(/var\(--sans\)/);
 	});
 
-	it("R11 app.css keeps --font-sans as the only font stack", () => {
+	it("R11 tokens.css keeps --font-sans as the only font stack", () => {
 		const css = stripCssComments(readFileSync(cssPath, "utf8"));
 		expect(css.match(/--font-sans\s*:/g)).toHaveLength(1);
 	});

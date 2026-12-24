@@ -1,6 +1,6 @@
 <script lang="ts">
+  import Peek from "$lib/parts/Peek.svelte";
   import type { BlockersView } from "../../../phaseChrome";
-  import Peek from "../Peek.svelte";
   import { summarizeBlockers } from "./blockerSummary";
 
   let { blockers }: { blockers: BlockersView } = $props();
@@ -15,7 +15,7 @@
   <div class="mb-2 flex items-center justify-between gap-2">
     <h2 class="m-0 text-sm font-semibold text-[var(--fail)]">{blockers.title}</h2>
     {#if summary.totalCount > 1}
-      <span class="rounded-full bg-[color-mix(in_srgb,var(--fail)_14%,transparent)] px-2 py-0.5 text-xs font-semibold text-[var(--fail)]">
+      <span class="text-xs font-semibold text-[var(--fail)]">
         {summary.totalCount} items
       </span>
     {/if}

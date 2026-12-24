@@ -57,7 +57,7 @@ export interface PhaseChromeModel {
 	title: string;
 	lead: string;
 	state: string;
-	stateTone: "ok" | "accent" | "";
+	stateTone: "ok" | "now" | "";
 	steps: StepView[];
 	current: string;
 	next: string;
@@ -196,11 +196,7 @@ export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
 		lead: splitSentence(firstParagraph(markdownSection(detail.body, "Problem")))
 			.head,
 		state: detail.state.replace(/_/g, " "),
-		stateTone: phaseDone
-			? "ok"
-			: detail.state === "in_progress"
-				? "accent"
-				: "",
+		stateTone: phaseDone ? "ok" : detail.state === "in_progress" ? "now" : "",
 		steps,
 		current: progress?.current ?? "",
 		next: nextLine(progress, phaseDone, blocked, draft),

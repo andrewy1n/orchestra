@@ -1,11 +1,11 @@
 <script lang="ts">
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import List from "@lucide/svelte/icons/list";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import type { ArtifactLibraryEntry, ArtifactLibraryResponse } from "../../../api-types";
   import { artifactHref } from "../../../router";
-  import LinkPeek from "../LinkPeek.svelte";
   import ArtifactPeek from "./ArtifactPeek.svelte";
   import ArtifactThumb from "./ArtifactThumb.svelte";
   import { contextLabels, filterLibrary, formatLabels, libraryFilters, libraryHref, recordedDate, sharedTitleContext } from "./libraryModel";

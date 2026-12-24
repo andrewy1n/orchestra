@@ -1,7 +1,8 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import type { PhaseBlueprint, Progress, ProofView } from "../../../api-types";
   import type { RefContext } from "../../../links";
-  import SectionHeading from "../SectionHeading.svelte";
   import MarkdownBlock from "./MarkdownBlock.svelte";
   import { NO_CHECKS, NO_PACKET, proofModel } from "./proofModel";
 
@@ -48,7 +49,7 @@
     <SectionHeading title="Pull request" />
     <p class="m-0 text-sm" data-proof-pr>
       {#if model.pr.url}
-        <a class="phase-pill" data-tone={model.pr.tone} href={model.pr.url}>{model.pr.label}</a>
+        <Status tone={model.pr.tone} href={model.pr.url}>{model.pr.label}</Status>
       {:else}
         <span class="text-muted-foreground">{model.pr.label}</span>
       {/if}

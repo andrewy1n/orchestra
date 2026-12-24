@@ -1,8 +1,8 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { AreaView } from "../../api-types";
   import { ideasHref } from "../../ideas";
   import IdeaMeta from "./IdeaMeta.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let { area }: { area: AreaView } = $props();
   let kindFilter = $state("");

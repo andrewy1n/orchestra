@@ -12,18 +12,12 @@ const STATUS_GLYPH =
 	/[\u25cf\u25cb\u25c9\u25ce\u25e6\u26ab\u26aa\u2b24\u23fa\u{1f534}\u{1f535}\u{1f7e0}-\u{1f7e4}]/gu;
 const DOT_LIMIT = 12;
 
-function withoutTokens(text: string): string {
-	return text.replace(/^(?::root|html\.dark)[^{]*\{[^}]*\}/gm, (block) =>
-		block.replace(/[^\n]/g, " "),
-	);
-}
-
 function matches(text: string, pattern: RegExp): string[] {
 	return [...text.matchAll(pattern)].map((match) => match[0].trim());
 }
 
 function rawColours(text: string): string[] {
-	return matches(withoutTokens(text), COLOUR);
+	return matches(text, COLOUR);
 }
 
 function rawCorners(text: string): string[] {
@@ -84,7 +78,6 @@ describe("design rules", () => {
 	});
 
 	it.each([
-		":root {\n\t--fail: #903b36;\n}",
 		".a { color: color-mix(in oklab, var(--fail) 8%, var(--card)); }",
 		'<a href="#/areas">',
 	])("accepts the colour in %s", (text) => {
@@ -122,7 +115,9 @@ describe("design rules", () => {
 	});
 
 	it("keeps raw colours inside the theme tokens", () => {
-		expect(report(rawColours)).toEqual([]);
+		expect(report(rawColours, ({ file }) => file !== "src/tokens.css")).toEqual(
+			[],
+		);
 	});
 
 	it("takes every corner from a token", () => {

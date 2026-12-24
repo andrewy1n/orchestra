@@ -1,7 +1,7 @@
 <script lang="ts">
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { HubItem, NeedsYouItem } from "../../api-types";
   import NeedTile from "./NeedTile.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let { items, phases }: { items: NeedsYouItem[]; phases: HubItem[] } = $props();
   let expanded = $state(false);

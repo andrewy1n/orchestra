@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 const srcDir = path.dirname(fileURLToPath(import.meta.url));
 const e2eDir = path.join(srcDir, "..", "e2e");
 const cssPath = path.join(srcDir, "app.css");
+const tokensPath = path.join(srcDir, "tokens.css");
 
 const DEAD_SELECTORS = [
 	".phase-chrome",
@@ -49,8 +50,9 @@ describe("phase page polish css", () => {
 		expect(defined).toEqual([]);
 	});
 
-	it("R20 every colour alias in app.css is referenced by a source file", () => {
-		const root = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	it("R20 every colour alias in tokens.css is referenced by a source file", () => {
+		const tokens = stripCssComments(readFileSync(tokensPath, "utf8"));
+		const root = /:root\s*\{([\s\S]*?)\n\}/.exec(tokens)?.[1] ?? "";
 		const aliases = [...root.matchAll(/^\s*(--[\w-]+):\s*var\(--[\w-]+\);/gm)]
 			.map((match) => match[1])
 			.filter((name): name is string => name !== undefined);
@@ -72,7 +74,7 @@ describe("phase page polish css", () => {
 			const reference = new RegExp(`${escapeRegExp(name)}(?![\\w-])`);
 			return !files.some(({ file, text }) => {
 				const body =
-					file === cssPath ? text.replace(definition(name), "") : text;
+					file === tokensPath ? text.replace(definition(name), "") : text;
 				return reference.test(body);
 			});
 		});

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Label from "$lib/parts/Label.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
   import { md } from "$lib/state/refs";
   import { nodeTone } from "./buildStatus";
@@ -105,7 +107,7 @@
           <span class="build-node-meta">
             {#if parsedTranscript.blocks.length === 1 && parsedTranscript.blocks[0].kind === "result"}
               {@const res = parsedTranscript.blocks[0]}
-              <span class="tx-pill" data-tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</span>
+              <Status tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</Status>
               {#if res.durationLabel}<span>{res.durationLabel}</span>{/if}
             {:else}
               {[
@@ -152,9 +154,9 @@
                           <span class="tx-step-kind">Run</span>
                           <span class="tx-step-label" title={step.command}>{step.command || "(command)"}</span>
                           {#if step.running}
-                            <span class="tx-pill" data-tone="run">running</span>
+                            <Status tone="now">running</Status>
                           {:else if step.exitCode !== null}
-                            <span class="tx-pill" data-tone={failed ? "bad" : "ok"}>exit {step.exitCode}</span>
+                            <Status tone={failed ? "bad" : "ok"}>exit {step.exitCode}</Status>
                           {/if}
                         </summary>
                         {#if step.output}
@@ -168,7 +170,7 @@
                           <span class="tx-step-label">
                             {step.files.length === 1 ? step.files[0] : `${step.files.length} files modified`}
                           </span>
-                          <span class="tx-pill" data-tone="dim">files</span>
+                          <Label>files</Label>
                         </summary>
                         <ul class="tx-file-list">
                           {#each step.files as path (path)}
@@ -182,7 +184,7 @@
                           <span class="tx-step-kind">Tool</span>
                           <span class="tx-step-label">{step.title}</span>
                           {#if step.isError}
-                            <span class="tx-pill" data-tone="bad">error</span>
+                            <Status tone="bad">error</Status>
                           {/if}
                         </summary>
                         {#if step.detail}
@@ -352,3 +354,325 @@
     {/if}
   </div>
 {/if}
+
+<style>
+  .node-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    font-size: var(--text-xs);
+  }
+
+  .node-inspector > header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .node-inspector-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .node-inspector button {
+    padding: 4px 10px;
+    border-radius: var(--pill);
+    background: color-mix(in oklab, var(--foreground) 6%, var(--card));
+    font-size: var(--text-xs);
+    font-weight: 550;
+    cursor: pointer;
+  }
+
+  .node-inspector button:hover {
+    background: color-mix(in oklab, var(--foreground) 12%, var(--card));
+  }
+
+  .node-inspector h2 {
+    font-size: var(--text-base);
+    font-weight: 660;
+    line-height: 1.3;
+  }
+
+  .node-inspector h3 {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: var(--text-xs);
+    font-weight: 600;
+  }
+
+  .node-inspector-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-self: start;
+    align-self: flex-start;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--pill);
+    background: color-mix(in oklab, var(--foreground) 6%, var(--card));
+  }
+
+  .node-inspector-tabs button {
+    padding: 4px 12px;
+    background: none;
+    color: var(--muted-foreground);
+  }
+
+  .node-inspector-tabs button[aria-selected="true"] {
+    background: var(--selected);
+    box-shadow: var(--lift);
+    color: var(--foreground);
+  }
+
+  .node-inspector-sections {
+    display: grid;
+    gap: 18px;
+  }
+
+  .node-inspector-sections > section {
+    display: grid;
+    gap: 6px;
+  }
+
+  .node-inspector-sections :global(.md) {
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .node-inspector-sections :global(.md > *) {
+    margin: 0;
+  }
+
+  .node-inspector dl {
+    margin: 0;
+  }
+
+  .node-inspector dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+    gap: 8px;
+    padding-block: 3px;
+  }
+
+  .node-inspector dt {
+    color: var(--muted-foreground);
+  }
+
+  .node-inspector dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .node-inspector-list {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .attempt-row {
+    display: grid;
+    grid-template-columns: 58px minmax(0, 1fr) auto;
+    gap: 0 10px;
+  }
+
+  .attempt-runner {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    font-weight: 550;
+  }
+
+  .attempt-figures {
+    display: flex;
+    gap: 10px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .attempt-detail {
+    grid-column: 2 / -1;
+    color: var(--muted-foreground);
+  }
+
+  .node-inspector-transcript {
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
+    padding: 7px 9px;
+    border-radius: var(--corner);
+    background: var(--secondary);
+    font-family: var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .node-inspector.is-wide .node-inspector-transcript {
+    max-height: none;
+  }
+
+  .node-inspector-files {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .node-inspector-files li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--mono);
+  }
+
+  .node-inspector-file-name {
+    flex-shrink: 0;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .node-inspector-file-dir {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted-foreground);
+    font-size: var(--text-xs);
+  }
+
+  .tx-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+
+  .tx-toolbar > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tx-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+    background: var(--card);
+    font-family: inherit;
+    white-space: normal;
+  }
+
+  .tx-prose :global(.md) {
+    font-size: var(--text-xs);
+    line-height: 1.5;
+  }
+
+  .tx-prose :global(.md > :first-child) {
+    margin-top: 0;
+  }
+
+  .tx-prose :global(.md > :last-child) {
+    margin-bottom: 0;
+  }
+
+  .tx-step-group {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-left: 9px;
+    border-left: 2px solid var(--line);
+  }
+
+  .tx-step {
+    padding: 4px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-small);
+    background: var(--secondary);
+  }
+
+  .tx-step summary {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .tx-step summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .tx-step-kind {
+    flex-shrink: 0;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+
+  .tx-step-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--foreground);
+  }
+
+  .tx-step-output {
+    margin: 6px 0 2px;
+    padding: 6px 8px;
+    max-height: 140px;
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-small);
+    background: var(--background);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--muted-foreground);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .tx-file-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 6px 0 2px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tx-file-list li {
+    padding: 1px 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-small);
+    background: var(--card);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+  }
+
+  .tx-reasoning {
+    margin: 6px 0 2px;
+    color: var(--muted-foreground);
+    white-space: pre-wrap;
+  }
+
+  .tx-error {
+    padding: 6px 9px;
+    border: 1px solid color-mix(in srgb, var(--build-failure) 40%, var(--line));
+    border-radius: var(--corner-small);
+    background: var(--fail-bg);
+    color: var(--build-failure);
+  }
+</style>

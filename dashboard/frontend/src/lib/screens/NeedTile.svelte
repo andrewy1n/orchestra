@@ -1,9 +1,9 @@
 <script lang="ts">
+  import Peek from "$lib/parts/Peek.svelte";
   import type { NeedsYouItem } from "../../api-types";
   import { firstSentence } from "../../hubText";
   import { NEED_KIND_LABELS, needTitle } from "../../needKinds";
   import CopyPrompt from "./CopyPrompt.svelte";
-  import Peek from "./Peek.svelte";
   import { plainReasons, type Reason } from "./work/blockers";
 
   let { item, titles, showEffort = true }: {

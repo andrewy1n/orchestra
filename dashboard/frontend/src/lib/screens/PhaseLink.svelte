@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { HTMLAnchorAttributes } from "svelte/elements";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { phaseHref } from "../../detail";
   import type { PhaseRow } from "../../types";
-  import LinkPeek from "./LinkPeek.svelte";
   import PhasePeek from "./peeks/PhasePeek.svelte";
 
   let { effort, phase, ...rest }: { effort: string; phase: PhaseRow } & HTMLAnchorAttributes = $props();
@@ -26,7 +27,7 @@
       href={phaseHref(effort, phase.subject)}
     >
       <span class="name">{name}</span>
-      {#if phase.state === "in_progress"}<span class="phase-state">In progress</span>{/if}
+      {#if phase.state === "in_progress"}<Status tone="now">In progress</Status>{/if}
       <span class="cnt">{phase.done}/{phase.total}</span>
       <span
         class="bar"

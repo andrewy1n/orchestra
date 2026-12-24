@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import SectionHeading from "$lib/screens/SectionHeading.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
 
   let { title, use, children }: { title: string; use: string; children: Snippet } = $props();
 </script>

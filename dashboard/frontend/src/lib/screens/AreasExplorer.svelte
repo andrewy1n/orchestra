@@ -1,4 +1,7 @@
 <script lang="ts">
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { areaRollup, groupByArea } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -8,12 +11,10 @@
   import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import Area from "./Area.svelte";
-  import KindBadge from "./KindBadge.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import ProductOverview from "./ProductOverview.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let phaseQuery = $state("");
   let activeOnly = $state(false);
@@ -245,7 +246,7 @@
                       {#each effort.origin_ideas as idea (idea.subject)}
                         <p class="area-effort-origin m-0" data-effort-origin={idea.subject} data-idea={idea.subject}>
                           {@html renderInlineMarkdown(idea.text || idea.subject)}
-                          {#if idea.state}<span class="state-chip ml-1" data-idea-state>{idea.state}</span>{/if}
+                          {#if idea.state}<Status class="ml-1" data-idea-state>{idea.state}</Status>{/if}
                         </p>
                       {/each}
                     </div>

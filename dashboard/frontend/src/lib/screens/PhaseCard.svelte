@@ -1,13 +1,13 @@
 <script lang="ts">
   import { LinkPreview } from "bits-ui";
+  import KindBadge from "$lib/parts/KindBadge.svelte";
+  import Peek from "$lib/parts/Peek.svelte";
+  import StageDots from "$lib/parts/StageDots.svelte";
   import type { HubItem } from "../../api-types";
   import { firstSentence, relativeTime } from "../../hubText";
-  import KindBadge from "./KindBadge.svelte";
-  import Peek from "./Peek.svelte";
   import { plainReasons, stageNote } from "./work/blockers";
   import PhaseStatus from "./work/PhaseStatus.svelte";
   import RequirementRing from "./work/RequirementRing.svelte";
-  import StageDots from "./work/StageDots.svelte";
   import TaskSegments from "./work/TaskSegments.svelte";
 
   let { item, draftChecksInAttention = [] }: { item: HubItem; draftChecksInAttention?: string[] } = $props();

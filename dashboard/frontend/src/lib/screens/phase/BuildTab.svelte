@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
   import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
-  import SectionHeading from "../SectionHeading.svelte";
   import BuildStatusBar from "./BuildStatusBar.svelte";
   import { buildModel } from "./buildModel";
   import { inspectNode } from "./inspectorModel";
@@ -163,3 +163,41 @@
   </section>
   {#if build.data}<RunTimeline data={build.data} />{/if}
 </div>
+
+<style>
+  .build-graph-split {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: clip;
+  }
+
+  .build-graph-drawer {
+    --drawer-bg: color-mix(in oklab, var(--foreground) 4%, var(--card));
+    position: absolute;
+    inset: 10px 10px 10px auto;
+    z-index: 5;
+    width: min(380px, calc(100% - 20px));
+    overflow: clip;
+    border-radius: var(--radius);
+    background: var(--drawer-bg);
+    box-shadow: var(--lift-panel);
+    overflow-wrap: anywhere;
+  }
+
+  .build-graph-drawer-panel {
+    position: sticky;
+    top: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 0 18px 18px;
+  }
+
+  .build-graph-drawer-panel > :global(.node-inspector > header) {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding-block: 16px 4px;
+    background: var(--drawer-bg);
+  }
+</style>

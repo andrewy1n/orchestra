@@ -1,6 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { Button } from "$lib/components/ui/button";
+  import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -10,12 +13,10 @@
   import type { EffortView, PhaseRow } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
-  import LinkPeek from "./LinkPeek.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import IdeaPeek from "./peeks/IdeaPeek.svelte";
-  import SectionHeading from "./SectionHeading.svelte";
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
@@ -57,8 +58,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
       {#if polling.showJournalTeaser}
-        <a
-          class="phase-pill"
+        <Status
           data-side-journal-teaser
           data-journal-teaser
           href={journalHref(effort.effort)}
@@ -71,7 +71,7 @@
           {#if journal.openCount !== null && journal.openCount > 0}
             <span class="ml-1 tabular-nums">{journal.openCount} open</span>
           {/if}
-        </a>
+        </Status>
       {/if}
     </div>
     {#if owner}

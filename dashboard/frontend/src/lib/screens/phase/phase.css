@@ -15,8 +15,12 @@
 .phase-head {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
+	align-items: baseline;
 	gap: 8px 12px;
+}
+
+header.phase-head .status {
+	font-size: var(--text-sm);
 }
 
 .phase-head .phase-lead {
@@ -35,39 +39,6 @@
 
 .phase-pr {
 	margin: 0 0 0 auto;
-}
-
-.phase-pill {
-	display: inline-block;
-	padding: 3px 10px;
-	border-radius: var(--pill);
-	background: var(--sunken);
-	color: var(--text-muted);
-	font-size: var(--text-xs);
-	font-weight: 650;
-	text-decoration: none;
-	white-space: nowrap;
-}
-
-a.phase-pill:hover {
-	text-decoration: underline;
-}
-
-.phase-pill[data-tone="ok"] {
-	color: var(--stage-done-text);
-}
-
-.phase-pill[data-tone="accent"] {
-	color: var(--stage-now-text);
-}
-
-.phase-pill[data-tone="merged"] {
-	color: var(--ink);
-}
-
-.phase-pill[data-tone="bad"] {
-	background: var(--fail-bg);
-	color: var(--fail);
 }
 
 .phase-progress {
@@ -362,4 +333,53 @@ a.phase-pill:hover {
 	.phase-notes .peek-hint {
 		min-height: 44px;
 	}
+}
+
+[data-tab-build] {
+	--build-info: var(--stage-now-text);
+	--build-success: var(--stage-done-text);
+	--build-failure: var(--fail);
+	--build-edge: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+}
+
+[data-build-tone="ok"] {
+	--build-status: var(--build-success);
+}
+
+[data-build-tone="run"] {
+	--build-status: var(--build-info);
+}
+
+[data-build-tone="warn"] {
+	--build-status: var(--build-warning);
+}
+
+[data-build-tone="bad"] {
+	--build-status: var(--build-failure);
+}
+
+.build-status-text,
+.build-node-meta,
+.build-node-deviation {
+	font-size: var(--text-xs);
+	line-height: 1.4;
+}
+
+.build-status-text {
+	color: var(--build-status, var(--muted-foreground));
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.build-node-meta {
+	color: var(--muted-foreground);
+	font-variant-numeric: tabular-nums;
+}
+
+.build-node-deviation {
+	color: var(--build-warning);
+}
+
+[data-build-tone="bad"] .build-node-deviation {
+	color: var(--build-failure);
 }
