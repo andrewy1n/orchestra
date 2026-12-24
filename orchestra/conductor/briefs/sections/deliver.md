@@ -21,7 +21,11 @@ The command adds this `## Outcome` to the phase record before it lands:
 
 ### Deviations
 
-- <difference from the plan, or none>
+- [plan] <difference from the plan>
+
+### Provides
+
+- confirmed: <exact phase Provides entry>
 
 ### Deferred
 
@@ -31,6 +35,8 @@ The command adds this `## Outcome` to the phase record before it lands:
 
 - <milestone Exit criterion that now holds, copied word for word>
 ```
+
+Tag each deviation with `[plan]` for a plan error or gap, `[code]` for an implementation difference, `[env]` for an environment constraint, or `[scope]` for an agreed scope change. Mark each phase `## Provides` entry once using `- confirmed: <entry>` or `- broken: <entry>`, copying the entry word for word. Write `none` for no deviations or no Provides entries.
 
 Write `none` under `### Met exit criteria` when no milestone criterion holds. `close` matches each line against the milestone.
 

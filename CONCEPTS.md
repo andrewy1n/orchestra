@@ -79,8 +79,16 @@ human. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
 CI separately. A human merges the PR, and `close` then marks the phase `done`.
-Before landing, `deliver` adds an `## Outcome` to the phase: what landed, what
-deviated, what is deferred, and which milestone Exit criteria now hold.
+Each milestone phase states its dependencies in `## Requires` and the facts
+later phases may rely on in `## Provides`. A dependency names a done phase or
+an earlier live phase in the same effort and repeats a Provides entry from it.
+`orchestra plan check-outline <phase-slug>` checks this contract.
+
+Before landing, `deliver` writes the `## Outcome` with Landed, Deviations,
+Provides, Deferred, and Met exit criteria. Deviations start with `[plan]`,
+`[code]`, `[env]`, or `[scope]`. The Outcome repeats each phase Provides entry
+with a `confirmed:` or `broken:` mark. Close checks the tags and marks and
+reports which Provides entries hold.
 [Phase gate](orchestra/conductor/landing/gate.py) · [GitHub landing](orchestra/conductor/landing/github_pr.py)
 
 ## Glossary

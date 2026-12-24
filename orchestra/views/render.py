@@ -90,9 +90,11 @@ from orchestra.score.planning.blueprint import (
     current_blueprint,
     filter_contract_for_requirements,
 )
+from orchestra.score.planning.effort import current_efforts
 from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.milestone import latest_outcomes, open_milestones
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.phase_contract import parse_deviations
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.standing_constraint import (
     read_standing_constraint,
@@ -818,6 +820,24 @@ def milestone_lines(records: list[Record], effort: str, *, link: bool = True) ->
     return [*lines, ""]
 
 
+def _deviation_summary(records: list[Record], effort: str) -> str:
+    outcomes = latest_outcomes(records, effort, len(records))
+    if not outcomes:
+        return ""
+    planned = tagged = excluded = 0
+    for item in outcomes:
+        deviations, problems = parse_deviations(item.outcome.deviations)
+        planned += sum(deviation.cause == "plan" for deviation in deviations)
+        tagged += len(deviations)
+        excluded += len(problems)
+    summary = (
+        f"{planned}/{tagged} [plan] ({planned / tagged:.1%})"
+        if tagged
+        else "no deviation is tagged"
+    )
+    return f"Deviation causes: {summary}, {excluded} untagged excluded."
+
+
 def _outcome_lines(records: list[Record], effort: str) -> list[str]:
     found = latest_outcomes(records, effort, RECENT_OUTCOMES)
     if not found:
@@ -936,6 +956,14 @@ def render_view(
         ]
         if view.product_overview:
             lines += _product_lines(records)
+        if view.name == "plan":
+            for name, model in current_efforts(records).items():
+                if (
+                    model.status != "closed"
+                    and effort in (None, name)
+                    and (summary := _deviation_summary(records, name))
+                ):
+                    lines += [f"## {name}", "", "### Goal", model.goal, "", summary, ""]
         if not groups:
             lines += ["_No matching records._", ""]
         for name in sorted(groups, key=_group_sort_key(view.order_by, records)):

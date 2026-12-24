@@ -68,3 +68,12 @@ def test_canon_invocations_match_the_schema_modules() -> None:
     for name in ("align", "plan", "deliver", "close", "init"):
         violations = check_skill_text((SKILLS / name / "SKILL.md").read_text(), DEFS)
         assert not violations, "\n".join(violations)
+
+
+def test_align_checks_each_milestone_phase_outline() -> None:
+    from helpers import section_text
+
+    for text in ((SKILLS / "align" / "SKILL.md").read_text(), section_text("align")):
+        assert "orchestra plan check-outline <phase-slug>" in text
+        assert "## Requires" in text
+        assert "## Provides" in text

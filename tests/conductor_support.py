@@ -150,7 +150,7 @@ def make_landed(tmp_path: Path, *, shared_repo: bool = False, outcome: bool = Tr
     phase = project.resolve("score:phase", CLOSE_PHASE)
     body = f"{phase.get('body') or ''}\n\n## Landing\n"
     if outcome:
-        body += "\n## Outcome\n\n### Landed\n\n- work\n"
+        body += "\n## Outcome\n\n### Landed\n\n- work\n\n### Deviations\n\nnone\n"
     project.update(phase["id"], body=body)
     create(
         project,

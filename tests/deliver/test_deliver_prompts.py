@@ -69,7 +69,19 @@ EDIT_PROMPTS = (
                 exit_criteria="- It lands.",
                 blocker="limit reached",
             ),
-            ("### Met exit criteria", "## Problem", "- It lands.", "x.py | 1 +", "limit reached"),
+            (
+                "### Met exit criteria",
+                "## Problem",
+                "- It lands.",
+                "x.py | 1 +",
+                "limit reached",
+                "[plan]",
+                "[code]",
+                "[env]",
+                "[scope]",
+                "- confirmed: <entry>",
+                "- broken: <entry>",
+            ),
         ),
     ],
 )
@@ -99,7 +111,13 @@ def test_the_outcome_shape_comes_from_the_deliver_brief() -> None:
     shape = prompts.outcome_shape()
 
     assert shape.startswith("## Outcome")
-    assert shape.count("###") == 4
+    assert [line for line in shape.splitlines() if line.startswith("### ")] == [
+        "### Landed",
+        "### Deviations",
+        "### Provides",
+        "### Deferred",
+        "### Met exit criteria",
+    ]
 
 
 def _parsed(tmp_path: Path, subject: str, result: AgentResult) -> object:

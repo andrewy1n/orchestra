@@ -11,6 +11,7 @@ from conductor_support import Landed, fake_gh_on_path, make_landed
 from orchestra.canon.project import Project
 from orchestra.cli import main
 from orchestra.score.planning.milestone import Criterion, MilestoneReport, phase_outcome
+from orchestra.tools import Git
 
 MILESTONE = "ship"
 SHIPS = "The thing ships."
@@ -33,7 +34,7 @@ def _body(met: str = "") -> str:
     section = f"\n### Met exit criteria\n\n- {met}\n" if met else ""
     return (
         "## Problem\n\np\n\n## Approach\n\na\n\n## Exit criteria\n\ne\n\n"
-        f"## Outcome\n\n### Landed\n\n- work\n{section}"
+        f"## Outcome\n\n### Landed\n\n- work\n\n### Deviations\n\nnone\n{section}"
     )
 
 
@@ -244,3 +245,72 @@ def test_a_withdrawn_phase_meets_no_criterion(landed: Landed) -> None:
 
     assert report is not None
     assert report.unmet == (SHIPS, DOCUMENTED)
+
+
+def _close_json(landed: Landed, monkeypatch: pytest.MonkeyPatch) -> int:
+    fake_gh_on_path(landed.repo.parent / "bin", monkeypatch, landed, "MERGED")
+    return main(
+        [
+            "close",
+            "--phase",
+            PHASE,
+            "--cwd",
+            str(landed.repo),
+            "--store",
+            str(landed.project.project_root),
+        ]
+    )
+
+
+def test_close_reports_a_broken_provides_mark(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    phase = landed.project.resolve("score:phase", PHASE)
+    body = "## Provides\n\n- Fact.\n\n" + _body() + "\n### Provides\n\n- broken: Fact.\n"
+    landed.project.update(phase["id"], body=body + "\n\n## Landing\n")
+
+    assert _close_json(landed, monkeypatch) == 0
+    assert json.loads(capsys.readouterr().out)["provides"] == [
+        {"line": "Fact.", "confirmed": False}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("deviations", "provides", "problem"),
+    [
+        ("### Deviations\n\n- Untagged\n", "", "untagged deviation"),
+        ("### Deviations\n\nnone\n", "## Provides\n\nFact.\n\n", "missing Provides mark"),
+        ("", "", "no ### Deviations"),
+    ],
+)
+def test_close_refuses_invalid_outcomes_without_mutations(
+    landed: Landed,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    deviations: str,
+    provides: str,
+    problem: str,
+) -> None:
+    phase = landed.project.resolve("score:phase", PHASE)
+    body = provides + _body().split("### Deviations")[0] + deviations
+    landed.project.update(phase["id"], body=body + "\n\n## Landing\n")
+    before = landed.project.records()
+
+    assert _close_json(landed, monkeypatch) == 1
+    assert problem in capsys.readouterr().err
+    assert landed.project.records() == before
+    assert landed.phase_tree.is_dir()
+    assert landed.task_tree.is_dir()
+    assert Git(landed.repo).branch_tip(f"phase/{PHASE}") == landed.head
+    assert Git(landed.repo).branch_tip(f"task/{PHASE}/a") == landed.head
+
+
+def test_done_phase_accepts_an_old_untagged_outcome(landed: Landed) -> None:
+    phase = landed.project.resolve("score:phase", PHASE)
+    old = _body().replace("### Deviations\n\nnone", "### Deviations\n\nUntagged.")
+    phase = landed.project.update(
+        phase["id"], transition="in_progress", body=old + "\n\n## Landing\n"
+    )
+    landed.project.update(phase["id"], transition="done")
+
+    assert landed.close(landed.states()).ready

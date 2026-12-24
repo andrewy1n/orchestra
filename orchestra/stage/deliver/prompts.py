@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.conductor.briefs.render import read_section
+from orchestra.score.planning.phase_contract import DEVIATION_CAUSES
 from orchestra.stage.deliver.evidence import BLOCKER_KINDS
 
 _STORE_RULE = (
@@ -145,6 +146,11 @@ def outcome_prompt(
         "# Write the Outcome of this phase\n\n"
         f"Read the diff with `git diff {base}...HEAD`. Change no file. {_STORE_RULE}",
         f"## Shape\n\n```markdown\n{outcome_shape()}\n```",
+        "Start each deviation with exactly one cause tag, or write `none`.\n"
+        + "\n".join(f"- `[{tag}]` means {meaning}." for tag, meaning in DEVIATION_CAUSES.items()),
+        "Mark every phase `## Provides` entry once under `### Provides` using "
+        "`- confirmed: <entry>` or `- broken: <entry>`. Copy the entry word for word. "
+        "Write `none` when the phase provides no entries.",
         "Copy a line under `### Met exit criteria` word for word from the milestone. "
         "Write `none` when no criterion holds.",
         f"## Phase\n\n{phase_body.strip()}",
@@ -152,4 +158,13 @@ def outcome_prompt(
         f"## Diff stat\n\n```\n{diff_stat.strip()}\n```",
         f"## Blocker\n\nThe phase stopped before it finished: {blocker}" if blocker else "",
         "# Reply\n\nReply with the Markdown that starts at `## Outcome` and nothing else.",
+    )
+
+
+def outcome_correction(prompt: str, reply: str, problems: str) -> str:
+    return _join(
+        prompt,
+        f"## Problems to correct\n\n{problems}",
+        f"## First reply\n\n{reply}",
+        "Reply with the complete corrected Outcome.",
     )

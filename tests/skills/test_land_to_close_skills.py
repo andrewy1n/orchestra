@@ -38,3 +38,13 @@ def test_close_does_not_write_position() -> None:
 
     assert "Do not write `score:position`" in text
     assert "canon create --type score:position" not in text
+
+
+def test_close_skill_and_brief_describe_outcome_contract() -> None:
+    for text in (_flat(CLOSE), section_text("close")):
+        for heading in ("Landed", "Deviations", "Provides", "Deferred", "Met exit criteria"):
+            assert f"### {heading}" in text
+        for tag in ("[plan]", "[code]", "[env]", "[scope]"):
+            assert tag in text
+        assert "- confirmed: <entry>" in text
+        assert "- broken: <entry>" in text

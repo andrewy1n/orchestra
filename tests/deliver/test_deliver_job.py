@@ -24,7 +24,7 @@ from orchestra.tools import ProcessHandle
 from orchestra.tools.pinned_code import PIN_ENV
 
 _LAND_NONE = '\n[land]\nadapter = "none"\n'
-_HEADINGS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
+_HEADINGS = ("Landed", "Deviations", "Provides", "Deferred", "Met exit criteria")
 _OUTCOME = "## Outcome\n\n" + "".join(f"### {name}\n\n- none\n\n" for name in _HEADINGS)
 
 

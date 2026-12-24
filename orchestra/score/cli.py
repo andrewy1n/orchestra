@@ -158,6 +158,29 @@ def _scaffold(args: argparse.Namespace) -> int:
     return 0
 
 
+def _configure_check_outline(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("phase", help="Phase slug")
+    parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
+    parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
+
+
+def _check_outline(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.phase_contract import outline_problems
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    pinned = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.READ, store=pinned)
+    try:
+        problems = outline_problems(args.phase, project.records())
+    except StoreError as exc:
+        raise CommandError(str(exc)) from exc
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
 def _configure_cutover(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
@@ -397,6 +420,12 @@ def commands() -> list[Command]:
                     "Print the blueprint skeleton for a phase",
                     configure=_configure_scaffold,
                     handle=_scaffold,
+                ),
+                Command(
+                    "check-outline",
+                    "Check the Requires and Provides of a phase outline",
+                    configure=_configure_check_outline,
+                    handle=_check_outline,
                 ),
                 Command(
                     "migrate-template-v1",

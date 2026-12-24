@@ -135,6 +135,9 @@ def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
     align = render_skill_brief("align")
     for brief in (init, align):
         assert f"## {MILESTONE_GOAL}" in brief
+        for heading in ("Settled decisions", "Non-goals", "Phases"):
+            assert f"## {heading}" in brief
+        assert f"- {chr(96)}<phase-slug>{chr(96)}: <exact Provides entry" in brief
         for heading in PHASE_OUTLINE.headings:
             assert f"## {heading.name}" in brief
     assert "Phase `## Outcome`" in init
