@@ -241,6 +241,29 @@ def test_changed_test_file_always_runs(tmp_path: Path) -> None:
     assert _pytest_files(calls) == selected
 
 
+def test_a_changed_test_with_a_non_ascii_name_runs(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-test", lambda root: _touch(root, "tests/test_café.py"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_café.py" in _pytest_files(calls)
+    assert result.output["mode"] == "selected"
+
+
+def test_a_new_source_file_selects_its_test_with_a_non_ascii_name(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    _git(repo.root, "checkout", "-q", "phase/ph")
+    _write(repo.root / "tests/test_café.py", "import pkg.fresh\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "test")
+    head = _commit(repo.root, "add-source", lambda root: _touch(root, "pkg/fresh.py"))
+
+    _result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_café.py" in _pytest_files(calls)
+
+
 def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-notes", lambda root: _write(root / "notes.md", "changed\n"))
@@ -265,6 +288,7 @@ def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
         ("pyproject.toml", "suite-wide-change"),
         ("uv.lock", "suite-wide-change"),
         ("nested/conftest.py", "suite-wide-change"),
+        ("café/conftest.py", "suite-wide-change"),
     ],
 )
 def test_unmapped_python_and_policy_changes_run_the_full_suite(

@@ -17,7 +17,8 @@ def is_unversioned_store_path(path: str) -> bool:
 def staged_store_paths(git: Git) -> list[str]:
     """Staged store files that a work commit must not take."""
     others = (f":!{path}" for path in _VERSIONED)
-    return git.text("diff", "--cached", "--name-only", "--", _STORE, *others).splitlines()
+    listed = git.text("diff", "--cached", "--name-only", "-z", "--", _STORE, *others)
+    return [path for path in listed.split("\0") if path]
 
 
 def has_work(git: Git) -> bool:

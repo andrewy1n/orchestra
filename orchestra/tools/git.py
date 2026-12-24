@@ -237,6 +237,14 @@ class Git(CliTool):
         out = self._checked("ls-files", "--others", "--exclude-standard", "-z").stdout
         return tuple(path for path in out.split("\0") if path)
 
+    def unmerged_paths(self) -> tuple[str, ...]:
+        out = self._checked("diff", "--name-only", "--diff-filter=U", "-z").stdout
+        return tuple(path for path in out.split("\0") if path)
+
+    def tracked_paths(self, revision: str) -> tuple[str, ...]:
+        out = self._checked("ls-tree", "-r", "--name-only", "-z", revision).stdout
+        return tuple(path for path in out.split("\0") if path)
+
     def status_porcelain(self) -> str:
         return self._checked("status", "--porcelain").stdout.removesuffix("\n")
 
@@ -280,8 +288,8 @@ class Git(CliTool):
         merged = self.run("merge", "--no-edit", ref)
         if merged.returncode == 0:
             return MergeResult(True, ())
-        listing = self.text("ls-files", "--unmerged")
-        paths = (line.split("\t", 1)[1] for line in listing.splitlines() if "\t" in line)
+        listing = self._checked("ls-files", "--unmerged", "-z").stdout
+        paths = (entry.split("\t", 1)[1] for entry in listing.split("\0") if "\t" in entry)
         return MergeResult(False, tuple(dict.fromkeys(paths)), merged.stderr or merged.stdout)
 
     def push(self, remote: str, branch: str) -> None:

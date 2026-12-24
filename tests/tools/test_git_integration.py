@@ -95,3 +95,26 @@ def test_a_symbolic_ref_is_absent_when_unset_and_raises_when_git_fails(tmp_path:
 
     with pytest.raises(ToolError):
         Git(tmp_path).symbolic_target("refs/remotes/origin/HEAD")
+
+
+def test_paths_with_special_characters_are_not_quoted(tmp_path: Path) -> None:
+    git = Git(tmp_path)
+    git.text("init", "-b", "main")
+    git.text("config", "user.name", "Test")
+    git.text("config", "user.email", "test@example.com")
+    names = ("café.txt", 'tab\t"quote".txt')
+    for name in names:
+        (tmp_path / name).write_text("base\n")
+    _commit(git, "base")
+    git.text("switch", "-c", "side")
+    for name in names:
+        (tmp_path / name).write_text("side\n")
+    _commit(git, "side")
+    git.text("switch", "main")
+    for name in names:
+        (tmp_path / name).write_text("main\n")
+    _commit(git, "main")
+
+    assert set(git.tracked_paths("HEAD")) == set(names)
+    assert set(git.merge("side").unmerged) == set(names)
+    assert set(git.unmerged_paths()) == set(names)

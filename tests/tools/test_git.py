@@ -290,7 +290,9 @@ def test_merge_clean_and_conflicted(tmp_path: Path) -> None:
 
 
 def test_merge_result_lists_unmerged(tmp_path: Path) -> None:
-    listing = "100644 a1 1\tf.py\n100644 a2 2\tf.py\n100644 a3 3\tf.py\n100644 b1 2\tg/h.py\n"
+    listing = (
+        "100644 a1 1\tf.py\x00100644 a2 2\tf.py\x00100644 a3 3\tf.py\x00100644 b1 2\tg/h.py\x00"
+    )
 
     fake = FakeGitRun(by_subcommand={"merge": (1, ""), "ls-files": (0, listing)})
     result = Git(tmp_path, run=fake).merge("topic")
