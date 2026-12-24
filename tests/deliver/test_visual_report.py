@@ -425,3 +425,14 @@ def test_landing_repairs_missing_retained_media(phase: Phase) -> None:
 
     assert image.is_file()
     assert _publish(phase, reviewed=head) == first
+
+
+def test_landing_rejects_corrupt_retained_manifest(phase: Phase) -> None:
+    head = _prepare(phase)
+    _packet(phase)
+    _publish(phase, reviewed=head)
+    manifest = phase_deliver_dir(phase.repo, PHASE) / "visual" / head / "manifest.json"
+    manifest.write_text("{", encoding="utf-8")
+
+    with pytest.raises(VisualEvidenceError, match=r"manifest\.json:"):
+        _land(phase, FakeGh())

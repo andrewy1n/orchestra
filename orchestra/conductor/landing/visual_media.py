@@ -13,7 +13,10 @@ from typing import Literal, TypedDict
 from PIL import Image
 
 from orchestra.canon.project_config import is_string_mapping, string_list
-from orchestra.conductor.verification.review.visual_evidence import VisualEvidence
+from orchestra.conductor.verification.review.visual_evidence import (
+    VisualEvidence,
+    VisualEvidenceError,
+)
 from orchestra.tools.cli_tool import ProcessLock
 
 
@@ -36,9 +39,14 @@ def _has_file(directory: Path, name: str) -> bool:
 def has_visual_media(log_dir: Path, revision: str, digest: str) -> bool:
     """Check that the retained media for this report is still available."""
     directory = log_dir / "visual" / revision
+    manifest = directory / "manifest.json"
+    if not manifest.is_file():
+        return False
     try:
-        data: object = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-        if not is_string_mapping(data) or (data.get("revision"), data.get("digest")) != (
+        data: object = json.loads(manifest.read_text(encoding="utf-8"))
+        if not is_string_mapping(data):
+            raise VisualEvidenceError("manifest must be a JSON object")
+        if (data.get("revision"), data.get("digest")) != (
             revision,
             digest,
         ):
@@ -47,8 +55,8 @@ def has_visual_media(log_dir: Path, revision: str, digest: str) -> bool:
         return "walkthrough.webm" in files and all(
             Path(name).name == name and _has_file(directory, name) for name in files
         )
-    except (OSError, ValueError):
-        return False
+    except (OSError, ValueError) as error:
+        raise VisualEvidenceError(f"{manifest}: {error}") from error
 
 
 def save_visual_media(log_dir: Path, revision: str, evidence: VisualEvidence, digest: str) -> None:
