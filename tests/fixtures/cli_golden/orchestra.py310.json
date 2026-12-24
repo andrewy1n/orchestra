@@ -124,6 +124,16 @@
   "stderr": "",
   "stdout": "usage: orchestra deliver cancel [-h] [--cwd CWD] [--run-id RUN_ID] phase\n\npositional arguments:\n  phase            Phase slug\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Directory inside the repo (default: cwd)\n  --run-id RUN_ID  Detached deliver run id (default: latest run)\n"
  },
+ "help deliver merge": {
+  "argv": [
+   "deliver",
+   "merge",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver merge [-h] [--cwd CWD] (--head HEAD | --cancel) phase\n\npositional arguments:\n  phase\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD\n  --head HEAD  Full SHA of the open pull request head\n  --cancel     Remove the pending merge request\n"
+ },
  "help deliver poll": {
   "argv": [
    "deliver",

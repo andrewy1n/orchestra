@@ -35,6 +35,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "deliver cancel": ("--cwd", "--run-id"),
     "deliver poll": ("--cwd", "--run-id", "--wait"),
     "deliver resolve": ("--cwd",),
+    "deliver merge": ("--cancel", "--cwd", "--head"),
     "deliver run": ("--cwd", "--exclude", "--prefer", "--runner"),
     "deliver start": ("--cwd", "--exclude", "--prefer", "--runner"),
     "hook-start": ("--claude", "--cursor"),

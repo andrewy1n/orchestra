@@ -135,7 +135,7 @@ def start_for_merge(
                 try:
                     return start(workspace, start_dir, repo, phase)
                 except ActiveDeliver:
-                    continue
+                    pass
         if time.monotonic() >= deadline:
             raise ActiveDeliver(f"the finishing deliver run for {phase!r} did not release its lock")
         time.sleep(0.02)

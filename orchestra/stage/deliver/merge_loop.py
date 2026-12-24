@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from orchestra.canon.fields import record_optional_text, record_required_text
+from orchestra.canon.fields import record_optional_text
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     DeliverSettings,
@@ -40,6 +40,7 @@ from orchestra.conductor.landing.repair_round import RepairFailure
 from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.phases.progress.close import close_phase, pending_close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.build_loop import resolve_files
 from orchestra.stage.deliver.context import JobFailed, Run
@@ -330,13 +331,15 @@ def _workflow_finding(project: Project, phase: str, sha: str, workflow: GitHubRu
     ):
         return
     claim = f"The post-merge workflow for {sha} concluded {workflow.conclusion}"
-    effort = record_required_text(project.resolve("score:phase", phase), "effort")
+    current = current_phase_model(phase, project.records())
+    if current is None:
+        raise JobFailed(f"phase {phase!r} disappeared after the merge")
     project.create(
         record_type="tuner:finding",
         subject=phase,
         payload={
             "phase": phase,
-            "effort": effort,
+            "effort": current.effort,
             "needs": "human",
             "basis": basis,
             "claim": claim,
@@ -465,9 +468,10 @@ def merge_loop(
                     return close_merged(latest)
                 if latest != pull:
                     continue
-                snapshot = collect_evidence(place.worktree, pull.url, config)
-                if ci_issues(snapshot):
-                    continue
+                try:
+                    snapshot = collect_evidence(place.worktree, pull.url, config)
+                except EvidenceError as error:
+                    return _blocked(run, landing, "ci-unreadable", str(error))
                 if snapshot.head != head or git.head() != head:
                     _request_for(
                         run.progress.directory,
@@ -476,6 +480,8 @@ def merge_loop(
                     return _blocked(
                         run, landing, "head-mismatch", "head changed before the merge decision"
                     )
+                if ci_issues(snapshot):
+                    continue
                 changed, base_changed = _base(git, pull)
                 needs_update = pull.mergeable == "CONFLICTING" or bool(
                     set(changed).intersection(base_changed)
@@ -505,18 +511,19 @@ def merge_loop(
                             False,
                             "; ".join(reason.detail for reason in decision.reasons),
                         )
-                    if decision.decision == "wait-for-human":
-                        with merge_handoff(run.progress.directory):
-                            if not _request_for(run.progress.directory, head):
-                                run.progress.finish_run("done")
-                                return delivered
-                    try:
-                        client.squash_merge(pull.number, head)
-                    except ToolError:
-                        current = client.pull_request_details(pull.number)
-                        if current != pull:
-                            continue
-                        raise
+                    with merge_handoff(run.progress.directory):
+                        if decision.decision == "wait-for-human" and not _request_for(
+                            run.progress.directory, head
+                        ):
+                            run.progress.finish_run("done")
+                            return delivered
+                        try:
+                            client.squash_merge(pull.number, head)
+                        except ToolError:
+                            current = client.pull_request_details(pull.number)
+                            if current != pull:
+                                continue
+                            raise
                     return close_merged(pull)
             blocker = _main_update(run, git, pull)
             if blocker:

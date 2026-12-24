@@ -16,11 +16,11 @@ from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
-from orchestra.conductor.landing.landing import landing_repo, latest_landing, phase_place
+from orchestra.conductor.landing.landing import LandingPlaceError, latest_landing, phase_place
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.score.planning.phase import current_phase_model, parse_landing
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import job, preflight
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
@@ -128,8 +128,14 @@ def deliver(
     project = workspace.open()
     refuse_job_write(project.store_path)
     current = current_phase_model(phase, project.records())
-    lock_repo = landing_repo(repo, parse_landing(current.body)) if current is not None else repo
-    lock_ctx = job.driver_lock(lock_repo, phase) if acquire_lock else nullcontext()
+    if current is None:
+        raise preflight.Refused(f"phase {phase!r} not found")
+    try:
+        place = phase_place(current, repo)
+    except LandingPlaceError as error:
+        raise preflight.Refused(f"{error}; run `align` to add it") from error
+    preflight.check_flags(place, flags)
+    lock_ctx = job.driver_lock(place.repo, phase) if acquire_lock else nullcontext()
     with lock_ctx:
         if resumed := _resume_merged(project, repo, phase, stream, client_for, clock, sleep):
             return resumed
