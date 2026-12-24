@@ -49,7 +49,7 @@
 </script>
 
 <article
-  class="need-tile"
+  class="surface need-tile"
   class:alert
   data-needs={item.id}
   bind:this={tile}

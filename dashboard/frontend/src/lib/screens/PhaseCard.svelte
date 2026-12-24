@@ -36,8 +36,8 @@
   }
 </script>
 
-<article class="phase-card" data-phase-card data-work-effort={item.effort}>
-  <div class="pc-band">
+<article class="surface phase-card" data-phase-card data-work-effort={item.effort}>
+  <div class="surface-band pc-band">
     <strong data-area>{item.area_title}</strong>
     <Peek>
       {#snippet trigger(props)}

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Check from "@lucide/svelte/icons/check";
   import type { Stage } from "../../../api-types";
   import Peek from "../Peek.svelte";
 
@@ -32,9 +31,7 @@
       <Peek align="center">
         {#snippet trigger(props)}
           <button {...props} type="button" class="pc-stage">
-            <span class="pc-node" aria-hidden="true">
-              {#if stage.state === "done"}<Check size={12} strokeWidth={3.5} />{/if}
-            </span>
+            <span class="pc-node" aria-hidden="true"></span>
             <span class="pc-stage-name" data-stage-label>{stage.id}</span>
             <span class="sr-only"> {stage.state}</span>
           </button>

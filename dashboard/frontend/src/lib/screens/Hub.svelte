@@ -3,6 +3,7 @@
   import HubPanel from "./HubPanel.svelte";
   import LoadingSkeleton from "./LoadingSkeleton.svelte";
   import PhaseCard from "./PhaseCard.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
 
   const drafts = $derived(
     new Map((hub.data?.needs_you ?? [])
@@ -12,7 +13,7 @@
   const phases = $derived(hub.data?.active_phases ?? []);
 </script>
 
-<section class="hub" data-hub>
+<section class="page" data-hub>
   <header class="hub-head">
     <h1>Work</h1>
   </header>
@@ -24,7 +25,7 @@
     <div class="work-board" class:has-attention={hub.data.needs_you.length > 0}>
       {#if phases.length}
         <section class="hub-active" data-active-phases aria-label="Active phases">
-          <h2 class="work-heading">In progress <span class="work-count">{phases.length}</span></h2>
+          <SectionHeading title="In progress" count={phases.length} />
           {#each phases as item (item.href)}
             <PhaseCard {item} draftChecksInAttention={drafts.get(item.href)} />
           {/each}
