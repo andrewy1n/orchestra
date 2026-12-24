@@ -229,7 +229,7 @@ class ProjectConfig:
     runner: tuple[str, ...]
     land_adapter: str
     land_configured: bool
-    merge_policy: str
+    merge_policy: Literal["human", "auto"]
     verify_config: Mapping[str, JsonObject]
     land_config: JsonObject
     replay_technique: str
@@ -243,6 +243,7 @@ class ProjectConfig:
     verification: VerificationConfig = field(default_factory=VerificationConfig)
     deliver: DeliverSettings = field(default_factory=DeliverSettings)
     review: ReviewSettings = field(default_factory=ReviewSettings)
+    ui_policy: Literal["human", "auto"] = "human"
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -325,7 +326,8 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
         land_configured=land_value is not None,
-        merge_policy=_parse_merge_policy(land_value),
+        merge_policy=_parse_land_policy(land_value, "merge"),
+        ui_policy=_parse_land_policy(land_value, "ui"),
         verify_config=_parse_verify_config(verify),
         land_config=_parse_land_config(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
@@ -955,14 +957,16 @@ def _parse_land_adapter(value: object) -> str:
     return adapter
 
 
-def _parse_merge_policy(value: object) -> str:
+def _parse_land_policy(value: object, key: Literal["merge", "ui"]) -> Literal["human", "auto"]:
     if value is None:
         return "human"
     raw = toml_table(value, "land")
-    merge = raw.get("merge", "human")
-    if not isinstance(merge, str) or merge != "human":
-        raise ProjectConfigError("land.merge must be human")
-    return merge
+    policy = raw.get(key, "human")
+    if policy == "human":
+        return "human"
+    if policy == "auto":
+        return "auto"
+    raise ProjectConfigError(f"land.{key} must be human or auto")
 
 
 def string_list(value: object, label: str) -> tuple[str, ...]:

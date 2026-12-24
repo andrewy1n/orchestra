@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING, Literal, get_args
 
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents.telemetry import EventOwner
+from orchestra.conductor.landing.merge_evidence import (
+    POST_MERGE_BASIS as POST_MERGE_BASIS,
+)
+from orchestra.conductor.landing.merge_evidence import (
+    post_merge_blockers as post_merge_blockers,
+)
 
 if TYPE_CHECKING:
     from orchestra.stage.deliver.routing import RoutedResult

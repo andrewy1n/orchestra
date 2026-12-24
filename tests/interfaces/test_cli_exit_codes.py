@@ -1786,6 +1786,16 @@ DELIVER_RUN = [
     ),
     orchestra("deliver_start_no_store", "bare", 2, "deliver", "start", "p1", err=NO_STORE),
     orchestra(
+        "deliver_merge_cancel_requires_head",
+        "shared",
+        2,
+        "deliver",
+        "merge",
+        "p1",
+        "--cancel",
+        err="the following arguments are required: --head",
+    ),
+    orchestra(
         "deliver_poll_ready",
         "fresh",
         0,

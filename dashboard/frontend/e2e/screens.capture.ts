@@ -4,7 +4,19 @@ import { rename, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ArtifactHistoryRevision } from "../src/api-types.js";
-import { openTab, phaseUrl, waitForPullRequests } from "./blueprint-support.ts";
+import {
+	openTab,
+	phaseUrl,
+	REVIEW_PHASE,
+	REVIEW_STATES,
+	setReviewState,
+	waitForPullRequests,
+} from "./blueprint-support.ts";
+import {
+	recordWalkthrough,
+	waitForLoaded,
+	walkthroughViewport,
+} from "./walkthrough.ts";
 
 const output = resolve(import.meta.dirname, "../../../.suite/capture");
 
@@ -18,30 +30,7 @@ async function settle(page: Page): Promise<void> {
 		}
 		scrollTo(0, 0);
 	});
-	await expect
-		.poll(
-			() =>
-				page.evaluate(() =>
-					[...document.querySelectorAll("body *")]
-						.filter((element) => {
-							const box = element.getBoundingClientRect();
-							const text = [...element.childNodes]
-								.filter((node) => node.nodeType === Node.TEXT_NODE)
-								.map((node) => node.textContent)
-								.join("")
-								.trim();
-							return (
-								(text.startsWith("Loading") ||
-									element.matches("code.language-mermaid")) &&
-								element.checkVisibility() &&
-								box.height > 0
-							);
-						})
-						.map((element) => element.textContent),
-				),
-			{ timeout: 15_000 },
-		)
-		.toEqual([]);
+	await waitForLoaded(page);
 }
 
 test("capture the seeded dashboard", async ({ browser, request }, info) => {
@@ -64,20 +53,20 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 
 	const images: string[] = [];
 	const video = "walkthrough.webm";
-	for (const width of [390, 1280]) {
+	const options = {
+		baseURL: info.project.use.baseURL,
+		storageState: info.project.use.storageState,
+		timezoneId: info.project.use.timezoneId,
+		locale: info.project.use.locale,
+	};
+	for (const width of [390, walkthroughViewport.width]) {
 		const context = await browser.newContext({
-			baseURL: info.project.use.baseURL,
-			storageState: info.project.use.storageState,
+			...options,
 			viewport: { width, height: 900 },
-			timezoneId: info.project.use.timezoneId,
-			locale: info.project.use.locale,
 			reducedMotion: "reduce",
-			recordVideo:
-				width === 1280 ? { dir: info.outputPath("video") } : undefined,
 		});
 		const page = await context.newPage();
 		await page.clock.setFixedTime("2026-01-05T12:30:00Z");
-		const recording = page.video();
 		const capture = async (screen: string): Promise<void> => {
 			await page.setViewportSize({ width, height: 900 });
 			await settle(page);
@@ -140,10 +129,26 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			}
 			await page.goto(phaseUrl("bp-draft"));
 			await expect(page.locator("[data-phase-title]")).toBeVisible();
-			for (const tab of ["contract", "plan", "build", "proof"]) {
+			for (const tab of ["contract", "plan", "build", "review"]) {
 				await openTab(page, tab);
 				await capture(`phase-${tab}`);
 			}
+			for (const state of REVIEW_STATES) {
+				await setReviewState(request, state);
+				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`);
+				await page.reload();
+				await expect(
+					page
+						.locator(
+							state === "merged"
+								? "[data-merged-graph] svg"
+								: "[data-check-bar]",
+						)
+						.first(),
+				).toBeVisible();
+				await capture(`phase-review-${state}`);
+			}
+			await setReviewState(request, "default");
 			await page.goto(phaseUrl("bp-done"));
 			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
 			await capture("phase-done");
@@ -154,12 +159,23 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 		} finally {
 			await context.close();
 		}
-		if (recording) await rename(await recording.path(), join(output, video));
 	}
+	const chapters = await recordWalkthrough(
+		browser,
+		options,
+		info.outputPath("video"),
+		join(output, video),
+	);
+	expect(chapters.map(({ screen }) => `${screen}-390.png`).sort()).toEqual(
+		images.filter((name) => name.endsWith("-390.png")).sort(),
+	);
 	for (const name of [...images, video]) {
 		expect((await stat(join(output, name))).size, name).toBeGreaterThan(0);
 	}
 	const pending = join(output, "manifest.tmp");
-	await writeFile(pending, JSON.stringify({ revision, images, video }));
+	await writeFile(
+		pending,
+		JSON.stringify({ revision, images, video, chapters }),
+	);
 	await rename(pending, join(output, "manifest.json"));
 });

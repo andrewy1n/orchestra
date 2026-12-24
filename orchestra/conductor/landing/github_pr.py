@@ -86,8 +86,6 @@ def open_pull_request(
     """Publish a committed branch and wait for CI if merge_evidence is unset (unless draft)."""
     project_root = Path(root)
     config = load_project_config(project_root)
-    if config.merge_policy != "human":
-        raise GitHubPRError("land.merge must remain human")
     if not draft and not proof_packet.strip():
         raise GitHubPRError("a phase proof packet is required to open a pull request")
     if draft and not proof_packet.strip() and not blocker_section.strip():

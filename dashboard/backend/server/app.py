@@ -10,9 +10,9 @@ from pathlib import Path
 from time import monotonic
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 from starlette.datastructures import MutableHeaders
 from starlette.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Send
@@ -20,6 +20,7 @@ from starlette.types import Scope as ASGIScope
 
 from dashboard.backend.artifact import SANDBOX_HEADERS, ArtifactNotFound
 from dashboard.backend.server import schemas
+from dashboard.backend.server.merge_action import authorize, start_merge
 from dashboard.backend.server.service import Reader, WriteError, no_pull_requests
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
@@ -42,6 +43,7 @@ ERRORS: dict[int | str, dict[str, object]] = {
 }
 SERVER_ERROR: dict[int | str, dict[str, object]] = {500: {"model": schemas.ErrorBody}}
 ARTIFACT_CONTENT_PATH = "/api/artifacts/content"
+MEDIA_PATH = "/api/phase/review/media"
 
 
 DASHBOARD_CSP = (
@@ -206,6 +208,55 @@ def create_app(
     @app.get("/api/phase", response_model=schemas.PhaseResponse, responses=ERRORS)
     def phase(effort: str = Query(...), phase: str = Query(...)) -> schemas.PhaseResponse:
         return reader.phase(effort, phase)
+
+    @app.get("/api/phase/review", response_model=schemas.PhaseReviewResponse, responses=ERRORS)
+    def review(effort: str = Query(...), phase: str = Query(...)) -> schemas.PhaseReviewResponse:
+        return reader.phase_review(effort, phase)
+
+    @app.get(
+        MEDIA_PATH,
+        response_class=FileResponse,
+        responses={
+            **ERRORS,
+            200: {"content": {"video/webm": {}, "image/webp": {}}},
+            206: {"content": {"video/webm": {}, "image/webp": {}}},
+            416: {"description": "Range not satisfiable"},
+        },
+    )
+    def review_media(effort: str, phase: str, revision: str, file: str) -> FileResponse:
+        path, media_type = reader.phase_media(effort, phase, revision, file)
+        return FileResponse(
+            path, media_type=media_type, headers={"X-Content-Type-Options": "nosniff"}
+        )
+
+    @app.post(
+        "/api/phase/merge",
+        response_model=schemas.PhaseMergeResponse,
+        responses={
+            **ERRORS,
+            **SERVER_ERROR,
+            403: {"model": schemas.ErrorBody},
+            415: {"model": schemas.ErrorBody},
+            503: {"model": schemas.ErrorBody},
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": schemas.PhaseMergeRequest.model_json_schema()}
+                },
+            },
+        },
+    )
+    async def merge(request: Request) -> schemas.PhaseMergeResponse:
+        if not await to_thread(authorize, request, target.project_root):
+            raise WriteError("merge action origin or Tailscale login is forbidden", 403)
+        try:
+            body = schemas.PhaseMergeRequest.model_validate(await request.json())
+        except (ValidationError, ValueError) as exc:
+            raise WriteError("invalid merge action JSON", 400) from exc
+        await to_thread(reader.require_phase, body.effort, body.phase)
+        return await to_thread(start_merge, target, body)
 
     @app.get("/api/deliver", response_model=schemas.DeliverResponse, responses=ERRORS)
     def deliver(effort: str = Query(...), phase: str = Query(...)) -> schemas.DeliverResponse:

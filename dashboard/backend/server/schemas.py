@@ -5,8 +5,10 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, PlainSerializer, RootModel
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, RootModel
 
+from orchestra.conductor.landing.merge_decision import DecisionKind, ReasonKind
+from orchestra.conductor.landing.merge_evidence import CheckState
 from orchestra.conductor.phases.progress.attention import NeedKind
 from orchestra.conductor.phases.progress.phase_progress import PullRequestState
 from orchestra.views.read.artifacts import CompareMode, LineKind
@@ -898,3 +900,121 @@ class DeliverResponse(Model):
 class TranscriptResponse(Model):
     text: str
     truncated: bool
+
+
+class PhaseMergeRequest(Model):
+    effort: str = Field(min_length=1)
+    phase: str = Field(min_length=1)
+    head: str = Field(pattern=r"^(?:[a-f0-9]{40}|[a-f0-9]{64})$")
+    action: Literal["merge", "cancel"]
+
+
+class PhaseMergeResponse(Model):
+    ok: Literal[True]
+
+
+class ReviewPullRequest(Model):
+    number: int
+    title: str
+    url: str
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    is_draft: bool
+    head_sha: str
+    created_at: Timestamp
+    updated_at: Timestamp
+    merged_at: Timestamp | None
+    closed_at: Timestamp | None
+    merge_commit: str | None
+
+
+DiffGroupName = Literal["tests", "docs", "styles", "components", "code", "other"]
+
+
+class ReviewDiffGroup(Model):
+    group: DiffGroupName
+    files: int = 0
+    additions: int = 0
+    deletions: int = 0
+
+
+class ReviewCheck(Model):
+    name: str
+    source: str
+    state: CheckState
+    url: str
+    duration_seconds: float | None
+    started_at: Timestamp | None
+    completed_at: Timestamp | None
+
+
+class ReviewFinding(Model):
+    task: str
+    kind: str
+    severity: str
+    expected: str
+    observed: str
+    blocking: bool = False
+    requirement: str = ""
+    trigger: str = ""
+    consequence: str = ""
+    escape: str = ""
+    locations: list[str] = Field(default_factory=list)
+    follow_up: str = ""
+
+
+class ReviewVerdict(Model):
+    verdict: Literal["PASS", "NEEDS_WORK"]
+    head: str
+    findings: list[ReviewFinding]
+
+
+class ReviewImagePair(Model):
+    before: str | None
+    after: str
+
+
+class ReviewScreen(Model):
+    name: str
+    state: Literal["new", "changed", "unchanged"]
+    images: dict[str, ReviewImagePair]
+
+
+class ReviewChapter(Model):
+    screen: str
+    start: float
+
+
+class ReviewMedia(Model):
+    revision: str
+    video: str
+    files: list[str]
+    chapters: list[ReviewChapter]
+    screens: list[ReviewScreen]
+
+
+class ReviewMergeReason(Model):
+    kind: ReasonKind
+    detail: str
+
+
+class ReviewMergeDecision(Model):
+    head: str
+    decision: DecisionKind
+    reasons: tuple[ReviewMergeReason, ...]
+    pending_ci: bool
+
+
+class PhaseReviewResponse(Model):
+    github_state: Literal["no-pull-request", "loading", "available", "unavailable"]
+    github_error: str | None = None
+    pull_request: ReviewPullRequest | None = None
+    diff: list[ReviewDiffGroup] = Field(default_factory=list)
+    checks: list[ReviewCheck] = Field(default_factory=list)
+    review_state: Literal["no-review", "available", "unavailable"]
+    review: ReviewVerdict | None = None
+    media_state: Literal["no-ui-change", "available", "unavailable"]
+    media: ReviewMedia | None = None
+    merge_decision: ReviewMergeDecision | None = None
+    request_state: Literal["none", "requested", "stale", "unknown"]
+    requested_head: str | None = None
+    merge_action: Literal["merge", "cancel"] | None = None

@@ -148,3 +148,25 @@ An unreadable or corrupt backup file fails the command with its path.
 When the capture at the merge base fails, `read_visual_evidence` returns every after image with no before image, and the cause.
 The review brief and the visual report state that cause.
 A missing, partial or stale capture of the phase revision still raises an error.
+
+## Deliver hands a merge request to the phase driver
+
+A driver can acquire the phase lock after the request command checks it.
+The command checks the run state again and leaves the persisted request for
+the driver that owns the lock.
+
+## Deliver aborts an unresolved main merge
+
+If the resolve job fails or reports a blocker, deliver aborts the Git merge
+and reports the reason. The phase stays at its last published head.
+
+## Deliver blocks on unreadable merge evidence
+
+An adapter error becomes a blocked decision with its diagnostic. The driver
+requires readable evidence before it decides whether GitHub can merge the head.
+
+## Deliver rechecks a refused squash merge
+
+After a merge API error, deliver reads the pull request again. A changed head
+returns to the merge decision and a merged pull request proceeds to close.
+When GitHub still reports the same open head, the original error propagates.

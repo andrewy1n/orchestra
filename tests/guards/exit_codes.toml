@@ -8,8 +8,8 @@
 2 = "usage, git, or missing run error"
 
 ["orchestra deliver poll"]
-0 = "a Ready pull request is open"
-1 = "a Draft pull request names the blocker"
+0 = "a Ready pull request is open or the phase merged and closed"
+1 = "the run names a blocker"
 2 = "usage, git, crash, cancellation, or missing run error"
 3 = "the run is still running"
 
@@ -19,13 +19,17 @@
 2 = "usage, store, config, job, gh or git error, or the phase is not ready"
 
 ["orchestra deliver run"]
-0 = "a Ready pull request is open"
-1 = "a Draft pull request names the blocker"
+0 = "a Ready pull request is open or the phase merged and closed"
+1 = "the run names a blocker"
 2 = "usage, store, config, job or git error, or the phase is not ready"
 
 ["orchestra deliver start"]
 0 = "the detached deliver worker started"
 2 = "usage, store, config, active run, or git error, or the phase is not ready"
+
+["orchestra deliver merge"]
+0 = "a head-specific merge request was submitted or cancelled"
+2 = "usage, store or pull request error, or the request was refused"
 
 ["orchestra gate"]
 0 = "the gate holds"

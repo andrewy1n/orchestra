@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import html
+import re
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 
@@ -13,6 +15,7 @@ from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.landing.visual_media import has_visual_media, save_visual_media
 from orchestra.conductor.verification.review.review_brief import visual_applies
 from orchestra.conductor.verification.review.visual_evidence import (
     ImagePair,
@@ -38,7 +41,7 @@ def report_title(phase: str, revision: str) -> str:
 
 
 def _webp_data(path: Path) -> str:
-    with Image.open(path) as image:
+    with closing(Image.open(path)) as image:
         buffer = BytesIO()
         image.save(buffer, format="WEBP")
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
@@ -173,9 +176,7 @@ def publish_visual_report(
     existing = find_visual_report(project, phase, revision)
     expected: str | None = None
     if reviewed is None:
-        if existing is not None:
-            return existing
-        if not has_capture(worktree, visual.output_dir, revision):
+        if existing is None and not has_capture(worktree, visual.output_dir, revision):
             return None
     else:
         expected = reviewed_images(log_dir, reviewed)
@@ -184,16 +185,24 @@ def publish_visual_report(
                 f"the review of {phase} at {reviewed[:12]} has no record of its images; "
                 f"run `orchestra deliver start {phase}`"
             )
-        if existing is not None:
-            content = export(project, existing["id"], by_id=True).decode()
-            if _digest_tag(expected) in content:
-                return existing
+    content = export(project, existing["id"], by_id=True).decode() if existing is not None else ""
+    match = re.search(r'<meta name="visual-digest" content="([a-f0-9]{64})">', content)
+    if (
+        match is not None
+        and expected in (None, match[1])
+        and has_visual_media(log_dir, revision, match[1])
+    ):
+        return existing
     evidence = read_visual_evidence(worktree, config, base, log_dir)
-    if expected is not None and visual_digest(evidence) != expected:
+    digest = visual_digest(evidence)
+    if expected is not None and digest != expected:
         raise VisualEvidenceError(
             f"the captured screens of {phase} differ from the reviewed screens; "
             f"run `orchestra deliver start {phase}`"
         )
+    save_visual_media(log_dir, revision, evidence, digest)
+    if existing is not None and _digest_tag(digest) in content:
+        return existing
     current = project.find(ARTIFACT_TYPE, report_subject(phase))
     return publish(
         project,

@@ -6,7 +6,9 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Generic, TypeVar
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.tools import RunFn, ToolError, run_subprocess
@@ -72,3 +74,83 @@ class PullRequestCache:
             return ()
         client = GitHubGh(self._root, adapter_config=config.land_config, run=self._run)
         return client.list_pull_requests()
+
+
+T = TypeVar("T")
+
+REVIEW_REFRESH_SECONDS = 12.0
+REVIEW_MAX_AGE_SECONDS = 15.0
+
+
+@dataclass(frozen=True)
+class ReviewRead(Generic[T]):
+    value: T | None = None
+    error: str | None = None
+
+
+@dataclass
+class _ReviewEntry(Generic[T]):
+    read: Callable[[], T]
+    started_at: float = float("-inf")
+    answered_at: float | None = None
+    answer: ReviewRead[T] = ReviewRead()
+    refreshing: bool = False
+
+
+class PhaseReviewCache(Generic[T]):
+    """Share one background refresh per observed pull request."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        start: Callable[[Callable[[], None]], None] = _start_daemon,
+    ) -> None:
+        self._clock = clock
+        self._start = start
+        self._lock = threading.Lock()
+        self._entries: dict[str, _ReviewEntry[T]] = {}
+        self._version = 0
+
+    def current(self, key: str, read: Callable[[], T]) -> ReviewRead[T]:
+        with self._lock:
+            entry = self._entries.setdefault(key, _ReviewEntry(read))
+        return self._current(entry)
+
+    def _current(self, entry: _ReviewEntry[T]) -> ReviewRead[T]:
+        with self._lock:
+            now = self._clock()
+            answer = entry.answer
+            if entry.answered_at is not None and now - entry.answered_at >= REVIEW_MAX_AGE_SECONDS:
+                answer = ReviewRead[T](error="GitHub review data expired")
+                if answer != entry.answer:
+                    entry.answer = answer
+                    self._version += 1
+            due = not entry.refreshing and now - entry.started_at >= REVIEW_REFRESH_SECONDS
+            if due:
+                entry.started_at = now
+                entry.refreshing = True
+        if due:
+            self._start(lambda: self._refresh(entry, now))
+        return answer
+
+    def _refresh(self, entry: _ReviewEntry[T], started: float) -> None:
+        try:
+            answer = ReviewRead(entry.read())
+        except (ToolError, ValueError, OSError) as error:
+            answer = ReviewRead[T](error=str(error))
+        with self._lock:
+            if answer != entry.answer:
+                self._version += 1
+            entry.answer = answer
+            entry.answered_at = started if answer.value is not None else None
+            entry.refreshing = False
+
+    def version(self, refresh: bool) -> str:
+        if refresh:
+            with self._lock:
+                entries = tuple(self._entries.values())
+            for entry in entries:
+                self._current(entry)
+        with self._lock:
+            return f"review-{self._version}" if self._version else ""

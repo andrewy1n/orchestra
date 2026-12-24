@@ -634,6 +634,14 @@ def test_every_route_is_covered(seeded):
             ("GET", "/api/artifacts/compare"),
         }
     )
+    # test_phase_review_endpoint.py and test_phase_merge_endpoint.py check these responses
+    covered.update(
+        {
+            ("GET", "/api/phase/review"),
+            ("GET", "/api/phase/review/media"),
+            ("POST", "/api/phase/merge"),
+        }
+    )
     assert routes <= covered | needs_project_config
 
 

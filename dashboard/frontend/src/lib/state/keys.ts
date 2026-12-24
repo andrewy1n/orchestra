@@ -1,6 +1,7 @@
 import { effortHref, leafTarget, openHash } from "../../detail";
 import { currentRoute } from "../../router";
 import { inspector } from "./inspector.svelte";
+import { openScreen } from "./openScreen.svelte";
 import { overlay } from "./overlay.svelte";
 import { leaveHref } from "./polling.svelte";
 
@@ -44,6 +45,7 @@ export function handleKey(
 	if (event.key !== "Escape") return;
 	if (
 		inspector.expanded ||
+		openScreen.name ||
 		(target instanceof HTMLElement && target.closest("[data-build-drawer]"))
 	)
 		return;

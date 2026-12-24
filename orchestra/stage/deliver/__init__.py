@@ -9,20 +9,28 @@ from pathlib import Path
 from typing import TextIO
 
 from orchestra.canon.job import refuse_job_write
-from orchestra.canon.project_config import load_project_config
+from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config, load_project_config_at_revision
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
-from orchestra.conductor.landing.landing import latest_landing
+from orchestra.conductor.landing.landing import LandingPlaceError, latest_landing, phase_place
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import job, preflight
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
+from orchestra.stage.deliver.merge_loop import (
+    complete_merge,
+    merge_client,
+    repository_merge_lock,
+)
+from orchestra.stage.deliver.merge_loop import merge_loop as run_merge_loop
 from orchestra.stage.deliver.progress import Progress, log_directory
 from orchestra.stage.deliver.resolve import ResolvedContradiction, resolve_contradiction
 from orchestra.stage.deliver.respond import prepare_response, publish_response
@@ -117,39 +125,54 @@ def deliver(
     acquire_lock: bool = True,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
-    run = prepare_run(
-        workspace,
-        repo,
-        phase,
-        stream=stream,
-        render_brief=render_brief,
-        architecture_context=architecture_context,
-        adapter_for=adapter_for,
-        clock=clock,
-        sleep=sleep,
-        flags=flags,
-    )
-    lock_ctx = job.driver_lock(run.ready.place.repo, run.phase) if acquire_lock else nullcontext()
+    project = workspace.open()
+    refuse_job_write(project.store_path)
+    current = current_phase_model(phase, project.records())
+    if current is None:
+        raise preflight.Refused(f"phase {phase!r} not found")
+    try:
+        place = phase_place(current, repo)
+    except LandingPlaceError as error:
+        raise preflight.Refused(f"{error}; run `align` to add it") from error
+    preflight.check_flags(place, flags)
+    lock_ctx = job.driver_lock(place.repo, phase) if acquire_lock else nullcontext()
     with lock_ctx:
+        if resumed := _resume_merged(project, repo, phase, stream, client_for, clock, sleep):
+            return resumed
+        run = prepare_run(
+            workspace,
+            repo,
+            phase,
+            stream=stream,
+            render_brief=render_brief,
+            architecture_context=architecture_context,
+            adapter_for=adapter_for,
+            clock=clock,
+            sleep=sleep,
+            flags=flags,
+        )
         try:
             run.progress.open_run(
                 RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
             )
-            if done := _landed(run):
+            delivered = _landed(run)
+            if delivered is not None:
                 run.progress.update_run(stage="finish")
-                run.progress.finish_run("done")
-                return done
-            phase_record = run.ready.phase.record
-            if phase_record["lifecycle_state"] == "planned":
-                run.project.update(
-                    phase_record["id"],
-                    record_type="score:phase",
-                    transition="in_progress",
-                    expected_revision=phase_record["revision"],
-                )
-            blocker = build(run) or verify(run)
-            delivered = finish(run, workspace, client_for, blocker)
-            if delivered.draft:
+            else:
+                phase_record = run.ready.phase.record
+                if phase_record["lifecycle_state"] == "planned":
+                    run.project.update(
+                        phase_record["id"],
+                        record_type="score:phase",
+                        transition="in_progress",
+                        expected_revision=phase_record["revision"],
+                    )
+                blocker = build(run) or verify(run)
+                delivered = finish(run, workspace, client_for, blocker)
+            delivered = run_merge_loop(
+                run, workspace, client_for, delivered, clock=clock, sleep=sleep
+            )
+            if delivered.blocked:
                 run.progress.finish_run("blocked", delivered.blocker)
             else:
                 run.progress.finish_run("done")
@@ -159,6 +182,61 @@ def deliver(
             run.progress.detail("the run stopped", reason)
             run.progress.finish_run("failed", reason)
             raise
+
+
+def _resume_merged(
+    project: Project,
+    repo: Path,
+    phase: str,
+    stream: TextIO,
+    client_for: ClientFor,
+    clock: Clock,
+    sleep: Sleep,
+) -> Delivered | None:
+    records = project.records()
+    current = current_phase_model(phase, records)
+    landing = latest_landing(records, phase)
+    if (
+        current is None
+        or landing is None
+        or not landing.published
+        or not landing.number
+        or not landing.head_sha
+    ):
+        return None
+    place = phase_place(current, repo)
+    config = load_project_config_at_revision(place.repo, landing.head_sha)
+    if config.merge_evidence_adapter is None:
+        return None
+    client = merge_client(client_for, place.repo)
+    if client.pull_request_details(landing.number).state != "MERGED":
+        return None
+    with repository_merge_lock(place.repo):
+        pull = client.pull_request_details(landing.number)
+        if pull.state != "MERGED":
+            return None
+        progress = Progress(log_directory(place.repo, phase), stream, repo=place.repo, phase=phase)
+        progress.open_run(RunFlags())
+        try:
+            delivered = complete_merge(
+                project,
+                place.repo,
+                phase,
+                config.deliver,
+                progress,
+                client,
+                pull,
+                clock=clock,
+                sleep=sleep,
+            )
+        except (Exception, KeyboardInterrupt) as error:
+            progress.finish_run("failed", str(error))
+            raise
+        if delivered.blocked:
+            progress.finish_run("blocked", delivered.blocker)
+        else:
+            progress.finish_run("done")
+        return delivered
 
 
 def respond_to_reviews(

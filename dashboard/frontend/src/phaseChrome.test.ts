@@ -207,7 +207,8 @@ describe("default phase tab", () => {
 	it("R3 the payload tab reads the stage and the done state", () => {
 		expect(payloadPhaseTab(atStage("verify"), undefined)).toBe("build");
 		expect(payloadPhaseTab(atStage("done"), undefined)).toBe("build");
-		expect(payloadPhaseTab(atStage("done"), "proof")).toBe("proof");
+		expect(payloadPhaseTab(atStage("done"), "review")).toBe("review");
+		expect(payloadPhaseTab(atStage("done"), "proof")).toBe("review");
 		expect(payloadPhaseTab(phaseResponse({}, null), undefined)).toBe(
 			"contract",
 		);

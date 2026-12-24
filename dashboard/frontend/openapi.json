@@ -2443,6 +2443,20 @@
         "title": "PhaseEvidence",
         "type": "object"
       },
+      "PhaseMergeResponse": {
+        "properties": {
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "PhaseMergeResponse",
+        "type": "object"
+      },
       "PhaseOutcome": {
         "properties": {
           "deferred": {
@@ -2535,6 +2549,147 @@
           "detail"
         ],
         "title": "PhaseResponse",
+        "type": "object"
+      },
+      "PhaseReviewResponse": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDiffGroup"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "github_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Github Error"
+          },
+          "github_state": {
+            "enum": [
+              "no-pull-request",
+              "loading",
+              "available",
+              "unavailable"
+            ],
+            "title": "Github State",
+            "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewMedia"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_state": {
+            "enum": [
+              "no-ui-change",
+              "available",
+              "unavailable"
+            ],
+            "title": "Media State",
+            "type": "string"
+          },
+          "merge_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "merge",
+                  "cancel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Action"
+          },
+          "merge_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewMergeDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pull_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewPullRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_state": {
+            "enum": [
+              "none",
+              "requested",
+              "stale",
+              "unknown"
+            ],
+            "title": "Request State",
+            "type": "string"
+          },
+          "requested_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Head"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review_state": {
+            "enum": [
+              "no-review",
+              "available",
+              "unavailable"
+            ],
+            "title": "Review State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "github_state",
+          "review_state",
+          "media_state",
+          "request_state"
+        ],
+        "title": "PhaseReviewResponse",
         "type": "object"
       },
       "PhaseSummary": {
@@ -3271,6 +3426,501 @@
           "check_at"
         ],
         "title": "RequirementRow",
+        "type": "object"
+      },
+      "ReviewChapter": {
+        "properties": {
+          "screen": {
+            "title": "Screen",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "screen",
+          "start"
+        ],
+        "title": "ReviewChapter",
+        "type": "object"
+      },
+      "ReviewCheck": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "enum": [
+              "pass",
+              "fail",
+              "pending",
+              "missing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "source",
+          "state",
+          "url",
+          "duration_seconds",
+          "started_at",
+          "completed_at"
+        ],
+        "title": "ReviewCheck",
+        "type": "object"
+      },
+      "ReviewDiffGroup": {
+        "properties": {
+          "additions": {
+            "default": 0,
+            "title": "Additions",
+            "type": "integer"
+          },
+          "deletions": {
+            "default": 0,
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "files": {
+            "default": 0,
+            "title": "Files",
+            "type": "integer"
+          },
+          "group": {
+            "enum": [
+              "tests",
+              "docs",
+              "styles",
+              "components",
+              "code",
+              "other"
+            ],
+            "title": "Group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "title": "ReviewDiffGroup",
+        "type": "object"
+      },
+      "ReviewFinding": {
+        "properties": {
+          "blocking": {
+            "default": false,
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "consequence": {
+            "default": "",
+            "title": "Consequence",
+            "type": "string"
+          },
+          "escape": {
+            "default": "",
+            "title": "Escape",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "follow_up": {
+            "default": "",
+            "title": "Follow Up",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "observed": {
+            "title": "Observed",
+            "type": "string"
+          },
+          "requirement": {
+            "default": "",
+            "title": "Requirement",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "trigger": {
+            "default": "",
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "kind",
+          "severity",
+          "expected",
+          "observed"
+        ],
+        "title": "ReviewFinding",
+        "type": "object"
+      },
+      "ReviewImagePair": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          }
+        },
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "ReviewImagePair",
+        "type": "object"
+      },
+      "ReviewMedia": {
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "screens": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewScreen"
+            },
+            "title": "Screens",
+            "type": "array"
+          },
+          "video": {
+            "title": "Video",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "video",
+          "files",
+          "chapters",
+          "screens"
+        ],
+        "title": "ReviewMedia",
+        "type": "object"
+      },
+      "ReviewMergeDecision": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "merge",
+              "wait-for-human",
+              "blocked"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "pending_ci": {
+            "title": "Pending Ci",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewMergeReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "head",
+          "decision",
+          "reasons",
+          "pending_ci"
+        ],
+        "title": "ReviewMergeDecision",
+        "type": "object"
+      },
+      "ReviewMergeReason": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ci-unreadable",
+                  "ci-missing",
+                  "ci-stale",
+                  "ci-pending",
+                  "ci-failed"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "head-mismatch",
+                  "pull-request-closed",
+                  "draft",
+                  "phase-gate",
+                  "conflicts",
+                  "mergeability-unavailable",
+                  "base-overlap",
+                  "human-findings",
+                  "visual-evidence",
+                  "trust-surface",
+                  "migration",
+                  "contract-deviation",
+                  "ui",
+                  "human-policy"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Kind"
+          }
+        },
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "title": "ReviewMergeReason",
+        "type": "object"
+      },
+      "ReviewPullRequest": {
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "head_sha": {
+            "title": "Head Sha",
+            "type": "string"
+          },
+          "is_draft": {
+            "title": "Is Draft",
+            "type": "boolean"
+          },
+          "merge_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merge Commit"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "OPEN",
+              "CLOSED",
+              "MERGED"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "url",
+          "state",
+          "is_draft",
+          "head_sha",
+          "created_at",
+          "updated_at",
+          "merged_at",
+          "closed_at",
+          "merge_commit"
+        ],
+        "title": "ReviewPullRequest",
+        "type": "object"
+      },
+      "ReviewScreen": {
+        "properties": {
+          "images": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ReviewImagePair"
+            },
+            "title": "Images",
+            "type": "object"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "new",
+              "changed",
+              "unchanged"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "images"
+        ],
+        "title": "ReviewScreen",
+        "type": "object"
+      },
+      "ReviewVerdict": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "PASS",
+              "NEEDS_WORK"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "head",
+          "findings"
+        ],
+        "title": "ReviewVerdict",
         "type": "object"
       },
       "RoleCost": {
@@ -5558,6 +6208,317 @@
           }
         },
         "summary": "Phase"
+      }
+    },
+    "/api/phase/merge": {
+      "post": {
+        "operationId": "merge_api_phase_merge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "merge",
+                      "cancel"
+                    ],
+                    "title": "Action",
+                    "type": "string"
+                  },
+                  "effort": {
+                    "minLength": 1,
+                    "title": "Effort",
+                    "type": "string"
+                  },
+                  "head": {
+                    "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+                    "title": "Head",
+                    "type": "string"
+                  },
+                  "phase": {
+                    "minLength": 1,
+                    "title": "Phase",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "effort",
+                  "phase",
+                  "head",
+                  "action"
+                ],
+                "title": "PhaseMergeRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseMergeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Merge"
+      }
+    },
+    "/api/phase/review": {
+      "get": {
+        "operationId": "review_api_phase_review_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "effort",
+            "required": true,
+            "schema": {
+              "title": "Effort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhaseReviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review"
+      }
+    },
+    "/api/phase/review/media": {
+      "get": {
+        "operationId": "review_media_api_phase_review_media_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "effort",
+            "required": true,
+            "schema": {
+              "title": "Effort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "title": "Revision",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {},
+              "video/webm": {}
+            },
+            "description": "Successful Response"
+          },
+          "206": {
+            "content": {
+              "image/webp": {},
+              "video/webm": {}
+            },
+            "description": "Partial Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "416": {
+            "description": "Range not satisfiable"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Media"
       }
     },
     "/api/product": {

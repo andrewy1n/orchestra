@@ -902,6 +902,46 @@ reason = "reports the lock as held because an active process owns the flock"
 
 [[handler]]
 path = "orchestra/stage/deliver/job.py"
+function = "start_for_merge"
+catches = ["ActiveDeliver"]
+index = 0
+reason = "rechecks ownership when another driver wins the phase lock"
+contract = "docs/guides/failure-contracts.md#Deliver hands a merge request to the phase driver"
+
+[[handler]]
+path = "orchestra/stage/deliver/merge_loop.py"
+function = "_main_update"
+catches = ["JobFailed"]
+index = 0
+reason = "reports the resolve job failure and aborts the Git merge"
+contract = "docs/guides/failure-contracts.md#Deliver aborts an unresolved main merge"
+
+[[handler]]
+path = "orchestra/stage/deliver/merge_loop.py"
+function = "merge_loop"
+catches = ["EvidenceError"]
+index = 0
+reason = "records an unreadable evidence blocker"
+contract = "docs/guides/failure-contracts.md#Deliver blocks on unreadable merge evidence"
+
+[[handler]]
+path = "orchestra/stage/deliver/merge_loop.py"
+function = "merge_loop"
+catches = ["EvidenceError"]
+index = 1
+reason = "records an unreadable evidence blocker when the merge lock rereads the evidence"
+contract = "docs/guides/failure-contracts.md#Deliver blocks on unreadable merge evidence"
+
+[[handler]]
+path = "orchestra/stage/deliver/merge_loop.py"
+function = "merge_loop"
+catches = ["ToolError"]
+index = 0
+reason = "reads the pull request again after GitHub refuses the merge"
+contract = "docs/guides/failure-contracts.md#Deliver rechecks a refused squash merge"
+
+[[handler]]
+path = "orchestra/stage/deliver/job.py"
 function = "cancel"
 catches = ["ProcessLookupError"]
 index = 0

@@ -79,6 +79,7 @@ class ScriptedGh:
         self.missing = missing
         self.head_oid = head_oid
         self.calls: list[tuple[str, ...]] = []
+        self.inputs: list[str | bytes | None] = []
 
     @overload
     def __call__(
@@ -122,6 +123,7 @@ class ScriptedGh:
     ) -> subprocess.CompletedProcess[str] | subprocess.CompletedProcess[bytes]:
         key = tuple(argv)
         self.calls.append(key)
+        self.inputs.append(input)
         if self.missing:
             raise FileNotFoundError(2, "No such file or directory", "gh")
         if key[1:] == ("--version",):
@@ -402,7 +404,7 @@ def test_github_pr_never_merges(tmp_path: Path) -> None:
     assert not hasattr(github, "merge")
 
 
-def test_github_pr_refuses_non_human_merge(tmp_path: Path) -> None:
+def test_github_pr_accepts_auto_merge(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     _write_project(root)
     config_path = root / "orchestra.toml"
@@ -413,8 +415,8 @@ def test_github_pr_refuses_non_human_merge(tmp_path: Path) -> None:
     _git(root, "add", "orchestra.toml")
     _git(root, "commit", "-qm", "auto merge")
 
-    with pytest.raises(Exception, match="human"):
-        _open(root, FakeGitHub())
+    github = _fake_with([(GitHubCheck("CI", "completed", "success"),)])
+    assert _open(root, github).result == "success"
 
 
 def test_open_pull_request_without_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -710,3 +712,40 @@ def test_set_pull_request_draft_marks_draft(tmp_path: Path) -> None:
     GitHubGh(tmp_path, run=run).set_pull_request_draft(42, draft=True)
 
     assert ("gh", "pr", "ready", "--undo", "42") in run.calls
+
+
+def test_pull_request_details_in_one_read(tmp_path: Path) -> None:
+    response = json.dumps(
+        {
+            "number": 42,
+            "url": PR_URL,
+            "state": "OPEN",
+            "isDraft": False,
+            "mergedAt": None,
+            "headRefName": "phase/example",
+            "headRefOid": "a" * 40,
+            "isCrossRepository": False,
+            "baseRefName": "main",
+            "baseRefOid": "b" * 40,
+            "mergeable": "MERGEABLE",
+        }
+    )
+    view = ("gh", "pr", "view", "42", "--json")
+    run = ScriptedGh(responses={view: response})
+    pull = GitHubGh(tmp_path, run=run).pull_request_details(42)
+    assert (pull.head_sha, pull.base_sha, pull.mergeable) == ("a" * 40, "b" * 40, "MERGEABLE")
+    assert [call[:5] for call in run.calls if call[1] == "pr"] == [view]
+
+
+def test_github_actions_and_head_guarded_squash(tmp_path: Path) -> None:
+    rerun = ("gh", "run", "rerun", "42", "--failed", "-R", "owner/repo")
+    log = ("gh", "run", "view", "--job", "43", "--log-failed", "-R", "owner/repo")
+    merge = ("gh", "api", "repos/owner/repo/pulls/7/merge", "--method", "PUT", "--input", "-")
+    run = ScriptedGh(responses={rerun: "", log: "failure", merge: '{"merged": true}'})
+    gh = GitHubGh(tmp_path, adapter_config={"repository": "owner/repo"}, run=run)
+    gh.rerun_failed_jobs(42)
+    assert gh.failed_check_log(43) == "failure"
+    head = "a" * 40
+    gh.squash_merge(7, head)
+    assert run.calls[1:] == [rerun, log, merge]
+    assert run.inputs[-1] == json.dumps({"sha": head, "merge_method": "squash"})
