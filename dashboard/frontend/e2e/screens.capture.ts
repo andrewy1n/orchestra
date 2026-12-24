@@ -4,9 +4,19 @@ import { rename, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ArtifactHistoryRevision } from "../src/api-types.js";
-import { openTab, phaseUrl, waitForPullRequests } from "./blueprint-support.ts";
-
-import { recordWalkthrough, walkthroughViewport } from "./walkthrough.ts";
+import {
+	openTab,
+	phaseUrl,
+	REVIEW_PHASE,
+	REVIEW_STATES,
+	setReviewState,
+	waitForPullRequests,
+} from "./blueprint-support.ts";
+import {
+	recordWalkthrough,
+	waitForLoaded,
+	walkthroughViewport,
+} from "./walkthrough.ts";
 
 const output = resolve(import.meta.dirname, "../../../.suite/capture");
 
@@ -20,30 +30,7 @@ async function settle(page: Page): Promise<void> {
 		}
 		scrollTo(0, 0);
 	});
-	await expect
-		.poll(
-			() =>
-				page.evaluate(() =>
-					[...document.querySelectorAll("body *")]
-						.filter((element) => {
-							const box = element.getBoundingClientRect();
-							const text = [...element.childNodes]
-								.filter((node) => node.nodeType === Node.TEXT_NODE)
-								.map((node) => node.textContent)
-								.join("")
-								.trim();
-							return (
-								(text.startsWith("Loading") ||
-									element.matches("code.language-mermaid")) &&
-								element.checkVisibility() &&
-								box.height > 0
-							);
-						})
-						.map((element) => element.textContent),
-				),
-			{ timeout: 15_000 },
-		)
-		.toEqual([]);
+	await waitForLoaded(page);
 }
 
 test("capture the seeded dashboard", async ({ browser, request }, info) => {
@@ -142,10 +129,26 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			}
 			await page.goto(phaseUrl("bp-draft"));
 			await expect(page.locator("[data-phase-title]")).toBeVisible();
-			for (const tab of ["contract", "plan", "build", "proof"]) {
+			for (const tab of ["contract", "plan", "build", "review"]) {
 				await openTab(page, tab);
 				await capture(`phase-${tab}`);
 			}
+			for (const state of REVIEW_STATES) {
+				await setReviewState(request, state);
+				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`);
+				await page.reload();
+				await expect(
+					page
+						.locator(
+							state === "merged"
+								? "[data-merged-graph] svg"
+								: "[data-check-bar]",
+						)
+						.first(),
+				).toBeVisible();
+				await capture(`phase-review-${state}`);
+			}
+			await setReviewState(request, "default");
 			await page.goto(phaseUrl("bp-done"));
 			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
 			await capture("phase-done");

@@ -11,3 +11,7 @@
 - Run `npm run lint`, `npm run check`, and `npm test` here before closing frontend work.
 - Add new dashboard screens to `e2e/design-rules.spec.ts` and to the seeded capture in
   `e2e/screens.capture.ts`.
+- Seed each pull request state of the Review tab in `e2e/serve.py` (`REVIEW_STATES`). Switch the
+  state of `bp-build` with `setReviewState` from `e2e/blueprint-support.ts`, and reset it to
+  `default` in the same test. Keep the state logic of the card and the tab in `reviewModel.ts`
+  with unit tests.

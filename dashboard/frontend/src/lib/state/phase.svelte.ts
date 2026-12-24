@@ -120,7 +120,7 @@ function validatePayload(
 	const blueprint = data.detail.blueprint;
 	if (!blueprint) return;
 	contractModel(blueprint, page?.effort ?? "", page?.phase ?? "");
-	proofModel(blueprint, data.progress ?? null);
+	proofModel(blueprint);
 }
 
 export function bindPhase() {

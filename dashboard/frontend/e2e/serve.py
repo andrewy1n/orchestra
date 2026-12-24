@@ -23,12 +23,15 @@ import uvicorn
 from fastapi import HTTPException
 from PIL import Image
 
+from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.pull_requests import PullRequestCache
+from dashboard.backend.server.service import WriteError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Access, Workspace
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing.visual_report import (
     build_visual_report,
     report_subject,
@@ -37,6 +40,7 @@ from orchestra.conductor.landing.visual_report import (
 from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
 from orchestra.score.planning.artifact_records import current_artifacts, publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.score.planning.phase import Phase
 from orchestra.tools.git import Git
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -334,6 +338,7 @@ def seed(
 
     if blueprints:
         seed_blueprints(store_root, env, create, transition)
+        seed_review_media(store_root)
 
     if work_walkthrough:
         transition("score:phase", PHASE, "in_progress")
@@ -486,12 +491,303 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
     return pinned
 
 
+REVIEW_HEAD = "e2e1" * 10
+REVIEW_PHASE = BP_BUILD
+REVIEW_STATES = ("ready", "running", "auto", "blocked", "merged", "noui", "refused")
+REVIEW_DEFAULTS: dict[str, tuple[str, int]] = {
+    BP_DRAFT: ("draft", 12),
+    BP_MERGED: ("merged", 14),
+    BP_DONE: ("merged", 11),
+}
+REVIEW_CHECKS = (
+    ("test-contracts", 333),
+    ("test-deliver", 213),
+    ("e2e", 205),
+    ("test-conductor", 184),
+    ("test-dashboard", 157),
+    ("test-integration", 108),
+    ("web", 96),
+    ("test-tuner", 78),
+    ("test-guards", 78),
+    ("types", 49),
+    ("test-evals", 44),
+    ("test-stage-views", 43),
+    ("test-canon", 43),
+    ("test-packaging", 41),
+    ("wheel", 36),
+    ("test-installer", 34),
+    ("test-composer", 30),
+    ("test-score", 28),
+    ("test-tools", 23),
+    ("test-skills", 19),
+    ("checks", 18),
+)
+REVIEW_SCREENS = (
+    ("home", 0.0, "unchanged"),
+    ("areas", 0.15, "changed"),
+    ("area", 0.3, "changed"),
+    ("effort", 0.5, "new"),
+    ("phase-plan", 0.7, "changed"),
+    ("ideas", 0.9, "unchanged"),
+)
+REVIEW_WIDTHS = {"1280": (1280, 860), "390": (390, 760)}
+REVIEW_OPENED = datetime(2026, 1, 5, 11, 2, tzinfo=timezone.utc)
+REVIEW_PUSHED = REVIEW_OPENED + timedelta(minutes=18)
+REVIEW_MERGED = REVIEW_OPENED + timedelta(minutes=28)
+REVIEW_STATE: dict[str, str] = {}
+UI_DIFF = (
+    ("components", 12, 163, 224),
+    ("styles", 8, 136, 418),
+    ("tests", 14, 90, 100),
+    ("other", 5, 27, 24),
+)
+PLAIN_DIFF = (("tests", 3, 140, 2), ("code", 2, 19, 5), ("docs", 1, 24, 26))
+DRAFT_DIFF = (("code", 2, 12, 3),)
+
+
+def seed_review_media(store_root: Path) -> None:
+    directory = phase_deliver_dir(store_root, REVIEW_PHASE) / "visual" / REVIEW_HEAD
+    directory.mkdir(parents=True)
+    files = ["walkthrough.webm"]
+    screens: list[JsonObject] = []
+    for name, _start, state in REVIEW_SCREENS:
+        images: JsonObject = {}
+        for width, size in REVIEW_WIDTHS.items():
+            after = f"{name}-{width}-after.webp"
+            Image.new("RGB", size, "teal").save(directory / after, format="WEBP")
+            files.append(after)
+            before: str | None = None
+            if state == "changed":
+                before = f"{name}-{width}-before.webp"
+                Image.new("RGB", size, "navy").save(directory / before, format="WEBP")
+                files.append(before)
+            images[width] = {"before": before, "after": after}
+        screens.append({"name": name, "state": state, "images": images})
+    (directory / "walkthrough.webm").write_bytes(_WALKTHROUGH_WEBM)
+    manifest: dict[str, object] = {
+        "revision": REVIEW_HEAD,
+        "digest": "e2e",
+        "video": "walkthrough.webm",
+        "chapters": [{"screen": name, "start": start} for name, start, _state in REVIEW_SCREENS],
+        "screens": screens,
+        "files": sorted(files),
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def review_checks(state: str) -> list[JsonObject]:
+    rows: list[JsonObject] = []
+    for index, (name, seconds) in enumerate(sorted(REVIEW_CHECKS, key=lambda row: row[1])):
+        started = REVIEW_PUSHED
+        done = state in ("ready", "noui", "merged") or (state in ("running", "auto") and index < 15)
+        running = state in ("running", "auto") and 15 <= index < 19
+        if done:
+            end = started + timedelta(seconds=seconds)
+            rows.append(
+                {
+                    "name": name,
+                    "source": "ci",
+                    "state": "pass",
+                    "url": f"{PR_URL}242/checks/{name}",
+                    "duration_seconds": seconds,
+                    "started_at": started.isoformat(),
+                    "completed_at": end.isoformat(),
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "name": name,
+                    "source": "ci",
+                    "state": "pending" if running else "missing",
+                    "url": "",
+                    "duration_seconds": seconds // 2 if running else None,
+                    "started_at": started.isoformat() if running else None,
+                    "completed_at": None,
+                }
+            )
+    return rows
+
+
+def review_response(
+    state: str, number: int = 242, *, ui: bool = True
+) -> schemas.PhaseReviewResponse:
+    head = REVIEW_HEAD
+    draft = state == "draft"
+    merged = state == "merged"
+    running = state in ("running", "auto")
+    blocked = state == "blocked"
+    plain = state == "noui"
+    diff = DRAFT_DIFF if draft else PLAIN_DIFF if plain else UI_DIFF
+    findings: list[JsonObject] = []
+    if blocked:
+        findings.append(
+            {
+                "task": "review-page",
+                "kind": "focus",
+                "severity": "major",
+                "expected": "Every control shows a focus ring.",
+                "observed": "The close button of the idea panel shows no focus ring.",
+                "blocking": True,
+                "locations": ["dashboard/frontend/src/lib/screens/ConfirmModal.svelte:31"],
+            }
+        )
+    if not (draft or plain):
+        findings.append(
+            {
+                "task": "review-page",
+                "kind": "layout",
+                "severity": "minor",
+                "expected": "The page keeps its height.",
+                "observed": "The effort page is 267 px taller on a phone than before.",
+                "blocking": False,
+                "locations": ["dashboard/frontend/src/lib/screens/shared.css:14"],
+            }
+        )
+    reasons: list[JsonObject]
+    if merged:
+        reasons = [{"kind": "pull-request-closed", "detail": "pull request is no longer open"}]
+    elif draft:
+        reasons = [{"kind": "draft", "detail": "pull request is a Draft"}]
+    elif blocked:
+        reasons = [{"kind": "human-findings", "detail": "1 problem to fix"}]
+    elif running:
+        reasons = [{"kind": "ci-pending", "detail": "4 checks are running"}]
+    else:
+        reasons = [{"kind": "human-policy", "detail": "land.merge is human"}]
+    has_media = ui and not (draft or plain)
+    media: JsonObject | None = None
+    if has_media:
+        media = {
+            "revision": head,
+            "video": "walkthrough.webm",
+            "files": [],
+            "chapters": [
+                {"screen": name, "start": start} for name, start, _state in REVIEW_SCREENS
+            ],
+            "screens": [
+                {
+                    "name": name,
+                    "state": kind,
+                    "images": {
+                        width: {
+                            "before": f"{name}-{width}-before.webp" if kind == "changed" else None,
+                            "after": f"{name}-{width}-after.webp",
+                        }
+                        for width in REVIEW_WIDTHS
+                    },
+                }
+                for name, _start, kind in REVIEW_SCREENS
+            ],
+        }
+    action: str | None = None
+    if state in ("ready", "noui", "running", "refused"):
+        action = "merge"
+    elif state == "auto":
+        action = "cancel"
+    body: dict[str, object] = {
+        "github_state": "available",
+        "pull_request": {
+            "number": number,
+            "title": "fix: test deleted sources and give the dashboard updater its token"
+            if plain
+            else "feat(dashboard): give every page the shared Work style",
+            "url": f"{PR_URL}{number}",
+            "state": "MERGED" if merged else "OPEN",
+            "is_draft": draft,
+            "head_sha": head,
+            "created_at": REVIEW_OPENED.isoformat(),
+            "updated_at": REVIEW_PUSHED.isoformat(),
+            "merged_at": REVIEW_MERGED.isoformat() if merged else None,
+            "closed_at": REVIEW_MERGED.isoformat() if merged else None,
+            "merge_commit": "d0a90cd" + "0" * 33 if merged else None,
+        },
+        "diff": [
+            {"group": group, "files": files, "additions": added, "deletions": removed}
+            for group, files, added, removed in diff
+        ],
+        "checks": [] if draft else review_checks(state),
+        "review_state": "no-review" if draft else "available",
+        "review": None
+        if draft
+        else {
+            "verdict": "NEEDS_WORK" if blocked else "PASS",
+            "head": head,
+            "findings": findings,
+        },
+        "media_state": "available" if media else "no-ui-change",
+        "media": media,
+        "merge_decision": {
+            "head": head,
+            "decision": "wait-for-human"
+            if state in ("ready", "noui", "auto", "refused")
+            else "blocked",
+            "reasons": reasons,
+            "pending_ci": running,
+        },
+        "request_state": "requested" if state == "auto" else "none",
+        "requested_head": head if state == "auto" else None,
+        "merge_action": action,
+    }
+    return schemas.PhaseReviewResponse.model_validate(body)
+
+
+def no_pull_request() -> schemas.PhaseReviewResponse:
+    return schemas.PhaseReviewResponse(
+        github_state="no-pull-request",
+        review_state="no-review",
+        media_state="no-ui-change",
+        request_state="none",
+    )
+
+
+def fake_phase_review(
+    _project: Project, phase: Phase, _records: list[Record], _cache: object
+) -> schemas.PhaseReviewResponse:
+    state = REVIEW_STATE.get(phase.subject)
+    if state is not None:
+        return review_response(state)
+    if phase.subject in REVIEW_DEFAULTS:
+        default, number = REVIEW_DEFAULTS[phase.subject]
+        return review_response(default, number, ui=False)
+    return no_pull_request()
+
+
+def fake_start_merge(
+    _project: Project, body: schemas.PhaseMergeRequest
+) -> schemas.PhaseMergeResponse:
+    state = REVIEW_STATE.get(body.phase)
+    if state == "refused":
+        raise WriteError("Merge refused: the head changed on GitHub. Reload the page.", 409)
+    moves = {
+        ("ready", "merge"): "merged",
+        ("running", "merge"): "auto",
+        ("auto", "cancel"): "running",
+    }
+    if state is None or (state, body.action) not in moves or body.head != REVIEW_HEAD:
+        raise WriteError("Merge refused: no request is possible in this state.", 409)
+    REVIEW_STATE[body.phase] = moves[(state, body.action)]
+    return schemas.PhaseMergeResponse(ok=True)
+
+
 def serve_seeded(port: int, fixed_clock: bool) -> None:
     if fixed_clock:
         for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
             patch(f"{module}.datetime", FixedDatetime).start()
+    patch("dashboard.backend.review.phase_review", fake_phase_review).start()
+    patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
     app = create_app(target, PullRequestCache(target.project_root).current)
+
+    @app.post("/__e2e__/review/{subject}")
+    def set_review_state(subject: str, state: str) -> dict[str, str]:
+        if state == "default":
+            REVIEW_STATE.pop(subject, None)
+        elif state in REVIEW_STATES:
+            REVIEW_STATE[subject] = state
+        else:
+            raise HTTPException(status_code=404)
+        return {"state": state}
 
     @app.post("/__e2e__/publish/{subject}")
     def publish_fixture(subject: str, revision: str) -> dict[str, str]:
@@ -513,7 +809,8 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         return {"revision": created["id"]}
 
     # create_app mounts the UI at /, which would otherwise match this route first.
-    app.router.routes.insert(0, app.router.routes.pop())
+    for _ in range(2):
+        app.router.routes.insert(0, app.router.routes.pop())
     uvicorn.run(app, host="127.0.0.1", port=port)
 
 

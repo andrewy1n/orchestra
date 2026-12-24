@@ -1,6 +1,12 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
-import { openPhase, openTab } from "./blueprint-support.ts";
+import {
+	openPhase,
+	openTab,
+	REVIEW_PHASE,
+	REVIEW_STATES,
+	setReviewState,
+} from "./blueprint-support.ts";
 
 const PAGES = [
 	["Work", "/#/", "main [data-hub]"],
@@ -39,9 +45,31 @@ test("the phase page puts no surface inside a surface", async ({
 }) => {
 	for (const phase of ["bp-draft", "bp-done"]) {
 		await openPhase(page, request, phase);
-		for (const tab of ["build", "contract", "plan", "proof"]) {
+		for (const tab of ["build", "review", "contract", "plan"]) {
 			await openTab(page, tab);
 			await expectSeparateSurfaces(page);
 		}
 	}
 });
+
+for (const state of REVIEW_STATES) {
+	test(`the phase page in the ${state} review state puts no surface inside a surface`, async ({
+		page,
+		request,
+	}) => {
+		try {
+			await setReviewState(request, state);
+			await page.goto(`/#/phase/e2e-bp/${REVIEW_PHASE}/tab/review`);
+			await expect(page.locator("[data-phase-pr]")).toHaveAttribute(
+				"data-pr-kind",
+				"full",
+			);
+			await expect(page.locator("[data-review-ci]")).toBeVisible();
+			await expectSeparateSurfaces(page);
+			await openTab(page, "build");
+			await expectSeparateSurfaces(page);
+		} finally {
+			await setReviewState(request, "default");
+		}
+	});
+}

@@ -7,6 +7,8 @@ import {
 	type Page,
 } from "@playwright/test";
 
+import { phaseUrl, REVIEW_PHASE, REVIEW_STATES } from "./blueprint-support.ts";
+
 export const walkthroughViewport = { width: 1280, height: 900 };
 
 interface Chapter {
@@ -14,8 +16,38 @@ interface Chapter {
 	start: number;
 }
 
+export async function waitForLoaded(page: Page): Promise<void> {
+	await page.evaluate(async () => {
+		await document.fonts.ready;
+	});
+	await expect
+		.poll(
+			() =>
+				page.evaluate(() =>
+					[...document.querySelectorAll("body *")]
+						.filter((element) => {
+							const text = [...element.childNodes]
+								.filter((node) => node.nodeType === Node.TEXT_NODE)
+								.map((node) => node.textContent)
+								.join("")
+								.trim();
+							return (
+								(text.startsWith("Loading") ||
+									element.matches("code.language-mermaid")) &&
+								element.checkVisibility() &&
+								element.getBoundingClientRect().height > 0
+							);
+						})
+						.map((element) => element.textContent),
+				),
+			{ timeout: 15_000 },
+		)
+		.toEqual([]);
+}
+
 async function drawPointer(page: Page): Promise<void> {
 	await page.addInitScript(() => {
+		if (window.top !== window) return;
 		const pointer = document.createElement("div");
 		pointer.style.cssText =
 			"position:fixed;left:50%;top:50%;width:22px;height:22px;z-index:2147483647;" +
@@ -57,9 +89,7 @@ export async function recordWalkthrough(
 			page.locator(selector).first().click({ timeout: 4_000 });
 		const chapter = async (screen: string, ready: string): Promise<void> => {
 			await expect(page.locator(ready).first()).toBeVisible({ timeout: 4_000 });
-			await page.evaluate(async () => {
-				await document.fonts.ready;
-			});
+			await waitForLoaded(page);
 			chapters.push({ screen, start: (performance.now() - started) / 1000 });
 			// Hold the settled screen so it can be read in the recording.
 			await page.waitForTimeout(1750);
@@ -80,9 +110,28 @@ export async function recordWalkthrough(
 		await click(
 			'[data-side-needs] [data-needs="draft-pr-blockers:bp-draft"] a',
 		);
-		for (const tab of ["contract", "plan", "build", "proof"]) {
+		for (const tab of ["contract", "plan", "build", "review"]) {
 			await click(`[data-phase-tab="${tab}"]`);
 			await chapter(`phase-${tab}`, `[data-phase-panel="${tab}"]`);
+		}
+		try {
+			for (const state of REVIEW_STATES) {
+				await page.request.post(`/__e2e__/review/${REVIEW_PHASE}`, {
+					params: { state },
+				});
+				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`, {
+					timeout: 4_000,
+				});
+				await page.reload({ timeout: 4_000 });
+				await chapter(
+					`phase-review-${state}`,
+					state === "merged" ? "[data-merged-graph] svg" : "[data-check-bar]",
+				);
+			}
+		} finally {
+			await page.request.post(`/__e2e__/review/${REVIEW_PHASE}`, {
+				params: { state: "default" },
+			});
 		}
 		await click('[data-breadcrumb] a[href="#/effort/e2e-bp"]');
 		await click('[data-act="show-finished-milestones"]');
@@ -110,7 +159,7 @@ export async function recordWalkthrough(
 		expect(
 			performance.now() - started,
 			"walkthrough duration in ms",
-		).toBeLessThan(44_000);
+		).toBeLessThan(64_000);
 	} finally {
 		await context.close();
 	}

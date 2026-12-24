@@ -111,11 +111,15 @@ test("@r1 a draft phase marks the blocked stage and lists the blockers", async (
 		"data-state",
 		"blocked",
 	);
-	await expect(page.locator("[data-phase-pr-badge]")).toHaveText("Draft #12");
+	await expect(page.locator("[data-phase-pr-badge]")).toContainText("#12");
+	await expect(page.locator("[data-pr-facts]")).toContainText(
+		"Draft pull request",
+	);
 	await expect(page.locator("[data-phase-pr]")).toHaveAttribute(
 		"data-pr-tone",
-		"warn",
+		"run",
 	);
+	await expect(page.locator("[data-merge-control]")).toHaveCount(0);
 	await expect(page.locator("[data-phase-next]")).toContainText(
 		"Fix the blockers.",
 	);
@@ -138,13 +142,15 @@ test("@r1 a merged phase shows the merged badge and opens on Overview", async ({
 	request,
 }) => {
 	await openPhase(page, request, "bp-merged");
-	await expect(page.locator("[data-phase-pr-badge]")).toHaveText(
-		"⇄ Merged #14",
+	await expect(page.locator("[data-phase-pr-badge]")).toContainText("#14");
+	await expect(page.locator("[data-pr-facts]")).toContainText(
+		"Merged into main",
 	);
 	await expect(page.locator("[data-phase-pr]")).toHaveAttribute(
 		"data-pr-tone",
-		"merged",
+		"done",
 	);
+	await expect(page.locator("[data-merge-control]")).toHaveCount(0);
 	await expect(page.locator('[data-stage="close"]')).toHaveAttribute(
 		"data-state",
 		"current",
@@ -153,7 +159,7 @@ test("@r1 a merged phase shows the merged badge and opens on Overview", async ({
 	await expect(page.locator("[data-phase-next]")).toContainText("Run close.");
 });
 
-test("@r1 a done phase shows its notes on Overview and what landed on Proof", async ({
+test("@r1 a done phase shows its notes on Overview and what landed on Review", async ({
 	page,
 	request,
 }) => {
@@ -178,7 +184,7 @@ test("@r1 a done phase shows its notes on Overview and what landed on Proof", as
 			"done",
 		);
 	}
-	await openTab(page, "proof");
+	await openTab(page, "review");
 	await expect(page.locator("[data-outcome-landed]")).toContainText(
 		"Blueprint pages landed.",
 	);
@@ -420,42 +426,42 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expectNoHorizontalScroll(page);
 });
 
-test("@r2 the Proof tab shows the checks at the head revision", async ({
+test("@r2 the Review tab shows the checks at the head revision", async ({
 	page,
 	request,
 }) => {
 	await openPhase(page, request, "bp-build");
-	await openTab(page, "proof");
+	await openTab(page, "review");
 	await expect(page.locator("[data-proof-heading]")).toHaveText(
 		/^Checks at HEAD [0-9a-f]{7}$/,
 	);
 	await expect(page.locator('[data-check="tests"]')).toContainText("pass");
 	await expect(page.locator('[data-check="review"]')).toContainText("fail");
-	await expect(page.locator("[data-proof-pr]")).toContainText(
+	await expect(page.locator("[data-phase-pr]")).toContainText(
 		"No pull request yet",
 	);
 	await expect(page.locator("[data-proof-empty]")).toHaveCount(0);
 });
 
-test("@r2 the Proof tab explains when no check exists at the head", async ({
+test("@r2 the Review tab explains when no check exists at the head", async ({
 	page,
 	request,
 }) => {
 	await openPhase(page, request, "bp-draft");
-	await openTab(page, "proof");
+	await openTab(page, "review");
 	await expect(page.locator("[data-proof-empty]")).toHaveText(
 		"No checks at HEAD yet.",
 	);
-	await expect(page.locator("[data-proof-pr]")).toContainText("Draft #12");
+	await expect(page.locator("[data-phase-pr]")).toContainText("#12");
 });
 
-test("@r2 the Proof tab shows the proof packet without horizontal scroll", async ({
+test("@r2 the Review tab shows the proof packet without horizontal scroll", async ({
 	page,
 	request,
 }) => {
 	await page.setViewportSize({ width: 390, height: 800 });
 	await openPhase(page, request, "bp-merged");
-	await openTab(page, "proof");
+	await openTab(page, "review");
 	await expect(page.locator("[data-packet-heading]")).toHaveText(
 		"Proof Packet",
 	);
@@ -480,12 +486,12 @@ test("@r2 the Proof tab shows the proof packet without horizontal scroll", async
 	expect(overflow).toBeLessThanOrEqual(0);
 });
 
-test("@r2 the Proof tab says when no proof packet exists", async ({
+test("@r2 the Review tab says when no proof packet exists", async ({
 	page,
 	request,
 }) => {
 	await openPhase(page, request, "bp-draft");
-	await openTab(page, "proof");
+	await openTab(page, "review");
 	await expect(page.locator("[data-packet-empty]")).toHaveText(
 		"No proof packet yet.",
 	);

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckRun, ProofView } from "../../../api-types";
-import {
-	blueprint,
-	progress,
-	pullRequest,
-} from "../../../testing/phaseFixture";
+import { blueprint } from "../../../testing/phaseFixture";
 import { NO_PACKET, packetModel, proofModel } from "./proofModel";
 
 function run(result: string): CheckRun {
@@ -21,21 +17,19 @@ describe("proof model", () => {
 					{ name: "lint", run: run("fail") },
 				],
 			}),
-			progress({ pull_request: pullRequest("open") }),
 		);
 		expect(model.heading).toBe("Checks at HEAD 7102b44");
 		expect(model.empty).toBe(false);
 		expect(model.checks.map((c) => c.label)).toEqual(["pass", "fail"]);
-		expect(model.pr.label).toBe("Open #170");
 	});
 
 	it("is empty without checks or without a revision", () => {
-		expect(proofModel(blueprint(), null).empty).toBe(true);
+		expect(proofModel(blueprint()).empty).toBe(true);
 		expect(
-			proofModel(blueprint({ checks_revision: "abc", checks: [] }), null).empty,
+			proofModel(blueprint({ checks_revision: "abc", checks: [] })).empty,
 		).toBe(true);
 		expect(
-			proofModel(blueprint({ checks: [{ name: "t", run: run("pass") }] }), null)
+			proofModel(blueprint({ checks: [{ name: "t", run: run("pass") }] }))
 				.empty,
 		).toBe(true);
 	});
@@ -48,7 +42,6 @@ describe("proof model", () => {
 						checks_revision: "abcdef1",
 						checks: [{ name: "t", run: run(result) }],
 					}),
-					null,
 				).checks[0]?.label,
 		);
 		expect(labels).toEqual(["pass", "fail", "blocked", "insufficient", "skip"]);
@@ -63,7 +56,6 @@ describe("proof model", () => {
 						checks_revision: "abcdef1",
 						checks: [{ name: "t", run: run(result) }],
 					}),
-					null,
 				),
 			).toThrow(`Unknown check result: ${result}`);
 		},
@@ -77,7 +69,6 @@ describe("proof model", () => {
 						checks_revision: "abcdef1",
 						checks: [{ name: "t", run: run(result) }],
 					}),
-					null,
 				).checks[0]?.tone,
 		);
 		expect(tones).toEqual(["ok", "failure", "neutral", "warn", "warn"]);
@@ -92,7 +83,6 @@ describe("proof model", () => {
 					{ name: "b", run: run("skip") },
 				],
 			}),
-			null,
 		);
 		expect(model.checks.map((c) => c.passed)).toEqual([true, false]);
 	});
@@ -109,7 +99,7 @@ describe("proof model", () => {
 				{ title: "Diff", body: "```diff\n+a\n```" },
 			],
 		};
-		const packet = proofModel(blueprint(), null, proof).packet;
+		const packet = proofModel(blueprint(), proof).packet;
 		expect(packet?.heading).toBe("Proof Packet");
 		expect(packet?.meta).toBe("claims, at abcdef1, base main");
 		expect(packet?.sections.map((s) => s.title)).toEqual([
@@ -132,7 +122,7 @@ describe("proof model", () => {
 	});
 
 	it("has no packet when proof is null", () => {
-		expect(proofModel(blueprint(), null, null).packet).toBeNull();
+		expect(proofModel(blueprint(), null).packet).toBeNull();
 		expect(packetModel(null)).toBeNull();
 		expect(NO_PACKET).toBe("No proof packet yet.");
 	});

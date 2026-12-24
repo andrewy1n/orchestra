@@ -1,5 +1,4 @@
-import type { PhaseBlueprint, Progress, ProofView } from "../../../api-types";
-import { type PrBadge, prBadge } from "../../../phaseChrome";
+import type { PhaseBlueprint, ProofView } from "../../../api-types";
 import { shortRevision } from "./buildModel";
 
 export interface CheckCell {
@@ -27,7 +26,6 @@ export interface ProofModel {
 	heading: string;
 	checks: CheckCell[];
 	empty: boolean;
-	pr: PrBadge;
 	packet: PacketModel | null;
 }
 
@@ -63,7 +61,6 @@ export function packetModel(proof: ProofView | null): PacketModel | null {
 
 export function proofModel(
 	blueprint: PhaseBlueprint,
-	progress: Progress | null,
 	proof: ProofView | null = null,
 ): ProofModel {
 	const revision = blueprint.checks_revision;
@@ -85,7 +82,6 @@ export function proofModel(
 					};
 				}),
 		empty,
-		pr: prBadge(progress),
 		packet: packetModel(proof),
 	};
 }

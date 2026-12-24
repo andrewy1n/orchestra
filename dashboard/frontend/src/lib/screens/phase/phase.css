@@ -37,10 +37,6 @@ header.phase-head .status {
 	color: inherit;
 }
 
-.phase-pr {
-	margin: 0 0 0 auto;
-}
-
 .phase-progress {
 	display: grid;
 	gap: 18px;

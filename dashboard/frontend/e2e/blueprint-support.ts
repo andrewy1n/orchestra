@@ -6,6 +6,30 @@ export const CSP =
 
 export type Theme = "light" | "dark";
 
+export const REVIEW_PHASE = "bp-build";
+export const REVIEW_STATES = [
+	"ready",
+	"running",
+	"auto",
+	"blocked",
+	"merged",
+	"noui",
+] as const;
+export type ReviewState =
+	| (typeof REVIEW_STATES)[number]
+	| "refused"
+	| "default";
+
+export async function setReviewState(
+	request: APIRequestContext,
+	state: ReviewState,
+): Promise<void> {
+	const response = await request.post(`/__e2e__/review/${REVIEW_PHASE}`, {
+		params: { state },
+	});
+	await expect(response).toBeOK();
+}
+
 export function phaseUrl(phase: string): string {
 	return `/#/phase/${EFFORT}/${phase}`;
 }
