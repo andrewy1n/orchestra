@@ -134,7 +134,19 @@ def _write_set(path: Path, screens: dict[str, str]) -> None:
                 image.save(path / name)
             names.append(name)
     (path / "manifest.json").write_text(
-        json.dumps({"revision": "REVISION", "images": names, "video": "walkthrough.webm"}),
+        json.dumps(
+            {
+                "revision": "REVISION",
+                "images": names,
+                "video": "walkthrough.webm",
+                "chapters": [
+                    {"screen": name.removesuffix("-390.png"), "start": index * 2}
+                    for index, name in enumerate(
+                        name for name in names if name.endswith("-390.png")
+                    )
+                ],
+            }
+        ),
         encoding="utf-8",
     )
 

@@ -6,6 +6,8 @@ import { expect, type Page, test } from "@playwright/test";
 import type { ArtifactHistoryRevision } from "../src/api-types.js";
 import { openTab, phaseUrl, waitForPullRequests } from "./blueprint-support.ts";
 
+import { recordWalkthrough, walkthroughViewport } from "./walkthrough.ts";
+
 const output = resolve(import.meta.dirname, "../../../.suite/capture");
 
 async function settle(page: Page): Promise<void> {
@@ -64,20 +66,20 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 
 	const images: string[] = [];
 	const video = "walkthrough.webm";
-	for (const width of [390, 1280]) {
+	const options = {
+		baseURL: info.project.use.baseURL,
+		storageState: info.project.use.storageState,
+		timezoneId: info.project.use.timezoneId,
+		locale: info.project.use.locale,
+	};
+	for (const width of [390, walkthroughViewport.width]) {
 		const context = await browser.newContext({
-			baseURL: info.project.use.baseURL,
-			storageState: info.project.use.storageState,
+			...options,
 			viewport: { width, height: 900 },
-			timezoneId: info.project.use.timezoneId,
-			locale: info.project.use.locale,
 			reducedMotion: "reduce",
-			recordVideo:
-				width === 1280 ? { dir: info.outputPath("video") } : undefined,
 		});
 		const page = await context.newPage();
 		await page.clock.setFixedTime("2026-01-05T12:30:00Z");
-		const recording = page.video();
 		const capture = async (screen: string): Promise<void> => {
 			await page.setViewportSize({ width, height: 900 });
 			await settle(page);
@@ -154,12 +156,23 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 		} finally {
 			await context.close();
 		}
-		if (recording) await rename(await recording.path(), join(output, video));
 	}
+	const chapters = await recordWalkthrough(
+		browser,
+		options,
+		info.outputPath("video"),
+		join(output, video),
+	);
+	expect(chapters.map(({ screen }) => `${screen}-390.png`).sort()).toEqual(
+		images.filter((name) => name.endsWith("-390.png")).sort(),
+	);
 	for (const name of [...images, video]) {
 		expect((await stat(join(output, name))).size, name).toBeGreaterThan(0);
 	}
 	const pending = join(output, "manifest.tmp");
-	await writeFile(pending, JSON.stringify({ revision, images, video }));
+	await writeFile(
+		pending,
+		JSON.stringify({ revision, images, video, chapters }),
+	);
 	await rename(pending, join(output, "manifest.json"));
 });

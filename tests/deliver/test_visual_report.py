@@ -98,7 +98,14 @@ def _write_capture(path: Path, revision: str, color: str = "red") -> None:
         images.append(name)
     (path / "walkthrough.webm").write_bytes(b"webm-bytes")
     (path / "manifest.json").write_text(
-        json.dumps({"revision": revision, "images": images, "video": "walkthrough.webm"}),
+        json.dumps(
+            {
+                "revision": revision,
+                "images": images,
+                "video": "walkthrough.webm",
+                "chapters": [{"screen": "home", "start": 0}],
+            }
+        ),
         encoding="utf-8",
     )
 
@@ -169,6 +176,9 @@ def test_publish_embeds_webp_and_webm_and_names_the_revision(phase: Phase) -> No
     assert "data:video/webm;base64," in html
     assert "merge-base capture unavailable" in html
     assert report_subject(PHASE) == report["subject"]
+    media = phase_deliver_dir(phase.repo, PHASE) / "visual" / head
+    assert (media / "manifest.json").is_file()
+    assert (media / "walkthrough.webm").read_bytes() == b"webm-bytes"
 
 
 def test_republish_reuses_the_revision_that_names_head(phase: Phase) -> None:
@@ -402,3 +412,27 @@ def test_a_phase_without_visual_config_has_no_report(phase: Phase) -> None:
     [(_title, body)] = gh.created
     assert "## Visual report" not in body
     assert load_project_config(phase.repo).review.visual is None
+
+
+def test_landing_repairs_missing_retained_media(phase: Phase) -> None:
+    head = _prepare(phase)
+    _packet(phase)
+    first = _publish(phase, reviewed=head)
+    image = phase_deliver_dir(phase.repo, PHASE) / "visual" / head / "home-390-after.webp"
+    image.unlink()
+
+    assert _land(phase, FakeGh()).result == "success"
+
+    assert image.is_file()
+    assert _publish(phase, reviewed=head) == first
+
+
+def test_landing_rejects_corrupt_retained_manifest(phase: Phase) -> None:
+    head = _prepare(phase)
+    _packet(phase)
+    _publish(phase, reviewed=head)
+    manifest = phase_deliver_dir(phase.repo, PHASE) / "visual" / head / "manifest.json"
+    manifest.write_text("{", encoding="utf-8")
+
+    with pytest.raises(VisualEvidenceError, match=r"manifest\.json:"):
+        _land(phase, FakeGh())
