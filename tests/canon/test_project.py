@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import json
+import sqlite3
+from collections.abc import Callable
+from contextlib import closing
+
 import pytest
 from conftest import make_task
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StaleWriteError, StoreError
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import JsonObject
-from orchestra.canon.validation import ValidationError
+from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.validation import ValidationError, _rule_plugins, _RulePlugin
 
 
 def history_revisions(project: Project, record: dict) -> set[str]:
@@ -148,3 +153,67 @@ def test_open_store_after_init_in_a_subdirectory(project, repo):
     nested = repo / "a" / "b"
     nested.mkdir(parents=True)
     assert open_store(nested).store_path == project.store_path
+
+
+def tamper(project: Project, record_id: str) -> None:
+    changed = {**project.get(record_id), "payload": {"title": "tampered"}}
+    with closing(sqlite3.connect(project.store_path / "canon.db")) as connection, connection:
+        connection.execute(
+            "UPDATE records SET record_json=? WHERE record_id=?",
+            (json.dumps(changed), record_id),
+        )
+
+
+def test_a_write_does_not_read_unrelated_records(project: Project) -> None:
+    unrelated = make_task(project, "unrelated")
+    task = make_task(project, "t")
+    log = project.create(
+        record_type="alpha:log", subject="t", payload={"task": "t", "message": "m"}
+    )
+    tamper(project, unrelated["id"])
+
+    make_task(project, "new")
+    project.update(task["id"], payload={"owner": "ann"})
+    successor = project.supersede(task["id"], payload={"owner": "bob"})["record"]
+    correction = project.correct(log["id"], payload={"message": "corrected"})["record"]
+
+    assert project.get(successor["id"])["payload"]["owner"] == "bob"
+    assert project.get(correction["id"])["payload"]["message"] == "corrected"
+
+
+def test_a_write_refuses_an_unreadable_referenced_record(project: Project) -> None:
+    tamper(project, make_task(project, "t")["id"])
+    with pytest.raises(StoreError, match="revision tamper detected"):
+        project.create(record_type="alpha:log", subject="t", payload={"task": "t", "message": "m"})
+
+
+def test_a_correction_applies_once(project: Project) -> None:
+    make_task(project, "t")
+    log = project.create(
+        record_type="alpha:log", subject="t", payload={"task": "t", "message": "m"}
+    )
+    project.correct(log["id"], payload={"message": "first"})
+    with pytest.raises(ValidationError, match="already corrected"):
+        project.correct(log["id"], payload={"message": "second"})
+
+
+def test_a_third_party_rule_finds_referrers_by_any_field(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_task(project, "first", owner="ann")
+
+    def one_task_per_owner(
+        record: Record,
+        _resolve: Callable[[str, str], Record | None],
+        referrers: Callable[[str, str, str], list[Record]],
+    ) -> list[str]:
+        owner = record["payload"].get("owner")
+        taken = isinstance(owner, str) and referrers("alpha:task", "owner", owner)
+        return ["owner already has a task"] if taken else []
+
+    rules = (*_rule_plugins(), _RulePlugin("vendor", one_task_per_owner, True, 3, False, None))
+    monkeypatch.setattr("orchestra.canon.validation._rule_plugins", lambda: rules)
+
+    with pytest.raises(ValidationError, match="owner already has a task"):
+        make_task(project, "second", owner="ann")
+    make_task(project, "third", owner="bob")

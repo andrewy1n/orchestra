@@ -27,6 +27,12 @@ class RecordIndex:
         self.by_subject.setdefault(key, []).append(record)
         self.corrected.update((record.get("relationships") or {}).get("corrects") or [])
 
+    def siblings(self, record_type: str, subject: str) -> dict[str, Record]:
+        return {record["id"]: record for record in self.by_subject.get((record_type, subject), [])}
+
+    def is_corrected(self, record_id: str) -> bool:
+        return record_id in self.corrected
+
     def subject_exists(self, record_type: str, subject: str) -> bool:
         return bool(self.by_subject.get((record_type, subject)))
 

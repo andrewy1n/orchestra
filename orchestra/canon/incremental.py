@@ -36,9 +36,12 @@ class ValidationChanges:
     history: int = 0
 
 
-class _SqlIndex:
-    def __init__(self, store: Backend) -> None:
+class SqlIndex:
+    """Answer index lookups with targeted queries. With `strict`, an unreadable row raises."""
+
+    def __init__(self, store: Backend, *, strict: bool = False) -> None:
         self.store = store
+        self.strict = strict
         self.read_errors: dict[str, list[str]] = {}
         self._records: Rows = {}
         self._missing: set[str] = set()
@@ -50,7 +53,9 @@ class _SqlIndex:
         faults: dict[str, list[str]] = {}
         rows = {
             record_id: record
-            for record_id, record, _ in self.store.select_records(query, errors=faults)
+            for record_id, record, _ in self.store.select_records(
+                query, errors=None if self.strict else faults
+            )
         }
         self.read_errors.update(faults)
         self._records.update(rows)
@@ -101,10 +106,13 @@ class _SqlIndex:
         self.load_counts({record_id})
         return self._incoming[record_id][kind]
 
+    def is_corrected(self, record_id: str) -> bool:
+        return self.count("corrects", record_id) > 0
+
     def _corrected(self, records: list[Record]) -> set[str]:
         ids = {record["id"] for record in records}
         self.load_counts(ids)
-        return {record_id for record_id in ids if self.count("corrects", record_id)}
+        return {record_id for record_id in ids if self.is_corrected(record_id)}
 
     def resolve_subject(self, record_type: str, subject: str) -> Record | None:
         records = list(self.siblings(record_type, subject).values())
@@ -170,7 +178,7 @@ def _references(schemas: SchemaSet) -> dict[str, set[_Reference]]:
 
 
 def _outgoing(
-    index: _SqlIndex, records: list[Record], references: dict[str, set[_Reference]]
+    index: SqlIndex, records: list[Record], references: dict[str, set[_Reference]]
 ) -> set[str]:
     ids: set[str] = set()
     for record in records:
@@ -187,7 +195,7 @@ def _outgoing(
 
 
 def _incoming(
-    index: _SqlIndex,
+    index: SqlIndex,
     subjects: set[SubjectKey],
     ids: set[str],
     references: dict[str, set[_Reference]],
@@ -214,7 +222,7 @@ def _incoming(
 
 
 def _affected(
-    index: _SqlIndex,
+    index: SqlIndex,
     schemas: SchemaSet,
     counter: int,
     history: int,
@@ -262,7 +270,7 @@ def validate_affected(
     store: Backend, schemas: SchemaSet, counter: int, history: int = 0
 ) -> ValidationErrors:
     with memoize_stored_revisions():
-        index = _SqlIndex(store)
+        index = SqlIndex(store)
         chains: dict[str, list[StoredOp]] = {}
         affected, subjects = _affected(index, schemas, counter, history, chains)
         records = index.ids(affected)
