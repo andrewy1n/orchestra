@@ -28,7 +28,7 @@ from orchestra.canon.errors import (
     StoreError,
     StoreNotInitializedError,
 )
-from orchestra.canon.incremental import ValidationChanges, validate_affected
+from orchestra.canon.incremental import SqlIndex, ValidationChanges, validate_affected
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.modules import InstalledModule
@@ -807,12 +807,18 @@ def _persist_new(store: Backend, type_def: TypeDef, record: Record) -> Record:
     return stored
 
 
+def _write_index(store: Backend) -> RecordIndex | SqlIndex:
+    if supports_incremental_rules():
+        return SqlIndex(store, strict=True)
+    return RecordIndex(store.iter_records())
+
+
 def _require_one_active(
-    type_def: TypeDef, index: RecordIndex, record: Record, ignore: str | None = None
+    type_def: TypeDef, index: RecordIndex | SqlIndex, record: Record, ignore: str | None = None
 ) -> None:
     if type_def.lifecycle.name != "current":
         return
-    for other in index.by_subject.get((record["record_type"], record["subject"]), []):
+    for other in index.siblings(record["record_type"], record["subject"]).values():
         if other["id"] != ignore and other["lifecycle_state"] == type_def.lifecycle.initial:
             raise ValidationError(
                 f"another active {record['record_type']} already exists for "
@@ -846,7 +852,7 @@ def _create_record(
         time=time,
         provenance=provenance,
     )
-    index = RecordIndex(store.iter_records())
+    index = _write_index(store)
     _require_one_active(type_def, index, record)
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
@@ -893,7 +899,7 @@ def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record
         or normalize_body(record.get("body") or "") != normalize_body(old.get("body") or "")
     ):
         raise ValidationError(f"{old['record_type']} contents are versioned; use supersede")
-    index = RecordIndex(store.iter_records())
+    index = _write_index(store)
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
     _verify_record_content(store, type_def, record)
@@ -955,7 +961,7 @@ def _supersede_record(
             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
             "the payload and body equal the active revision"
         )
-    index = RecordIndex(store.iter_records())
+    index = _write_index(store)
     _require_one_active(type_def, index, successor, ignore=old["id"])
     validate_record(schemas, successor, index)
     validate_phase_effort(successor, schemas, index)
@@ -983,8 +989,8 @@ def _correct_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Mutat
         raise ValidationError(
             f"{old['record_type']} does not use successor-record correction", "not_correctable"
         )
-    index = RecordIndex(store.iter_records())
-    if old["id"] in index.corrected:
+    index = _write_index(store)
+    if index.is_corrected(old["id"]):
         raise ValidationError(f"{old['id']} is already corrected; correct the latest record")
     successor = base_record(
         type_def,
