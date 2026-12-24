@@ -26,3 +26,35 @@
   {/each}
 </nav>
 {/if}
+
+<style>
+  .breadcrumb {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 7px;
+    min-width: 0;
+    padding: 9px 0 11px;
+  }
+
+  .breadcrumb a {
+    max-width: min(14rem, 100%);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .breadcrumb a:hover {
+    color: var(--brand);
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+  }
+
+  .breadcrumb [aria-current="page"] {
+    min-width: 0;
+    color: var(--ink);
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+</style>

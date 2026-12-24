@@ -383,3 +383,9 @@ header.phase-head .status {
 [data-build-tone="bad"] .build-node-deviation {
 	color: var(--build-failure);
 }
+
+@media (max-width: 37.5rem) {
+	.phase-tab[data-slot="tabs-trigger"] {
+		padding-inline: 4px;
+	}
+}

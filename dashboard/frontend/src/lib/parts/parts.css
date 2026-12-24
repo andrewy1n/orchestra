@@ -297,3 +297,33 @@ a.lrow {
 		min-height: 44px;
 	}
 }
+
+.icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	border: 1px solid var(--line);
+	border-radius: var(--corner);
+	background: transparent;
+	color: var(--ink);
+	cursor: pointer;
+}
+
+.icon-button:hover,
+.icon-button[aria-pressed="true"] {
+	background: var(--sunken);
+}
+
+.icon-button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+@media (pointer: coarse) {
+	.icon-button {
+		width: 2.75rem;
+		height: 2.75rem;
+	}
+}
