@@ -39,3 +39,18 @@
     </div>
   {/if}
 </section>
+
+<style>
+  .hub-status {
+    padding: 16px;
+    border: 1px dashed var(--input);
+    border-radius: var(--radius);
+    color: var(--text-muted);
+  }
+
+  .hub-status[role="alert"] {
+    border-color: var(--fail);
+    background: var(--fail-bg);
+    color: var(--fail);
+  }
+</style>

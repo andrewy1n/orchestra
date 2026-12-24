@@ -1,0 +1,87 @@
+.app {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto 1fr auto;
+	height: 100dvh;
+}
+
+.skip-link {
+	position: fixed;
+	z-index: 1;
+	inset: 8px auto auto 8px;
+	padding: 8px 12px;
+	border-radius: var(--corner);
+	background: var(--panel);
+	color: var(--brand);
+	font-weight: 600;
+}
+
+.skip-link:not(:focus) {
+	clip-path: inset(50%);
+}
+
+.layout {
+	display: grid;
+	grid-template-columns: clamp(200px, 18vw, 248px) minmax(0, 1fr);
+	grid-template-areas: "rail main";
+	min-height: 0;
+	min-width: 0;
+}
+
+.layout.no-rail {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-areas: "main";
+}
+
+.main {
+	grid-area: main;
+	overflow-y: auto;
+	min-width: 0;
+	padding: 28px clamp(18px, 3.2vw, 44px) 48px;
+}
+
+.main:focus {
+	outline: none;
+}
+
+.main:has(.artifact-page) {
+	padding: 16px 20px;
+}
+
+@media (max-width: 56.25rem) {
+	.app {
+		height: auto;
+		min-height: 100dvh;
+	}
+
+	.layout {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.main {
+		overflow: visible;
+		padding: 22px 16px 36px;
+	}
+}
+
+.rail {
+	grid-area: rail;
+	overflow-y: auto;
+	padding: 28px 12px;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 56.25rem) {
+	.rail {
+		display: none;
+		overflow: visible;
+		border-right: 0;
+		border-bottom: 1px solid var(--line);
+		padding: 10px 12px;
+	}
+
+	.rail-open .rail {
+		display: block;
+	}
+}

@@ -28,3 +28,38 @@
 {:else}
   <Rail {onNavigate} />
 {/if}
+
+<style>
+  .rail-disclosure {
+    display: none;
+  }
+
+  @media (max-width: 56.25rem) {
+    .rail-disclosure {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--line);
+      background: var(--sidebar);
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .rail-disclosure:hover,
+    .rail-disclosure[aria-expanded="true"] {
+      color: var(--brand);
+    }
+
+    .rail-disclosure[aria-expanded="true"] :global(svg:last-child) {
+      rotate: 180deg;
+    }
+
+    .rail-disclosure:focus-visible {
+      outline-offset: -3px;
+    }
+  }
+</style>
