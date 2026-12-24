@@ -119,7 +119,7 @@
   });
 </script>
 
-<div class="task-graph build-graph" data-task-graph>
+<div class="task-graph" data-task-graph>
   <div class="task-graph-board" data-build-canvas>
     <div class="task-graph-stage" style:--graph-height="{model.height}px">
       <SvelteFlow
@@ -150,3 +150,80 @@
     </div>
   </div>
 </div>
+
+<style>
+  .task-graph-board {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+  }
+
+  .task-graph :global(.task-graph-flow) {
+    --xy-background-color: transparent;
+    --xy-edge-stroke: color-mix(in srgb, var(--ink) 55%, var(--line));
+    --xy-edge-stroke-width: 1.5;
+    --xy-controls-button-background-color: var(--panel);
+    --xy-controls-button-background-color-hover: var(--sunken);
+    --xy-controls-button-color: var(--ink);
+    --xy-controls-button-color-hover: var(--ink);
+    --xy-controls-button-border-color: var(--line);
+    --xy-controls-box-shadow: none;
+    width: 100%;
+    background: transparent !important;
+  }
+
+  .task-graph :global(.task-graph-flow .svelte-flow__controls) {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--corner);
+    margin: 4px;
+  }
+
+  .task-graph :global(.task-graph-flow .svelte-flow__pane.dragging),
+  .task-graph :global(.task-graph-flow .svelte-flow__pane.dragging .graph-node) {
+    cursor: grabbing;
+  }
+
+  .task-graph :global(.task-graph-flow .svelte-flow__node) {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .task-graph :global(.task-graph-flow .svelte-flow__node.selectable:focus),
+  .task-graph :global(.task-graph-flow .svelte-flow__node.selectable:focus-visible) {
+    outline: 2px solid var(--brand);
+    outline-offset: -2px;
+  }
+
+  .task-graph {
+    min-width: 0;
+    padding: 6px;
+  }
+
+  .task-graph-stage {
+    position: relative;
+    height: clamp(340px, calc(var(--graph-height, 0px) + 96px), 720px);
+  }
+
+  @media (max-width: 37.5rem) {
+    .task-graph-stage {
+      height: 340px;
+    }
+  }
+
+  .task-graph :global(.task-graph-flow) {
+    height: 100%;
+    font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .task-graph :global(.svelte-flow__node-decoration) {
+    pointer-events: none;
+  }
+
+  .task-graph :global(.svelte-flow__pane) {
+    cursor: grab;
+  }
+</style>

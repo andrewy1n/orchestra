@@ -1,32 +1,3 @@
-.bn-open {
-	color: var(--muted-foreground);
-	font-size: var(--text-xs);
-}
-
-.graph-node[data-graph-node="stabilize"] {
-	border: 1px dashed var(--line);
-}
-
-.bn-marks {
-	display: flex;
-	flex-wrap: wrap;
-	align-content: flex-start;
-	gap: 3px;
-}
-
-.bn-mark {
-	display: grid;
-	place-items: center;
-	min-width: 18px;
-	height: 18px;
-	border-radius: var(--corner-small);
-	background: var(--build-status, var(--muted-foreground));
-	color: var(--card);
-	font-size: var(--text-xs);
-	line-height: 1;
-	font-weight: 700;
-}
-
 .build-view-control {
 	display: inline-flex;
 	min-inline-size: 0;
