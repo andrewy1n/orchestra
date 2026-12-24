@@ -59,7 +59,6 @@
           {/if}
         {:else}
           <ReviewTab
-            blueprint={detail.blueprint}
             proof={detail.proof}
             landed={phase.chrome.outcome?.landed ?? ""}
             effort={detail.effort}

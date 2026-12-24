@@ -426,35 +426,6 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expectNoHorizontalScroll(page);
 });
 
-test("@r2 the Review tab shows the checks at the head revision", async ({
-	page,
-	request,
-}) => {
-	await openPhase(page, request, "bp-build");
-	await openTab(page, "review");
-	await expect(page.locator("[data-proof-heading]")).toHaveText(
-		/^Checks at HEAD [0-9a-f]{7}$/,
-	);
-	await expect(page.locator('[data-check="tests"]')).toContainText("pass");
-	await expect(page.locator('[data-check="review"]')).toContainText("fail");
-	await expect(page.locator("[data-phase-pr]")).toContainText(
-		"No pull request yet",
-	);
-	await expect(page.locator("[data-proof-empty]")).toHaveCount(0);
-});
-
-test("@r2 the Review tab explains when no check exists at the head", async ({
-	page,
-	request,
-}) => {
-	await openPhase(page, request, "bp-draft");
-	await openTab(page, "review");
-	await expect(page.locator("[data-proof-empty]")).toHaveText(
-		"No checks at HEAD yet.",
-	);
-	await expect(page.locator("[data-phase-pr]")).toContainText("#12");
-});
-
 test("@r2 the Review tab shows the proof packet without horizontal scroll", async ({
 	page,
 	request,

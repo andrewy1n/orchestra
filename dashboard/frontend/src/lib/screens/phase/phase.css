@@ -123,21 +123,6 @@ header.phase-head .status {
 	min-width: 0;
 }
 
-.proof-checks {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-	gap: 6px 28px;
-	padding: 16px 22px;
-	font-size: var(--text-xs);
-}
-
-.proof-check {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	min-width: 0;
-}
-
 .run-head {
 	display: flex;
 	flex-wrap: wrap;
