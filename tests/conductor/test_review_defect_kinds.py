@@ -74,3 +74,59 @@ def test_fingerprint_uses_file_paths_when_requirement_is_absent() -> None:
     )
     old = hashlib.sha256(b"phase\0behavior-bug\0R1").hexdigest()[:12]
     assert fingerprint({**finding, "requirement": "R1"}) == old
+
+
+def _advisory(kind: str, severity: str = "major", *, omit: str = "", extra: str = "") -> str:
+    fields = ("requirement", "trigger", "consequence", "locations")
+    basis = "".join(f"    {name}: {BASIS[name]}\n" for name in fields if name != omit)
+    return f"""verdict: PASS
+findings:
+  - task: phase
+    kind: {kind}
+    blocking: false
+    severity: {severity}
+    expected: The record remains available
+    observed: The record disappears
+{basis}{extra}integration:
+  interfaces: storage
+  assumptions: saved record exists
+  invariants: checked record retention
+  conflicts:
+"""
+
+
+@pytest.mark.parametrize("kind", ["behavior-bug", "data-loss", "visual-defect"])
+@pytest.mark.parametrize("severity", ["blocker", "major", "judgment"])
+def test_a_proven_defect_blocks_when_the_reviewer_marks_it_advisory(
+    kind: str, severity: str
+) -> None:
+    parsed = reviewer.validate_reviewer_output(_advisory(kind, severity, omit="requirement"))
+    assert parsed["verdict"] == "NEEDS_WORK"
+    assert parsed["findings"][0].get("blocking") is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(_advisory("behavior-bug", "minor"), id="minor"),
+        pytest.param(_advisory("behavior-bug", omit="trigger"), id="no-trigger"),
+        pytest.param(_advisory("behavior-bug", omit="consequence"), id="no-consequence"),
+        pytest.param(_advisory("behavior-bug", omit="locations"), id="no-locations"),
+        pytest.param(_advisory("spec-gap"), id="contract-kind"),
+    ],
+)
+def test_other_advisory_findings_stay_advisory(text: str) -> None:
+    parsed = reviewer.validate_reviewer_output(text)
+    assert parsed["verdict"] == "PASS"
+    assert parsed["findings"][0].get("blocking") is False
+
+
+def test_a_late_finding_stays_a_follow_up_when_the_review_is_recorded() -> None:
+    text = _advisory("behavior-bug", extra="    follow_up: review-follow-up-1\n")
+    parsed, canonical = reviewer.canonical_review(text)
+    assert parsed["verdict"] == "PASS"
+    assert reviewer.canonical_review(canonical)[1] == canonical
+
+
+def test_an_old_recorded_review_keeps_its_verdict() -> None:
+    assert reviewer.parse_recorded_review(_advisory("behavior-bug"))["verdict"] == "PASS"

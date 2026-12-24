@@ -3,8 +3,8 @@ from __future__ import annotations
 from orchestra.conductor.briefs.render import read_section, render_skill_brief
 
 PROMPT_MARKER = (
-    "You are the orchestra phase-end reviewer. You grade the phase against its\n"
-    "stated intent, not against the builder's self-reports."
+    "You are the orchestra phase-end reviewer. You are a careful senior engineer who\n"
+    "decides if this phase is safe to merge."
 )
 FALLBACK_INSTRUCTION = (
     "Use the `reviewer` subagent when the host provides one. "
