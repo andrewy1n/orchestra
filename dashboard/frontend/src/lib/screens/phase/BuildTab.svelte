@@ -146,7 +146,7 @@
     {:else}
       <div class="build-graph-split surface" data-build-graph-split>
         {#if view === "waves"}
-          <TaskGraphBoard graph={model} build selectedId={inspector.open ? inspector.selectedId : null} onselect={activate} />
+          <TaskGraphBoard graph={model} selectedId={inspector.open ? inspector.selectedId : null} onselect={activate} />
         {:else}
           <div class="stabilize-pane"><StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} /></div>
         {/if}

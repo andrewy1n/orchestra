@@ -261,10 +261,8 @@ function stabilizeNode(
 		id,
 		label,
 		status,
-		signal: status,
 		wave: STABILIZE_ID,
 		lane: 0,
-		index: 0,
 		details,
 	};
 }
@@ -453,10 +451,8 @@ export function summaryNode(model: StabilizeModel): GraphNode {
 		id: STABILIZE_ID,
 		label: "Stabilize",
 		status,
-		signal: status,
 		wave: STABILIZE_ID,
 		lane: 0,
-		index: 0,
 		details: {
 			marks,
 			headline,

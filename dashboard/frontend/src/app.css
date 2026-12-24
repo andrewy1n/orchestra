@@ -83,6 +83,7 @@
 	--stage-now: #6482a8;
 	--stage-now-text: #4d6a91;
 	--build-warning: #80602f;
+	--selected: var(--card);
 	--surface-band: color-mix(in oklab, var(--foreground) 7%, var(--card));
 	--stage-idle: color-mix(in oklab, var(--foreground) 22%, var(--card));
 }
@@ -138,6 +139,7 @@ html[data-theme="dark"] {
 	--stage-now: #9db1cb;
 	--stage-now-text: #9db1cb;
 	--build-warning: #d8bd92;
+	--selected: color-mix(in oklab, var(--foreground) 18%, var(--card));
 	--surface-band: color-mix(in oklab, var(--foreground) 9%, var(--card));
 }
 
@@ -372,7 +374,7 @@ body {
 }
 
 .top-tab[aria-current="page"] {
-	background: var(--card);
+	background: var(--selected);
 	box-shadow: var(--lift);
 	color: var(--ink);
 	font-weight: 650;
@@ -1312,51 +1314,10 @@ a.lrow {
 	margin-bottom: 12px;
 }
 
-.task-graph-head {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 6px;
-}
-
-.task-graph-head .section-title {
-	margin: 0;
-}
-
 .task-graph-board {
 	position: relative;
 	width: 100%;
-	max-width: 100%;
-	border: 1px solid var(--line);
-	border-radius: var(--corner);
-	background: var(--panel);
 	overflow: hidden;
-	padding: 8px;
-}
-
-.task-graph-lanes {
-	display: flex;
-	justify-content: flex-start;
-	gap: 8px;
-	padding: 0 0 6px;
-	font-size: var(--text-xs);
-	font-weight: 600;
-	color: var(--text-muted);
-}
-
-.task-graph-lanes.is-fitted {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	overflow: hidden;
-	clip: rect(0 0 0 0);
-}
-
-.task-graph-lanes span {
-	flex: 0 0 auto;
-	text-align: center;
 }
 
 .task-graph-flow {
@@ -1399,10 +1360,6 @@ a.lrow {
 	outline-offset: -2px;
 }
 
-.task-edge-flow .svelte-flow__edge-path {
-	stroke: color-mix(in srgb, var(--brand) 55%, var(--line));
-}
-
 .task-handle {
 	width: 6px;
 	height: 6px;
@@ -1412,64 +1369,6 @@ a.lrow {
 	background: transparent;
 	opacity: 0;
 	pointer-events: none;
-}
-
-.graph-node {
-	position: relative;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	width: 100%;
-	height: 100%;
-	padding: 8px 10px;
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
-	background: var(--panel);
-	color: var(--ink);
-	cursor: pointer;
-	text-align: left;
-	overflow: hidden;
-}
-
-.graph-node:hover {
-	border-color: var(--brand);
-	box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 35%, transparent);
-}
-
-.graph-node.signal-done {
-	border-color: color-mix(in srgb, var(--done) 40%, var(--line));
-}
-
-.graph-node.signal-run {
-	border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
-}
-
-.graph-node.signal-ready {
-	border-color: color-mix(in srgb, var(--brand) 40%, var(--line));
-}
-
-.graph-node-body {
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	gap: 2px;
-	min-width: 0;
-}
-
-.graph-node-title {
-	font-size: var(--text-sm);
-	font-weight: 600;
-	line-height: 1.3;
-	text-wrap: pretty;
-	display: -webkit-box;
-	-webkit-line-clamp: 3;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-}
-
-.graph-node-meta {
-	font-size: var(--text-sm);
-	color: var(--text-muted);
 }
 
 .md {
@@ -1855,8 +1754,7 @@ a.lrow {
 }
 
 .skeleton-row {
-	padding: 13px;
-	border-bottom: 1px solid var(--line);
+	padding: 18px 22px;
 }
 
 .skeleton-line {
@@ -1935,14 +1833,6 @@ a.lrow {
 	padding: 6px;
 }
 
-.build-graph .task-graph-board {
-	overflow: hidden;
-	padding: 0;
-	border: 0;
-	border-radius: 0;
-	background: transparent;
-}
-
 .build-graph .task-graph-stage {
 	position: relative;
 	height: clamp(340px, calc(var(--graph-height, 0px) + 96px), 720px);
@@ -2004,8 +1894,12 @@ a.lrow {
 	--build-status: var(--build-failure);
 }
 
-.graph-node.build-flow-node {
+.graph-node {
+	position: relative;
 	display: grid;
+	overflow: hidden;
+	color: var(--ink);
+	cursor: pointer;
 	grid-template-rows: auto 1fr auto;
 	align-items: stretch;
 	gap: 4px;
@@ -2020,13 +1914,13 @@ a.lrow {
 	text-align: start;
 }
 
-.graph-node.build-flow-node:hover,
-.graph-node.build-flow-node[aria-pressed="true"] {
+.graph-node:hover,
+.graph-node[aria-pressed="true"] {
 	border-color: var(--build-info);
 	box-shadow: none;
 }
 
-.graph-node.build-flow-node[aria-pressed="true"] {
+.graph-node[aria-pressed="true"] {
 	background: color-mix(in oklab, var(--stage-now) 16%, var(--card));
 }
 
@@ -2206,7 +2100,7 @@ a.lrow {
 }
 
 .node-inspector-tabs button[aria-selected="true"] {
-	background: var(--card);
+	background: var(--selected);
 	box-shadow: var(--lift);
 	color: var(--foreground);
 }

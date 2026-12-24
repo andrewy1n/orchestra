@@ -18,7 +18,7 @@
     <div class="work-board has-attention">
       <div class="skeleton-rows">
         {#each slots.slice(0, 2) as slot (slot)}
-          <div class="skeleton-row">
+          <div class="surface skeleton-row">
             <span class="skeleton-line skeleton-short"></span>
             <span class="skeleton-line skeleton-title"></span>
             <span class="skeleton-stages">
@@ -33,7 +33,7 @@
       <div class="skeleton-rows">
         <span class="skeleton-line skeleton-title"></span>
         {#each slots.slice(0, 2) as slot (slot)}
-          <div class="skeleton-row">
+          <div class="surface skeleton-row">
             <span class="skeleton-line skeleton-medium"></span>
             <span class="skeleton-line skeleton-short"></span>
           </div>
@@ -63,7 +63,7 @@
   {:else}
     <div class="skeleton-rows">
       <span class="skeleton-line skeleton-title"></span>
-      <div class="skeleton-row border rounded-lg">
+      <div class="surface skeleton-row">
         <span class="skeleton-stages">
           {#each [0, 1, 2, 3, 4, 5] as stage (stage)}
             <span class="skeleton-line"></span>
@@ -72,7 +72,7 @@
         <span class="skeleton-line skeleton-medium"></span>
       </div>
       <span class="skeleton-line skeleton-control skeleton-medium"></span>
-      <div class="skeleton-row border rounded-lg">
+      <div class="surface skeleton-row">
         {#each slots as slot (slot)}
           <span class="skeleton-line skeleton-title"></span>
         {/each}
