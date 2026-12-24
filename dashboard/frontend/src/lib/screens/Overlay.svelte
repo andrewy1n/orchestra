@@ -1,7 +1,9 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
+  import Label from "$lib/parts/Label.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { inspector } from "$lib/state/inspector.svelte";
   import { overlay } from "$lib/state/overlay.svelte";
   import { leaveHref } from "$lib/state/polling.svelte";
@@ -58,9 +60,11 @@
             <div class="chips" data-detail-chips>
               {#each view.chips as chip, index (index)}
                 {#if chip.href}
-                  <a class="phase-pill" href={chip.href} data-chip-link>{chip.label}</a>
+                  <Label href={chip.href} data-chip-link>{chip.label}</Label>
+                {:else if chip.tone !== undefined}
+                  <Status tone={chip.tone}>{chip.label}</Status>
                 {:else}
-                  <span class="phase-pill" data-tone={chip.tone}>{chip.label}</span>
+                  <Label>{chip.label}</Label>
                 {/if}
               {/each}
             </div>

@@ -15,7 +15,7 @@ export interface DetailSection {
 
 export interface DetailChip {
 	label: string;
-	tone?: "ok" | "warn" | "accent" | "";
+	tone?: "ok" | "warn" | "now" | "";
 	href?: string;
 }
 
@@ -83,7 +83,7 @@ function taskDetail(payload: unknown): DetailViewModel {
 	if (status) {
 		chips.push({
 			label: sentenceCase(status),
-			tone: status === "done" ? "ok" : status === "running" ? "accent" : "",
+			tone: status === "done" ? "ok" : status === "running" ? "now" : "",
 		});
 	}
 	if (detail.phase) chips.push({ label: str(detail.phase) });

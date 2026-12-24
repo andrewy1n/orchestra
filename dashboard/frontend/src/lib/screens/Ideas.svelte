@@ -5,6 +5,7 @@
   import Layers from "@lucide/svelte/icons/layers";
   import Search from "@lucide/svelte/icons/search";
   import KindBadge from "$lib/parts/KindBadge.svelte";
+  import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
@@ -180,7 +181,7 @@
                       {/if}
                       {#if idea.labels.length}
                         <div class="idea-index-labels">
-                          {#each idea.labels as label}<span class="label-chip">{label}</span>{/each}
+                          {#each idea.labels as label}<Label>{label}</Label>{/each}
                         </div>
                       {/if}
                     </div>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Label from "$lib/parts/Label.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
   import { md } from "$lib/state/refs";
   import { nodeTone } from "./buildStatus";
@@ -105,7 +107,7 @@
           <span class="build-node-meta">
             {#if parsedTranscript.blocks.length === 1 && parsedTranscript.blocks[0].kind === "result"}
               {@const res = parsedTranscript.blocks[0]}
-              <span class="tx-pill" data-tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</span>
+              <Status tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</Status>
               {#if res.durationLabel}<span>{res.durationLabel}</span>{/if}
             {:else}
               {[
@@ -152,9 +154,9 @@
                           <span class="tx-step-kind">Run</span>
                           <span class="tx-step-label" title={step.command}>{step.command || "(command)"}</span>
                           {#if step.running}
-                            <span class="tx-pill" data-tone="run">running</span>
+                            <Status tone="now">running</Status>
                           {:else if step.exitCode !== null}
-                            <span class="tx-pill" data-tone={failed ? "bad" : "ok"}>exit {step.exitCode}</span>
+                            <Status tone={failed ? "bad" : "ok"}>exit {step.exitCode}</Status>
                           {/if}
                         </summary>
                         {#if step.output}
@@ -168,7 +170,7 @@
                           <span class="tx-step-label">
                             {step.files.length === 1 ? step.files[0] : `${step.files.length} files modified`}
                           </span>
-                          <span class="tx-pill" data-tone="dim">files</span>
+                          <Label>files</Label>
                         </summary>
                         <ul class="tx-file-list">
                           {#each step.files as path (path)}
@@ -182,7 +184,7 @@
                           <span class="tx-step-kind">Tool</span>
                           <span class="tx-step-label">{step.title}</span>
                           {#if step.isError}
-                            <span class="tx-pill" data-tone="bad">error</span>
+                            <Status tone="bad">error</Status>
                           {/if}
                         </summary>
                         {#if step.detail}

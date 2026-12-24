@@ -1,5 +1,6 @@
 <script lang="ts">
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { phase } from "$lib/state/phase.svelte";
   import { md } from "$lib/state/refs";
   import BuildTab from "./phase/BuildTab.svelte";
@@ -23,7 +24,7 @@
     {@const detail = phase.payload.detail}
     <header class="phase-head">
       <h1 data-phase-title>{phase.chrome.title}</h1>
-      <span class="phase-pill capitalize" data-tone={phase.chrome.stateTone} data-phase-state>{phase.chrome.state}</span>
+      <Status tone={phase.chrome.stateTone} data-phase-state>{phase.chrome.state}</Status>
       {#if detail.blueprint}<PhasePrBadge pr={phase.chrome.pr} />{/if}
       {#if phase.chrome.lead}
         <div class="phase-lead md" data-phase-lead>{@html md(phase.chrome.lead, phase.linkCtx)}</div>

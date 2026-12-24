@@ -66,19 +66,21 @@ a second page needs it. They live in `src/lib/parts`, and a part carries its own
 Run `npm run dev` and open `/gallery.html` to see them and the tokens in both themes. Add a new
 shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
 
-| Need                                          | Part                                                  |
-| --------------------------------------------- | ----------------------------------------------------- |
-| Heading for a section, with an optional count | `SectionHeading`                                      |
-| One discrete item, or one list                | `surface`, with `surface-list` for a list             |
-| Title row of a surface                        | `surface-band`                                        |
-| Phase summary                                 | `PhaseCard`                                           |
-| Item that waits on a person                   | `NeedTile`                                            |
-| More detail when the pointer is on a link     | `LinkPeek`, with a panel from `src/lib/screens/peeks` |
-| More detail behind a button                   | `Peek`                                                |
-| Text field or select                          | `control`                                             |
-| Action                                        | `Button` from `src/lib/components/ui/button`          |
-| Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`              |
-| First load                                    | `LoadingSkeleton`                                     |
+| Need                                          | Part                                                         |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| Heading for a section, with an optional count | `SectionHeading`                                             |
+| One discrete item, or one list                | `surface`, with `surface-list` for a list                    |
+| Title row of a surface                        | `surface-band`                                               |
+| Phase summary                                 | `PhaseCard`                                                  |
+| Item that waits on a person                   | `NeedTile`                                                   |
+| More detail when the pointer is on a link     | `LinkPeek`, with a panel from `src/lib/screens/peeks`        |
+| More detail behind a button                   | `Peek`                                                       |
+| State of an item                              | `Status`. A state is a word, and only a problem gets a shape |
+| Tag on an item                                | `Label`                                                      |
+| Text field or select                          | `control`                                                    |
+| Action                                        | `Button` from `src/lib/components/ui/button`                 |
+| Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`                     |
+| First load                                    | `LoadingSkeleton`                                            |
 
 ## Tokens
 

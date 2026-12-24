@@ -343,13 +343,13 @@ describe("phase card blockers", () => {
 
 	it("shows no Blocked marker without a blocker", () => {
 		const card = render({ item: item() });
-		expect(card.querySelector(".pc-blocked")).toBeNull();
+		expect(card.querySelector("[data-blocked]")).toBeNull();
 		expect(card.querySelector("[data-gate]")).toBeNull();
 	});
 
 	it("lists every blocker in plain words in the Blocked panel", () => {
 		const card = render({ item: item({}, blocked(items)) });
-		const panel = open(card.querySelector(".pc-blocked"));
+		const panel = open(card.querySelector("[data-blocked]"));
 		expect([...panel.querySelectorAll("li")].map(text)).toEqual([
 			"2 tasks are not done Task t1unknown-task",
 			"Task t1",
@@ -376,7 +376,7 @@ describe("phase card blockers", () => {
 			draftChecksInAttention: items,
 		});
 		expect(card.querySelector("[data-gate]")).toBeNull();
-		expect(card.querySelector(".pc-blocked")).not.toBeNull();
+		expect(card.querySelector("[data-blocked]")).not.toBeNull();
 	});
 
 	it("gives a blocked stage a reason even with no blocker items", () => {
@@ -390,7 +390,7 @@ describe("phase card blockers", () => {
 				},
 			),
 		});
-		const panel = open(card.querySelector(".pc-blocked"));
+		const panel = open(card.querySelector("[data-blocked]"));
 		expect(text(panel)).toContain("integration is failing");
 	});
 

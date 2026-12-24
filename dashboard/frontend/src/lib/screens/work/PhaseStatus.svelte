@@ -1,6 +1,7 @@
 <script lang="ts">
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
   import Peek from "$lib/parts/Peek.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import type { HubItem, PreviewTask } from "../../../api-types";
   import { relativeTime } from "../../../hubText";
   import type { Reason } from "./blockers";
@@ -27,9 +28,9 @@
     {#if blocked}
       <Peek align="end">
         {#snippet trigger(props)}
-          <button {...props} type="button" class="pc-pill pc-blocked">
+          <Status {...props} button tone="bad" data-blocked>
             <CircleAlert size={13} aria-hidden="true" /> Blocked
-          </button>
+          </Status>
         {/snippet}
         <strong>Why it is blocked</strong>
         <ul class="peek-list">
@@ -52,7 +53,7 @@
     {#if running}
       <Peek align="end">
         {#snippet trigger(props)}
-          <button {...props} type="button" class="pc-pill pc-running" data-running>Running</button>
+          <Status {...props} button tone="now" data-running>Running</Status>
         {/snippet}
         <strong>Running now</strong>
         {#each active as task (task.subject)}

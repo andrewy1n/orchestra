@@ -1,5 +1,6 @@
 <script lang="ts">
   import KindBadge from "$lib/parts/KindBadge.svelte";
+  import Label from "$lib/parts/Label.svelte";
 
   let {
     kind = "",
@@ -13,7 +14,7 @@
   <span class="idea-meta" data-idea-meta>
     {#if kind}<span data-idea-kind><KindBadge {kind} /></span>{/if}
     {#each labels as label}
-      <span class="label-chip" data-idea-label>{label}</span>
+      <Label data-idea-label>{label}</Label>
     {/each}
     {#if area}<span class="idea-where" data-idea-area>{area}</span>{/if}
     {#if effort}<span class="idea-where" data-idea-effort>{effort}</span>{/if}
