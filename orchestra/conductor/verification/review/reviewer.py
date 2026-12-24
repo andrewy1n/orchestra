@@ -130,6 +130,9 @@ _REQUIRED_BASIS = {
     "repo-rule": BASIS_FIELDS,
     "visual-defect": _DEFECT_BASIS,
 }
+_DEFECT_KINDS = frozenset(
+    kind for kind, needed in _REQUIRED_BASIS.items() if needed == _DEFECT_BASIS
+)
 FIXABLE_FINDING_KINDS = frozenset(_REQUIRED_BASIS)
 REVIEWER_SEVERITIES = frozenset({"blocker", "major", "minor", "judgment"})
 _FINDINGS_BLOCK = re.compile(
@@ -359,6 +362,16 @@ def classify_findings(
     return classified, demoted
 
 
+def _must_block(finding: ReviewerFinding) -> bool:
+    return (
+        finding["kind"] in _DEFECT_KINDS
+        and finding["severity"] != "minor"
+        and not finding.get("follow_up")
+        and bool(finding.get("locations"))
+        and all(str(finding.get(name) or "").strip() for name in _DEFECT_BASIS)
+    )
+
+
 def derive_verdict(findings: Sequence[ReviewerFinding]) -> str:
     """NEEDS_WORK when any finding is blocking, otherwise PASS."""
     return "NEEDS_WORK" if any(_is_blocking(finding) for finding in findings) else "PASS"
@@ -583,6 +596,9 @@ def validate_reviewer_output(
             raise ValueError(f"reviewer finding has unsupported severity: {finding['severity']}")
         for entry in finding.get("locations") or []:
             _validate_location(entry)
+        if _must_block(finding):
+            finding["blocking"] = True
+    parsed["verdict"] = derive_verdict(parsed["findings"])
     return _with_recorded_demotions(parsed, raw)
 
 

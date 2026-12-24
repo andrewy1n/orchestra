@@ -667,6 +667,16 @@ nothing.
 - The phase branch diverged from the pull request head. The command
   fast-forwards a branch that is only behind.
 
+### Review order
+
+The review first asks if the phase diff is safe to merge, then if it matches the
+contract. A `behavior-bug`, `data-loss` or `visual-defect` that names a trigger,
+a consequence and locations blocks at every severity except `minor`, also when
+the reviewer marks it advisory. On a repeat review, a late finding outside the
+repair still becomes a follow-up idea. When the contract asks for or allows the
+defect, the reviewer reports a blocking `judgment` and the delivery waits for a
+human decision.
+
 ### Repository review rules
 
 Set `[review] rules` to a TOML file inside the phase worktree. Each
