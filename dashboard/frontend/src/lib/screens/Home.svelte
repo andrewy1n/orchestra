@@ -3,6 +3,7 @@
   import { Button } from "$lib/components/ui/button";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -57,8 +58,7 @@
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
       {#if polling.showJournalTeaser}
-        <a
-          class="phase-pill"
+        <Status
           data-side-journal-teaser
           data-journal-teaser
           href={journalHref(effort.effort)}
@@ -71,7 +71,7 @@
           {#if journal.openCount !== null && journal.openCount > 0}
             <span class="ml-1 tabular-nums">{journal.openCount} open</span>
           {/if}
-        </a>
+        </Status>
       {/if}
     </div>
     {#if owner}

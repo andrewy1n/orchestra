@@ -1,5 +1,6 @@
 <script lang="ts">
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { product } from "$lib/state/product.svelte";
   import type { ProductEntry } from "../../api-types";
 </script>
@@ -13,7 +14,7 @@
           <li data-product-item={item.subject}>
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-semibold" data-item-title>{item.title}</span>
-              {#if item.status !== "current"}<span class="state-chip" data-item-status>{item.status}</span>{/if}
+              {#if item.status !== "current"}<Status data-item-status>{item.status}</Status>{/if}
             </div>
             <p class="text-sm text-muted-foreground" data-item-description>{item.description}</p>
           </li>

@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
+  import Status from "$lib/parts/Status.svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { ideas } from "$lib/state/ideas.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -248,7 +249,7 @@
               <span class="block truncate font-medium">{entry.title}</span>
               <span class="block truncate text-xs text-muted-foreground">{entry.subtitle}</span>
             </span>
-            <span class="state-chip shrink-0">{entry.group}</span>
+            <Status>{entry.group}</Status>
           </button>
         {/each}
       {/if}

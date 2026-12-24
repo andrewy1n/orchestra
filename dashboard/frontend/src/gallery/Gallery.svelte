@@ -2,10 +2,12 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import KindBadge from "$lib/parts/KindBadge.svelte";
+  import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
   import Peek from "$lib/parts/Peek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import NeedTile from "$lib/screens/NeedTile.svelte";
   import PhaseCard from "$lib/screens/PhaseCard.svelte";
   import { applyTheme, currentTheme, saveTheme, toggle } from "../theme";
@@ -87,6 +89,19 @@
         <strong>Save the filters</strong>
         <p>People set the same filters each time they open the page.</p>
       </LinkPeek>
+    </div>
+  </Sample>
+
+  <Sample title="Status and Label" use="A state is a plain word. Only a problem gets a shape. A label is a tag on an item.">
+    <div class="flex flex-wrap items-center gap-5">
+      <Status>Not started</Status>
+      <Status tone="now">In progress</Status>
+      <Status tone="ok">Done</Status>
+      <Status tone="bad">Blocked</Status>
+      <Status tone="ok" href="#/">Open #12</Status>
+    </div>
+    <div class="flex flex-wrap gap-2">
+      {#each ["dashboard", "design"] as label (label)}<Label>{label}</Label>{/each}
     </div>
   </Sample>
 

@@ -205,26 +205,6 @@ button.pc-ring:is(:hover, [data-state="open"]) {
 	gap: 6px;
 }
 
-.pc-pill {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	padding: 3px 10px;
-	border-radius: var(--pill);
-	font-size: var(--text-xs);
-	font-weight: 650;
-}
-
-button.pc-blocked {
-	background: var(--fail-bg);
-	color: var(--fail);
-}
-
-button.pc-running {
-	background: color-mix(in oklab, var(--stage-now) 14%, var(--card));
-	color: var(--stage-now-text);
-}
-
 .pc-progress {
 	display: grid;
 	gap: 18px;
@@ -278,7 +258,6 @@ button.pc-running {
 	}
 
 	.phase-card .peek-hint,
-	.phase-card .pc-pill,
 	.need-tile .peek-hint {
 		min-height: 44px;
 	}

@@ -2,6 +2,7 @@
   import GitCompare from "@lucide/svelte/icons/git-compare";
   import PanelRight from "@lucide/svelte/icons/panel-right";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
+  import Status from "$lib/parts/Status.svelte";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import type { ArtifactHistoryRevision } from "../../../api-types";
   import { effortHref, phaseHref } from "../../../detail";
@@ -45,7 +46,7 @@
     {/each}
   </select>
   {#if revision.summary.id !== latest.summary.id}
-    <span class="phase-pill" role="status">Not latest</span>
+    <Status role="status">Not latest</Status>
   {/if}
 {/snippet}
 
