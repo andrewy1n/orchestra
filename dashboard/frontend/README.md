@@ -53,7 +53,7 @@ Pages share the parts in `src/lib/screens/shared.css`. Page titles, section
 headings and descriptive text sit directly on the page. Use `SectionHeading`
 for a section and separate sections with space, not lines. Use `surface` for a
 discrete item or one list, and do not nest surfaces. Use `surface-band` for a
-surface's title row.
+surface's title row and `control` for a text field or select.
 
 ## Cursor Cloud
 

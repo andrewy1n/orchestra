@@ -124,8 +124,18 @@ describe("web-dashboard main", () => {
 				effort: "dashboard",
 				kind: "deliver",
 				needs_you: [
-					{ kind: "pr-awaiting-merge", id: "c1", text: "merge" },
-					{ kind: "blueprint-review", id: "c2", text: "review" },
+					{
+						kind: "pr-awaiting-merge",
+						id: "c1",
+						title: "Merge PR #1",
+						text: "merge",
+					},
+					{
+						kind: "blueprint-review",
+						id: "c2",
+						title: "Review plan",
+						text: "review",
+					},
 				],
 			}),
 			effort({

@@ -98,11 +98,13 @@ describe("web-dashboard side", () => {
 			{
 				kind: "blueprint-review",
 				id: "q1",
+				title: "Review plan",
 				text: "which backend",
 			},
 			{
 				kind: "draft-pr-blockers",
 				id: "c1",
+				title: "Unblock draft PR #1: Alpha",
 				text: "missing reviewer",
 			},
 		] as NeedsYouItem[];
@@ -113,6 +115,7 @@ describe("web-dashboard side", () => {
 				{
 					kind: "milestone-unmet",
 					id: "nh1",
+					title: "Unmet exit criteria: Beta",
 					text: "decide",
 				},
 			],

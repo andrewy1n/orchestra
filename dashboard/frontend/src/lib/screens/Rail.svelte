@@ -68,7 +68,7 @@
     {#if rail.level === "area"}
       <a
         class={[
-          "mb-3 flex w-full items-baseline rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+          "mb-3 flex w-full items-baseline rounded-lg border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
           onProductOverview &&
             "bg-accent text-[var(--brand)]",
         ]}
@@ -91,7 +91,7 @@
       {#each shown as item (item.key)}
         <a
           class={[
-            "flex w-full items-baseline gap-2 rounded-md border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
+            "flex w-full items-baseline gap-2 rounded-lg border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
             item.current &&
               "bg-accent text-[var(--brand)]",
             item.finished && !item.current && "text-muted-foreground",
@@ -116,7 +116,7 @@
           </span>
           {#if item.needs > 0}
             <span
-              class="shrink-0 rounded-full border border-[var(--line)] bg-[var(--warn-bg)] px-1.5 text-xs font-semibold tabular-nums text-[var(--warn)]"
+              class="shrink-0 text-xs font-semibold tabular-nums text-muted-foreground"
               title="{item.needs} needs you"
               data-rail-needs
             >{item.needs}<span class="sr-only">{" needs you"}</span></span>
@@ -130,7 +130,7 @@
       {/each}
       {#if rail.level === "effort" && (hiddenKeys.size > 0 || polling.showFinished)}
         <Button
-          variant="outline"
+          variant="ghost"
           size="xs"
           class="mt-2.5 w-full justify-start aria-pressed:bg-muted pointer-coarse:min-h-11"
           data-act="show-finished"
@@ -143,7 +143,7 @@
       {/if}
       {#if rail.level === "phase" && (hiddenKeys.size > 0 || showDonePhases)}
         <Button
-          variant="outline"
+          variant="ghost"
           size="xs"
           class="mt-2.5 w-full justify-start aria-pressed:bg-muted pointer-coarse:min-h-11"
           data-act="show-done-phases"

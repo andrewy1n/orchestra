@@ -1,8 +1,9 @@
 <script lang="ts">
+  import type { HTMLAnchorAttributes } from "svelte/elements";
   import { phaseHref } from "../../detail";
   import type { PhaseRow } from "../../types";
 
-  let { effort, phase }: { effort: string; phase: PhaseRow } = $props();
+  let { effort, phase, ...rest }: { effort: string; phase: PhaseRow } & HTMLAnchorAttributes = $props();
 
   const name = $derived(phase.title || phase.subject);
   const percent = $derived(
@@ -11,6 +12,7 @@
 </script>
 
 <a
+  {...rest}
   class="phase-row"
   class:done={phase.state === "done"}
   class:live={phase.state === "in_progress"}
@@ -19,6 +21,7 @@
   href={phaseHref(effort, phase.subject)}
 >
   <span class="name">{name}</span>
+  {#if phase.state === "in_progress"}<span class="phase-state">In progress</span>{/if}
   <span class="cnt">{phase.done}/{phase.total}</span>
   <span
     class="bar"

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NeedsYouItem } from "../../api-types";
+import { NEED_KIND_LABELS } from "../../needKinds";
 import { need } from "../../testing/need";
 import NeedTile from "./NeedTile.svelte";
 
@@ -12,6 +13,7 @@ afterEach(() => {
 	if (mounted) unmount(mounted);
 	mounted = undefined;
 	document.body.innerHTML = "";
+	vi.unstubAllGlobals();
 });
 
 function render(over: Partial<NeedsYouItem>): HTMLElement {
@@ -72,6 +74,38 @@ describe("Needs you tile", () => {
 			"A run lands a phase",
 			"Tokens drop by 85%.",
 		]);
+	});
+
+	it("labels every kind of need", () => {
+		for (const [kind, label] of Object.entries(NEED_KIND_LABELS)) {
+			const tile = render({ kind: kind as NeedsYouItem["kind"] });
+			expect(text(tile.querySelector("[data-need-kind]"))).toBe(label);
+			unmount(mounted!);
+			mounted = undefined;
+		}
+	});
+
+	it.each([
+		["copies the prompt", () => Promise.resolve(), "Copied", null],
+		[
+			"shows the prompt when the clipboard refuses it",
+			() => Promise.reject(new Error("denied")),
+			"Copy failed",
+			"Run `close p1`.",
+		],
+	])("%s", async (_name, write, label, shown) => {
+		const writeText = vi.fn((_text: string) => write());
+		vi.stubGlobal("navigator", { clipboard: { writeText } });
+		const button = render({}).querySelector<HTMLElement>("[data-copy-prompt]")!;
+		button.click();
+		await vi.waitFor(() => {
+			flushSync();
+			expect(text(button)).toBe(label);
+		});
+		expect(writeText).toHaveBeenCalledWith("Run `close p1`.");
+		expect(document.querySelector(".needs-prompt")?.textContent ?? null).toBe(
+			shown,
+		);
 	});
 
 	it("shows the prompt it copies", () => {

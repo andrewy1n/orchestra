@@ -95,9 +95,7 @@ describe("product overview", () => {
 		const capability = document.querySelector(
 			'[data-product-section="capabilities"] [data-product-item="live-roadmap"]',
 		);
-		expect(capability?.querySelector("[data-item-status]")?.textContent).toBe(
-			"current",
-		);
+		expect(capability?.querySelector("[data-item-status]")).toBeNull();
 		expect(
 			capability?.querySelector("[data-item-description]")?.textContent,
 		).toBe("Shows work as it stands.");

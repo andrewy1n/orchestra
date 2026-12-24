@@ -29,7 +29,7 @@
 {#if found?.group.milestone}
   {@const { effort, group } = found}
   {@const milestone = found.group.milestone}
-  <div class="milestone-page" data-milestone-page={group.key}>
+  <div class="page milestone-page" data-milestone-page={group.key}>
     <header class="phase-head">
       <h1 data-milestone-title>{group.title}</h1>
       <Badge class="h-6 capitalize" variant={isFinished(group) ? "secondary" : "outline"} data-milestone-state>
@@ -49,7 +49,7 @@
         Phases <span class="count">{milestone.done} of {milestone.total} done</span>
       </h2>
       {#if entries.length}
-        <div class="milestone-list">
+        <div class="surface milestone-list">
           {#each entries as { phase, landed, noOutcome } (phase.subject)}
             {@const key = `${effort.effort}/${phase.subject}`}
             {@const open = openOutcomes[key] ?? false}
@@ -107,7 +107,7 @@
           <h2 class="milestone-section">
             {section.title} <span class="count">{section.items.length}</span>
           </h2>
-          <div class="milestone-list">
+          <div class="surface milestone-list">
             {#each section.items as item, position (position)}
               <details class="milestone-note" data-goal-item>
                 <summary>{@html renderInlineMarkdown(item.title)}</summary>
@@ -116,7 +116,7 @@
             {/each}
           </div>
         {:else}
-          <div class="milestone-list">
+          <div class="surface milestone-list">
             <details class="milestone-note">
               <summary>{section.title}</summary>
               <div class="md">{@html md(section.body, linkCtx)}</div>

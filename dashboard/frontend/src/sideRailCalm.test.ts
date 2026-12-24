@@ -146,6 +146,7 @@ describe("side-rail-home calm rail", () => {
 				{
 					kind: "blueprint-review",
 					id: "q1",
+					title: "Review plan",
 					text: "which?",
 				},
 			],

@@ -12,6 +12,7 @@
   import { navigation } from "../state/route.svelte";
   import KindBadge from "./KindBadge.svelte";
   import LoadingSkeleton from "./LoadingSkeleton.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
 
   const standardKinds = [
     { id: "deliver", label: "Deliver" },
@@ -77,7 +78,7 @@
   }
 </script>
 
-<section class="ideas-index" data-ideas-index>
+<section class="page ideas-index" data-ideas-index>
   <header class="ideas-head">
     <h1>Ideas</h1>
     {#if ideas.data && scoped}
@@ -91,11 +92,11 @@
     <LoadingSkeleton screen="ideas" />
   {:else}
     <div class="ideas-toolbar">
-      <label class="ideas-search">
+      <label class="control ideas-search">
         <Search size={16} aria-hidden="true" />
         <input type="search" data-ideas-search aria-label="Search ideas" placeholder="Search ideas" bind:value={searchQuery} />
       </label>
-      <select class="ideas-area-select" aria-label="Filter by area" value={selectedArea} onchange={(event) => {
+      <select class="control ideas-area-select" aria-label="Filter by area" value={selectedArea} onchange={(event) => {
         const value = event.currentTarget.value;
         selectArea(value === "all" ? null : value.slice("area:".length));
       }}>
@@ -103,7 +104,7 @@
           <option value={area.id === null ? "all" : `area:${area.id}`}>{area.label}</option>
         {/each}
       </select>
-      <select aria-label="Filter by kind" value={filters.kind ?? ""} onchange={(event) =>
+      <select class="control" aria-label="Filter by kind" value={filters.kind ?? ""} onchange={(event) =>
         openHash(ideasHref(readIdeaFilters(currentRoute()).area, event.currentTarget.value || null))
       }>
         <option value="">All types</option>
@@ -118,7 +119,7 @@
 
     <div class="idea-browser">
       <nav class="ideas-area-index" aria-label="Ideas by product area">
-        <h2>Areas</h2>
+        <SectionHeading title="Areas" />
         {#each areaChoices as area (area.id)}
           <a
             href={ideasHref(area.id, filters.kind)}
@@ -148,18 +149,15 @@
             {@const id = encodeURIComponent(group.id)}
             {@const expanded = expandedGroups.includes(group.id)}
             {@const remaining = group.ideas.length - previewSize}
-            <section class="ideas-group" aria-labelledby={`idea-kind-${id}`}>
-              <header class="ideas-group-head">
-                <h2 id={`idea-kind-${id}`}>
+            <section class="ideas-group" aria-label={group.label}>
+              <SectionHeading count={group.ideas.length}>
                   {#if group.id === "deliver" || group.id === "evaluate" || group.id === "repair"}
                     <KindBadge kind={group.id} />
                   {:else}
                     {group.label}
                   {/if}
-                </h2>
-                <span class="ideas-area-count">{group.ideas.length}<span class="sr-only"> ideas</span></span>
-              </header>
-              <ul id={`ideas-list-${id}`}>
+              </SectionHeading>
+              <ul class="surface surface-list" id={`ideas-list-${id}`}>
                 {#each expanded ? group.ideas : group.ideas.slice(0, previewSize) as idea (idea.subject)}
                   <li data-open-idea={idea.subject}>
                     <div>

@@ -105,11 +105,18 @@ class ArchitectureDecision:
 
 
 def _idea_text(record: Record) -> str:
-    for line in (record.get("body") or "").splitlines():
-        stripped = line.strip()
-        if stripped and not stripped.startswith("#"):
-            return stripped
-    return record["subject"]
+    subject = record["subject"]
+    lines = [line.strip() for line in (record.get("body") or "").splitlines() if line.strip()]
+    if lines and lines[0].startswith("# "):
+        title = lines[0].removeprefix("# ").strip()
+        if title and title != subject:
+            return title
+    text = [line for line in lines if not line.startswith("#")]
+    if subject.startswith("review-follow-up-"):
+        for line in text:
+            if line.startswith("Expected: "):
+                return line.removeprefix("Expected: ")
+    return text[0] if text else subject
 
 
 def _section(body: str, name: str) -> str:

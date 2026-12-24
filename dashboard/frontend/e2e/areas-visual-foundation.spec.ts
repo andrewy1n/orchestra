@@ -178,7 +178,7 @@ test.describe("connected Areas explorer", () => {
 	test("@r1 choosing populated and empty areas reveals matching effort states", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="empty"]').click();
+		await page.locator('[data-area-choice="empty"]').click();
 		await expect(page.getByText("No efforts in this area.")).toBeVisible();
 		await page.locator('[data-rail-item="e2e-area"]').click();
 		await expect(
@@ -189,7 +189,7 @@ test.describe("connected Areas explorer", () => {
 	test("@r2 each effort card shows its phases and collapses done phases by default", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.locator('[data-area-choice="e2e-area"]').click();
 		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(
 			alphaCard.getByRole("link", { name: /E2E chain phase/ }),
@@ -210,7 +210,7 @@ test.describe("connected Areas explorer", () => {
 	test("@r3 filtering phases narrows visible phase links across efforts", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.locator('[data-area-choice="e2e-area"]').click();
 		await page.getByRole("searchbox", { name: "Filter phases" }).fill("wide");
 		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(
@@ -224,14 +224,14 @@ test.describe("connected Areas explorer", () => {
 	test("@r4 shows only the promoted idea on its owning effort card", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.locator('[data-area-choice="e2e-area"]').click();
 		const row = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(row).toContainText("Original delivery idea");
 		await expect(row).not.toContainText("Unstarted idea");
 	});
 
 	test("@r5 exposes efforts that have no area", async ({ page }) => {
-		await page.locator('[data-rail-item="__unassigned__"]').click();
+		await page.locator('main a[href="#/areas/unassigned"]').click();
 		await expect(
 			page.getByRole("link", { name: "unassigned-effort", exact: true }),
 		).toBeVisible();
@@ -240,7 +240,7 @@ test.describe("connected Areas explorer", () => {
 	test("@review-r2 browser history navigates cleanly between overview and areas", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="second-area"]').click();
+		await page.locator('[data-area-choice="second-area"]').click();
 		await expect(page).toHaveURL(/#\/area\/second-area$/);
 		await expect(
 			page.locator('[data-area-screen="second-area"]'),
@@ -255,7 +255,7 @@ test.describe("connected Areas explorer", () => {
 	test("@review-r4 shows the owning promoted origin even with no area", async ({
 		page,
 	}) => {
-		await page.locator('[data-rail-item="__unassigned__"]').click();
+		await page.locator('main a[href="#/areas/unassigned"]').click();
 		await expect(
 			page.locator('[data-explorer-effort="unassigned-effort"]'),
 		).toContainText("Started without an area");
@@ -265,7 +265,7 @@ test.describe("connected Areas explorer", () => {
 	});
 
 	test("@r12 clicking a phase row opens the phase page", async ({ page }) => {
-		await page.locator('[data-rail-item="e2e-area"]').click();
+		await page.locator('[data-area-choice="e2e-area"]').click();
 		await page.locator('[data-area-phase="e2e-alpha/e2e-phase"]').click();
 		await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 		await expect(

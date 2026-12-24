@@ -58,7 +58,12 @@
   const onArtifactSubject = $derived(
     onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
   );
-  const hasRail = $derived(onArtifactSubject || (!onArtifacts && railLevel !== "product"));
+  const onAreasOverview = $derived(
+    navigation.route.name === "areas" && navigation.route.parts[1] !== "unassigned",
+  );
+  const hasRail = $derived(
+    onArtifactSubject || (!onArtifacts && !onAreasOverview && railLevel !== "product"),
+  );
 
   $effect(() => {
     applyTheme(theme);
