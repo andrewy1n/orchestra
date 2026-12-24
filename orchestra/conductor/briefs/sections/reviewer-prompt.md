@@ -131,8 +131,16 @@ silently weakens a guarantee, policy, or agreed requirement without contract
 justification.
 
 Do not reopen `done` tasks; gaps become findings that the parent repairs.
-Severity: `blocker` | `major` | `minor` | `judgment`
-(a blocking `judgment` → parent sets `needs: human`).
+
+Choose the severity from the consequence, not from how rare the trigger is. A
+crash, a cancelled run, a failed command and a second run are normal events.
+
+- `blocker` — loses data or work, or stops the product
+- `major` — gives a wrong result, shows a wrong state, hides a failure, or needs a
+  manual repair
+- `minor` — cosmetic, or needs a trigger that the code cannot reach today
+- `judgment` — a human must decide (a blocking `judgment` → parent sets
+  `needs: human`)
 
 ## Output schema
 
@@ -173,8 +181,7 @@ Rules:
 - For the other kinds, a blocking finding needs `requirement`, `trigger` and
   `consequence`, plus `escape` for `missing-test`.
 - A `behavior-bug`, `data-loss` or `visual-defect` with that basis blocks unless
-  its severity is `minor`. Orchestra sets `blocking: true` on it. Use `minor`
-  when the consequence costs nobody data, time or a wrong decision.
+  its severity is `minor`. Orchestra sets `blocking: true` on it.
 - A `judgment` finding is for a choice that changes what was agreed. Use it for
   a spec gap, missing test or invariant violation, or for a defect that the
   contract asks for or allows. For the first three it can block with an explicit
