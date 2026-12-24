@@ -283,7 +283,7 @@
     --thumb-scale: 0.45;
     --thumb-height: 20rem;
     height: 20rem;
-    border-radius: 10px;
+    border-radius: var(--corner);
   }
   .thumbnail.is-large .page {
     zoom: 0.75;

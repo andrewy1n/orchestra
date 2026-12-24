@@ -105,7 +105,7 @@ test("R19 the footer is absent while the event stream is healthy", async ({
 	await expect(page.locator("footer")).toHaveCount(0);
 });
 
-test("R20 the footer shows a red dot beside the error text when the event stream fails", async ({
+test("R20 the footer shows the error text in the failure colour without a dot when the event stream fails", async ({
 	page,
 }) => {
 	await page.route("**/api/events", async (route) => {
@@ -116,16 +116,9 @@ test("R20 the footer shows a red dot beside the error text when the event stream
 	const footer = page.locator("footer");
 	await expect(footer).toContainText("GET /api/events failed");
 	await expect(footer).not.toContainText("Live");
-	const dot = footer.locator("[data-status-dot]");
-	await expect(dot).toBeVisible();
-	await expect(dot).toHaveCSS(
-		"background-color",
+	await expect(footer.locator("[data-status-text]")).toHaveCSS(
+		"color",
 		await tokenColour(page, "--fail"),
 	);
-	const dotBox = await dot.boundingBox();
-	const textBox = await footer.locator("[data-status-text]").boundingBox();
-	expect(dotBox).not.toBeNull();
-	expect(textBox).not.toBeNull();
-	if (!dotBox || !textBox) return;
-	expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(textBox.x + 1);
+	await expect(footer.locator(".rounded-full")).toHaveCount(0);
 });

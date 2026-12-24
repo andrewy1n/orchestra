@@ -40,7 +40,7 @@
 .phase-pill {
 	display: inline-block;
 	padding: 3px 10px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: var(--sunken);
 	color: var(--text-muted);
 	font-size: var(--text-xs);
@@ -89,13 +89,13 @@ a.phase-pill:hover {
 	width: 100%;
 	max-width: 26rem;
 	padding: 4px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: color-mix(in oklab, var(--foreground) 6%, var(--background));
 }
 
 .phase-tab[data-slot="tabs-trigger"] {
 	min-height: 36px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	color: var(--text-muted);
 	white-space: normal;
 }
@@ -259,7 +259,7 @@ a.phase-pill:hover {
 	left: calc(var(--span) * var(--from));
 	width: max(6px, calc(var(--span) * (var(--to) - var(--from))));
 	height: 12px;
-	border-radius: 6px;
+	border-radius: var(--corner);
 	background: var(--stage-done);
 }
 

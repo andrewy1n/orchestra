@@ -17,12 +17,13 @@
 .bn-mark {
 	display: grid;
 	place-items: center;
-	width: 14px;
-	height: 14px;
-	border-radius: 3px;
+	min-width: 18px;
+	height: 18px;
+	border-radius: var(--corner-small);
 	background: var(--build-status, var(--muted-foreground));
 	color: var(--card);
-	font-size: 9px;
+	font-size: var(--text-xs);
+	line-height: 1;
 	font-weight: 700;
 }
 
@@ -33,14 +34,14 @@
 	margin: 0;
 	padding: 3px;
 	border: 0;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	background: color-mix(in oklab, var(--foreground) 6%, var(--background));
 }
 
 .build-view-control button {
 	min-height: 28px;
 	padding: 2px 14px;
-	border-radius: 999px;
+	border-radius: var(--pill);
 	color: var(--text-muted);
 	font-size: var(--text-xs);
 	font-weight: 550;
@@ -119,7 +120,7 @@
 	display: block;
 	width: 16px;
 	height: 3px;
-	border-radius: 2px;
+	border-radius: var(--corner-small);
 	background: var(--build-status, var(--muted-foreground));
 }
 
@@ -137,7 +138,7 @@
 	height: 22px;
 	padding: 0;
 	border: 0;
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	cursor: pointer;
 }
 
@@ -185,7 +186,7 @@
 .stabilize-chip {
 	padding: 3px 8px;
 	border: 0;
-	border-radius: 4px;
+	border-radius: var(--corner-small);
 	color: var(--card);
 	font: inherit;
 	font-weight: 500;
@@ -210,7 +211,7 @@
 	width: 14px;
 	height: 14px;
 	margin-right: 6px;
-	border-radius: 3px;
+	border-radius: var(--corner-small);
 	vertical-align: -3px;
 }
 
