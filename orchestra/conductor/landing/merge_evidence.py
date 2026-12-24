@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -84,7 +85,7 @@ def collect_evidence(root: Path, pull_request_url: str, config: ProjectConfig) -
     snapshot = _read(adapter, EvidenceRequest(root, pull_request_url, dict(parameters)))
     if not isinstance(snapshot, EvidenceSnapshot):
         raise EvidenceError("CI evidence adapter must return EvidenceSnapshot")
-    _validate(snapshot)
+    validate_evidence(snapshot)
     return snapshot
 
 
@@ -92,7 +93,7 @@ def _read(adapter: EvidenceAdapter, request: EvidenceRequest) -> object:
     return adapter.read(request)
 
 
-def _validate(snapshot: EvidenceSnapshot) -> None:
+def validate_evidence(snapshot: EvidenceSnapshot) -> None:
     if not snapshot.head and not snapshot.unresolved:
         raise EvidenceError("CI evidence has no pull request head")
     required = set(snapshot.required_checks)
@@ -120,35 +121,44 @@ def _phase_evidence(
     if Git(work).head() != head:
         return "blocked", ["phase worktree HEAD differs from the pull request head"], packet.id
     terms = gate.gate_terms(project, phase.subject, head_worktree=work)
-    missing = gate.format_missing(gate.missing_terms(terms))
+    missing = phase_blockers(terms)
     if Git(work).head() != head:
         return "unresolved", ["phase worktree head changed during refresh"], packet.id
     return ("blocked" if missing else "pass"), missing, packet.id
 
 
-def _ci_evidence(snapshot: EvidenceSnapshot) -> tuple[bool, bool, list[str]]:
-    blockers = [snapshot.unresolved] if snapshot.unresolved else []
-    if not snapshot.required_checks and not blockers:
-        blockers.append("no required CI checks are configured")
-    unresolved = bool(blockers)
-    failed = False
+def phase_blockers(terms: Sequence[gate.Term]) -> list[str]:
+    return gate.format_missing(gate.missing_terms(terms))
+
+
+CIIssueKind = Literal["ci-unreadable", "ci-missing", "ci-stale", "ci-pending", "ci-failed"]
+
+
+@dataclass(frozen=True)
+class CIIssue:
+    kind: CIIssueKind
+    detail: str
+
+
+def ci_issues(snapshot: EvidenceSnapshot) -> list[CIIssue]:
+    issues: list[CIIssue] = []
+    if snapshot.unresolved:
+        issues.append(CIIssue("ci-unreadable", snapshot.unresolved))
+    elif not snapshot.required_checks:
+        issues.append(CIIssue("ci-unreadable", "no required CI checks are configured"))
     results = {evidence.check: evidence for evidence in snapshot.results}
     for check in snapshot.required_checks:
         label = f"{check.name} ({check.source})" if check.source else check.name
         result = results.get(check)
         if result is None or result.state == "missing":
-            blockers.append(f"{label}: required CI result is missing")
-            unresolved = True
+            issues.append(CIIssue("ci-missing", f"{label}: required CI result is missing"))
         elif result.revision != snapshot.head:
-            blockers.append(f"{label}: CI result covers {result.revision}")
-            unresolved = True
+            issues.append(CIIssue("ci-stale", f"{label}: CI result covers {result.revision}"))
         elif result.state == "pending":
-            blockers.append(f"{label}: required CI check is pending")
-            unresolved = True
+            issues.append(CIIssue("ci-pending", f"{label}: required CI check is pending"))
         elif result.state == "fail":
-            blockers.append(f"{label}: required CI check failed")
-            failed = True
-    return failed, unresolved, blockers
+            issues.append(CIIssue("ci-failed", f"{label}: required CI check failed"))
+    return issues
 
 
 def refresh_recommendation(project: Project, phase_slug: str) -> JsonObject:
@@ -171,10 +181,12 @@ def refresh_recommendation(project: Project, phase_slug: str) -> JsonObject:
         raise EvidenceError("merge_evidence.adapter must be configured")
     snapshot = collect_evidence(work, landing.url, config)
 
-    phase_status, phase_blockers, packet = _phase_evidence(
+    phase_status, phase_issues, packet = _phase_evidence(
         project, records, phase, work, snapshot.head
     )
-    ci_failed, ci_unresolved, ci_blockers = _ci_evidence(snapshot)
+    ci = ci_issues(snapshot)
+    ci_failed = any(issue.kind == "ci-failed" for issue in ci)
+    ci_unresolved = any(issue.kind != "ci-failed" for issue in ci)
     if ci_unresolved or phase_status == "unresolved":
         recommendation = "unresolved"
     elif phase_status == "blocked" or ci_failed:
@@ -205,7 +217,7 @@ def refresh_recommendation(project: Project, phase_slug: str) -> JsonObject:
         "required_checks": required,
         "checks": checks,
         "recommendation": recommendation,
-        "blockers": [*phase_blockers, *ci_blockers],
+        "blockers": [*phase_issues, *(issue.detail for issue in ci)],
     }
     observation = project.create(
         record_type="conductor:ci-observation",

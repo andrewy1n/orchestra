@@ -1,6 +1,6 @@
 {
   "namespace": "conductor",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "retired_types": [
     "assessment",
     "assignment",
@@ -370,6 +370,29 @@
         },
         "recommendation": {
           "enum": ["ready", "blocked", "unresolved"]
+        }
+      }
+    },
+    "merge-decision": {
+      "purpose": "The merge decision and reasons for one published pull request head",
+      "lifecycle": "event",
+      "fields": {
+        "phase": {
+          "ref": "score:phase"
+        },
+        "effort": {
+          "ref": "score:effort"
+        },
+        "head": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": ["merge", "wait-for-human", "blocked"]
+        },
+        "reasons": {
+          "list": {
+            "type": "string"
+          }
         }
       }
     },

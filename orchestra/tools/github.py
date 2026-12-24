@@ -55,6 +55,18 @@ class GitHubPullRequest:
     head_sha: str
 
 
+@dataclass(frozen=True)
+class GitHubPullRequestDetails:
+    number: int
+    url: str
+    state: Literal["OPEN", "CLOSED", "MERGED"]
+    is_draft: bool
+    head_sha: str
+    base_branch: str
+    base_sha: str
+    mergeable: Literal["MERGEABLE", "CONFLICTING", "UNKNOWN"]
+
+
 def git_error_message(error: ToolError) -> str:
     if isinstance(error, ToolNotFoundError):
         return "git executable not found"
@@ -315,6 +327,66 @@ class GitHubGh(CliTool):
         if isinstance(number, bool) or not isinstance(number, int) or not isinstance(url, str):
             raise GitHubError("gh pr view returned an unexpected shape")
         return number, url
+
+    def pull_request_details(self, number: int) -> GitHubPullRequestDetails:
+        fields = f"{_PULL_REQUEST_FIELDS},baseRefName,baseRefOid,mergeable"
+        data = self._json("pr", "view", str(number), "--json", fields, *self._repository_flags())
+        if not isinstance(data, dict):
+            raise GitHubError("gh pr view returned an unexpected shape")
+        try:
+            pull, cross_repository = _listed_pull_request(data)
+        except GitHubError as error:
+            raise GitHubError("gh pr view returned an unexpected shape") from error
+        base_branch = data.get("baseRefName")
+        base_sha = data.get("baseRefOid")
+        mergeable = data.get("mergeable")
+        if (
+            pull.number != number
+            or cross_repository
+            or not pull.url
+            or not pull.head_sha
+            or not isinstance(base_branch, str)
+            or not base_branch
+            or not isinstance(base_sha, str)
+            or not base_sha
+            or not isinstance(mergeable, str)
+            or (mergeable != "MERGEABLE" and mergeable != "CONFLICTING" and mergeable != "UNKNOWN")
+        ):
+            raise GitHubError("gh pr view returned invalid pull request details")
+        return GitHubPullRequestDetails(
+            pull.number,
+            pull.url,
+            pull.state,
+            pull.is_draft,
+            pull.head_sha,
+            base_branch,
+            base_sha,
+            mergeable,
+        )
+
+    def rerun_failed_jobs(self, run_number: int) -> None:
+        self._text("run", "rerun", str(run_number), "--failed", *self._repository_flags())
+
+    def failed_check_log(self, job_number: int) -> str:
+        return self._text(
+            "run", "view", "--job", str(job_number), "--log-failed", *self._repository_flags()
+        )
+
+    def squash_merge(self, number: int, expected_head: str) -> None:
+        if not expected_head:
+            raise GitHubError("an expected pull request head is required for squash merge")
+        path = f"{self._api_repository()}/pulls/{number}/merge"
+        data = self._json(
+            "api",
+            path,
+            "--method",
+            "PUT",
+            "--input",
+            "-",
+            input=json.dumps({"sha": expected_head, "merge_method": "squash"}),
+        )
+        if not isinstance(data, dict) or data.get("merged") is not True:
+            raise GitHubError("GitHub did not squash merge the pull request")
 
     def pull_request_state(self, number: int) -> tuple[str, str]:
         data = self._json(
