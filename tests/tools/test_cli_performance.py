@@ -157,7 +157,7 @@ def _running(pid: int) -> bool:
     path = Path(f"/proc/{pid}/stat")
     try:
         stat = path.read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     return stat.split()[2] not in ("Z", "X")
 
