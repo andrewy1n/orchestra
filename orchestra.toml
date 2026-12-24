@@ -54,6 +54,7 @@ merge = "human"
 adapter = "github-actions"
 
 [deliver]
+job_timeout_s = 3600
 worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
 
 [review]
