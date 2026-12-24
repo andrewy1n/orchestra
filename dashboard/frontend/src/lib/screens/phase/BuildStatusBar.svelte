@@ -55,3 +55,12 @@
     </div>
   {/if}
 </div>
+
+<style>
+  .build-run-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    font-size: var(--text-xs);
+  }
+</style>

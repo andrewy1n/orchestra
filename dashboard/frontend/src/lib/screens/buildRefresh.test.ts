@@ -269,7 +269,7 @@ describe("build refresh", () => {
 		const node = document.querySelector<HTMLElement>('[data-work-card="a"]');
 		const rows = Array.from(node?.children ?? [])
 			.filter((el) => el.tagName === "SPAN")
-			.map((el) => el.className);
+			.map((el) => el.classList[0]);
 		expect(rows).toEqual(["bn-top", "bn-title", "bn-meta"]);
 		expect(node?.querySelector(".bn-status")?.textContent).toBe("Done");
 		const meta = Array.from(
