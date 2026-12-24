@@ -56,7 +56,7 @@ lint or type rules), `meta-test-churn` (deleted, skipped, assertion-less or
 mock-heavy tests), `meta-base-replay` (do the new tests fail at `base`),
 `meta-diff-coverage` (are the added lines and branches executed) and
 `meta-sensitivity` (do tests notice a reverted hunk or a flipped condition).
-`meta-trust-surface`, `meta-test-churn`, and `meta-diff-coverage` also run at
+`meta-trust-surface` and `meta-test-churn` also run at
 task close on the task diff. They replace mandatory red-first TDD. Only unruled suppressions and policy weakenings block,
 plus a `repair` whose new tests all pass at `base`. The rest are surfaced in the proof
 packet and the reviewer brief as a summary and capped lists. A blocking check also

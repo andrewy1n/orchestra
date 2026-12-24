@@ -149,11 +149,14 @@ def _run(
     *,
     map_path: Path | None = None,
     code: int = 0,
+    command_results: dict[str, RunResult] | None = None,
 ) -> tuple[TechniqueResult, list[list[str]]]:
     calls: list[list[str]] = []
 
     def fake(_root: Path, argv: Sequence[str]) -> RunResult:
         calls.append(list(argv))
+        if command_results is not None and list(argv[:2]) == ["sh", "-c"]:
+            return command_results.get(argv[2], RunResult(0))
         if code == 0:
             return RunResult(0)
         return RunResult(code, f"FAILED tests/test_app.py::test_app\nexit {code}\n", "stderr tail")
@@ -567,7 +570,14 @@ def test_a_failing_full_suite_names_the_forcing_path(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
 
-    result, calls = _run(repo, "phase/ph", head, code=1)
+    result, calls = _run(
+        repo,
+        "phase/ph",
+        head,
+        command_results={
+            "echo canon": RunResult(1, "FAILED tests/test_app.py::test_app", ""),
+        },
+    )
 
     assert result.verdict == "fail"
     assert result.output["mode"] == "full"
@@ -576,7 +586,39 @@ def test_a_failing_full_suite_names_the_forcing_path(tmp_path: Path) -> None:
     assert calls == _FULL_SUITE
     summary = str(result.output["summary"])
     assert "full suite forced by suite-wide-change tests/conftest.py" in summary
+    assert "command exited 1 (echo canon)" in summary
     assert "tests/test_app.py::test_app" in summary
+    assert result.output["failed_tests"] == ["tests/test_app.py::test_app"]
+
+
+def test_full_suite_reports_each_failure(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
+    first = "tests/test_app.py::test_app"
+    second = "tests/test_notes.py::test_notes"
+    result, calls = _run(
+        repo,
+        "phase/ph",
+        head,
+        command_results={
+            "echo canon": RunResult(1, f"FAILED {first}", ""),
+            "echo tuner": RunResult(2, f"FAILED {first}\nFAILED {second}", ""),
+            "echo orchestra": RunResult(3, "", "startup error"),
+        },
+    )
+
+    assert calls == _FULL_SUITE
+    assert result.verdict == "fail"
+    assert result.output["exit_codes"] == [1, 2, 3]
+    assert result.output["failed_tests"] == [first, second]
+    summary = str(result.output["summary"])
+    assert "full suite forced by suite-wide-change tests/conftest.py" in summary
+    assert f"command exited 1 (echo canon); failed: {first}" in summary
+    assert f"command exited 2 (echo tuner); failed: {first}, {second}" in summary
+    assert "command exited 3 (echo orchestra); startup error" in summary
+    assert result.output["output_tail"] == (
+        f"FAILED {first}\nFAILED {first}\nFAILED {second}\nstartup error"
+    )
 
 
 def _without_tests_as_source(repo: Repo) -> Repo:
