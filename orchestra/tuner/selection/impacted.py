@@ -228,14 +228,28 @@ def choose_tests(
     if forced is not None:
         return forced
     present = set(tracked)
+    deleted = {change.path for change in task_changes if change.status == "D"}
     selected: set[str] = set()
     for change in task_changes:
-        if change.path.endswith(".py") and (change.status == "D" or change.path not in present):
-            continue
         if change.status != "D" and change.path not in present:
             continue
-        if change.status != "D" and is_test_module(change.path, roots):
-            selected.add(change.path)
+        if is_test_module(change.path, roots):
+            if change.status != "D":
+                selected.add(change.path)
+            continue
+        is_mapped = change.path in coverage.entries
+        if change.status == "D" and (
+            is_mapped or unmapped_needs_full_suite(change.path, source_roots)
+        ):
+            covering = {
+                *coverage.entries.get(change.path, ()),
+                *_covering_tests(root, head, coverage, change.path, roots),
+            } - deleted
+            if not present.issuperset(covering):
+                return FullSuite("retired-test-path", change.path)
+            if not covering and not is_mapped:
+                return FullSuite("unmapped-path", change.path)
+            selected.update(covering)
             continue
         mapped = coverage.entries.get(change.path) if change.status != "D" else None
         if mapped is None:
@@ -313,7 +327,7 @@ def _readers(root: Path, head: str, path: str) -> tuple[str, ...]:
 def _suite_wide(changes: Sequence[ChangedFile], tracked: Sequence[str]) -> FullSuite | None:
     present = set(tracked)
     for change in changes:
-        if change.status == "D" or change.path not in present:
+        if change.status != "D" and change.path not in present:
             continue
         if change.path in _POLICY_PATHS or PurePosixPath(change.path).name == "conftest.py":
             return FullSuite("suite-wide-change", change.path)
