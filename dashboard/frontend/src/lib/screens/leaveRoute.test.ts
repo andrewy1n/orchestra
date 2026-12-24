@@ -74,6 +74,7 @@ const snapshot = {
 				{
 					kind: "milestone-unmet",
 					id: "q1",
+					title: "Unmet exit criteria: Caps",
 					text: "which cap",
 				},
 			],

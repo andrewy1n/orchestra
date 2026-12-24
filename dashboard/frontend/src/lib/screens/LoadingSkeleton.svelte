@@ -51,9 +51,11 @@
       <div class="ideas-groups">
         {#each slots as slot (slot)}
           <div class="ideas-group">
-            <div class="ideas-group-head"><span class="skeleton-line skeleton-short"></span></div>
-            <div class="skeleton-row"><span class="skeleton-line skeleton-title"></span></div>
-            <div class="skeleton-row"><span class="skeleton-line skeleton-medium"></span></div>
+            <span class="skeleton-line skeleton-short"></span>
+            <div class="surface">
+              <div class="skeleton-row"><span class="skeleton-line skeleton-title"></span></div>
+              <div class="skeleton-row"><span class="skeleton-line skeleton-medium"></span></div>
+            </div>
           </div>
         {/each}
       </div>

@@ -100,3 +100,24 @@ def test_idea_state_refuses_an_unknown_phase_lifecycle() -> None:
     for state in ("blocked", ""):
         with pytest.raises(ValueError, match="unknown phase lifecycle state"):
             idea_state(idea, state)
+
+
+@pytest.mark.parametrize(
+    ("subject", "body", "expected"),
+    [
+        ("cut-off-na", "# A readable name\n", "A readable name"),
+        ("titled", "# Resume the adapter\n\nMore detail.", "Resume the adapter"),
+        ("untitled", "First line.\n\nSecond line.", "First line."),
+        ("sectioned", "## Why\n\nFirst line.", "First line."),
+        ("empty", "", "empty"),
+        (
+            "review-follow-up-41f1",
+            "# review-follow-up-41f1\n\nTask: phase\n\nExpected: The capture has a PNG.\n",
+            "The capture has a PNG.",
+        ),
+    ],
+)
+def test_idea_text_is_its_most_readable_line(subject: str, body: str, expected: str) -> None:
+    record = _record("composer:idea", subject, {"status": "open"}, "i1", "2026-01-01T00:00:00Z")
+    record["body"] = body
+    assert read_idea(record).text == expected

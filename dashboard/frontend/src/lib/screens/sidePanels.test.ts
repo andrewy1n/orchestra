@@ -130,13 +130,12 @@ describe("side panels by level", () => {
 		expect(document.querySelector("aside.side")).toBeNull();
 	});
 
-	it("R15 the area page has no side panels and one Needs-you list", async () => {
+	it("R15 the area page shows one Needs-you list and no Backlog or Journal", async () => {
 		await mountAt(areaHref("billing"));
 		expect(document.querySelector("[data-area-screen]")).toBeTruthy();
-		for (const selector of SIDE_PANELS) {
-			expect(document.querySelector(selector)).toBeNull();
-		}
-		expect(document.querySelectorAll("[data-area-needs]")).toHaveLength(1);
+		expect(document.querySelectorAll("[data-side-needs]")).toHaveLength(1);
+		expect(document.querySelector("[data-side-backlog]")).toBeNull();
+		expect(document.querySelector("[data-side-journal-teaser]")).toBeNull();
 		expect(document.querySelector("aside.side")).toBeNull();
 	});
 

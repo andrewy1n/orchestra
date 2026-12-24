@@ -18,7 +18,50 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.surface-list {
+	padding: 8px 22px;
+}
+
+.surface-list .lrow {
+	width: 100%;
+	gap: 4px 8px;
+	padding: 12px 0;
+	border-radius: 0;
+}
+
+.surface-list .lrow + .lrow {
+	border-top: 0;
+}
+
+.surface-list .lrow .text {
+	font-weight: 550;
+	white-space: normal;
+}
+
+.artifact-card {
+	position: relative;
+	overflow: hidden;
+}
+
+.artifact-card:hover {
+	background: color-mix(in oklab, var(--foreground) 4%, var(--card));
+}
+
+.artifact-card:focus-within {
+	outline: 2px solid var(--ring);
+}
+
 @layer components {
+	.control {
+		min-height: 40px;
+		padding: 6px 12px;
+		border: 1px solid var(--border);
+		border-radius: 12px;
+		background: var(--card);
+		color: var(--ink);
+		font-size: var(--text-sm);
+	}
+
 	.surface {
 		min-width: 0;
 		border-radius: var(--surface-radius);

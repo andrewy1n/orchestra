@@ -14,7 +14,7 @@
 </script>
 
 <div class={route.kind === "library"
-  ? "mx-auto w-full min-w-0 max-w-[1180px] space-y-4 [overflow-wrap:anywhere]"
+  ? "page min-w-0 space-y-4.5 [overflow-wrap:anywhere]"
   : "artifact-page flex h-full min-w-0 flex-col gap-3 [overflow-wrap:anywhere]"}>
   {#if route.kind === "library"}
     <ArtifactLibrary entries={state.library.data} error={state.library.error} />

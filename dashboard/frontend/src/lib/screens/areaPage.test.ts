@@ -197,7 +197,7 @@ describe("area page", () => {
 
 	it("R15 one Needs-you list merges the items of every effort in the area", async () => {
 		const screen = await mountArea();
-		const lists = screen.querySelectorAll("[data-area-needs]");
+		const lists = screen.querySelectorAll("[data-side-needs]");
 		expect(lists).toHaveLength(1);
 		const rows = lists[0]!.querySelectorAll("[data-needs]");
 		expect([...rows].map((row) => row.getAttribute("data-needs"))).toEqual([
@@ -209,21 +209,25 @@ describe("area page", () => {
 
 	it("R16 each Needs-you row names its effort", async () => {
 		const screen = await mountArea();
-		const rows = [...screen.querySelectorAll("[data-area-needs] [data-needs]")];
+		const rows = [...screen.querySelectorAll("[data-side-needs] [data-needs]")];
 		expect(rows[0]?.querySelector("[data-need-effort]")?.textContent).toBe(
 			"invoices",
 		);
 		expect(rows[1]?.querySelector("[data-need-effort]")?.textContent).toBe(
 			"refunds",
 		);
-		expect(rows[0]?.textContent).toContain("Confirm the tax rate");
+		expect(rows[0]?.querySelector("[data-need-kind]")?.textContent).toBe(
+			"Unmet criteria",
+		);
 	});
 
-	it("R17 the only Needs-you button on the area page copies a prompt", async () => {
+	it("R17 each Needs-you tile explains itself and copies a prompt", async () => {
 		const screen = await mountArea();
-		const buttons = [...screen.querySelectorAll("[data-area-needs] button")];
+		const buttons = [...screen.querySelectorAll("[data-side-needs] button")];
 		expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+			"What is not met",
 			"Copy prompt",
+			"What is not met",
 			"Copy prompt",
 		]);
 		expect(screen.querySelector("[data-act]")).toBeNull();
@@ -231,7 +235,7 @@ describe("area page", () => {
 
 	it("each Needs-you row links to the item target", async () => {
 		const screen = await mountArea();
-		const rows = [...screen.querySelectorAll("[data-area-needs] a")];
+		const rows = [...screen.querySelectorAll("[data-side-needs] a")];
 		expect(rows.map((row) => row.getAttribute("href"))).toEqual([
 			"#/milestone/invoices/n1",
 			"#/milestone/refunds/n2",

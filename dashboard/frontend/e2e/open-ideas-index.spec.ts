@@ -74,7 +74,7 @@ test("@r2 groups ideas under labeled kind icons and Unclassified", async ({
 		["Evaluate", "flask-conical"],
 		["Repair", "wrench"],
 	]) {
-		const heading = page.getByRole("heading", { name: label, exact: true });
+		const heading = page.getByRole("heading", { name: label });
 		await expect(heading).toBeVisible();
 		await expect(heading.locator(`svg.lucide-${icon}`)).toBeVisible();
 	}

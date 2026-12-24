@@ -6,7 +6,11 @@
   import Peek from "./Peek.svelte";
   import { plainReasons, type Reason } from "./work/blockers";
 
-  let { item, titles }: { item: NeedsYouItem; titles: ReadonlyMap<string, string> } = $props();
+  let { item, titles, showEffort = true }: {
+    item: NeedsYouItem;
+    titles: ReadonlyMap<string, string>;
+    showEffort?: boolean;
+  } = $props();
 
   let tile = $state<HTMLElement | null>(null);
   let open = $state(false);
@@ -59,7 +63,7 @@
   <span class="need-kind" data-need-kind={item.kind}>{NEED_KIND_LABELS[item.kind]}</span>
   <a class="need-title" href={item.href}>{title}</a>
   <div class="need-where">
-    {#if item.effort}<span data-need-effort>{item.effort}</span>{/if}
+    {#if showEffort && item.effort}<span data-need-effort>{item.effort}</span>{/if}
     {#if pullRequest}<span>PR {pullRequest}</span>{/if}
     {#if alert}
       <span>

@@ -147,7 +147,7 @@ describe("Areas directory", () => {
 	it("R8 shows unassigned efforts when that group is selected", async () => {
 		await mountApp(placed);
 		const choice = document.querySelector<HTMLAnchorElement>(
-			'nav a[href="#/areas/unassigned"]',
+			'main a[href="#/areas/unassigned"]',
 		);
 		expect(choice).not.toBeNull();
 		for (const hash of ["#/areas/unassigned", "#/area/ops", "#/areas"]) {

@@ -16,7 +16,7 @@
   } = $props();
 </script>
 
-<div class="milestone-head">
+<div class="surface-band milestone-head">
   <button
     type="button"
     class="fold-toggle"

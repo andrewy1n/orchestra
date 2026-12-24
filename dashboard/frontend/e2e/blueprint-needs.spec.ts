@@ -8,7 +8,7 @@ const LABELS: Record<string, string> = {
 	"merged-awaiting-close": "Run close",
 };
 
-test("@r7 Needs you shows one row per item with kind, phase, text, link, and Copy prompt", async ({
+test("@r7 Needs you shows one tile per item with kind, link, and Copy prompt", async ({
 	page,
 	request,
 }) => {
@@ -27,8 +27,7 @@ test("@r7 Needs you shows one row per item with kind, phase, text, link, and Cop
 		await expect(row.getByRole("link")).toHaveAttribute("href", /^#\//);
 	}
 	const draft = needs.locator('[data-needs="draft-pr-blockers:bp-draft"]');
-	await expect(draft.locator("[data-need-phase]")).toHaveText("bp-draft");
-	await expect(draft).toContainText("Unblock draft PR #12");
+	await expect(draft).toContainText("PR #12");
 	await draft.getByRole("link").click();
 	await expect(page).toHaveURL(new RegExp(`#/phase/${EFFORT}/bp-draft$`));
 });

@@ -10,8 +10,9 @@
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
-  import NeedsRows from "./NeedsRows.svelte";
+  import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
@@ -48,7 +49,7 @@
   }
 </script>
 
-<div class="effort-page">
+<div class="page effort-page">
   <header class="effort-head">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
@@ -77,25 +78,18 @@
   </header>
 
   {#if polling.showNeedsInMain}
-    <section class="needs-block" data-side-needs>
-      <h2 class="ptitle">
-        Needs you <span class="count">{effort.needs_you.length}</span>
-      </h2>
-      <NeedsRows items={effort.needs_you} />
-    </section>
+    <NeedsGrid efforts={[effort]} />
   {/if}
-
-  <LinkedArtifacts kind="effort" name={effort.effort} />
 
   {#if hasMilestones || effort.phases.length}
     {#if hasMilestones}
       <section class="phases-block" data-phases-block>
-        <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 class="milestones-heading m-0">Milestones</h2>
+        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <SectionHeading title="Milestones" />
           {#if effort.phases.length > 8}
             <input
               type="search"
-              class="area-filter-input"
+              class="control"
               aria-label="Filter phases"
               placeholder="Filter phases…"
               bind:value={phaseQuery}
@@ -104,7 +98,7 @@
         </div>
         {#each groups as { group, matched } (group.key)}
           {@const isOpen = query ? true : polling.milestoneOpen(effort.effort, group)}
-          <div class="milestone" class:open={isOpen} data-milestone={group.key || "ungrouped"}>
+          <div class="surface milestone" class:open={isOpen} data-milestone={group.key || "ungrouped"}>
             <MilestoneHead
               effort={effort.effort}
               {group}
@@ -128,7 +122,7 @@
           <Button
             variant="outline"
             size="xs"
-            class="mt-1 aria-pressed:bg-muted pointer-coarse:min-h-11"
+            class="mt-3.5 aria-pressed:bg-muted pointer-coarse:min-h-11"
             data-act="show-finished-milestones"
             aria-pressed={polling.showFinishedMilestones}
             onclick={() => (polling.showFinishedMilestones = !polling.showFinishedMilestones)}
@@ -143,34 +137,33 @@
           <div class="mb-2 flex justify-end">
             <input
               type="search"
-              class="area-filter-input"
+              class="control"
               aria-label="Filter phases"
               placeholder="Filter phases…"
               bind:value={phaseQuery}
             />
           </div>
         {/if}
-        {#each effort.phases
-          .slice()
-          .sort((a, b) => a.ordinal - b.ordinal)
-          .filter(matchesPhase) as phase (phase.subject)}
-          <PhaseLink effort={effort.effort} {phase} />
-        {/each}
+        <div class="surface phase-list">
+          {#each effort.phases
+            .slice()
+            .sort((a, b) => a.ordinal - b.ordinal)
+            .filter(matchesPhase) as phase (phase.subject)}
+            <PhaseLink effort={effort.effort} {phase} />
+          {:else}
+            <p class="empty-note phase-list-empty">No matching phases.</p>
+          {/each}
+        </div>
       </section>
     {/if}
   {/if}
 
+  <LinkedArtifacts kind="effort" name={effort.effort} />
+
   {#if polling.backlogItems.length > 0}
-    <section
-      class="mt-5 rounded-[var(--corner)] border border-[var(--line)] bg-[var(--panel)] px-3 pt-2.5 pb-2"
-      data-side-backlog
-    >
-      <h2 class="mb-1.5 flex items-baseline gap-2 text-sm font-semibold text-[var(--ink)]">
-        Backlog
-        <span class="font-medium tabular-nums text-muted-foreground">
-          {polling.backlogItems.length}
-        </span>
-      </h2>
+    <section class="grid gap-3" data-side-backlog>
+      <SectionHeading title="Backlog" count={polling.backlogItems.length} />
+      <div class="surface surface-list">
       {#each polling.backlogItems as item (item.id)}
         <button
           type="button"
@@ -187,6 +180,7 @@
           <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
         </button>
       {/each}
+      </div>
     </section>
   {/if}
 </div>

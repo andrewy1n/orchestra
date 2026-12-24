@@ -3,14 +3,17 @@
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import { areaHref, effortHref, phaseHref } from "../../detail";
+  import { areaHref, effortHref } from "../../detail";
   import { renderInlineMarkdown, renderMarkdown } from "../../markdown";
-  import { groupPhasesByMilestone } from "../../milestones";
+  import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
   import Area from "./Area.svelte";
   import KindBadge from "./KindBadge.svelte";
   import MilestoneHead from "./MilestoneHead.svelte";
+  import NeedsGrid from "./NeedsGrid.svelte";
+  import PhaseLink from "./PhaseLink.svelte";
   import ProductOverview from "./ProductOverview.svelte";
+  import SectionHeading from "./SectionHeading.svelte";
 
   let phaseQuery = $state("");
   let activeOnly = $state(false);
@@ -39,10 +42,6 @@
     expandedMilestones = new Set();
     showDoneForEffort = new Set();
   });
-
-  function percent(phase: PhaseRow): number {
-    return phase.total > 0 ? Math.round((phase.done / phase.total) * 100) : 0;
-  }
 
   function matchesFilter(phase: PhaseRow, query: string, onlyActive: boolean): boolean {
     if (onlyActive && phase.state === "done") return false;
@@ -74,12 +73,10 @@
     showDoneForEffort = next;
   }
 
-  function defaultMilestoneOpen(phases: PhaseRow[]): boolean {
-    return phases.some((phase) => phase.state !== "done");
-  }
-
-  function stageLabel(phase: PhaseRow): string {
-    return (phase.stage || phase.state || "").replaceAll("_", " ");
+  function defaultMilestoneOpen(group: MilestoneGroup): boolean {
+    return group.phases.some((phase) =>
+      group.milestone ? phase.state !== "done" : phase.state === "in_progress",
+    );
   }
 
   function sortedPhases(effort: EffortView): PhaseRow[] {
@@ -88,25 +85,11 @@
 </script>
 
 {#snippet areaPhaseRow(effortName: string, phase: PhaseRow)}
-  <a
-    class="area-phase-row"
-    class:done={phase.state === "done"}
-    class:live={phase.state === "in_progress"}
-    data-area-phase={`${effortName}/${phase.subject}`}
-    href={phaseHref(effortName, phase.subject)}
-  >
-    <span class="area-phase-dot" aria-hidden="true"></span>
-    <span class="area-phase-title">{phase.title || phase.subject}</span>
-    <span class="state-chip area-phase-stage">{stageLabel(phase)}</span>
-    <span class="area-phase-cnt">{phase.done}/{phase.total}</span>
-    <span class="area-phase-bar" aria-hidden="true">
-      <span class="area-phase-fill" style="width: {percent(phase)}%"></span>
-    </span>
-  </a>
+  <PhaseLink effort={effortName} {phase} data-area-phase={`${effortName}/${phase.subject}`} />
 {/snippet}
 
 {#if isOverview}
-  <section class="product-index" data-product-index>
+  <section class="page product-index" data-product-index>
     <header class="area-page-head">
       <h1 class="text-xl font-semibold">Product overview</h1>
     </header>
@@ -114,7 +97,7 @@
     <ProductOverview />
 
     <section class="space-y-3" aria-label="Areas directory">
-      <h2 class="hub-section">Areas</h2>
+      <SectionHeading title="Areas" />
       {#if areas.error}
         <p class="error-note" role="alert">{areas.error}</p>
       {:else if !areas.loaded}
@@ -122,11 +105,11 @@
       {:else if !grouped.groups.length && !grouped.unplaced.length}
         <p class="empty-note">No areas recorded.</p>
       {:else}
-        <div class="grid gap-3 sm:grid-cols-2">
+        <div class="grid gap-3.5 sm:grid-cols-2">
           {#each grouped.groups as group (group.area.subject)}
             {@const stats = areaRollup(polling.snapshot?.efforts ?? [], group.area)}
             <a
-              class="area-dir-card"
+              class="surface area-dir-card"
               data-area-choice={group.area.subject}
               data-area-preview={group.area.subject}
               href={areaHref(group.area.subject)}
@@ -153,7 +136,7 @@
             </a>
           {/each}
           {#if grouped.unplaced.length}
-            <a class="area-dir-card" href="#/areas/unassigned">
+            <a class="surface area-dir-card" href="#/areas/unassigned">
               <div class="flex items-baseline justify-between gap-2">
                 <h3 class="font-semibold text-base text-[var(--ink)]">Unassigned</h3>
                 <span class="area-stats">
@@ -168,7 +151,7 @@
     </section>
   </section>
 {:else}
-  <section class="product-index area-detail" data-area-screen={requestedArea || "unassigned"}>
+  <section class="page product-index area-detail" data-area-screen={requestedArea || "unassigned"}>
     {#if areas.error}
       <p class="error-note" role="alert">{areas.error}</p>
     {:else if !areas.loaded && !unassigned}
@@ -201,14 +184,16 @@
         {/if}
       </header>
 
+      <NeedsGrid {efforts} showEffort />
+
       <section class="space-y-3" aria-label="Efforts and phases">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="hub-section">Efforts &amp; Phases</h2>
+          <SectionHeading title="Efforts & Phases" />
           {#if efforts.some((item) => (item.phases?.length ?? 0) > 0)}
             <div class="flex flex-wrap items-center gap-3">
               <input
                 type="search"
-                class="area-filter-input"
+                class="control"
                 aria-label="Filter phases"
                 placeholder="Filter phases…"
                 bind:value={phaseQuery}
@@ -229,11 +214,11 @@
           <p class="empty-note">{unassigned ? "No unassigned efforts." : "No efforts in this area."}</p>
         {:else}
           {@const query = phaseQuery.trim().toLowerCase()}
-          <div class="grid gap-4" data-area-efforts>
+          <div class="grid gap-11" data-area-efforts>
             {#each efforts as effort (effort.effort)}
               {@const hasMilestones = (effort.milestones?.length ?? 0) > 0}
               {@const allPhases = sortedPhases(effort)}
-              <article class="area-effort-card" data-explorer-effort={effort.effort}>
+              <article class="grid gap-3" data-explorer-effort={effort.effort}>
                 <header class="flex flex-wrap items-start justify-between gap-2">
                   <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
@@ -256,7 +241,7 @@
                     <summary class="text-xs text-muted-foreground cursor-pointer hover:text-foreground">
                       From {effort.origin_ideas.length} origin {effort.origin_ideas.length === 1 ? "idea" : "ideas"}
                     </summary>
-                    <div class="mt-2 grid gap-1.5 pl-3 border-l border-[var(--line)]">
+                    <div class="mt-2 grid gap-1.5 pl-4">
                       {#each effort.origin_ideas as idea (idea.subject)}
                         <p class="area-effort-origin m-0" data-effort-origin={idea.subject} data-idea={idea.subject}>
                           {@html renderInlineMarkdown(idea.text || idea.subject)}
@@ -271,12 +256,12 @@
                   <p class="text-xs text-muted-foreground">No phases in this effort.</p>
                 {:else if hasMilestones}
                   {@const groups = groupPhasesByMilestone(effort)}
-                  <div class="grid gap-2">
+                  <div class="grid gap-3.5">
                     {#each groups as group (group.key)}
                       {@const matched = group.phases.filter((p) => matchesFilter(p, query, activeOnly))}
                       {#if (!query && !activeOnly) || matched.length > 0}
-                        {@const isOpen = query || activeOnly ? true : milestoneOpen(effort.effort, group.key, defaultMilestoneOpen(group.phases))}
-                        <div class="milestone" class:open={isOpen}>
+                        {@const isOpen = query || activeOnly ? true : milestoneOpen(effort.effort, group.key, defaultMilestoneOpen(group))}
+                        <div class="surface milestone" class:open={isOpen}>
                           <MilestoneHead
                             effort={effort.effort}
                             {group}
@@ -299,9 +284,9 @@
                   {@const activeRows = filtered.filter((p) => p.state !== "done")}
                   {@const doneRows = filtered.filter((p) => p.state === "done")}
                   {@const showDone = Boolean(query) || showDoneForEffort.has(effort.effort) || activeRows.length === 0}
-                  <div class="rounded-[var(--corner)] border border-[var(--line)] overflow-hidden">
+                  <div class="surface phase-list">
                     {#if filtered.length === 0}
-                      <p class="px-3 py-2 text-xs text-muted-foreground">No matching phases.</p>
+                      <p class="empty-note phase-list-empty">No matching phases.</p>
                     {:else}
                       {#each activeRows as phase (phase.subject)}
                         {@render areaPhaseRow(effort.effort, phase)}
@@ -314,7 +299,7 @@
                       {#if doneRows.length > 0 && activeRows.length > 0 && !query}
                         <button
                           type="button"
-                          class="w-full border-t border-[var(--line)] bg-[var(--sunken)] px-3 py-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
+                          class="phase-list-more"
                           onclick={() => toggleDoneEffort(effort.effort)}
                         >
                           {showDone ? "Hide done phases" : `Show ${doneRows.length} done ${doneRows.length === 1 ? "phase" : "phases"}`}
@@ -331,7 +316,7 @@
 
       {#if area && selected}
         {#key area.subject}
-          <Area {area} efforts={selected.efforts} />
+          <Area {area} />
         {/key}
       {/if}
     {/if}

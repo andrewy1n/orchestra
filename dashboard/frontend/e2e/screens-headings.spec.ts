@@ -33,9 +33,5 @@ test("the area preview shows scope and work counts", async ({ page }) => {
 	await expect(preview).toBeVisible();
 	await expect(preview.getByRole("heading")).toHaveText("E2E area");
 	await expect(preview.getByText("1 effort", { exact: true })).toBeVisible();
-	await expect(
-		page
-			.getByRole("navigation", { name: "Areas" })
-			.locator('[data-rail-item="e2e-area"]'),
-	).toBeVisible();
+	await expect(page.locator("nav.rail")).toHaveCount(0);
 });
