@@ -50,15 +50,15 @@ only results that apply to the revision it checks. That is why an earlier pass
 can stop counting. Blocking failures go to repair rounds.
 [Checks](README.md#testing) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
-**Meta-verifiers** check the checks. Five plugins run at `phase-verify` on
+**Meta-verifiers** check the checks. Five plugins read
 `base..head`: `meta-trust-surface` (edits to verification config and weakened
 lint or type rules), `meta-test-churn` (deleted, skipped, assertion-less or
 mock-heavy tests), `meta-base-replay` (do the new tests fail at `base`),
 `meta-diff-coverage` (are the added lines and branches executed) and
 `meta-sensitivity` (do tests notice a reverted hunk or a flipped condition).
-`meta-trust-surface` and `meta-test-churn` also run at
-task close on the task diff. They replace mandatory red-first TDD. Only unruled suppressions and policy weakenings block,
-plus a `repair` whose new tests all pass at `base`. The rest are surfaced in the proof
+`meta-trust-surface` and `meta-test-churn` run at `phase-verify`, and at
+task close on the task diff. The other three run by hand. Only unruled suppressions and policy weakenings block.
+Test churn is surfaced in the proof
 packet and the reviewer brief as a summary and capped lists. A blocking check also
 needs a pass at the exact clean `HEAD`, and CI at the PR head SHA seals the merge.
 [Meta-verifiers and calibration matrix](README.md#meta-verifiers)

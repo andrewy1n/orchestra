@@ -1262,12 +1262,13 @@ real timeout coverage and measure meta-checks separately.
 The [check catalog](orchestra.toml) has a Python check for each subsystem,
 with shared checks for architecture guards and interface contracts. The
 `phase` level uses each check's scope to select suites for the branch diff.
-Land and PR CI run the full set. The scheduled level runs the split suites
+PR CI runs the full set. Land runs only static checks, because `phase-verify` and
+CI already run the suites. The scheduled level runs the split suites
 and rebuilds the coverage map. At `task-close`, the `task` level runs static
 checks, `test-impacted`, and meta-verifiers on the task diff.
 
 The `frontend-e2e` check runs after the frontend build and Playwright Chromium
-installation at phase verification and land. The `canon-validate` check runs at
+installation at phase verification. The `canon-validate` check runs at
 phase verification against the repository's bound store. CI runners lack that
 store.
 
@@ -1340,7 +1341,11 @@ input, policy file, or tool version re-runs the check. A tool that fails to
 print a version makes the check run. The lookup uses a passing, non-flaky
 check-run of the same phase, check, and trigger. Test selection applies at task
 close. `phase-verify` keeps the three full test checks and can reuse their cached
-results. `land` and CI run the full suite.
+results. CI runs the full suite.
+
+`orchestra levels parity` fails when CI has no run line for a command check of a
+`land` level or of `[ci] checks`. List each check that CI must run and land does not
+in `[ci] checks`.
 
 When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
@@ -1533,8 +1538,9 @@ It also does not change the output of the edit hook.
 A `sarif` check fails on a finding that
 `.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
 that no longer occur. `orchestra levels run --check <id>` runs one check on
-the whole tree, writes no records, and exits 1 on any result but pass. It takes
-no `--revision`, `--base`, `--phase`, or `--store`. Run it
+the whole tree, writes no records, and exits 1 on any result but pass. A command
+check takes no `--revision`, `--base`, `--phase`, or `--store`. A plugin check takes
+them with `--phase`. Run it
 in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
 baseline <check>` rewrites the baseline from the latest such full run. It
 refuses when the tree changed after that run. `.tuner/baselines/<check>.json` is part of the trust surface (`[verification.trust_surface]`).
@@ -1547,11 +1553,10 @@ check documented Canon invocations against the registered schema modules.
 ### Meta-verifiers
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
-never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds all five to `phase-verify`. `meta-trust-surface` and `meta-test-churn` also run
-on the task diff at task close. `meta-base-replay`, `meta-diff-coverage`, and
-`meta-sensitivity` stay at `phase-verify`. They replace mandatory red-first TDD: a test run at
-`base` shows whether a new test could fail, and no hook or task gate enforces it.
+never reports debt that was already in the repo. `meta-trust-surface` and `meta-test-churn` run at `phase-verify`, and on the task diff at
+task close. No level runs `meta-base-replay`, `meta-diff-coverage`, or `meta-sensitivity`.
+They are slow and advisory, so run one by hand on a phase branch when you want its report:
+`uv run orchestra levels run --check meta-sensitivity --phase <phase>`.
 
 | Check | Question | Disposition |
 |---|---|---|
@@ -1636,10 +1641,8 @@ distinct way. Use browser and installed-package tests for behavior that
 depends on those environments.
 
 For a repair, the regression case must fail on the bug and pass with the fix.
-`meta-base-replay` checks this at `phase-verify` by running the new and changed
-tests at `base`. The result is advisory: it is reported on the pull request and
-in the phase summary, and it does not block `task land` or phase verify. No local
-hook or task-level gate requires a red run first.
+`meta-base-replay` checks this when you run it by hand: it runs the new and changed
+tests at `base`. No local hook, level or task-level gate requires a red run first.
 In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 

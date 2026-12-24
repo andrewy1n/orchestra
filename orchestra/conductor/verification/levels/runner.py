@@ -641,7 +641,17 @@ def run_trigger(
     return TriggerRun(outcomes=outcomes, levels=tuple(timings))
 
 
-def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> CheckOutcome:
+def run_single(
+    root: Path,
+    check_id: str,
+    *,
+    runner: Runner | None = None,
+    revision: str = "",
+    base: str | None = None,
+    phase: str = "",
+    kind: str | None = None,
+    domain: str | None = None,
+) -> CheckOutcome:
     config = load_project_config(root)
     check = config.checks.get(check_id)
     if check is None:
@@ -655,5 +665,6 @@ def run_single(root: Path, check_id: str, *, runner: Runner | None = None) -> Ch
         selected,
         env,
         runner if runner is not None else _shell,
-        plugins=PluginRun(config),
+        revision=revision,
+        plugins=PluginRun(config, kind=kind, domain=domain, base=base, phase=phase),
     )

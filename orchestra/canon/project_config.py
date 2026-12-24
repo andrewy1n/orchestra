@@ -192,6 +192,7 @@ class CiOnly:
 class CiSpec:
     workflow: str = ""
     python: str = ""
+    checks: tuple[str, ...] = ()
     only: tuple[CiOnly, ...] = ()
     workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
@@ -334,7 +335,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         lone_task_inline_minutes=lone_task_inline_minutes,
         checks=checks,
         levels=levels,
-        ci=_parse_ci(root.get("ci")),
+        ci=_parse_ci(root.get("ci"), checks),
         verification=_parse_verification(root.get("verification")),
         deliver=_parse_deliver(root.get("deliver")),
         review=review,
@@ -699,7 +700,7 @@ def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> st
     return area
 
 
-def _parse_ci(value: object) -> CiSpec:
+def _parse_ci(value: object, checks: Mapping[str, CheckSpec]) -> CiSpec:
     if value is None:
         return CiSpec()
     raw = toml_table(value, "ci")
@@ -715,9 +716,16 @@ def _parse_ci(value: object) -> CiSpec:
         if not run or not reason:
             raise ProjectConfigError(f"{label} requires run and reason")
         only.append(CiOnly(run=run, reason=reason))
+    listed = string_list(raw.get("checks", []), "ci.checks")
+    for check_id in listed:
+        if check_id not in checks:
+            raise ProjectConfigError(f"ci.checks lists an unknown check: {check_id}")
+        if checks[check_id].command is None:
+            raise ProjectConfigError(f"ci.checks lists a check with no command: {check_id}")
     return CiSpec(
         workflow=optional_string(raw, "workflow", "ci") or "",
         python=optional_string(raw, "python", "ci") or "",
+        checks=listed,
         only=tuple(only),
         workflows=_parse_ci_workflows(raw.get("workflows")),
     )
