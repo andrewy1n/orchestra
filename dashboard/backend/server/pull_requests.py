@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, Protocol, TypeVar
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.tools import RunFn, ToolError, run_subprocess
@@ -76,10 +76,23 @@ class PullRequestCache:
         return client.list_pull_requests()
 
 
-T = TypeVar("T")
+class ReviewValue(Protocol):
+    @property
+    def ci_pending(self) -> bool: ...
 
-REVIEW_REFRESH_SECONDS = 12.0
-REVIEW_MAX_AGE_SECONDS = 15.0
+
+T = TypeVar("T", bound=ReviewValue)
+
+
+@dataclass(frozen=True)
+class ReviewPace:
+    refresh_seconds: float
+    max_age_seconds: float
+
+
+# One GitHub read takes up to 8 seconds, and an answer must last until the next read ends.
+PENDING_PACE = ReviewPace(refresh_seconds=8.0, max_age_seconds=30.0)
+SETTLED_PACE = ReviewPace(refresh_seconds=30.0, max_age_seconds=60.0)
 
 
 @dataclass(frozen=True)
@@ -95,6 +108,7 @@ class _ReviewEntry(Generic[T]):
     answered_at: float | None = None
     answer: ReviewRead[T] = ReviewRead()
     refreshing: bool = False
+    pace: ReviewPace = PENDING_PACE
 
 
 class PhaseReviewCache(Generic[T]):
@@ -121,12 +135,15 @@ class PhaseReviewCache(Generic[T]):
         with self._lock:
             now = self._clock()
             answer = entry.answer
-            if entry.answered_at is not None and now - entry.answered_at >= REVIEW_MAX_AGE_SECONDS:
+            if (
+                entry.answered_at is not None
+                and now - entry.answered_at >= entry.pace.max_age_seconds
+            ):
                 answer = ReviewRead[T](error="GitHub review data expired")
                 if answer != entry.answer:
                     entry.answer = answer
                     self._version += 1
-            due = not entry.refreshing and now - entry.started_at >= REVIEW_REFRESH_SECONDS
+            due = not entry.refreshing and now - entry.started_at >= entry.pace.refresh_seconds
             if due:
                 entry.started_at = now
                 entry.refreshing = True
@@ -139,7 +156,9 @@ class PhaseReviewCache(Generic[T]):
             answer = ReviewRead(entry.read())
         except (ToolError, ValueError, OSError) as error:
             answer = ReviewRead[T](error=str(error))
+        settled = answer.value is not None and not answer.value.ci_pending
         with self._lock:
+            entry.pace = SETTLED_PACE if settled else PENDING_PACE
             if answer != entry.answer:
                 self._version += 1
             entry.answer = answer
