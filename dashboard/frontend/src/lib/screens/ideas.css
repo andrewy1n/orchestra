@@ -1,0 +1,35 @@
+.idea-browser {
+	display: grid;
+	gap: 28px;
+	align-items: start;
+}
+
+.ideas-area-index {
+	display: none;
+}
+
+.ideas-groups {
+	display: grid;
+	gap: 28px;
+	min-width: 0;
+}
+
+.ideas-group > .surface {
+	margin-top: 12px;
+}
+
+.idea-where {
+	font-size: var(--text-xs);
+	color: var(--text-muted);
+}
+
+@media (min-width: 36rem) {
+	.idea-browser {
+		grid-template-columns: minmax(9rem, 1fr) minmax(0, 3.1fr);
+	}
+
+	.ideas-area-index {
+		display: grid;
+		gap: 3px;
+	}
+}

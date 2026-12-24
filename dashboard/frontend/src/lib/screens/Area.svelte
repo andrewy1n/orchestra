@@ -72,3 +72,27 @@
     {/if}
 
 </section>
+
+<style>
+  .area-ideas-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px 12px;
+  }
+
+  .idea-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .dismissed-toggle {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-top: 12px;
+  }
+</style>
