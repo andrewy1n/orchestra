@@ -46,7 +46,7 @@ from orchestra.tools.git import Git
 
 DeliverStep = Literal["step", "wave", "verify", "repair"]
 RunnerState = Literal["busy", "idle", "paused", "quota"]
-_LOG_NAMES = ("run.json", "events.jsonl", "jobs.jsonl")
+_LOG_NAMES = ("run.json", "events.jsonl", "jobs.jsonl", "merge-request")
 _TRANSCRIPT_SUFFIXES = (".transcript", ".md")
 _LIVE_STATUSES = ("running", "waiting")
 _TAIL_BYTES = 65536
@@ -217,6 +217,9 @@ def deliver_fingerprint(repo: Path) -> str:
         for phase_dir in phases:
             for name in _LOG_NAMES:
                 lines.append(_stat_token(phase_dir / name))
+            lines.extend(
+                _stat_token(path) for path in sorted(phase_dir.glob("visual/*/manifest.json"))
+            )
             transcripts = sorted(
                 (
                     path

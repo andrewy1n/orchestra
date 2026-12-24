@@ -1,0 +1,272 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from dashboard.backend import review
+from dashboard.backend.server.app import create_app
+from dashboard.backend.server.pull_requests import PhaseReviewCache
+from orchestra.canon.project import Project
+from orchestra.canon.sections import body_sections
+from orchestra.canon.types import JsonObject
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
+from orchestra.conductor.landing.landing import landing_payload
+from orchestra.conductor.landing.merge_evidence import (
+    CheckEvidence,
+    EvidenceSnapshot,
+    RequiredCheck,
+)
+from orchestra.conductor.landing.merge_request import write_merge_request
+from orchestra.conductor.verification.review.reviewer import (
+    build_review_check_run_payload,
+    render_reviewer_output,
+)
+from orchestra.score.planning.blueprint import compute_contract_sha256
+from orchestra.tools import Git, ToolError
+from tests.dashboard import test_blueprint_read_models
+from tests.dashboard.test_blueprint_read_models import (
+    CONTRACT,
+    EFFORT,
+    PHASE,
+    _blueprint,
+    _phase,
+    _worktree,
+    create,
+)
+
+review_project = test_blueprint_read_models.project
+
+PARAMS = {"effort": EFFORT, "phase": PHASE}
+PR_URL = "https://github.com/example/project/pull/5"
+
+
+@pytest.fixture
+def planned(review_project: Project) -> Project:
+    _phase(review_project)
+    _blueprint(review_project)
+    return review_project
+
+
+def _media(project: Project, head: str) -> Path:
+    directory = phase_deliver_dir(project.project_root, PHASE) / "visual" / head
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text(
+        json.dumps(
+            {
+                "revision": head,
+                "video": "walkthrough.webm",
+                "files": ["walkthrough.webm", "after.webp"],
+                "chapters": [{"screen": "work", "start": 0}],
+                "screens": [
+                    {
+                        "name": "work",
+                        "state": "new",
+                        "images": {
+                            "wide": {"before": None, "after": "after.webp"},
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    (directory / "walkthrough.webm").write_bytes(b"0123456789")
+    (directory / "after.webp").write_bytes(b"image")
+    (directory / "unlisted.webp").write_bytes(b"private")
+    return directory
+
+
+def test_review_without_a_pull_request(planned: Project) -> None:
+    client = TestClient(create_app(planned))
+    response = client.get("/api/phase/review", params=PARAMS)
+    assert response.status_code == 200, response.text
+    assert response.json()["github_state"] == "no-pull-request"
+    assert response.json()["review_state"] == "no-review"
+    assert response.json()["media_state"] == "no-ui-change"
+    assert response.json()["request_state"] == "none"
+    assert response.json()["merge_action"] is None
+
+
+def test_review_returns_a_typed_verdict_and_findings(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    payload = build_review_check_run_payload(
+        criterion_id="review", phase_head=head, effort=EFFORT, phase=PHASE, verdict="PASS"
+    )
+    planned.create(
+        record_type="tuner:check-run",
+        subject=f"{PHASE}-review",
+        payload={
+            "criterion_id": payload["criterion_id"],
+            "revision": payload["revision"],
+            "result": payload["result"],
+            "effort": payload["effort"],
+            "phase": payload["phase"],
+            "method": payload["method"],
+            "signed_by": payload["signed_by"],
+            "evidence_kind": payload["evidence_kind"],
+        },
+        body=render_reviewer_output(
+            {
+                "verdict": "PASS",
+                "findings": [
+                    {
+                        "task": "p1",
+                        "kind": "advisory",
+                        "expected": "Compact display",
+                        "observed": "The mobile page is longer",
+                        "severity": "minor",
+                        "blocking": False,
+                        "locations": ["ui.svelte:5"],
+                    }
+                ],
+                "integration": {
+                    "interfaces": "",
+                    "assumptions": "",
+                    "invariants": "",
+                    "conflicts": "",
+                },
+                "demoted": [],
+            }
+        ),
+    )
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["review_state"] == "available"
+    assert data["review"]["verdict"] == "PASS"
+    assert data["review"]["head"] == head
+    assert data["review"]["findings"][0]["locations"] == ["ui.svelte:5"]
+
+
+def test_review_media_scope_and_ranges(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    directory = _media(planned, head)
+    client = TestClient(create_app(planned))
+    url = "/api/phase/review/media"
+    params = {**PARAMS, "revision": head}
+    response = client.get(
+        url, params={**params, "file": "walkthrough.webm"}, headers={"Range": "bytes=2-5"}
+    )
+    assert response.status_code == 206, response.text
+    assert response.headers["content-range"] == "bytes 2-5/10"
+    assert response.headers["content-type"] == "video/webm"
+    assert response.content == b"2345"
+    assert (
+        client.get(url, params={**params, "file": "after.webp"}).headers["content-type"]
+        == "image/webp"
+    )
+    assert client.get(url, params={**params, "file": "unlisted.webp"}).status_code == 404
+    assert client.get(url, params={**params, "file": "../after.webp"}).status_code == 404
+    (directory / "after.webp").unlink()
+    (directory / "after.webp").symlink_to(directory / "unlisted.webp")
+    assert client.get(url, params={**params, "file": "after.webp"}).status_code == 404
+
+
+def test_review_refreshes_pending_checks_and_drops_unavailable_answers(
+    review_project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    planned = review_project
+    _phase(planned)
+    create(
+        planned,
+        "score:blueprint",
+        PHASE,
+        {
+            "phase": PHASE,
+            "effort": EFFORT,
+            "domain": "general",
+            "requirements": ["R1", "R2"],
+            "artifacts": [],
+            "protected_paths": [],
+            "template_version": 1,
+            "contract_sha256": compute_contract_sha256(body_sections(CONTRACT)["Contract"]),
+        },
+        CONTRACT,
+    )
+    head = Git(_worktree(planned)).head()
+    base = planned.project_root
+    with (base / "orchestra.toml").open("a") as config:
+        config.write(
+            '\n[land]\nadapter = "github-pr"\n[merge_evidence]\nadapter = "github-actions"\n'
+        )
+    planned.create(
+        record_type="conductor:landing",
+        subject=PHASE,
+        payload=landing_payload(PHASE, 5, PR_URL, head, "pending", EFFORT),
+    )
+    _media(planned, head)
+    write_merge_request(phase_deliver_dir(base, PHASE), head)
+    check = RequiredCheck("test")
+    pending = CheckEvidence(
+        check, "pending", head, PR_URL, datetime(2026, 12, 24, tzinfo=timezone.utc)
+    )
+    monkeypatch.setattr(
+        review,
+        "collect_evidence",
+        lambda *_, **__: EvidenceSnapshot(head, (check,), (pending,)),
+    )
+    now = 1.0
+    work: list[Callable[[], None]] = []
+    cache = PhaseReviewCache[review.GitHubReview](clock=lambda: now, start=work.append)
+    monkeypatch.setattr("dashboard.backend.server.service.PhaseReviewCache", lambda: cache)
+    offline = False
+
+    def github(_client: review._ReviewGitHub, *_args: str) -> JsonObject:
+        if offline:
+            raise ToolError("GitHub offline", [], None, "")
+        return {
+            "number": 5,
+            "url": PR_URL,
+            "title": "Review this",
+            "body": "",
+            "state": "OPEN",
+            "isDraft": False,
+            "headRefName": "phase/p1",
+            "headRefOid": head,
+            "baseRefOid": head,
+            "baseRefName": "main",
+            "mergeable": "MERGEABLE",
+            "isCrossRepository": False,
+            "mergeCommit": None,
+            "createdAt": "2026-12-24T00:00:00Z",
+            "updatedAt": "2026-12-24T00:00:00Z",
+            "mergedAt": None,
+            "closedAt": None,
+            "files": [{"path": "tests/test_phase.py", "additions": 7, "deletions": 2}],
+            "changedFiles": 1,
+        }
+
+    monkeypatch.setattr(review._ReviewGitHub, "_json", github)
+    client = TestClient(create_app(planned))
+    url = "/api/phase/review"
+    loading = client.get(url, params=PARAMS)
+    assert loading.status_code == 200, loading.text
+    assert loading.json()["github_state"] == "loading"
+    assert len(work) == 1
+    work.pop()()
+    response = client.get(url, params=PARAMS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["github_state"] == "available"
+    assert data["pull_request"]["title"] == "Review this"
+    assert data["diff"] == [{"group": "tests", "files": 1, "additions": 7, "deletions": 2}]
+    assert data["checks"][0]["state"] == "pending"
+    assert data["checks"][0]["duration_seconds"] >= 0
+    assert data["request_state"] == "requested"
+    assert data["media_state"] == "available"
+    before = client.get("/api/token").json()["token"]
+    now += 15
+    assert client.get(url, params=PARAMS).json()["github_state"] == "unavailable"
+    offline = True
+    work.pop()()
+    response = client.get(url, params=PARAMS)
+    assert response.json()["github_state"] == "unavailable"
+    assert response.json()["github_error"] == "GitHub offline"
+    assert response.json()["pull_request"] is None
+    assert response.json()["merge_action"] is None
+    assert client.get("/api/token").json()["token"] != before

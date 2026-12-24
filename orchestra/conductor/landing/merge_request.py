@@ -50,14 +50,17 @@ def write_merge_request(directory: Path, head: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def remove_merge_request(directory: Path, head: str) -> bool:
+def remove_merge_request(directory: Path, head: str, *, refuse_mismatch: bool = False) -> bool:
     """Remove the request if it still covers the supplied head."""
     _validate_head(head)
     if not directory.exists():
         return False
     with (directory / ".merge-request.lock").open("ab") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if read_merge_request(directory) != head:
+        requested = read_merge_request(directory)
+        if requested != head:
+            if refuse_mismatch and requested is not None:
+                raise MergeRequestError(f"stale head {head}; the merge request is for {requested}")
             return False
         (directory / _REQUEST_NAME).unlink()
         return True

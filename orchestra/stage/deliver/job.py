@@ -64,7 +64,9 @@ def merge_handoff(directory: Path) -> Generator[None]:
         yield
 
 
-def change_merge_request(project: Project, repo: Path, phase: str, head: str | None) -> None:
+def change_merge_request(
+    project: Project, repo: Path, phase: str, head: str, *, cancel: bool = False
+) -> None:
     refuse_job_write(project.store_path)
     records = project.records()
     current = current_phase_model(phase, records)
@@ -72,29 +74,32 @@ def change_merge_request(project: Project, repo: Path, phase: str, head: str | N
         raise MergeRequestError(f"phase {phase!r} does not exist")
     directory = log_directory(repo, phase)
     with merge_handoff(directory):
-        requested = read_merge_request(directory)
-        if head is None:
-            if requested is not None:
-                remove_merge_request(directory, requested)
-            return
         place = phase_place(current, repo)
         if not place.worktree.is_dir():
             raise MergeRequestError(f"phase worktree {place.worktree} is missing")
+        requested = read_merge_request(directory)
         landing = latest_pull_request(records, phase)
         if landing is None:
             raise MergeRequestError("the phase has no recorded pull request")
         pull = github_client(place.worktree).pull_request_details(landing.number)
         if pull.state != "OPEN":
             raise MergeRequestError(f"pull request {pull.number} is {pull.state}")
-        if pull.is_draft:
-            raise MergeRequestError("the pull request is a Draft")
         local = Git(place.worktree).head()
         if head != pull.head_sha or head != local or head != landing.head_sha:
-            if requested is not None and (requested != pull.head_sha or requested != local):
+            if (
+                not cancel
+                and requested is not None
+                and (requested != pull.head_sha or requested != local)
+            ):
                 remove_merge_request(directory, requested)
             raise MergeRequestError(
                 f"stale head {head}; pull request head is {pull.head_sha} and worktree head is {local}"
             )
+        if cancel:
+            remove_merge_request(directory, head, refuse_mismatch=True)
+            return
+        if pull.is_draft:
+            raise MergeRequestError("the pull request is a Draft")
         state = read_run_state(repo, phase)
         latest = latest_landing(records, phase)
         if (

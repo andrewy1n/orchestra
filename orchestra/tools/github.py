@@ -79,6 +79,7 @@ _REPOSITORY = re.compile(r"[^/\s]+/[^/\s]+")
 _LIST_LIMIT = 100
 _PULL_REQUEST_LIMIT = 200
 _PULL_REQUEST_FIELDS = "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository"
+PULL_REQUEST_DETAIL_FIELDS = f"{_PULL_REQUEST_FIELDS},baseRefName,baseRefOid,mergeable"
 
 _BUCKET_STATES: dict[str, tuple[str, str | None]] = {
     "pass": ("completed", "success"),
@@ -330,8 +331,12 @@ class GitHubGh(CliTool):
         return number, url
 
     def pull_request_details(self, number: int) -> GitHubPullRequestDetails:
-        fields = f"{_PULL_REQUEST_FIELDS},baseRefName,baseRefOid,mergeable"
+        fields = PULL_REQUEST_DETAIL_FIELDS
         data = self._json("pr", "view", str(number), "--json", fields, *self._repository_flags())
+        return self.parse_pull_request_details(number, data)
+
+    @staticmethod
+    def parse_pull_request_details(number: int, data: JsonValue) -> GitHubPullRequestDetails:
         if not isinstance(data, dict):
             raise GitHubError("gh pr view returned an unexpected shape")
         try:

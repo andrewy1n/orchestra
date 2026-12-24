@@ -361,9 +361,8 @@ def _deliver_run(args: argparse.Namespace) -> int:
 def _configure_deliver_merge(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("phase")
     parser.add_argument("--cwd")
-    action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--head", help="Full SHA of the open pull request head")
-    action.add_argument("--cancel", action="store_true", help="Remove the pending merge request")
+    parser.add_argument("--head", required=True, help="Full SHA of the open pull request head")
+    parser.add_argument("--cancel", action="store_true", help="Remove the pending merge request")
 
 
 def _deliver_merge(args: argparse.Namespace) -> int:
@@ -378,7 +377,7 @@ def _deliver_merge(args: argparse.Namespace) -> int:
     workspace = resolve_for_command(start, Access.WRITE)
     try:
         repo = Git(start).primary_checkout()
-        job.change_merge_request(workspace.open(), repo, args.phase, args.head)
+        job.change_merge_request(workspace.open(), repo, args.phase, args.head, cancel=args.cancel)
         worker = None if args.cancel else job.start_for_merge(workspace, start, repo, args.phase)
     except (
         ArtifactError,

@@ -100,7 +100,7 @@ def load_agent_settings_at_revision(primary: Path, revision: str) -> AgentSettin
 def _merged_settings(
     deliver: DeliverSettings, tracked: Mapping[str, object], primary: Path
 ) -> AgentSettings:
-    local = _read_local(primary)
+    local = read_local_config(primary)
     sources = [source["agents"] for source in (tracked, local) if "agents" in source]
     if not sources:
         return _single_runner(deliver)
@@ -142,7 +142,7 @@ def _parse_toml(text: str, source: str) -> Mapping[str, object]:
     return toml_table(raw, source)
 
 
-def _read_local(primary: Path) -> Mapping[str, object]:
+def read_local_config(primary: Path) -> Mapping[str, object]:
     path = primary / LOCAL_CONFIG_PATH
     if not path.exists() and not path.is_symlink():
         return {}
@@ -153,8 +153,10 @@ def _read_local(primary: Path) -> Mapping[str, object]:
     if tracked:
         raise ProjectConfigError(f"git tracks {path}; {LOCAL_CONFIG_PATH} must stay untracked")
     local = _read_toml(path)
-    if others := [key for key in local if key != "agents"]:
-        raise ProjectConfigError(f"{path} may set [agents] only, not: {', '.join(others)}")
+    if others := [key for key in local if key not in ("agents", "dashboard")]:
+        raise ProjectConfigError(
+            f"{path} may set [agents] and [dashboard] only, not: {', '.join(others)}"
+        )
     return local
 
 

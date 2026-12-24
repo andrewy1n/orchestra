@@ -132,7 +132,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra deliver merge [-h] [--cwd CWD] (--head HEAD | --cancel) phase\n\npositional arguments:\n  phase\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD\n  --head HEAD  Full SHA of the open pull request head\n  --cancel     Remove the pending merge request\n"
+  "stdout": "usage: orchestra deliver merge [-h] [--cwd CWD] --head HEAD [--cancel] phase\n\npositional arguments:\n  phase\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD\n  --head HEAD  Full SHA of the open pull request head\n  --cancel     Remove the pending merge request\n"
  },
  "help deliver poll": {
   "argv": [

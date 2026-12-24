@@ -484,7 +484,8 @@ can write to your user cache directory.
 
 An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
 Setting either key beside it fails config load. An untracked
-`orchestra.local.toml` in the primary checkout may add or change `[agents]` only.
+`orchestra.local.toml` in the primary checkout may set `[agents]` and
+[dashboard merge access](docs/guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
 
 ```toml
 [agents]
@@ -653,7 +654,8 @@ branches changed the same file.
 
 `orchestra deliver merge <phase> --head <sha>` requests squash merge for that
 head. An active run reads the request, and an idle phase starts a detached run.
-`orchestra deliver merge <phase> --cancel` cancels the request. A new head
+`orchestra deliver merge <phase> --cancel --head <sha>` cancels the request for
+that head. A new head
 requires fresh approval. A blocked decision prevents merge.
 
 This repository sets `[land] merge = "human"`. Deliver closes a merged phase and

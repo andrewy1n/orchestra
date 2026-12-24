@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
 from orchestra.canon.extensions import resolve_plugin, validate_plugin_config
+from orchestra.canon.fields import record_optional_text
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -17,7 +19,9 @@ from orchestra.conductor.landing.landing import (
     phase_place,
     proof_packet,
 )
+from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
 
 CheckState = Literal["pass", "fail", "pending", "missing"]
@@ -28,6 +32,7 @@ class EvidenceRequest:
     root: Path
     pull_request_url: str
     config: JsonObject
+    include_closed: bool = False
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,8 @@ class CheckEvidence:
     state: CheckState
     revision: str
     run_url: str = ""
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -61,7 +68,13 @@ class EvidenceAdapter(Protocol):
     def read(self, request: EvidenceRequest) -> EvidenceSnapshot: ...
 
 
-def collect_evidence(root: Path, pull_request_url: str, config: ProjectConfig) -> EvidenceSnapshot:
+def collect_evidence(
+    root: Path,
+    pull_request_url: str,
+    config: ProjectConfig,
+    *,
+    include_closed: bool = False,
+) -> EvidenceSnapshot:
     name = config.merge_evidence_adapter
     if name is None:
         raise EvidenceError("merge_evidence.adapter must be configured")
@@ -82,7 +95,9 @@ def collect_evidence(root: Path, pull_request_url: str, config: ProjectConfig) -
         raise EvidenceError(f"cannot construct CI evidence adapter {name!r}: {error}") from error
     if not isinstance(adapter, EvidenceAdapter):
         raise EvidenceError(f"CI evidence adapter {name!r} has no read method")
-    snapshot = _read(adapter, EvidenceRequest(root, pull_request_url, dict(parameters)))
+    snapshot = _read(
+        adapter, EvidenceRequest(root, pull_request_url, dict(parameters), include_closed)
+    )
     if not isinstance(snapshot, EvidenceSnapshot):
         raise EvidenceError("CI evidence adapter must return EvidenceSnapshot")
     if (problem := evidence_problem(snapshot)) is not None:
@@ -127,6 +142,27 @@ def _phase_evidence(
     if Git(work).head() != head:
         return "unresolved", ["phase worktree head changed during refresh"], packet.id
     return ("blocked" if missing else "pass"), missing, packet.id
+
+
+POST_MERGE_BASIS = "post-merge GitHub Actions run "
+
+
+def post_merge_blockers(records: list[Record]) -> list[str]:
+    corrected = corrected_ids(records)
+    bases = {
+        f"tuner:check-run {record['id']}"
+        for record in records
+        if record["record_type"] == "tuner:check-run"
+        and record_optional_text(record, "trigger") == "post-merge"
+    }
+    found: list[str] = []
+    for record in records:
+        if record["id"] in corrected or not is_open_finding(record):
+            continue
+        basis = record_optional_text(record, "basis") or ""
+        if basis in bases or basis.startswith(POST_MERGE_BASIS):
+            found.append(record["subject"])
+    return found
 
 
 def phase_blockers(terms: Sequence[gate.Term]) -> list[str]:

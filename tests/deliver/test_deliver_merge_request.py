@@ -13,7 +13,11 @@ from deliver_support import PHASE
 from orchestra import cli
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing.merge_evidence import EvidenceSnapshot
-from orchestra.conductor.landing.merge_request import MergeRequestError, read_merge_request
+from orchestra.conductor.landing.merge_request import (
+    MergeRequestError,
+    read_merge_request,
+    write_merge_request,
+)
 from orchestra.stage.deliver import job
 from orchestra.stage.ingest import Ingested
 from tests.deliver.test_merge_loop_ci import behave, drive, evidence, evidence_source, repository
@@ -32,8 +36,17 @@ def test_request_is_head_specific_and_can_be_cancelled(
     assert read_merge_request(directory) is None
     job.change_merge_request(project, repo, PHASE, pull.head)
     assert read_merge_request(directory) == pull.head
-    job.change_merge_request(project, repo, PHASE, None)
+    assert (
+        cli.main(["deliver", "merge", PHASE, "--cwd", str(repo), "--cancel", "--head", "e" * 40])
+        == 2
+    )
+    assert read_merge_request(directory) == pull.head
+    job.change_merge_request(project, repo, PHASE, pull.head, cancel=True)
     assert read_merge_request(directory) is None
+    write_merge_request(directory, "e" * 40)
+    with pytest.raises(MergeRequestError, match="merge request is for"):
+        job.change_merge_request(project, repo, PHASE, pull.head, cancel=True)
+    assert read_merge_request(directory) == "e" * 40
     job.change_merge_request(project, repo, PHASE, pull.head)
     pull.head = "f" * 40
     assert drive(repo, pull, FakeRunner(behave)).blocked
