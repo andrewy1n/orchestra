@@ -140,5 +140,5 @@ export const colours = [
 	["fail", "Block or failure"],
 	["card", "Surface"],
 	["surface-band", "Title row"],
-	["accent", "Selected"],
+	["selected", "Selected tab"],
 ] as const;

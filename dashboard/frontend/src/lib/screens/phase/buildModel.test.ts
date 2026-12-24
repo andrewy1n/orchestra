@@ -68,7 +68,7 @@ describe("Build graph model", () => {
 			"Wave 2",
 			"Wave 3",
 		]);
-		expect(toFlow(model, true).edges).toEqual([
+		expect(toFlow(model).edges).toEqual([
 			expect.objectContaining({
 				source: "task-a",
 				target: "task-c",
@@ -165,7 +165,7 @@ describe("Build graph model", () => {
 			sizeTier: "S light",
 		});
 		expect(
-			toFlow(model, true).decorations.filter(
+			toFlow(model).decorations.filter(
 				(decoration) => decoration.kind === "batch",
 			),
 		).toHaveLength(2);
@@ -203,7 +203,7 @@ describe("Build graph model", () => {
 					headline: count ? `Round ${count} partial` : "No repair rounds",
 				},
 			});
-			const flow = toFlow(model, true);
+			const flow = toFlow(model);
 			expect(flow.nodes.filter((node) => node.id === "stabilize")).toHaveLength(
 				1,
 			);

@@ -167,7 +167,6 @@ export function buildModel(
 			...task,
 			wave: waves.has(task.subject) ? waves.get(task.subject) : task.wave,
 		})),
-		true,
 	);
 	if (!graph.show) return graph;
 
@@ -178,6 +177,6 @@ export function buildModel(
 	summary.lane = graph.lanes.length;
 	graph.summary = summary;
 	for (const node of graph.lanes.at(-1)?.nodes ?? [])
-		graph.edges.push({ from: node.id, to: summary.id, kind: "flow" });
+		graph.edges.push({ from: node.id, to: summary.id });
 	return graph;
 }

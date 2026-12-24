@@ -12,8 +12,7 @@
     data: {
       label: string;
       status: string;
-      signal: string;
-      details?: GraphDetails;
+      details: GraphDetails;
       inspected?: boolean;
       activate?: (id: string) => void;
     };
@@ -25,15 +24,13 @@
 
 <button
   type="button"
-  class="graph-node signal-{data.signal}"
-  class:build-flow-node={data.details !== undefined}
+  class="graph-node"
   data-graph-node={id}
-  data-work-card={data.details?.subject}
-  data-build-tone={data.details ? tone : undefined}
-  aria-pressed={data.details ? !!data.inspected : undefined}
+  data-work-card={data.details.subject}
+  data-build-tone={tone}
+  aria-pressed={!!data.inspected}
   onclick={data.activate ? () => data.activate?.(id) : undefined}
   data-status={data.status}
-  data-signal={data.signal}
   aria-label={String(data.label ?? "")}
 >
   <Handle
@@ -51,7 +48,7 @@
     style="left: 72%;"
     aria-hidden="true"
   />
-  {#if data.details?.marks}
+  {#if data.details.marks}
     <span class="bn-top">
       <span class="bn-status">{data.details.headline}</span>
       <span class="bn-open">Open</span>
@@ -70,7 +67,7 @@
       {#if data.details.failing}<span>{data.details.failing}</span>{/if}
       {#if data.details.cost}<span>{data.details.cost}</span>{/if}
     </span>
-  {:else if data.details}
+  {:else}
     {@const warning = warningLabel(data.details.deviation)}
     {@const model = formatModelName(data.details.runner)}
     <span class="bn-top">
@@ -86,30 +83,11 @@
       {#if data.details.duration}<span>{data.details.duration}</span>{/if}
       {#if data.details.cost}<span>{data.details.cost}</span>{/if}
     </span>
-  {:else}
-    <span class="graph-node-body">
-      <span class="graph-node-title">{data.label}</span>
-      <span class="graph-node-meta">{data.status}</span>
-    </span>
   {/if}
-  <Handle
-    id="up"
-    type="target"
-    position={Position.Top}
-    class="task-handle"
-    aria-hidden="true"
-  />
   <Handle
     id="out"
     type="source"
     position={Position.Right}
-    class="task-handle"
-    aria-hidden="true"
-  />
-  <Handle
-    id="down"
-    type="source"
-    position={Position.Bottom}
     class="task-handle"
     aria-hidden="true"
   />

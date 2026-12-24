@@ -19,9 +19,7 @@ function node(
 		wave,
 		label: subject,
 		status,
-		signal: status,
 		lane: 0,
-		index: 0,
 		details: { subject },
 	};
 }

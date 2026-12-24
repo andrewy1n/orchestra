@@ -3,7 +3,7 @@
 	font-size: var(--text-xs);
 }
 
-.graph-node.build-flow-node[data-graph-node="stabilize"] {
+.graph-node[data-graph-node="stabilize"] {
 	border: 1px dashed var(--line);
 }
 
@@ -49,7 +49,7 @@
 }
 
 .build-view-control button[aria-pressed="true"] {
-	background: var(--card);
+	background: var(--selected);
 	box-shadow: var(--lift);
 	color: var(--ink);
 }

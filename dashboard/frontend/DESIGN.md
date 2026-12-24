@@ -92,6 +92,7 @@ The tokens are in the `:root` and `html.dark` blocks of `src/app.css`. Dark is t
 | `--radius`                                    | Fields, graph cards and floating panels         |
 | `--surface-radius`                            | `surface`                                       |
 | `--pill`                                      | Pills, tab bars and round buttons               |
+| `--selected`                                  | The selected tab                                |
 | `--lift`, `--lift-panel`                      | Shadow of a surface, shadow of a floating panel |
 | `--stage-done`, `--stage-now`, `--stage-idle` | Progress                                        |
 | `--fail`, `--fail-bg`                         | An actual block or failure only                 |
