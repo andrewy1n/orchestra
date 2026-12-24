@@ -29,7 +29,24 @@ npm run e2e        # Playwright
 
 ## Dashboard design
 
-See [DESIGN.md](DESIGN.md) for the principles, the shared parts, the tokens and the patterns to avoid.
+See [DESIGN.md](DESIGN.md) for the intent, the hard rules, the shared parts and the tokens.
+
+The current pages work as follows.
+
+Work puts phase progress first and keeps actions beside it on wider screens. Task and requirement
+counts describe progress. Explicit gates appear as blockers, with draft check details in a panel.
+
+Ideas groups results by type within an area. Each group starts with two ideas and expands on its
+own. Search includes the full group.
+
+A phase page opens on Overview: the task graph, the timeline, and for a done phase the deviations
+and deferred work. Contract, Plan and Proof hold the full text.
+
+Keep Work, Areas and Ideas visible at every width. At 900 CSS pixels and below, put the contextual
+navigation behind a disclosure above the page. Target 320 CSS pixels for
+[reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html), and keep horizontal scrolling
+local to content that needs two dimensions. Navigation and primary controls use 44-pixel targets on
+a touch screen.
 
 ## Cursor Cloud
 

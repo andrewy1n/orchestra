@@ -17,9 +17,7 @@ afterEach(() => {
 
 function guideParts(): string[] {
 	const section =
-		/## Which part to use\n([\s\S]*?)\n## /.exec(
-			read("../../DESIGN.md"),
-		)?.[1] ?? "";
+		/## Shared parts\n([\s\S]*?)\n## /.exec(read("../../DESIGN.md"))?.[1] ?? "";
 	return section
 		.split("\n")
 		.filter((line) => line.startsWith("| ") && !line.startsWith("| ---"))

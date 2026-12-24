@@ -10,15 +10,7 @@ const CORNER_VALUE =
 const CORNER_CLASS = /\brounded(?:-[a-z]+)*-\[(?!var\(--)[^\]]*\]/g;
 const STATUS_GLYPH =
 	/[\u25cf\u25cb\u25c9\u25ce\u25e6\u26ab\u26aa\u2b24\u23fa\u{1f534}\u{1f535}\u{1f7e0}-\u{1f7e4}]/gu;
-const CHECK_ICON =
-	/@lucide\/svelte\/icons\/(?:[a-z-]+-)?check(?:-[a-z]+)*["']/g;
 const DOT_LIMIT = 12;
-
-const CHECK_ICON_FILES = new Set([
-	"src/lib/screens/MilestonePage.svelte",
-	"src/lib/screens/ProjectSelector.svelte",
-	"src/lib/screens/work/RequirementRing.svelte",
-]);
 
 function withoutTokens(text: string): string {
 	return text.replace(/^(?::root|html\.dark)[^{]*\{[^}]*\}/gm, (block) =>
@@ -139,12 +131,5 @@ describe("design rules", () => {
 
 	it("shows status without a dot", () => {
 		expect(report(statusDots)).toEqual([]);
-	});
-
-	it("adds no check mark outside the reviewed places", () => {
-		const files = uiSources()
-			.filter(({ text }) => matches(text, CHECK_ICON).length > 0)
-			.map(({ file }) => file);
-		expect(files).toEqual([...CHECK_ICON_FILES].sort());
 	});
 });

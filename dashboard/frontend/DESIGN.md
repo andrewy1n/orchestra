@@ -1,45 +1,70 @@
 # Dashboard design
 
-The Work page is the reference. A new page must look like it came from the same set of parts.
+This guide describes what the dashboard should feel like and what it must do for the reader. It does
+not describe one correct layout. Use it to judge an idea, not to limit the ideas you try.
 
-Rules marked **tested** fail `npm test` or `npm run e2e`. A person must review the others.
+## What it is for
 
-## Before you write the code
+One person directs work that agents do. They open the dashboard many times a day, often for a few
+seconds. Each page helps them answer three questions:
 
-For a new page, a new shared part, or a new layout:
+1. What is happening?
+2. What needs me?
+3. Can I trust the result?
 
-1. Build a mockup from the parts in the gallery, with real data. Show it in light and dark.
-2. Name each new part and say why no current part fits.
-3. Get approval, then write the code.
+A design is good when it answers the question of its page faster, or makes the answer clearer.
 
-A small change to a current part does not need a mockup. Review the result in the running app.
+## How it should feel
 
-## Principles
+- **Calm.** Much can happen at once, but the page stays quiet. Something stands out because it
+  matters now.
+- **Clear at a glance.** The shape of the page tells the story before the reader reads a word. Detail
+  is there when they want it.
+- **Made for this product.** Phases, waves, repairs and proof have their own shape. Find a form that
+  fits them. A design that could belong to any product needs another try.
+- **One family.** Pages can differ in layout and character. They share type, colour, depth and
+  behaviour, so the reader never has to learn the app again.
+- **Crafted.** Alignment, spacing, motion and small states are finished with care, in light and dark.
 
-- **Show, then tell.** Use progress, position and grouping before text. A page is not a dump of the record.
-- **Short first, full text one step away.** Show the first sentence. Put the rest in a hover panel or on the detail page.
-- **Lead with what needs action.** Phase progress and blockers come before history.
-- **Space makes the groups.** Use a heading and a gap. Do not add a line or another box.
-- **Few boxes.** Titles, section headings and descriptive text sit directly on the page.
-- **Quiet colour.** Controls are neutral. Colour means progress, a block or a failure.
+## How to explore
 
-## Do not use
+Start from the question that the reader has, not from a current page or part. Try forms that are
+different from each other, not versions of one form. A timeline, a map, a graph or a new kind of
+control is welcome when it explains the work better than text or a card does.
 
-| Do not use                                                                 | Use instead                                                  | Check            |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------- |
-| Text joined by a dot, such as a middle dot, a bullet or a spaced full stop | A comma, a sentence, a gap or a column                       | Tested           |
-| A status marker: a dot beside a word, such as a dot and "Active"           | The word alone. Colour the word only for progress or failure | Tested           |
-| A raw colour, text size or corner                                          | A token from `src/app.css`                                   | Tested           |
-| A `surface` inside a `surface`                                             | A gap, or `surface-band` for the title row                   | Tested           |
-| A check mark that decorates a finished item                                | The word "Done", or a muted progress colour                  | New files tested |
-| Walls of text                                                              | One sentence and a link to the full text                     | Review           |
-| A line between items                                                       | Space                                                        | Review           |
-| A number in a circle                                                       | The plain number beside its label                            | Review           |
-| A legend that the reader must decode                                       | A label on the thing itself                                  | Review           |
-| A panel that opens at the bottom of the page                               | `Peek`, `LinkPeek` or the graph drawer beside the item       | Review           |
-| A dropdown inside a card                                                   | A tab, a detail page or a hover panel                        | Review           |
+For a new page or a large change, show a mockup with real data before you build it. Early feedback
+is cheap.
 
-## Which part to use
+## Questions for a review
+
+- What does the reader see first? Is it the most important thing?
+- Can they understand the page without reading all of it?
+- What can you remove with no loss?
+- Does each colour, border, icon and movement carry meaning?
+- Does it work with no data, with one item, and with a hundred?
+
+These are questions, not rules. A good reason can win against any of them.
+
+## Hard rules
+
+These are defects, not matters of taste. Keep the list short, and do not add a preference to it.
+
+- Do not join text with dots, as in "3 tasks . 2 done". Tested.
+- Do not put a status dot beside a word, as in a dot and "Active". Tested.
+- Take colours, text sizes and corners from the tokens, so both themes work. Add a token when the
+  design needs a new value. Tested.
+- Do not put a `surface` inside a `surface`. Tested on the main pages.
+- Do not use colour as the only signal.
+- Keep text readable, and make every control work with a keyboard and on a touch screen.
+- Do not put information only in a hover panel. The reader must also reach it with a click.
+
+## Shared parts
+
+These are a starting point. Use one when it fits. Make a new one when it does not, and share it when
+a second page needs it.
+
+Run `npm run dev` and open `/gallery.html` to see them and the tokens in both themes. Add a new
+shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
 
 | Need                                          | Part                                                  |
 | --------------------------------------------- | ----------------------------------------------------- |
@@ -54,13 +79,6 @@ A small change to a current part does not need a mockup. Review the result in th
 | Action                                        | `Button` from `src/lib/components/ui/button`          |
 | Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`              |
 | First load                                    | `LoadingSkeleton`                                     |
-
-Run `npm run dev` and open `/gallery.html` to see these parts and the tokens in both themes. Add a
-new shared part to this table and to `src/gallery/Gallery.svelte`. A test compares the two.
-
-A hover panel repeats or shortens detail. Its link opens the full page, so touch users lose nothing.
-
-An area is a folder of work. Do not draw it as a phase card.
 
 ## Tokens
 
@@ -77,22 +95,3 @@ The tokens are in the `:root` and `html.dark` blocks of `src/app.css`. Dark is t
 | `--lift`, `--lift-panel`                      | Shadow of a surface, shadow of a floating panel |
 | `--stage-done`, `--stage-now`, `--stage-idle` | Progress                                        |
 | `--fail`, `--fail-bg`                         | An actual block or failure only                 |
-
-Pair a status colour with its word, so colour is never the only signal.
-
-## Page layout
-
-Work puts phase progress first and keeps actions beside it on wider screens. Task and requirement
-counts describe progress. Explicit gates appear as blockers, with draft check details in a panel.
-
-Ideas groups results by type within an area. Each group starts with two ideas and expands on its
-own. Search includes the full group.
-
-A phase page opens on Overview: the task graph, the timeline, and for a done phase the deviations
-and deferred work. Contract, Plan and Proof hold the full text.
-
-Keep Work, Areas and Ideas visible at every width. At 900 CSS pixels and below, put the contextual
-navigation behind a disclosure above the page. Target 320 CSS pixels for
-[reflow](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html), and keep horizontal scrolling
-local to content that needs two dimensions. Navigation and primary controls use 44-pixel targets on
-a touch screen.

@@ -25,7 +25,7 @@
   <header class="flex flex-wrap items-center justify-between gap-4">
     <div>
       <h1 class="text-3xl font-semibold">Part gallery</h1>
-      <p class="text-sm text-muted-foreground">Use these parts first. DESIGN.md says when to use each one.</p>
+      <p class="text-sm text-muted-foreground">A starting point for new designs. DESIGN.md describes the intent.</p>
     </div>
     <Button variant="outline" onclick={switchTheme}>Show {toggle(theme)} theme</Button>
   </header>
