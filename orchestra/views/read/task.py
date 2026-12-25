@@ -608,12 +608,13 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
         if record_effort(record) == effort
     ]
     effort_assignments = list_records(target, ASSIGNMENT)
+    settings = configured_executor_settings(target)
     rows = {
         row.id: row
         for row in task_rows(
             efforts,
             effort_assignments,
-            settings=configured_executor_settings(target),
+            settings=settings,
         )
     }
     by_subject = {row.subject: row for row in rows.values()}
@@ -653,6 +654,18 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
     ]
     status = work_item_status(mine) or mine["lifecycle_state"]
     assignee, write_root = assigned_to(item, assignments)
+    row = rows.get(work_item_id)
+    task_facts = executor_task(item)
+    executor = (
+        row.executor
+        if row is not None
+        else task_executor(
+            task_facts,
+            [task_facts],
+            small_wave_budget_minutes=settings.small_wave_budget_minutes,
+            lone_task_inline_minutes=settings.lone_task_inline_minutes,
+        )
+    )
     return TaskDetail(
         id=work_item_id,
         subject=slug,
@@ -678,7 +691,7 @@ def load_task_detail(target: Project, work_item_id: str) -> TaskDetail:
         decisions=facts.decisions,
         size=plan.size,
         estimate_minutes=plan.estimate_minutes,
-        executor=rows[work_item_id].executor,
+        executor=executor,
         agent_work=_agent_work(assignments, amendments, reports),
         profile=plan.profile,
         needs=plan.needs,

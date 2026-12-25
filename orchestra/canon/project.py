@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, NamedTuple
 
+from orchestra.canon import record_payload
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.content import content_digest
 from orchestra.canon.derive import (
@@ -32,6 +33,7 @@ from orchestra.canon.incremental import SqlIndex, ValidationChanges, validate_af
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.modules import InstalledModule
+from orchestra.canon.payload_view import payload_changed, payload_repaired
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
@@ -941,11 +943,10 @@ def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record
     record["recorded_at"] = now()
     if op.get("body") is not None:
         record["body"] = _body_text(op.get("body"))
-    payload_updates = op.get("payload") or {}
-    if payload_updates:
-        record["payload"] = {**(record.get("payload") or {}), **_payload_object(payload_updates)}
+    if op.get("payload") is not None:
+        record["payload"] = _successor_payload(op, old)
     if type_def.supersede_only and (
-        record["payload"] != old["payload"]
+        payload_changed(old, record)
         or normalize_body(record.get("body") or "") != normalize_body(old.get("body") or "")
     ):
         raise ValidationError(f"{old['record_type']} contents are versioned; use supersede")
@@ -965,7 +966,7 @@ def _carried_body(op: JsonObject, old: Record) -> str:
 
 
 def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
-    return {**(old.get("payload") or {}), **_payload_object(op.get("payload"))}
+    return {**record_payload(old), **_payload_object(op.get("payload"))}
 
 
 def _supersede_record(
@@ -1006,7 +1007,7 @@ def _supersede_record(
     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
         old.get("body") or ""
     )
-    if not upgrading and successor["payload"] == (old.get("payload") or {}) and unchanged_body:
+    if not upgrading and not payload_changed(old, successor) and unchanged_body:
         raise ValidationError(
             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
             "the payload and body equal the active revision"
@@ -1017,7 +1018,7 @@ def _supersede_record(
     validate_phase_effort(successor, schemas, index)
     _verify_record_content(store, type_def, successor, content)
     _verify_record_content(store, type_def, old)
-    old_updated = Record(**old)
+    old_updated = payload_repaired(old, successor)
     old_updated["lifecycle_state"] = SUPERSEDED
     old_updated["recorded_at"] = stamp
     predecessor = store.write_record(

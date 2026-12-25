@@ -305,3 +305,41 @@ def test_plugin_no_catalog_check_uses_is_rejected_for_signing_and_verifying(
     )
     with pytest.raises(ValueError, match="no catalog check uses the plugin"):
         sign_plugin_result(root, _plugin_result(root, unused, runner), key_path=key_path)
+
+
+def test_evidence_and_replay_name_an_invalid_plugin_field(tmp_path: Path) -> None:
+    from orchestra.canon.extensions import PluginCatalogError
+    from orchestra.tuner.plugins.plugin_evidence import _config_digest
+    from orchestra.tuner.plugins.technique import replay_identity_at_revision
+
+    root = tmp_path / "repo"
+    revision, key_path, runner = _seed_repo(root)
+    result = _plugin_result(root, revision, runner)
+    evidence = sign_plugin_result(root, result, key_path=key_path)
+    config_path = root / "orchestra.toml"
+    with config_path.open("a", encoding="utf-8") as config:
+        config.write('\n[verify.replay]\ntechnique = "meta-diff-coverage"\n')
+        config.write("\n[verify.meta-diff-coverage]\ncoverage_json = 5\n")
+        config.write('\n[checks.coverage]\nkind = "dynamic"\nplugin = "meta-diff-coverage"\n')
+    _git(root, "commit", "-qam", "Set invalid plugin configuration")
+    invalid = _git(root, "rev-parse", "HEAD")
+    plugin_id = "meta-diff-coverage"
+    expected = r"^verify\.meta-diff-coverage\.coverage_json:"
+    with pytest.raises(PluginCatalogError, match=expected):
+        replay_identity_at_revision(root, invalid)
+    with pytest.raises(PluginCatalogError, match=expected):
+        sign_plugin_result(
+            root, replace(result, plugin_id=plugin_id, revision=invalid), key_path=key_path
+        )
+    valid, error = verify_plugin_evidence(
+        root,
+        replace(
+            evidence,
+            commit=invalid,
+            plugin_id=plugin_id,
+            config_digest=_config_digest(root, invalid),
+        ),
+        expected_revision=invalid,
+    )
+    assert not valid
+    assert error.startswith("verify.meta-diff-coverage.coverage_json:")
