@@ -282,3 +282,12 @@ npm audit --package-lock-only
 
 The `semgrep` job is a required status check for `main`. Shared check commands
 follow the [parity rule](verification.md#verification-checks).
+
+## Turso replica stress test
+
+Run `uv run pytest -n auto -rP tests/integration/test_replica_stress.py` to
+exercise the pinned native `libsql` client against a local SQLite primary. The
+test requires loopback access and uses separate processes for the primary, four
+writers, four readers, and repeated sync. It checks the replica and primary
+against the reported writes and prints read and write lock-wait percentiles.
+The unlocked run must encounter a replica error.

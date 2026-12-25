@@ -114,7 +114,10 @@ Add `--auto-update` to also deploy merged dashboard code. See
 on loopback; do not pass any option that changes its bind address. View logs with
 `journalctl --user -u orchestra-dashboard-8765.service`. Each failed replica sync is
 logged there. The dashboard keeps serving the last synced replica and shows
-"Store sync failed" in its status bar until a sync succeeds.
+"Store sync failed" in its status bar until a sync succeeds. When another
+process holds the replica lock, the dashboard gives up waiting after 1.5 seconds
+and tries again on a later refresh. A busy replica does not change the displayed
+sync error or produce a log entry.
 
 To keep the user service running after you log out, run `loginctl enable-linger $USER`.
 

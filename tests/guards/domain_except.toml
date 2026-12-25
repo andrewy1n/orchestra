@@ -1052,13 +1052,6 @@ reason = "returns the failure as a value so the migration inventory lists every 
 contract = "docs/guides/failure-contracts.md#Migration inventory lists each failed item"
 
 [[handler]]
-path = "orchestra/canon/turso_backend.py"
-function = "TursoBackend._open_connection"
-catches = ["_db_errors"]
-index = 0
-reason = "retries a locked replica for up to 10 seconds and raises for any other error"
-
-[[handler]]
 path = "orchestra/conductor/verification/review/visual_evidence.py"
 function = "read_visual_evidence"
 catches = ["OSError", "ToolError", "RunTimeout", "VisualEvidenceError"]

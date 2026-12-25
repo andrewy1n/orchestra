@@ -4,21 +4,20 @@ from __future__ import annotations
 
 import importlib
 import sqlite3
-import time
+import threading
 from collections.abc import Callable
+from contextlib import AbstractContextManager, closing
 from pathlib import Path
+from time import monotonic
 from types import ModuleType
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import inside_job
 from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
+from orchestra.canon.replica_lock import DEFAULT_WAIT, replica_lock
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
-
-_LOCKED = "database is locked"
-_OPEN_WAIT_SECONDS = 10.0
-_OPEN_RETRY_SECONDS = 0.1
 
 
 @runtime_checkable
@@ -33,6 +32,12 @@ class ReplicaConnection(DbConnection, SyncConnection, Protocol):
 TursoConnector = Callable[[Path, str, str], ReplicaConnection]
 
 
+class _ReplicaThread(threading.local):
+    def __init__(self) -> None:
+        self.active: DbConnection | None = None
+        self.deadline: float | None = None
+
+
 class TursoBackend(SqliteBackend):
     def __init__(
         self,
@@ -42,14 +47,31 @@ class TursoBackend(SqliteBackend):
         *,
         read_only: bool = False,
         connector: TursoConnector | None = None,
+        deadline: float | None = None,
     ) -> None:
+        self._thread = _ReplicaThread()
+        self._thread.deadline = monotonic() + DEFAULT_WAIT if deadline is None else deadline
         self._remote = remote
         self._connector: TursoConnector = connector or self._libsql_connect
         self._db_errors = (sqlite3.Error, OSError, ValueError)
         self._pending_sync = data_root / PENDING_SYNC_NAME
         if connector is None and not (read_only or inside_job()):
             self._load_libsql()
-        super().__init__(config_root, data_root, read_only=read_only)
+        try:
+            super().__init__(config_root, data_root, read_only=read_only)
+        finally:
+            self._thread.deadline = None
+
+    def _access(self, *, exclusive: bool) -> AbstractContextManager[None]:
+        return replica_lock(self.data_root, exclusive=exclusive, deadline=self._thread.deadline)
+
+    @property
+    def _active(self) -> DbConnection | None:
+        return self._thread.active
+
+    @_active.setter
+    def _active(self, connection: DbConnection | None) -> None:
+        self._thread.active = connection
 
     def _load_libsql(self) -> ModuleType:
         try:
@@ -74,14 +96,10 @@ class TursoBackend(SqliteBackend):
         )
 
     def _open_connection(self) -> DbConnection:
-        deadline = time.monotonic() + _OPEN_WAIT_SECONDS
-        while True:
-            try:
-                return self._connector(self.db_path, self._remote.sync_url, self._remote.auth_token)
-            except self._db_errors as exc:
-                if _LOCKED not in str(exc) or time.monotonic() >= deadline:
-                    raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
-            time.sleep(_OPEN_RETRY_SECONDS)
+        try:
+            return self._connector(self.db_path, self._remote.sync_url, self._remote.auth_token)
+        except self._db_errors as exc:
+            raise StoreError(f"cannot open Turso replica {self.db_path}: {exc}") from exc
 
     def _needs_initialization(self) -> bool:
         return self._pending_sync.is_file() or super()._needs_initialization()
@@ -89,14 +107,31 @@ class TursoBackend(SqliteBackend):
     def has_record_collection(self) -> bool:
         return not self._pending_sync.is_file() and super().has_record_collection()
 
+    def _replica_current(self) -> bool:
+        if self._needs_initialization():
+            return False
+        with (
+            self._opening(" read-only"),
+            closing(
+                sqlite3.connect(f"{self.db_path.resolve().as_uri()}?mode=ro", uri=True)
+            ) as connection,
+        ):
+            return self._tables_current(connection)
+
     def _initialize_database(self) -> None:
         with self._opening():
-            if self._needs_initialization():
-                self.data_root.mkdir(parents=True, exist_ok=True)
-                # The connector can leave a database file behind even when sync fails.
-                self._pending_sync.touch()
-            super()._initialize_database()
-            self._pending_sync.unlink(missing_ok=True)
+            self.data_root.mkdir(parents=True, exist_ok=True)
+            with self._access(exclusive=False):
+                if self._replica_current():
+                    return
+            with self._access(exclusive=True):
+                if self._replica_current():
+                    return
+                if self._needs_initialization():
+                    # The connector can leave a database file behind even when sync fails.
+                    self._pending_sync.touch()
+                super()._initialize_database()
+                self._pending_sync.unlink(missing_ok=True)
 
     def _prepare_new_database(self, connection: DbConnection) -> None:
         if self._pending_sync.is_file():
@@ -126,17 +161,19 @@ class TursoBackend(SqliteBackend):
     def remote(self) -> bool:
         return True
 
-    def sync(self) -> bool:
+    def sync(self, *, deadline: float | None = None) -> bool:
         self._require_writable()
-        if self._active is not None or self._read_connection.get() is not None:
+        if self._active is not None or self._snapshot_connection() is not None:
             raise StoreError("cannot sync during a transaction or read snapshot")
-        if self._needs_initialization():
-            self._initialize_database()
-        connection = self._connect()
+        previous = self._thread.deadline
+        self._thread.deadline = monotonic() + DEFAULT_WAIT if deadline is None else deadline
         try:
-            self._sync_connection(connection)
+            if self._needs_initialization():
+                self._initialize_database()
+            with self._access(exclusive=True), closing(self._connect()) as connection:
+                self._sync_connection(connection)
         finally:
-            connection.close()
+            self._thread.deadline = previous
         return True
 
     def backup(self, keep: int = 14) -> str:

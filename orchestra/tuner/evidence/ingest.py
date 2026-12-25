@@ -4,6 +4,8 @@ import json
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from pathlib import Path
+from random import uniform
+from time import sleep
 from typing import TypeVar
 
 from orchestra.canon.check_run import read_check_runs
@@ -27,6 +29,7 @@ def retry_on_stale_store(attempt: Callable[[], _T]) -> _T:
     for _ in range(STORE_ATTEMPTS - 1):
         with suppress(StaleWriteError):
             return attempt()
+        sleep(uniform(0.0, 0.5))
     return attempt()
 
 

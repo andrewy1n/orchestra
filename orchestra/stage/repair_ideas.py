@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StaleWriteError, StoreError
 from orchestra.canon.fields import (
     record_optional_text,
     record_optional_text_list,
@@ -15,6 +15,7 @@ from orchestra.canon.validation import ValidationError
 from orchestra.composer.idea import IdeaError, slugify
 from orchestra.composer.records import IDEA
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, finding_basis
+from orchestra.tuner.evidence.ingest import retry_on_stale_store
 from orchestra.tuner.evidence.records import read_finding
 
 _SUBJECT_ROOM = 50
@@ -81,6 +82,13 @@ class _Idea:
 
 
 def open_repair_ideas(project: Project, runs: Sequence[Record]) -> None:
+    try:
+        retry_on_stale_store(lambda: _open_repair_ideas(project, runs))
+    except StaleWriteError as error:
+        raise IdeaError(str(error)) from error
+
+
+def _open_repair_ideas(project: Project, runs: Sequence[Record]) -> None:
     token = project.change_token()
     records = project.records()
     findings = {
@@ -132,5 +140,7 @@ def open_repair_ideas(project: Project, runs: Sequence[Record]) -> None:
     if operations:
         try:
             project.apply_at_snapshot(operations, token)
+        except StaleWriteError:
+            raise
         except (StoreError, ValidationError) as error:
             raise IdeaError(str(error)) from error

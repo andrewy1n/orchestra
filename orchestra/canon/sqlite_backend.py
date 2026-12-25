@@ -7,9 +7,11 @@ import json
 import sqlite3
 import uuid
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from contextlib import AbstractContextManager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import get_ident
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.backend import Backend
@@ -151,6 +153,7 @@ def _lookup_content(connection: DbConnection, digest: str) -> bytes | str:
 
 
 _REFS_GATE = "record_refs_schema"
+# Bump this version whenever _SCHEMA changes.
 _REFS_VERSION = "6"
 _PRE_CONTENT_REFS_VERSION = "4"
 _CONTENT_REFERENCE_FIELDS = frozenset({"artifact_pins", "artifact", "idea"})
@@ -408,16 +411,16 @@ class SqliteBackend:
         self.read_only = read_only
         self.db_path = data_root / "canon.db"
         self._metadata = MetadataFiles(config_root)
-        self._active: DbConnection | None = None
+        self._active_connection: DbConnection | None = None
         self._refs_version: str | None = None
-        self._read_connection = ContextVar[DbConnection | None](
+        self._read_connection = ContextVar[tuple[int, DbConnection] | None](
             "canon_sqlite_read_connection", default=None
         )
         if self._metadata.has_config() and not self._reads_only():
             self._initialize_database()
         elif self._reads_only() and self.has_record_collection():
-            connection = self._connect_read_only()
-            connection.close()
+            with self._access(exclusive=False), contextlib.closing(self._connect_read_only()):
+                pass
 
     _db_errors: tuple[type[Exception], ...] = (sqlite3.Error,)
 
@@ -427,6 +430,29 @@ class SqliteBackend:
 
     def sync(self) -> bool:
         return False
+
+    @property
+    def _active(self) -> DbConnection | None:
+        return self._active_connection
+
+    @_active.setter
+    def _active(self, connection: DbConnection | None) -> None:
+        self._active_connection = connection
+
+    def _tables_current(self, connection: DbConnection) -> bool:
+        meta = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+        ).fetchone()
+        return (
+            meta is not None
+            and connection.execute(
+                "SELECT 1 FROM meta WHERE key=? AND value=?", (_REFS_GATE, _REFS_VERSION)
+            ).fetchone()
+            is not None
+        )
+
+    def _access(self, *, exclusive: bool) -> AbstractContextManager[None]:
+        return contextlib.nullcontext()
 
     def _open_connection(self) -> DbConnection:
         return sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
@@ -615,17 +641,26 @@ class SqliteBackend:
     def _before_write_transaction(self, connection: DbConnection) -> None:
         return None
 
+    def _snapshot_connection(self) -> DbConnection | None:
+        snapshot = self._read_connection.get()
+        if snapshot is not None and snapshot[0] == get_ident():
+            return snapshot[1]
+        return None
+
     @contextlib.contextmanager
     def _reader(self) -> Generator[DbConnection, None, None]:
         if self._active is not None:
             yield self._active
             return
         try:
-            connection = self._read_connection.get()
+            connection = self._snapshot_connection()
             if connection is not None:
                 yield connection
             else:
-                with contextlib.closing(self._connect_reader()) as connection:
+                with (
+                    self._access(exclusive=False),
+                    contextlib.closing(self._connect_reader()) as connection,
+                ):
                     yield connection
         except self._db_errors as exc:
             raise StoreError(f"cannot read {self.db_path}: {exc}") from exc
@@ -633,12 +668,15 @@ class SqliteBackend:
     @contextlib.contextmanager
     def read_transaction(self) -> Generator[None, None, None]:
         """Keep reads on one snapshot, including when already in a transaction."""
-        if self._active is not None or self._read_connection.get() is not None:
+        if self._active is not None or self._snapshot_connection() is not None:
             yield
             return
-        with contextlib.closing(self._connect_reader()) as connection:
+        with (
+            self._access(exclusive=False),
+            contextlib.closing(self._connect_reader()) as connection,
+        ):
             connection.execute("BEGIN")
-            token = self._read_connection.set(connection)
+            token = self._read_connection.set((get_ident(), connection))
             try:
                 yield
             finally:
@@ -647,7 +685,7 @@ class SqliteBackend:
     @contextlib.contextmanager
     def transaction(self) -> Generator[None, None, None]:
         self._require_writable()
-        if self._read_connection.get() is not None:
+        if self._snapshot_connection() is not None:
             raise StoreError("cannot write inside a read snapshot")
         if self._active is not None:
             name = "nested_" + uuid.uuid4().hex
@@ -663,22 +701,23 @@ class SqliteBackend:
             return
         if self._needs_initialization():
             self._initialize_database()
-        connection = self._connect()
-        try:
-            self._before_write_transaction(connection)
-            connection.execute("BEGIN IMMEDIATE")
-            self._active = connection
+        with self._access(exclusive=True):
+            connection = self._connect()
             try:
-                yield
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
-        except self._db_errors as exc:
-            raise StoreError(f"SQLite transaction failed: {exc}") from exc
-        finally:
-            self._active = None
-            connection.close()
+                self._before_write_transaction(connection)
+                connection.execute("BEGIN IMMEDIATE")
+                self._active = connection
+                try:
+                    yield
+                    connection.commit()
+                except BaseException:
+                    connection.rollback()
+                    raise
+            except self._db_errors as exc:
+                raise StoreError(f"SQLite transaction failed: {exc}") from exc
+            finally:
+                self._active = None
+                connection.close()
 
     def load_config(self) -> JsonObject:
         return self._metadata.load_config()

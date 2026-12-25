@@ -8,16 +8,18 @@ import sys
 import types
 from datetime import timedelta
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from conftest import Cli
 
 from orchestra.canon import cli as canon_cli
 from orchestra.canon.backend import Backend, open_backend
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StoreError, StoreLockError
 from orchestra.canon.project import Project
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.stage import hooks
+from tests.canon.test_replica_lock import held_in_process
 
 TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
 
@@ -260,3 +262,18 @@ def test_hook_start_reports_clear_error_when_remote_unreachable(
     assert "orchestra session-start failed:" in rendered
     assert "Turso sync failed" in rendered
     assert not sweep_called
+
+
+def test_project_sync_wait_limit_covers_backend_open(project: Project, world: FakeWorld) -> None:
+    data_root = _enable_turso(project)
+    try:
+        with held_in_process(data_root, exclusive=True):
+            started = monotonic()
+            with pytest.raises(StoreLockError, match=r"after .* seconds"):
+                project.sync(wait_limit=0.05)
+            assert 0.05 <= monotonic() - started < 2
+        assert world.syncs == 0
+        assert project.sync()
+        assert world.syncs == 1
+    finally:
+        (data_root / "remote.json").unlink()

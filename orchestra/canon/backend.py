@@ -7,13 +7,14 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from datetime import timedelta
 from pathlib import Path
+from time import monotonic
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import inside_job
 from orchestra.canon.metadata import MetadataFiles
 from orchestra.canon.query import RecordQuery
-from orchestra.canon.remote import load_remote_config
+from orchestra.canon.remote import TursoRemoteConfig, load_remote_config
 from orchestra.canon.types import JsonObject, Record, StoredOp
 
 
@@ -106,6 +107,33 @@ def open_backend(
     Read-only mode never writes or creates the database. A WAL reader can still create the
     `-wal` and `-shm` sidecar files next to it.
     """
+    data_root, remote = _resolve_backend(store_root, config, read_only=read_only)
+    if remote is not None:
+        from orchestra.canon.turso_backend import TursoBackend
+
+        return TursoBackend(store_root, data_root, remote, read_only=read_only)
+    from orchestra.canon.sqlite_backend import SqliteBackend
+
+    return SqliteBackend(store_root, data_root, read_only=read_only)
+
+
+def sync_backend(store_root: Path, *, read_only: bool, wait_limit: float | None) -> bool:
+    started = monotonic()
+    data_root, remote = _resolve_backend(store_root, None, read_only=read_only)
+    if remote is None:
+        return False
+    from orchestra.canon.replica_lock import DEFAULT_WAIT
+    from orchestra.canon.turso_backend import TursoBackend
+
+    deadline = started + (DEFAULT_WAIT if wait_limit is None else min(DEFAULT_WAIT, wait_limit))
+    return TursoBackend(store_root, data_root, remote, read_only=read_only, deadline=deadline).sync(
+        deadline=deadline
+    )
+
+
+def _resolve_backend(
+    store_root: Path, config: JsonObject | None, *, read_only: bool
+) -> tuple[Path, TursoRemoteConfig | None]:
     store = MetadataFiles(store_root)
     if config is None:
         config = store.load_config() if store.has_config() else {}
@@ -126,10 +154,7 @@ def open_backend(
                 elif value != "local":
                     raise StoreError(f"invalid store binding at {binding}: {value!r}")
                 break
-        remote = load_remote_config(data_root, require_token=not (read_only or inside_job()))
-        if remote is not None:
-            from orchestra.canon.turso_backend import TursoBackend
-
-            return TursoBackend(store_root, data_root, remote, read_only=read_only)
-        return SqliteBackend(store_root, data_root, read_only=read_only)
+        return data_root, load_remote_config(
+            data_root, require_token=not (read_only or inside_job())
+        )
     raise StoreError(f"unsupported store backend: {selected!r}")
