@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 import { effortHref, phaseHref } from "../../detail";
-import { visibleEfforts } from "../../efforts";
+import { defaultEffort } from "../../efforts";
 import {
 	groupPhasesByMilestone,
 	isFinished,
@@ -25,22 +25,18 @@ class Polling {
 	pollError = $state("");
 
 	selectedEffort = $state("");
-	showFinished = $state(false);
 	showFinishedMilestones = $state(false);
 	/** Folds the user changed, keyed by effort and milestone. */
 	private milestoneFolds: Record<string, boolean> = $state({});
 
-	rail = $derived(
-		this.snapshot
-			? visibleEfforts(this.snapshot.efforts, this.showFinished)
-			: { shown: [] as EffortView[], hidden: 0 },
-	);
-
 	effort: EffortView | null = $derived.by(() => {
 		const snapshot = this.snapshot;
 		if (!snapshot) return null;
-		const name = this.selectedEffort || this.rail.shown[0]?.effort || "";
-		return snapshot.efforts.find((view) => view.effort === name) ?? null;
+		if (!this.selectedEffort) return defaultEffort(snapshot.efforts);
+		return (
+			snapshot.efforts.find((view) => view.effort === this.selectedEffort) ??
+			null
+		);
 	});
 
 	showNeedsInMain = $derived(
@@ -72,7 +68,6 @@ class Polling {
 		this.error = "";
 		this.pollError = "";
 		this.selectedEffort = "";
-		this.showFinished = false;
 		this.showFinishedMilestones = false;
 		this.milestoneFolds = {};
 	}
@@ -90,8 +85,7 @@ class Polling {
 		this.error = "";
 		this.pollError = "";
 		if (!this.selectedEffort) {
-			const { shown } = visibleEfforts(data.efforts, this.showFinished);
-			if (shown[0]) this.selectedEffort = shown[0].effort;
+			this.selectedEffort = defaultEffort(data.efforts)?.effort ?? "";
 		}
 	};
 

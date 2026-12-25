@@ -1,26 +1,13 @@
 import type { TaskRow } from "./api-types";
 import type { EffortView } from "./types";
 
-export interface VisibleEfforts {
-	shown: EffortView[];
-	/** Finished efforts with no Needs you items that are currently hidden. */
-	hidden: number;
-}
-
-/**
- * Rail visibility: live efforts, finished efforts that still need you, and
- * (optionally) finished efforts with nothing pending.
- */
-export function visibleEfforts(
-	efforts: EffortView[],
-	showFinished: boolean,
-): VisibleEfforts {
-	const live = efforts.filter((view) => !view.finished);
-	const finished = efforts.filter((view) => view.finished);
-	const withNeeds = finished.filter((view) => view.needs_you.length > 0);
-	const optional = finished.filter((view) => view.needs_you.length === 0);
-	const shown = live.concat(withNeeds, showFinished ? optional : []);
-	return { shown, hidden: showFinished ? 0 : optional.length };
+/** The first open effort, else the first finished effort that needs you. */
+export function defaultEffort(efforts: EffortView[]): EffortView | null {
+	return (
+		efforts.find((view) => !view.finished) ??
+		efforts.find((view) => view.needs_you.length > 0) ??
+		null
+	);
 }
 
 /** Default phase: first in_progress, else first planned by ordinal, else null (all). */

@@ -224,18 +224,6 @@ a.lrow {
 	-webkit-line-clamp: 9;
 }
 
-.peek-needs {
-	display: grid;
-	gap: 8px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.peek-needs .peek-label {
-	display: block;
-}
-
 .peek-requirements {
 	display: grid;
 	gap: 8px;
