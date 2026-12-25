@@ -1441,10 +1441,6 @@
             "title": "Phases",
             "type": "array"
           },
-          "position": {
-            "title": "Position",
-            "type": "string"
-          },
           "release_ready": {
             "title": "Release Ready",
             "type": "boolean"
@@ -1460,7 +1456,6 @@
         "required": [
           "effort",
           "goal",
-          "position",
           "kind",
           "area",
           "finished",

@@ -7,7 +7,6 @@ from orchestra.score.facts.workspace_facts import (
     EffortSummary,
     constraint_facts,
     decision_facts,
-    effort_positions,
     effort_summary,
     work_item_efforts,
 )
@@ -74,18 +73,4 @@ def test_work_item_efforts_map_id_and_first_subject() -> None:
         "t": ("e1", "t"),
         bare["id"]: ("", "u"),
         "u": ("", "u"),
-    }
-
-
-def test_effort_positions_keep_only_active_open_effort_scope() -> None:
-    kept = _record("score:position", "e1", {"scope": "effort", "position": "here"})
-    closed = _record(
-        "score:position", "e2", {"scope": "effort", "status": "closed", "position": "x"}
-    )
-    other_scope = _record("score:position", "e3", {"scope": "phase", "position": "x"})
-    retired = _record("score:position", "e4", {"scope": "effort", "position": "x"}, "superseded")
-    blank = _record("score:position", "e5", {"scope": "effort"})
-    assert effort_positions([kept, closed, other_scope, retired, blank]) == {
-        "e1": "here",
-        "e5": "",
     }
