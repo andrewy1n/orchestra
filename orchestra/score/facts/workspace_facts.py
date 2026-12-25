@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from orchestra.canon import record_payload
@@ -9,7 +9,6 @@ from orchestra.score.planning.work_item import read_work_item
 
 DESIGN_TYPE = "score:design"
 MILESTONE_TYPE = "score:milestone"
-POSITION_TYPE = "score:position"
 CONSTRAINT_TYPE = "score:constraint"
 CONTINUITY_QUESTION_TYPE = "score:continuity-question"
 
@@ -67,17 +66,3 @@ def work_item_efforts(tasks: Iterable[Record]) -> dict[str, tuple[str, str]]:
         found[task["id"]] = entry
         found.setdefault(task["subject"], entry)
     return found
-
-
-def effort_positions(records: Sequence[Record]) -> dict[str, str]:
-    """Map effort subject to the position text of its active, open, effort-scoped position."""
-    positions: dict[str, str] = {}
-    for record in records:
-        payload = record_payload(record)
-        if (
-            record["lifecycle_state"] == "active"
-            and payload.get("status") != "closed"
-            and payload.get("scope") == "effort"
-        ):
-            positions[record["subject"]] = _text(payload, "position")
-    return positions

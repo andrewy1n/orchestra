@@ -56,8 +56,6 @@ from orchestra.score.facts.workspace_facts import (
     CONTINUITY_QUESTION_TYPE,
     DESIGN_TYPE,
     MILESTONE_TYPE,
-    POSITION_TYPE,
-    effort_positions,
     effort_summary,
     work_item_efforts,
 )
@@ -160,7 +158,6 @@ class EffortView:
     needs_you: list[NeedsYouItem] = field(default_factory=list)
     activity: list[ActivityItem] = field(default_factory=list)
     release_ready: bool = False
-    position: str = ""
     kind: str = ""
     backlog: list[BacklogItem] = field(default_factory=list)
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
@@ -206,7 +203,6 @@ _SNAPSHOT_TYPES = (
     ASSESSMENT_TYPE,
     INTEGRATION_REPORT_TYPE,
     RELEASE_TYPE,
-    POSITION_TYPE,
     IDEA,
     AREA,
     PLACEMENT,
@@ -480,7 +476,6 @@ def _load_snapshot(
         releases,
         structured,
     )
-    positions = effort_positions(listed[POSITION_TYPE])
     area_labels = _area_labels(listed[AREA])
     areas = current_placements(live_records(listed[PLACEMENT]))
     every_record = store.catalog_records(target)
@@ -575,7 +570,6 @@ def _load_snapshot(
                 release_ready=any(
                     row.evidence is not None and row.evidence.release_ready for row in phase_rows
                 ),
-                position=positions.get(effort, ""),
                 kind=kind,
                 backlog=_backlog_items(ideas, areas),
                 origin_ideas=_promoted_origins(ideas, phase_states),

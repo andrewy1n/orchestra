@@ -948,8 +948,6 @@ export interface components {
             origin_ideas: components["schemas"]["IdeaOrigin"][];
             /** Phases */
             phases: components["schemas"]["PhaseSummary"][];
-            /** Position */
-            position: string;
             /** Release Ready */
             release_ready: boolean;
             /** Tasks */

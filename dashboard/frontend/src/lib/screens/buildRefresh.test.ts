@@ -52,7 +52,6 @@ const snapshot = (): Snapshot =>
 				tasks: [],
 				needs_you: [],
 				backlog: [],
-				position: "",
 			},
 		],
 	}) as unknown as Snapshot;

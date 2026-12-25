@@ -15,6 +15,7 @@ from orchestra.score.lookups import (
 )
 from orchestra.score.planning.effort import current_efforts, record_effort
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
+from orchestra.score.workflow.workflow_blockers import open_blocking_questions
 
 EffortStatus = Literal["closed", "finished", "dormant", "live"]
 
@@ -44,16 +45,6 @@ def _last_touch(records: Sequence[Record]) -> dict[str, datetime]:
             if name not in touched or stamp > touched[name]:
                 touched[name] = stamp
     return touched
-
-
-def _blocked_efforts(records: Sequence[Record]) -> set[str]:
-    return {
-        record["subject"]
-        for record in records
-        if record["record_type"] == "score:continuity-question"
-        and record["lifecycle_state"] == "open"
-        and record_payload(record).get("blocking") is True
-    }
 
 
 def _items_by_effort(records: Sequence[Record]) -> dict[str, list[Record]]:
@@ -93,7 +84,7 @@ def _effort_statuses(records: Sequence[Record], now: datetime) -> dict[str, Effo
         if phase["lifecycle_state"] in OPEN_STAGED_STATES
         and (name := _text(phase, "effort")) is not None
     }
-    blocked = _blocked_efforts(records)
+    blocked = {record["subject"] for record in open_blocking_questions(records)}
     touched = _last_touch(records)
     result: dict[str, EffortStatus] = {}
     for subject, effort in current_efforts(records).items():

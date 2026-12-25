@@ -166,7 +166,6 @@ def effort_summary(view: EffortView) -> schemas.EffortSummary:
     return schemas.EffortSummary(
         effort=view.effort,
         goal=view.goal,
-        position=view.position,
         kind=view.kind,
         area=view.area,
         finished=view.finished,

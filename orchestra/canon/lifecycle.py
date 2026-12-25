@@ -7,6 +7,7 @@ from dataclasses import dataclass
 _INACTIVE_STATES = ("superseded", "withdrawn", "retired", "retracted")
 OPEN_STAGED_STATES = ("planned", "in_progress")
 LIVE_STAGED_STATES = (*OPEN_STAGED_STATES, "done")
+SETTLED_STAGED_STATES = ("done", "withdrawn")
 
 
 def is_inactive(state: object) -> bool:

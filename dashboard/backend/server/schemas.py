@@ -255,7 +255,6 @@ class IdeaOrigin(Model):
 class EffortSummary(Model):
     effort: str
     goal: str
-    position: str
     kind: str
     area: str
     finished: bool

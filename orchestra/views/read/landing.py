@@ -93,6 +93,8 @@ def read_refs(root: Path, refs: Collection[str], *, strict: bool = False) -> dic
     wanted = sorted(set(refs))
     if not wanted:
         return {}
+    if not root.is_dir():
+        return dict.fromkeys(wanted)
     patterns = sorted({rule.format(ref) for ref in wanted for rule in _REF_RULES})
     try:
         found = Git(root, timeout=_TIMEOUT).ref_names(*patterns)

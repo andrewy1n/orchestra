@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from orchestra.canon.check_run import CheckRun, read_check_run, read_check_runs
+from orchestra.canon.lifecycle import SETTLED_STAGED_STATES
 from orchestra.canon.types import Record
 from orchestra.score.lookups import (
     cached_records,
@@ -68,23 +69,53 @@ def _is_blocking_question(record: Record) -> bool:
     return _is_open_question(record) and record["payload"].get("blocking") is True
 
 
-def _plan_review_phase(record: Record, records: Sequence[Record]) -> str | None:
+def _plan_review_phase(record: Record, phases: Mapping[str, Record]) -> str | None:
     scope = _payload_text(record, "scope")
     if not scope.startswith("plan-review:"):
         return None
     subject = scope.removeprefix("plan-review:")
-    phase = current_phases(records).get(subject)
+    phase = phases.get(subject)
     if phase is None or _payload_text(phase, "effort") != record["subject"]:
         return None
     declared = _payload_text(record, "phase")
     return subject if not declared or declared == subject else None
 
 
-def open_plan_reviews(records: Sequence[Record], phases: tuple[str, ...]) -> list[Record]:
+def _declared_phase(record: Record) -> object:
+    return record["payload"].get("phase")
+
+
+def _question_phase(record: Record, phases: Mapping[str, Record]) -> object:
+    return _plan_review_phase(record, phases) or _declared_phase(record)
+
+
+def is_settled_question(record: Record, phases: Mapping[str, Record]) -> bool:
+    if not _is_open_question(record):
+        return False
+    subject = _question_phase(record, phases)
+    phase = phases.get(subject) if isinstance(subject, str) else None
+    return (
+        phase is not None
+        and _payload_text(phase, "effort") == record["subject"]
+        and phase["lifecycle_state"] in SETTLED_STAGED_STATES
+    )
+
+
+def open_blocking_questions(records: Sequence[Record]) -> list[Record]:
+    phases = current_phases(records)
     return [
         record
         for record in records_of_type(records, QUESTION_TYPE)
-        if _is_blocking_question(record) and _plan_review_phase(record, records) in phases
+        if _is_blocking_question(record) and not is_settled_question(record, phases)
+    ]
+
+
+def open_plan_reviews(records: Sequence[Record], phases: tuple[str, ...]) -> list[Record]:
+    current = current_phases(records)
+    return [
+        record
+        for record in open_blocking_questions(records)
+        if _plan_review_phase(record, current) in phases
     ]
 
 
@@ -146,7 +177,10 @@ def unsigned_manual_checks(records: Sequence[Record]) -> list[Record]:
 
 def human_gates(records: Sequence[Record]) -> list[HumanGate]:
     gates: list[HumanGate] = []
+    phases = current_phases(records)
     for record in records:
+        if is_settled_question(record, phases):
+            continue
         if _is_blocking_question(record):
             gates.append(HumanGate("blocking-question", record, CLEARS["blocking-question"]))
         elif _is_open_question(record):
@@ -225,19 +259,19 @@ def phase_blockers(records: Sequence[Record], phase_slug: str) -> list[WorkflowB
     chain = _phase_chain(phase, phases)
     blockers: list[WorkflowBlocker] = []
     for record in _blocker_candidates(records):
-        payload = record["payload"]
-        plan_review_phase = None
         if is_open_finding(record):
             record_effort = _payload_text(record, "effort")
+            owned_phase = _declared_phase(record)
         elif _is_blocking_question(record):
             record_effort = record["subject"]
-            plan_review_phase = _plan_review_phase(record, records)
+            if is_settled_question(record, phases):
+                continue
+            owned_phase = _question_phase(record, phases)
         else:
             continue
         scope = _payload_text(record, "scope") if record["record_type"] == QUESTION_TYPE else ""
         is_task_question = scope.startswith("task:")
         task = scope.removeprefix("task:")
-        owned_phase = plan_review_phase or payload.get("phase")
         if owned_phase is None:
             if record_effort == effort:
                 if is_task_question:

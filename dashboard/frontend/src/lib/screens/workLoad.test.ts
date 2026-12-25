@@ -23,7 +23,6 @@ const snapshot: Snapshot = {
 			finished: false,
 			dormant: false,
 			milestones: [],
-			position: "",
 			release_ready: false,
 			phases: [
 				{
