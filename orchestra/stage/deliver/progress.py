@@ -6,6 +6,7 @@ and the stderr stream stay the human-readable record.
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import Iterable
@@ -28,6 +29,8 @@ from orchestra.conductor.agents.telemetry import (
     TelemetryError,
     append_event,
     append_job,
+    event_to_json,
+    job_to_json,
     phase_deliver_dir,
     write_run_state,
 )
@@ -185,7 +188,13 @@ class Progress:
             owner=owner,
         )
         with self._lock:
-            append_event(self.repo, self.phase, event)
+            self._save_event(event)
+
+    def _save_event(self, event: DeliverEvent) -> None:
+        append_event(self.repo, self.phase, event)
+
+    def _save_job(self, entry: JobLogEntry) -> None:
+        append_job(self.repo, self.phase, entry)
 
     def record_blocked(self, group: str, scope: str, text: str, *, reason: StopReason) -> None:
         self.structured_event(
@@ -207,7 +216,7 @@ class Progress:
 
     def _append_job(self, entry: JobLogEntry) -> None:
         with self._lock:
-            append_job(self.repo, self.phase, entry)
+            self._save_job(entry)
 
     def _append(self, text: str) -> None:
         with (self.directory / LOG_NAME).open("a", encoding="utf-8") as log:
@@ -228,3 +237,30 @@ class Progress:
             path = self.directory / f"{number:04d}-{name}"
             path.write_text(text, encoding="utf-8")
             return path
+
+
+class ReviewProgress(Progress):
+    """A journal for a job outside a delivery: its own directory and no run state."""
+
+    def _save_event(self, event: DeliverEvent) -> None:
+        self._append_line("events.jsonl", event_to_json(event))
+
+    def _save_job(self, entry: JobLogEntry) -> None:
+        self._append_line("jobs.jsonl", job_to_json(entry))
+
+    def _append_line(self, name: str, entry: JsonObject) -> None:
+        with (self.directory / name).open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(entry, sort_keys=True) + "\n")
+
+    def update_run(
+        self,
+        *,
+        status: StoredRunStatus | None = None,
+        stage: str | None = None,
+        waiting_until: str | None = None,
+        waiting_reason: str | None = None,
+        blocker: str | None = None,
+        clear_waiting: bool = False,
+        clear_blocker: bool = False,
+    ) -> None:
+        return None

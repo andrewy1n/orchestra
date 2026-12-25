@@ -373,7 +373,7 @@ def _artifact(args: argparse.Namespace) -> int:
     return 0
 
 
-def commands() -> list[Command]:
+def commands(plan_extensions: tuple[Command, ...] = ()) -> list[Command]:
     return [
         Command(
             "artifact",
@@ -439,6 +439,7 @@ def commands() -> list[Command]:
                     configure=_configure_artifact_migration,
                     handle=_migrate_artifacts,
                 ),
+                *plan_extensions,
             ),
         ),
         Command(

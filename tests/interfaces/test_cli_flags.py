@@ -173,6 +173,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "plan migrate-artifacts": ("--accept-unrecoverable", "--apply", "--cwd", "--json", "--store"),
     "plan migrate-template-v1": ("--cwd", "--store"),
     "plan check-outline": ("--cwd", "--store"),
+    "plan review": ("--cwd", "--exclude", "--prefer", "--runner", "--store"),
     "plan scaffold": ("--cwd", "--full-replan", "--store"),
     "gate": ("--cwd", "--json", "--store"),
     "levels": (),

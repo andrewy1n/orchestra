@@ -30,7 +30,14 @@ milestones and thin phase outlines when the user says go. `plan`
 writes the blueprint and the initial work-items for review. `deliver`
 builds from them with [`orchestra deliver run`](deliver.md#deliver-run), which adds
 the phase `## Outcome` and lands the phase branch. Running `deliver`
-approves the plan. `close` runs after the pull request merges. It
+approves the plan. After `orchestra blueprint check` passes, `plan` runs
+`orchestra plan review <phase-slug>` once. The command runs one read-only job
+on the active blueprint and prints one JSON object with the verdict (`PASS` or
+`NEEDS_WORK`) and the gaps. Each gap has a `cause` from `A` to `E`, the `gap`,
+its `evidence` and a `fix`. The command writes no store record and does not touch
+the delivery state. Its logs and its `report.json` are in
+`orchestra/plan-review/<phase-slug>/` of the common Git directory. The review does not
+block `deliver`. `close` runs after the pull request merges. It
 refuses an open phase with a missing or invalid `## Outcome`, and it reports the
 milestone's later phases and, after the last one, each Exit criterion
 as met or unmet.
