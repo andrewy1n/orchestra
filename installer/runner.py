@@ -324,7 +324,7 @@ def run(request: InstallRequest) -> int:
             source_root=source,
         )
         try:
-            plan = adapter.plan(uninstall=request.uninstall)
+            plan = adapter.plan_removal() if request.uninstall else adapter.plan()
         except (ValueError, OSError) as exc:
             print(f"orchestra install: {provider.id}: {exc}", file=sys.stderr)
             return 2

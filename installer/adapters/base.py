@@ -45,14 +45,16 @@ def _is_string_list(value: object) -> TypeGuard[list[str]]:
 
 @runtime_checkable
 class Adapter(Protocol):
-    """The five lifecycle methods every host adapter exposes."""
+    """The lifecycle methods every host adapter exposes."""
 
     provider: Provider
     marker: Path
 
     def detect(self) -> bool: ...
 
-    def plan(self, *, uninstall: bool = False) -> Plan: ...
+    def plan(self) -> Plan: ...
+
+    def plan_removal(self) -> Plan: ...
 
     def apply(self, plan: Plan) -> ApplyResult: ...
 
@@ -122,33 +124,7 @@ class BaseAdapter:
             return self.root.parent.is_dir()
         return any((self.base / item).exists() for item in self.provider.detect)
 
-    def plan(self, *, uninstall: bool = False) -> Plan:
-        if uninstall:
-            previous = self.read_marker()
-            if previous is None:
-                return Plan(
-                    provider=self.provider,
-                    scope=self.scope,
-                    mode=self.mode,
-                    root=self.root,
-                    uninstall=True,
-                    note="not installed",
-                )
-            entries = self._marker_entries(previous)
-            remove_actions = tuple(
-                Action(kind="remove", destination=self.root / entry) for entry in entries
-            )
-            remove_actions += (Action(kind="remove", destination=self.marker),)
-            return Plan(
-                provider=self.provider,
-                scope=self.scope,
-                mode=self.mode,
-                root=self.root,
-                actions=remove_actions,
-                entries=tuple(entries),
-                uninstall=True,
-            )
-
+    def plan(self) -> Plan:
         desired = self.desired_entries()
         generated = self.generated_entries()
         overlap = set(desired) & set(generated)
@@ -186,6 +162,32 @@ class BaseAdapter:
             root=self.root,
             actions=tuple(actions),
             entries=tuple((*desired, *generated)),
+        )
+
+    def plan_removal(self) -> Plan:
+        previous = self.read_marker()
+        if previous is None:
+            return Plan(
+                provider=self.provider,
+                scope=self.scope,
+                mode=self.mode,
+                root=self.root,
+                uninstall=True,
+                note="not installed",
+            )
+        entries = self._marker_entries(previous)
+        remove_actions = tuple(
+            Action(kind="remove", destination=self.root / entry) for entry in entries
+        )
+        remove_actions += (Action(kind="remove", destination=self.marker),)
+        return Plan(
+            provider=self.provider,
+            scope=self.scope,
+            mode=self.mode,
+            root=self.root,
+            actions=remove_actions,
+            entries=tuple(entries),
+            uninstall=True,
         )
 
     def apply(self, plan: Plan) -> ApplyResult:

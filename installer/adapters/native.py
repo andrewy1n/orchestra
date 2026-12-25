@@ -188,10 +188,10 @@ class ClaudeAdapter(NativeAdapter):
             merged.pop("hooks", None)
         return merged
 
-    def plan(self, *, uninstall: bool = False) -> Plan:
-        plan = super().plan(uninstall=uninstall)
+    def plan(self) -> Plan:
+        plan = super().plan()
         fragment = self._fragment()
-        if uninstall or not fragment:
+        if not fragment:
             return plan
         actions = list(plan.actions)
         register = actions.pop()  # the register action is always last
@@ -565,10 +565,10 @@ class CursorAdapter(NativeAdapter):
             self._discard_hooks_file()
         return True
 
-    def plan(self, *, uninstall: bool = False) -> Plan:
-        plan = super().plan(uninstall=uninstall)
+    def plan(self) -> Plan:
+        plan = super().plan()
         fragment = self._fragment()
-        if uninstall or not fragment:
+        if not fragment:
             return plan
         actions = list(plan.actions)
         register = actions.pop()

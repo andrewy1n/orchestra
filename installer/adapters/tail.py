@@ -112,9 +112,7 @@ class SkillsCliAdapter(BaseAdapter):
             "delegate": self._delegate_text(),
         }
 
-    def plan(self, *, uninstall: bool = False) -> Plan:
-        if uninstall:
-            return super().plan(uninstall=uninstall)
+    def plan(self) -> Plan:
         return Plan(
             provider=self.provider,
             scope=self.scope,
