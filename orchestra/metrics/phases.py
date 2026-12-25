@@ -11,8 +11,8 @@ from orchestra.canon.workspace import Access, Workspace
 from orchestra.conductor.landing.landing import LANDING, PROOF_PACKET, latest_landing, proof_packet
 from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.ops import PHASE_TYPE, PhaseIndex, open_index
-from orchestra.score.lookups import current_version, latest_record, records_of_type
-from orchestra.score.planning.phase import Phase, read_phase
+from orchestra.score.lookups import latest_record, records_of_type
+from orchestra.score.planning.phase import Phase, current_phase_model
 
 CHECK_RUN = "tuner:check-run"
 QUESTION = "score:continuity-question"
@@ -118,8 +118,7 @@ def build_phase_rows(directory: Path, *, effort: str | None = None) -> list[Phas
     project = Workspace.resolve(directory, access=Access.READ).open()
     with open_index(project) as index:
         slugs = dict.fromkeys(r["subject"] for r in records_of_type(index.records, PHASE_TYPE))
-        current = (current_version(PHASE_TYPE, slug, index.records) for slug in slugs)
-        phases = (read_phase(record) if record is not None else None for record in current)
+        phases = (current_phase_model(slug, index.records) for slug in slugs)
         return [
             _row(index, p)
             for p in phases
