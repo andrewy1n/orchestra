@@ -282,7 +282,7 @@ Register a class in `orchestra.conductor.agent` that implements `AgentAdapter` f
 `orchestra.conductor.agents`. Its `run` takes an `AgentJob` and returns an `AgentResult`.
 It returns a result for each runner outcome and does not raise for one.
 Set the `adapter` of an `[agents]` runner to the entry-point name. Without an `[agents]` table,
-set `[deliver] adapter`. See [runner pools](../README.md#runner-pools).
+set `[deliver] adapter`. See [runner pools](deliver.md#runner-pools).
 
 ## Merge evidence plugins
 
@@ -304,4 +304,4 @@ repository = "acme/orchestra"
 
 After publishing the PR, run `orchestra merge-evidence --phase <phase>`.
 Orchestra combines current-head check results with phase verification and
-records a recommendation for human merge approval. See [Merge evidence](../README.md#merge-evidence).
+records a recommendation for human merge approval. See [Merge evidence](verification.md#merge-evidence).

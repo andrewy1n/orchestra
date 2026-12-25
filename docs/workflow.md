@@ -1,0 +1,124 @@
+# Workflow
+
+## Use
+
+In whatever repo you are building:
+
+| Skill | When |
+|---|---|
+| `align` | Optional conversation; on go, write milestones and thin phase outlines |
+| `plan` | Write the blueprint and the initial work items, check them, and stop for review |
+| `deliver` | Run `orchestra deliver run` and report the Ready or Draft pull request |
+| `close` | After the pull request merges, close the phase from the primary checkout |
+| `init` | First time on a repo, or a new effort subject |
+| `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
+| `analyze-sessions` | Propose workflow fixes from past session metrics |
+
+Managed upgrades remove the old `settle-phase`, `plan-phase`,
+`execute-phase`, and `verify-work` entry points, and the retired
+`engage`, `spec`, `design`, `tasks`, `execute`, `verify`, `land`, and
+`run` skills. They add no aliases.
+
+On first use, `init`, `align`, `plan`, or `deliver` runs
+`canon init --schemas score,conductor,tuner` in that repo. The store is marked
+by `.canon/config.json`. Skills stay in the plugin. After a tool
+upgrade, run `canon schemas sync`.
+
+`init` writes the effort and a `score:phase` record for every phase
+it can currently name (all `planned`) — not work-items. `align` writes
+milestones and thin phase outlines when the user says go. `plan`
+writes the blueprint and the initial work-items for review. `deliver`
+builds from them with [`orchestra deliver run`](deliver.md#deliver-run), which adds
+the phase `## Outcome` and lands the phase branch. Running `deliver`
+approves the plan. `close` runs after the pull request merges. It
+refuses an open phase with no `## Outcome`, and it reports the
+milestone's later phases and, after the last one, each Exit criterion
+as met or unmet.
+
+Task state is the work-item's lifecycle (`planned -> in_progress ->
+done`, plus `withdrawn`/`superseded`), not a payload flag. Dependencies
+are `depends_on` edges between work-items; readiness and wave are
+derived by the engine at read time (`derived.ready`, `derived.wave`) —
+nothing writes them.
+
+Dispatch derives each wave's executor from task size, estimates, and project
+settings. Write `executor` only for an explicit `inline` or
+`subagent` override. Every task in a wave uses the same executor.
+
+The phase body includes a `## Landing` section with branch
+`phase/<phase-slug>`, worktree
+`<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` handles landing from the
+phase worktree. The Landing section names branch, worktree, base and repo
+only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
+`[levels]` configure the checks. Deliver applies the configured merge policy
+after required CI passes. Report the result `deliver run` prints.
+Incidental work has no Landing section. A phase body that omits
+Landing is not ready for deliver.
+
+A one-shot that fits in one chat and is not an interrupt gets no
+records. An interrupt or a chore that may span chats gets
+`kind=incidental` on its **own** subject. Subagents must not call
+`canon` (single-writer store).
+
+## Kinds
+
+The plan is a derived view over records. Only the **focused effort**
+is written. For delivery-shaped work, only the **current phase** gets a
+`blueprint` and `work-item` records.
+
+`kind` is data on the goal and each work-item, not a new skill:
+
+| Kind | Use |
+|---|---|
+| `deliver` | Specified change; done is a binary check |
+| `repair` | Something is wrong; diagnose, then fix |
+| `evaluate` | The work is a campaign or comparison |
+| `incidental` | One-off; no records if it fits this chat |
+
+Focus is a subject string (which effort this chat is on). An effort
+is a product area; new work in it is a new phase. Optional
+`score:milestone` records group phases under a time-bounded
+outcome; focus stays the effort. Other live goals stay live; a
+finished effort closes with `status: closed`. A merged effort lists
+the old slugs in `merged_from`.
+Handoff groups by `effort`. See [Kinds and focus](../orchestra/conductor/briefs/sections/kinds-and-focus.md).
+
+## Parked ideas
+
+A `composer:idea` parks deferred work on an effort until it is
+promoted or dismissed. `align` starts a parked idea when the user says
+go. Park = create; promote = supersede to `promoted` then a new phase
+(or an incidental work-item when that kind fits); dismiss = supersede
+to `dismissed`.
+
+```bash
+canon create --type composer:idea \
+  --subject "<item-slug>" \
+  --payload '{"effort":"<effort-slug>","status":"open","source":"<optional>"}' \
+  --body "<parked description>"
+
+canon list --type composer:idea \
+  --where payload.effort=<focus> --where payload.status=open --state active
+
+canon supersede --type composer:idea --id <id> \
+  --expected-revision <revision> \
+  --payload '{"status":"promoted","phase":"<phase-slug-or-empty>","effort":"<effort-slug>"}'
+
+canon supersede --type composer:idea --id <id> \
+  --expected-revision <revision> \
+  --payload '{"status":"dismissed","dismissed_reason":"<reason>","effort":"<effort-slug>"}'
+```
+
+## Skills in this pack
+
+- `align`
+- `plan`
+- `deliver`
+- `close`
+- `init`
+- `triage-ideas`
+- `analyze-sessions`
+
+Each `SKILL.md` holds the steps of its skill. The shared rules come from
+`orchestra workflow brief --skill <name>`. The brief sections live in
+`orchestra/conductor/briefs/sections/`.

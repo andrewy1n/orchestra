@@ -23,7 +23,7 @@ def test_executor_is_an_optional_override_and_approach_stays_optional():
 def test_derived_wave_mode_and_explicit_overrides_use_one_executor():
     for path in (
         REPO_ROOT / "orchestra/conductor/briefs/sections/kinds-and-focus.md",
-        REPO_ROOT / "README.md",
+        REPO_ROOT / "docs/workflow.md",
     ):
         doc = _flat(path.read_text())
         assert "Dispatch derives" in doc
