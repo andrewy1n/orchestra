@@ -268,6 +268,13 @@ def test_run_warns_blocking_unreached(tmp_path: Path, capsys) -> None:
     assert warning in err
 
 
+def test_run_does_not_warn_about_an_advisory_check_in_no_level(tmp_path: Path, capsys) -> None:
+    extra = '[checks.spare]\nkind = "static"\ncommand = "true"\ndisposition = "advise"\n\n'
+    _write_config(tmp_path, {"ok": "true"}, extra)
+    code, doc, _ = _run_phase_verify(tmp_path, capsys)
+    assert (code, doc["warnings"]) == (0, [])
+
+
 def test_run_warns_unfired_trigger(tmp_path: Path, capsys) -> None:
     extra = '[levels.hook]\ntrigger = "schedule"\narea = "levels"\nbudget = 60\nchecks = ["ok"]\n\n'
     _write_config(tmp_path, {"ok": "true"}, extra)

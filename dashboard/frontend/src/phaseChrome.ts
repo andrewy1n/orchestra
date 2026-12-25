@@ -7,15 +7,17 @@ import {
 	splitSentence,
 } from "./lib/screens/phase/sentences";
 
-export const PHASE_TABS = ["build", "contract", "plan", "proof"] as const;
+export const PHASE_TABS = ["build", "review", "contract", "plan"] as const;
 export type PhaseTab = (typeof PHASE_TABS)[number];
 
 export const PHASE_TAB_LABELS: Record<PhaseTab, string> = {
 	build: "Overview",
+	review: "Review",
 	contract: "Contract",
 	plan: "Plan",
-	proof: "Proof",
 };
+
+const RETIRED_TABS: Readonly<Record<string, PhaseTab>> = { proof: "review" };
 
 export const STAGE_LABELS: Record<string, string> = {
 	plan: "Plan",
@@ -104,7 +106,11 @@ export function resolvePhaseTab(
 	current: string,
 	phaseDone: boolean,
 ): PhaseTab {
-	const found = PHASE_TABS.find((tab) => tab === urlTab);
+	const wanted =
+		urlTab !== undefined && Object.hasOwn(RETIRED_TABS, urlTab)
+			? RETIRED_TABS[urlTab]
+			: urlTab;
+	const found = PHASE_TABS.find((tab) => tab === wanted);
 	return found ?? defaultPhaseTab(current, phaseDone);
 }
 

@@ -58,6 +58,20 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 - Keep text readable, and make every control work with a keyboard and on a touch screen.
 - Do not put information only in a hover panel. The reader must also reach it with a click.
 
+## Pull request card and Review tab
+
+The card is above the tabs of every phase. It shows the logo, the title, the number with its link,
+the checks, the review result and the size. It has one merge control, and the control is absent when
+the phase is blocked or merged, or when GitHub data is unavailable. A merged phase shows the branch
+that joins `main`, with the totals. The Review tab shows CI and Change, Review, Walkthrough and
+Screens in that order. A phase with no UI change has no Walkthrough and no Screens.
+
+- The card is one `surface`. Its graph, facts and control are not surfaces.
+- Each check bar is a button. A click shows the check name, so no name lives only in a hover.
+- A state has a word and an icon, and the bars add a pattern for a running check. Colour is never
+  the only signal.
+- The parts live in `src/lib/screens/review`, and `reviewModel.ts` holds the state logic.
+
 ## Shared parts
 
 These are a starting point. Use one when it fits. Make a new one when it does not, and share it when
@@ -97,4 +111,5 @@ The tokens are in the `:root` and `html.dark` blocks of `src/tokens.css`. Dark i
 | `--selected`                                  | The selected tab                                |
 | `--lift`, `--lift-panel`                      | Shadow of a surface, shadow of a floating panel |
 | `--stage-done`, `--stage-now`, `--stage-idle` | Progress                                        |
+| `--landed`                                    | A merged change, in the card and its graph      |
 | `--fail`, `--fail-bg`                         | An actual block or failure only                 |

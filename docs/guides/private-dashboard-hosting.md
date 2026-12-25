@@ -128,6 +128,22 @@ tailscale serve status
 Open the `https://<vm-name>.<tailnet>.ts.net/` URL that `status` prints from a
 device on your tailnet.
 
+### Allow merge actions on a delivery machine
+
+On a machine with the local phase worktree and GitHub write access, put the
+Tailscale logins that may merge in the primary checkout's untracked
+`orchestra.local.toml`.
+
+```toml
+[dashboard]
+merge_users = ["reviewer@example.com"]
+```
+
+When this setting is absent or empty, only direct loopback requests can start
+merge actions. Tailscale Serve supplies the verified login. Keep the server on
+loopback and use Tailscale Serve for remote access. A hosted dashboard that only
+syncs deliver state still needs the phase worktree to accept a merge action.
+
 ## 7. Sync deliver state with Syncthing
 
 Deliver runs write their state under `<git-common-dir>/orchestra/deliver/` on the

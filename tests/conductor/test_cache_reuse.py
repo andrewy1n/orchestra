@@ -246,11 +246,10 @@ def test_detached_worker_reuses_and_collector_records_result(
     assert reused.reused_from == first.id
 
 
-def test_land_selects_the_full_test_suites() -> None:
+def test_ci_runs_the_full_test_suites() -> None:
     config = load_project_config(Path(__file__).resolve().parents[2])
     suites = {"test-canon", "test-tuner", "test-integration", "test-packaging"}
-    assert config.levels["land"].trigger == "land"
-    assert suites.issubset(config.levels["land"].checks)
+    assert suites.issubset(config.ci.checks)
     assert all(not config.checks[name].inputs for name in suites)
 
 

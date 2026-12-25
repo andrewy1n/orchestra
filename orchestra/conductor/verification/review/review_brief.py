@@ -386,15 +386,20 @@ def _plan_summary(
     )
     if isinstance(plan, Unavailable):
         raise RuntimeError(f"cannot derive the verification plan: {plan.reason}")
-    proved = [
-        f"`{ob.verifiers[0] if ob.source == 'catalog' else ob.id}` ({ob.dimension})"
+    machine = [
+        ob
         for ob in plan.blocking
-        if ob.status == "passed"
-        and (
-            ob.source == "standing-constraint"
-            or (ob.source == "catalog" and config.checks[ob.verifiers[0]].kind != "review")
-        )
+        if ob.source == "standing-constraint"
+        or (ob.source == "catalog" and config.checks[ob.verifiers[0]].kind != "review")
     ]
+    proved, waiting = (
+        [
+            f"`{ob.verifiers[0] if ob.source == 'catalog' else ob.id}` ({ob.dimension})"
+            for ob in machine
+            if ob.status == status
+        ]
+        for status in ("passed", "not-run")
+    )
     signals = [f"- Unbacked: `{ob.id}` — {ob.detail}" for ob in plan.unbacked]
     index = EvidenceIndex(records)
     surfaced = [
@@ -403,7 +408,8 @@ def _plan_summary(
         if ob.source != "trust-surface" and ob.status not in ("passed", "unbacked")
     ]
     advisory = [ob for ob in plan.advisory if ob.status not in ("passed", "unbacked")]
-    for ob in [*blocking_meta_gaps(plan), *surfaced, *advisory]:
+    gaps = [ob for ob in blocking_meta_gaps(plan) if ob.status != "not-run"]
+    for ob in [*gaps, *surfaced, *advisory]:
         signals.append(f"- `{ob.id}` {ob.status} — {ob.detail}")
         signals.extend(f"  {line}" for line in obligation_detail_lines(index, ob))
     if plan.trust_surface_hits:
@@ -413,6 +419,8 @@ def _plan_summary(
             "## Verification Plan Summary",
             "",
             f"Mechanically proved at `{head[:12]}`: {', '.join(proved) or 'nothing'}",
+            "",
+            f"Blocking checks that run after this review: {', '.join(waiting) or 'none'}",
             "",
             "Audit closely:",
             "",

@@ -63,3 +63,148 @@
   </div>
   <div class="crumbs" aria-live="polite"><Breadcrumb /></div>
 </header>
+
+<style>
+  .topbar {
+    display: grid;
+    grid-template-columns: minmax(0, auto) minmax(max-content, 1fr) auto;
+    grid-template-rows: minmax(62px, auto) auto;
+    align-items: center;
+    column-gap: 28px;
+    min-height: 64px;
+    padding: 0 clamp(16px, 3vw, 36px);
+  }
+
+  .brand {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 9px;
+    width: fit-content;
+    font-size: var(--text-base);
+    font-weight: 680;
+    letter-spacing: -0.025em;
+    text-decoration: none;
+  }
+
+  .brand-group {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .brand svg {
+    width: 32px;
+    height: 32px;
+    padding: 5px;
+    border-radius: var(--corner);
+    border: 1px solid var(--input);
+    color: var(--ink);
+  }
+
+  .crumbs {
+    grid-column: 1 / -1;
+    min-width: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .crumbs:empty {
+    display: none;
+  }
+
+  .top-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .search-trigger,
+  .theme-switch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 38px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 500;
+  }
+
+  .search-trigger {
+    padding: 0 9px;
+    background: var(--bg);
+    white-space: nowrap;
+  }
+
+  .search-trigger:hover {
+    color: var(--ink);
+    border-color: var(--input);
+  }
+
+  .search-kbd {
+    min-width: 20px;
+    margin-left: 12px;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner-small);
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  .theme-switch {
+    width: 38px;
+  }
+
+  .theme-switch:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+
+  @media (pointer: coarse) {
+    .search-trigger,
+    .theme-switch {
+      min-height: 44px;
+    }
+
+    .theme-switch {
+      width: 44px;
+    }
+  }
+
+  @media (max-width: 66rem) {
+    .search-trigger {
+      min-width: 38px;
+    }
+
+    .search-trigger span,
+    .search-kbd {
+      display: none;
+    }
+  }
+
+  @media (max-width: 66rem) and (pointer: coarse) {
+    .search-trigger {
+      min-width: 44px;
+    }
+  }
+
+  @media (max-width: 56.25rem) {
+    .topbar {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto auto;
+      column-gap: 8px;
+      padding: 7px 16px 0;
+    }
+
+    .top-actions {
+      grid-column: 2;
+      grid-row: 1;
+    }
+  }
+</style>

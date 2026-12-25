@@ -41,17 +41,25 @@ class ImagePair:
 
 
 @dataclass(frozen=True)
+class Chapter:
+    screen: str
+    start: float
+
+
+@dataclass(frozen=True)
 class VisualEvidence:
     pairs: tuple[ImagePair, ...]
     video: Path
     before_reason: str | None
     unchanged: tuple[ImagePair, ...] = ()
+    chapters: tuple[Chapter, ...] = ()
 
 
 @dataclass(frozen=True)
 class _Capture:
     images: dict[str, tuple[tuple[int, int], bytes]]
     video: Path
+    chapters: tuple[Chapter, ...]
 
 
 def visual_digest(evidence: VisualEvidence) -> str:
@@ -106,7 +114,34 @@ def has_capture(worktree: Path, output_dir: str, revision: str) -> bool:
     return is_string_mapping(data) and data.get("revision") == revision
 
 
-def _read_capture(directory: Path, revision: str) -> _Capture:
+def _read_chapters(value: object, screens: set[str]) -> tuple[Chapter, ...]:
+    if not isinstance(value, list) or not value:
+        raise VisualEvidenceError("manifest video needs chapters")
+    chapters: list[Chapter] = []
+    seen: set[str] = set()
+    previous = -1.0
+    entries: list[object] = value  # pyright: ignore[reportUnknownVariableType]  # JSON array items are validated individually.
+    for entry in entries:
+        if not is_string_mapping(entry):
+            raise VisualEvidenceError("chapter must be a JSON object")
+        screen, start = entry.get("screen"), entry.get("start")
+        if not isinstance(screen, str) or screen not in screens or screen in seen:
+            raise VisualEvidenceError(f"invalid or duplicate chapter screen: {screen!r}")
+        if (
+            isinstance(start, bool)
+            or not isinstance(start, (int, float))
+            or not (0 <= start < 45 and previous < start)
+        ):
+            raise VisualEvidenceError(f"invalid chapter start for {screen}: {start!r}")
+        chapters.append(Chapter(screen, float(start)))
+        previous = start
+        seen.add(screen)
+    if seen != screens:
+        raise VisualEvidenceError("incomplete chapters: each screen needs a chapter")
+    return tuple(chapters)
+
+
+def _read_capture(directory: Path, revision: str, *, comparison: bool = False) -> _Capture:
     manifest = _capture_path(directory, "manifest.json")
     try:
         data: object = json.loads(manifest.read_text(encoding="utf-8"))
@@ -144,9 +179,15 @@ def _read_capture(directory: Path, revision: str) -> _Capture:
             raise VisualEvidenceError("incomplete capture: each screen needs both widths")
         if {path.name for path in directory.glob("*.png")} != images.keys():
             raise VisualEvidenceError("incomplete manifest: PNG files differ from the image list")
+        # The merge base can predate chapters. Only its images are used for comparison.
+        chapters = (
+            ()
+            if comparison and "chapters" not in data
+            else _read_chapters(data.get("chapters"), set(widths))
+        )
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise VisualEvidenceError(f"{manifest}: {error}") from error
-    return _Capture(images, video)
+    return _Capture(images, video, chapters)
 
 
 def _run(command: str, cwd: Path, timeout: int) -> None:
@@ -174,11 +215,11 @@ def _base_capture(
         raise ProjectConfigError(f"review.visual.check must name a command check: {check.id}")
     cache.parent.mkdir(parents=True, exist_ok=True)
     if cache.is_dir():
-        return _read_capture(cache, revision)
+        return _read_capture(cache, revision, comparison=True)
     with verification_slot(check.id), ProcessLock.open(cache.parent) as lock:
         lock.acquire()
         if cache.is_dir():
-            return _read_capture(cache, revision)
+            return _read_capture(cache, revision, comparison=True)
         with TemporaryDirectory(dir=cache.parent) as scratch:
             tree = Path(scratch) / "checkout"
             try:
@@ -187,14 +228,14 @@ def _base_capture(
                     _run(config.deliver.worktree_setup, tree, 1800)
                 _run(command, _capture_path(tree, check.cwd or "."), check.timeout)
                 output = _capture_path(tree, output_dir)
-                captured = _read_capture(output, revision)
+                captured = _read_capture(output, revision, comparison=True)
                 staged = Path(scratch) / "capture"
                 shutil.copytree(output, staged)
             finally:
                 if (tree / ".git").is_file():
                     git.text("worktree", "remove", "--force", str(tree))
             staged.rename(cache)
-            return _Capture(captured.images, cache / captured.video.name)
+            return _Capture(captured.images, cache / captured.video.name, captured.chapters)
 
 
 def read_visual_evidence(
@@ -228,4 +269,4 @@ def read_visual_evidence(
         before = before_dir / name if before_dir is not None and name in before_images else None
         group = unchanged if before_images.get(name) == pixels else pairs
         group.append(ImagePair(before, output / name))
-    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged))
+    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged), after.chapters)

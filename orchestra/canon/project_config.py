@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -125,6 +126,7 @@ class DeliverSettings:
     sandbox: SandboxMode = DEFAULT_SANDBOX_MODE
     sandbox_writable_paths: tuple[str, ...] = ()
     worktree_setup: str | None = None
+    builder_checks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,6 +194,7 @@ class CiOnly:
 class CiSpec:
     workflow: str = ""
     python: str = ""
+    checks: tuple[str, ...] = ()
     only: tuple[CiOnly, ...] = ()
     workflows: Mapping[str, str] = field(default_factory=lambda: {})
 
@@ -228,7 +231,7 @@ class ProjectConfig:
     runner: tuple[str, ...]
     land_adapter: str
     land_configured: bool
-    merge_policy: str
+    merge_policy: Literal["human", "auto"]
     verify_config: Mapping[str, JsonObject]
     land_config: JsonObject
     replay_technique: str
@@ -242,6 +245,7 @@ class ProjectConfig:
     verification: VerificationConfig = field(default_factory=VerificationConfig)
     deliver: DeliverSettings = field(default_factory=DeliverSettings)
     review: ReviewSettings = field(default_factory=ReviewSettings)
+    ui_policy: Literal["human", "auto"] = "human"
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -324,7 +328,8 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
         land_configured=land_value is not None,
-        merge_policy=_parse_merge_policy(land_value),
+        merge_policy=_parse_land_policy(land_value, "merge"),
+        ui_policy=_parse_land_policy(land_value, "ui"),
         verify_config=_parse_verify_config(verify),
         land_config=_parse_land_config(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
@@ -334,14 +339,36 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         lone_task_inline_minutes=lone_task_inline_minutes,
         checks=checks,
         levels=levels,
-        ci=_parse_ci(root.get("ci")),
+        ci=_parse_ci(root.get("ci"), checks),
         verification=_parse_verification(root.get("verification")),
-        deliver=_parse_deliver(root.get("deliver")),
+        deliver=_parse_deliver(root.get("deliver"), checks),
         review=review,
     )
 
 
-def _parse_deliver(value: object) -> DeliverSettings:
+def _parse_command_checks(
+    value: object, label: str, checks: Mapping[str, CheckSpec]
+) -> tuple[str, ...]:
+    listed = string_list(value, label)
+    for check_id in listed:
+        if check_id not in checks:
+            raise ProjectConfigError(f"{label} lists an unknown check: {check_id}")
+        if checks[check_id].command is None:
+            raise ProjectConfigError(f"{label} lists a check with no command: {check_id}")
+    return listed
+
+
+def _parse_builder_checks(value: object, checks: Mapping[str, CheckSpec]) -> tuple[str, ...]:
+    listed = _parse_command_checks(value, "deliver.builder_checks", checks)
+    for check_id in listed:
+        if re.search(r"\{\w+\}", checks[check_id].command or ""):
+            raise ProjectConfigError(
+                f"deliver.builder_checks lists a check with a placeholder command: {check_id}"
+            )
+    return listed
+
+
+def _parse_deliver(value: object, checks: Mapping[str, CheckSpec]) -> DeliverSettings:
     if value is None:
         return DeliverSettings()
     raw = toml_table(value, "deliver")
@@ -354,6 +381,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         "sandbox",
         "sandbox_writable_paths",
         "worktree_setup",
+        "builder_checks",
     )
     for key in raw:
         if key not in keys:
@@ -382,6 +410,7 @@ def _parse_deliver(value: object) -> DeliverSettings:
         sandbox=_parse_sandbox_mode(raw.get("sandbox")),
         sandbox_writable_paths=writable,
         worktree_setup=optional_string(raw, "worktree_setup", "deliver"),
+        builder_checks=_parse_builder_checks(raw.get("builder_checks", []), checks),
     )
 
 
@@ -699,7 +728,7 @@ def _parse_level_area(raw: Mapping[str, object], trigger: str, label: str) -> st
     return area
 
 
-def _parse_ci(value: object) -> CiSpec:
+def _parse_ci(value: object, checks: Mapping[str, CheckSpec]) -> CiSpec:
     if value is None:
         return CiSpec()
     raw = toml_table(value, "ci")
@@ -715,9 +744,11 @@ def _parse_ci(value: object) -> CiSpec:
         if not run or not reason:
             raise ProjectConfigError(f"{label} requires run and reason")
         only.append(CiOnly(run=run, reason=reason))
+    listed = _parse_command_checks(raw.get("checks", []), "ci.checks", checks)
     return CiSpec(
         workflow=optional_string(raw, "workflow", "ci") or "",
         python=optional_string(raw, "python", "ci") or "",
+        checks=listed,
         only=tuple(only),
         workflows=_parse_ci_workflows(raw.get("workflows")),
     )
@@ -947,14 +978,16 @@ def _parse_land_adapter(value: object) -> str:
     return adapter
 
 
-def _parse_merge_policy(value: object) -> str:
+def _parse_land_policy(value: object, key: Literal["merge", "ui"]) -> Literal["human", "auto"]:
     if value is None:
         return "human"
     raw = toml_table(value, "land")
-    merge = raw.get("merge", "human")
-    if not isinstance(merge, str) or merge != "human":
-        raise ProjectConfigError("land.merge must be human")
-    return merge
+    policy = raw.get(key, "human")
+    if policy == "human":
+        return "human"
+    if policy == "auto":
+        return "auto"
+    raise ProjectConfigError(f"land.{key} must be human or auto")
 
 
 def string_list(value: object, label: str) -> tuple[str, ...]:

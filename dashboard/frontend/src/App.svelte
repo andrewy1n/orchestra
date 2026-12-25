@@ -25,6 +25,7 @@
   import { bindPhase } from "$lib/state/phase.svelte";
   import { bindPolling, bindSnapshotPolling, polling } from "$lib/state/polling.svelte";
   import { bindProduct } from "$lib/state/product.svelte";
+  import { bindReview } from "$lib/state/review.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import { artifactRoute, effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
@@ -43,6 +44,7 @@
   bindOverlay();
   bindPhase();
   bindBuild();
+  bindReview();
 
   const effort = $derived(polling.effort);
   const target = $derived(overlay.target);

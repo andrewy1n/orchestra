@@ -60,7 +60,7 @@ for (const width of [1280, 390]) {
 			await page.setViewportSize({ width, height: 900 });
 			await useTheme(page, theme);
 			await page.goto(`/#/phase/${EFFORT}/bp-build`);
-			for (const tab of ["contract", "plan", "build", "proof"]) {
+			for (const tab of ["contract", "plan", "build", "review"]) {
 				await page.locator(`[data-phase-tab="${tab}"]`).click();
 				await expect(page.locator(`[data-phase-panel="${tab}"]`)).toBeVisible();
 				if (tab === "plan") {

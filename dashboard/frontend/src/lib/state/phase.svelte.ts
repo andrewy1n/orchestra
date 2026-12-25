@@ -10,7 +10,7 @@ import {
 } from "../../phaseChrome";
 import type { EffortView } from "../../types";
 import { contractModel } from "../screens/phase/contractModel";
-import { proofModel } from "../screens/phase/proofModel";
+import { validateCheckResults } from "../screens/phase/proofModel";
 import { routePhase } from "./areas";
 import { polling } from "./polling.svelte";
 import { linkContext } from "./refs";
@@ -120,7 +120,7 @@ function validatePayload(
 	const blueprint = data.detail.blueprint;
 	if (!blueprint) return;
 	contractModel(blueprint, page?.effort ?? "", page?.phase ?? "");
-	proofModel(blueprint, data.progress ?? null);
+	validateCheckResults(blueprint);
 }
 
 export function bindPhase() {

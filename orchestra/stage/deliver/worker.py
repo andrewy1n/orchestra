@@ -103,9 +103,9 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             acquire_lock=False,
         )
         reason = "completed"
-        exit_code = 1 if delivered.draft else 0
-        ok = not delivered.draft
-        result_kind = "draft" if delivered.draft else "ready"
+        exit_code = 1 if delivered.blocked else 0
+        ok = not delivered.blocked
+        result_kind = delivered.result
         url = delivered.url
         blocker = delivered.blocker
     except _Cancelled:

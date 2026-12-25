@@ -31,3 +31,61 @@
   >
   <a class="top-tab" data-tab="artifacts" href="#/artifacts" aria-current={onArtifacts ? "page" : undefined}><Archive size={16} aria-hidden="true" /> Artifacts</a>
 </nav>
+
+<style>
+  .top-tabs {
+    display: flex;
+    align-items: center;
+    justify-self: start;
+    gap: 4px;
+    min-width: 0;
+    padding: 4px;
+    border-radius: var(--pill);
+    background: color-mix(in oklab, var(--foreground) 6%, var(--background));
+  }
+
+  .top-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: var(--pill);
+    font-weight: 550;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+
+  .top-tab:hover {
+    background: var(--sunken);
+    color: var(--ink);
+  }
+
+  .top-tab[aria-current="page"] {
+    background: var(--selected);
+    box-shadow: var(--lift);
+    color: var(--ink);
+    font-weight: 650;
+  }
+
+  @media (pointer: coarse) {
+    .top-tab {
+      min-height: 44px;
+    }
+  }
+
+  @media (max-width: 56.25rem) {
+    .top-tabs {
+      grid-column: 1 / -1;
+      justify-self: stretch;
+      margin-block: 6px 8px;
+    }
+
+    .top-tab {
+      flex: 1;
+      padding-inline: 4px;
+    }
+  }
+</style>

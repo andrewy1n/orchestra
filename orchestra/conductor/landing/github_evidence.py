@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import datetime
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.landing.merge_evidence import (
@@ -13,7 +14,11 @@ from orchestra.conductor.landing.merge_evidence import (
     RequiredCheck,
 )
 from orchestra.tools.github import GitHubGh
-from orchestra.tools.github_urls import branch_rules_endpoint, pull_request_coordinates
+from orchestra.tools.github_urls import (
+    actions_job_ids,
+    branch_rules_endpoint,
+    pull_request_coordinates,
+)
 
 _SHA = re.compile(r"[0-9a-f]{40}")
 _PULL_REQUEST = """
@@ -33,8 +38,14 @@ query($owner: String!, $name: String!, $number: Int!) {
 """
 
 
+def actions_check_ids(check: CheckEvidence, pull_request_url: str) -> tuple[int, int] | None:
+    """Return the workflow run and job IDs for a check from the pull request repository."""
+    return actions_job_ids(check.run_url, pull_request_url)
+
+
 @dataclass(frozen=True)
 class _PullRequest:
+    state: str
     head: str
     base: str
     merge_commit: str | None
@@ -74,8 +85,22 @@ def _source(value: JsonValue) -> str:
     return str(value)
 
 
+def _timestamp(value: JsonValue) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        result = datetime.fromisoformat(_string(value).replace("Z", "+00:00"))
+    except ValueError as error:
+        raise EvidenceError("GitHub returned an invalid check timestamp") from error
+    if result.tzinfo is None:
+        raise EvidenceError("GitHub returned a check timestamp without a time zone")
+    return result
+
+
 class _GitHubEvidenceClient(GitHubGh):
-    def pull(self, host: str, owner: str, repo: str, number: str) -> _PullRequest:
+    def pull(
+        self, host: str, owner: str, repo: str, number: str, *, include_closed: bool = False
+    ) -> _PullRequest:
         payload = _object(
             self._json(
                 "api",
@@ -96,7 +121,8 @@ class _GitHubEvidenceClient(GitHubGh):
             raise EvidenceError("GitHub could not resolve pull request policy")
         repository = _object(_object(payload.get("data")).get("repository"))
         pull = _object(repository.get("pullRequest"))
-        if pull.get("state") != "OPEN":
+        state = _string(pull.get("state"))
+        if state != "OPEN" and not (include_closed and state in ("MERGED", "CLOSED")):
             raise EvidenceError("GitHub pull request is not open")
         protection = _object(pull.get("baseRef")).get("branchProtectionRule")
         checks: list[RequiredCheck] = []
@@ -112,6 +138,7 @@ class _GitHubEvidenceClient(GitHubGh):
                 raise EvidenceError("GitHub could not resolve branch protection")
         merge = pull.get("potentialMergeCommit")
         return _PullRequest(
+            state,
             _revision(pull.get("headRefOid")),
             _string(pull.get("baseRefName")),
             _revision(_object(merge).get("oid")) if merge is not None else None,
@@ -168,7 +195,14 @@ class _GitHubEvidenceClient(GitHubGh):
                 for check in matching:
                     if not check.source or check.source == source:
                         candidates[check].append(
-                            CheckEvidence(check, state, sha, _string(link) if link else "")
+                            CheckEvidence(
+                                check,
+                                state,
+                                sha,
+                                _string(link) if link else "",
+                                _timestamp(run.get("started_at")),
+                                _timestamp(run.get("completed_at")),
+                            )
                         )
         for page in self.pages(host, f"{base}/status?per_page=100"):
             for row in _array(_object(page).get("statuses")):
@@ -204,7 +238,7 @@ class GitHubActionsAdapter:
         host, owner, repo, number = pull_request_coordinates(request.pull_request_url)
         repository = f"repos/{owner}/{repo}"
         client = _GitHubEvidenceClient(request.root)
-        pull = client.pull(host, owner, repo, number)
+        pull = client.pull(host, owner, repo, number, include_closed=request.include_closed)
         head = pull.head
         required = tuple(
             dict.fromkeys((*pull.protected_checks, *client.rules(host, repository, pull.base)))
@@ -216,7 +250,7 @@ class GitHubActionsAdapter:
             else {}
         )
         latest_rules = client.rules(host, repository, pull.base)
-        latest = client.pull(host, owner, repo, number)
+        latest = client.pull(host, owner, repo, number, include_closed=request.include_closed)
         if latest.head != head:
             return EvidenceSnapshot(head, unresolved="pull request head changed during refresh")
         if latest != pull:

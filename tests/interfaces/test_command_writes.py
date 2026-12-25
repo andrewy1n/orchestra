@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections.abc import Iterator, Mapping
 from functools import partial
 from pathlib import Path
@@ -10,7 +11,8 @@ from pathlib import Path
 import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
 from deliver_run_support import PHASE_CHECKS, FakeRunner, start_run
-from deliver_support import PHASE, git, make_world
+from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, git, make_world
+from quarantine_support import temporary_key
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
@@ -25,7 +27,10 @@ from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver
+from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
+from orchestra.tuner.evidence.levels import build_check_run_payload
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
+from tests.deliver.test_merge_loop_ci import CONFIG, Pull, behave, evidence, evidence_source
 from tests.interfaces.interfaces_support import (
     build_blueprint_wave_world,
     build_deliver_world,
@@ -126,10 +131,96 @@ def _problems(
     return problems
 
 
+def _observe_merge(root: Path) -> set[str]:
+    config = (
+        CONFIG
+        + """
+[levels.merged]
+trigger = "post-merge"
+area = "general"
+budget = 60
+checks = ["clean"]
+"""
+    )
+    project, repo = make_world(root, blueprint=False, config=config)
+    git(repo, "remote", "add", "origin", ".")
+    updates = [
+        ("composer:component", "catalog", {"area": "general"}, "## Responsibility\n\nCatalog"),
+        ("composer:interface", "catalog-api", {"connects": ["catalog"]}, "## Provides\n\nReads"),
+        (
+            "composer:architecture-decision",
+            "local-catalog",
+            {"status": "accepted", "affects": ["catalog"]},
+            "## Rationale\n\nLocal reads",
+        ),
+        (
+            "score:standing-constraint",
+            "adapter-boundary",
+            {"area": "general", "rule": "Use adapters", "check": "clean"},
+            "## Basis\n\nStore access",
+        ),
+    ]
+    architecture = [
+        {"op": "create", "type": kind, "subject": name, "payload": payload, "body": body}
+        for kind, name, payload, body in updates
+    ]
+    add_blueprint(project, BLUEPRINT_BODY.removesuffix("none\n") + json.dumps(architecture))
+    key = temporary_key(root / "keys")
+    kind, blob = key.with_suffix(".pub").read_text().split()[:2]
+    signers = repo / ".tuner" / "allowed_signers"
+    signers.parent.mkdir(exist_ok=True)
+    signers.write_text(f'ci namespaces="tuner-check" {kind} {blob}\n')
+    git(repo, "add", "-f", str(signers))
+    git(repo, "commit", "-qm", "Configure CI signer")
+    pull = Pull(repo)
+    pull.conclusion = "failure"
+    argv = ["deliver", "run", PHASE]
+
+    def download(detected_repo: Path, sha: str, directory: Path) -> list[Path]:
+        assert detected_repo == repo
+        payload = build_check_run_payload(
+            subject="merged",
+            check="clean",
+            kind="static",
+            trigger="post-merge",
+            levels=("merged",),
+            revision=sha,
+            result="fail",
+            effort="",
+            phase="merged",
+        )
+        bundle = directory / "post-merge.json"
+        write_bundle(bundle, sign_bundle([payload], key))
+        return [bundle]
+
+    before = _snapshot(repo)
+    with pytest.MonkeyPatch.context() as patch:
+        evidence_source(patch, pull, lambda head: evidence(head, "pass"))
+        patch.setattr(
+            deliver,
+            "deliver",
+            partial(
+                deliver.deliver,
+                adapter_for=lambda spec: FakeRunner(behave),
+                client_for=lambda tree: pull,
+            ),
+        )
+        patch.setattr("orchestra.stage.ingest._fetch", download)
+        ready = invoke("orchestra", argv, repo)
+        assert ready.code == 0, ready.err
+        git(repo, "merge", "--squash", "phase/" + PHASE)
+        git(repo, "commit", "-qm", "Squash phase")
+        pull.merged = True
+        closed = invoke("orchestra", argv, repo)
+        assert closed.code == 0, closed.err
+    return _written_types(before, _snapshot(repo))
+
+
 def test_every_declared_command_matches_its_writes(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
+    observed["deliver run"].update(_observe_merge(tmp_path_factory.mktemp("deliver-merge")))
     root = tmp_path_factory.mktemp("artifact")
     seed_effort(make_project(root))
     source = root / "design.md"

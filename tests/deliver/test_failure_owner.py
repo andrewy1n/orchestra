@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from deliver_run_support import Call, FakeRunner, failed, start_run, write_tasks
+from deliver_run_support import REVIEW_PASS, Call, FakeRunner, failed, start_run, write_tasks
 from deliver_support import git, make_world
 
 from orchestra.canon.project import Project
@@ -206,6 +206,13 @@ def _world(
     return project, repo, git(repo, "rev-parse", "HEAD")
 
 
+def _write_or_pass(call: Call) -> str | None:
+    if call.role == "review":
+        return REVIEW_PASS
+    write_tasks(call)
+    return None
+
+
 def _assert_stopped(blocker: str | None, merge_base: str) -> None:
     assert blocker is not None
     assert "outside-the-diff" in blocker
@@ -266,7 +273,7 @@ def test_an_outside_the_diff_phase_verify_stops_without_a_repair_job(
 ) -> None:
     _stub_uv(tmp_path, monkeypatch)
     project, repo, _merge_base = _world(tmp_path, PHASE_CHECKS)
-    runner = FakeRunner()
+    runner = FakeRunner(_write_or_pass)
     run = start_run(project, repo, runner)
     assert build(run) is None
     head = Git(run.ready.place.worktree).head()
@@ -298,10 +305,10 @@ def test_an_outside_the_diff_phase_verify_stops_even_with_a_code_failure(
     _stub_uv(tmp_path, monkeypatch)
     project, repo, _merge_base = _world(tmp_path, MIXED_PHASE_CHECKS)
 
-    def behave(call: Call) -> None:
-        write_tasks(call)
+    def behave(call: Call) -> str | None:
         if call.role == "build":
             (call.cwd / "BROKEN").write_text("x\n")
+        return _write_or_pass(call)
 
     runner = FakeRunner(behave)
     run = start_run(project, repo, runner)

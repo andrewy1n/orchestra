@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
+from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
@@ -62,6 +63,11 @@ def _task_prompts(run: Run, items: Sequence[WorkItem]) -> dict[str, prompts.Task
     return found
 
 
+def _builder_checks(run: Run) -> list[CheckSpec]:
+    config = load_project_config(run.ready.place.worktree)
+    return [config.checks[check_id] for check_id in config.deliver.builder_checks]
+
+
 def _batch_job(
     run: Run, route: JobRoute, tasks: Sequence[prompts.TaskPrompt]
 ) -> list[tuple[str, RoutedResult]]:
@@ -71,7 +77,7 @@ def _batch_job(
         result = run.job(
             "batch",
             name,
-            prompts.batch_prompt(tasks),
+            prompts.batch_prompt(tasks, _builder_checks(run)),
             first.write_root,
             [task.write_root for task in rest],
             route=route,
@@ -102,7 +108,7 @@ def _shares(result: RoutedResult, count: int) -> list[RoutedResult]:
 def _single_job(
     run: Run, route: JobRoute, task: prompts.TaskPrompt
 ) -> list[tuple[str, RoutedResult]]:
-    prompt = prompts.build_prompt(task)
+    prompt = prompts.build_prompt(task, _builder_checks(run))
     result = run.job("build", task.task, prompt, task.write_root, route=route)
     return [(task.task, result)]
 
@@ -296,33 +302,41 @@ def _side(run: Run, item: WorkItem) -> prompts.TaskPrompt:
     return prompts.TaskPrompt(item.subject, brief, run.ready.place.worktree)
 
 
+def resolve_files(
+    run: Run, name: str, files: Sequence[str], prompt: str, route: JobRoute
+) -> _Stop | None:
+    tree = run.ready.place.worktree
+    run.progress.event(f"{name}: merge conflict in {', '.join(files)}")
+    run.progress.structured_event(
+        "MERGE",
+        f"{name}: merge conflict in {', '.join(files)}",
+        group="merge",
+        scope=name,
+        issue="conflict",
+        excerpt=excerpt_text(", ".join(files)),
+        fields=json_object(task=name, files=json_strings(files)),
+    )
+    with run.job_group(f"resolve {name}", [tree]):
+        result = run.job("resolve", name, prompt, tree, route=route)
+    require("resolve", name, result)
+    if stopped := blocker_in(result.final_text, name):
+        return _Stop(f"merge of {name}: {stopped}", stopped.kind)
+    Git(tree).text("add", "-A", "--", *files)
+    return None
+
+
 def _resolve(run: Run, task: str) -> _Stop | None:
     tree = run.ready.place.worktree
     git = Git(tree)
     files = git.unmerged_paths()
     if files:
-        run.progress.event(f"{task}: merge conflict in {', '.join(files)}")
-        run.progress.structured_event(
-            "MERGE",
-            f"{task}: merge conflict in {', '.join(files)}",
-            group="merge",
-            scope=task,
-            issue="conflict",
-            excerpt=excerpt_text(", ".join(files)),
-            fields=json_object(task=task, files=json_strings(files)),
-        )
         prompt = prompts.resolve_prompt(tree, task, files, _conflict_sides(run, task, files))
         merging = next((item for item in run.items() if item.subject == task), None)
         if merging is None:
             raise JobFailed(f"merge of {task}: the phase has no work item with that name")
-        route = run.task_route(merging)
-        with run.job_group(f"resolve {task}", [tree]):
-            result = run.job("resolve", task, prompt, tree, route=route)
-        require("resolve", task, result)
-        if stopped := blocker_in(result.final_text, task):
+        if stopped := resolve_files(run, task, files, prompt, run.task_route(merging)):
             git.text("merge", "--abort")
-            return _Stop(f"merge of {task}: {stopped}", stopped.kind)
-        git.text("add", "-A", "--", *files)
+            return stopped
     outcome = wave.resolve(run.project, run.ready.place.repo, run.phase, task)
     if outcome.ready:
         run.progress.event(f"{task}: merge resolved")

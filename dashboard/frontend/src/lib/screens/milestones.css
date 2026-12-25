@@ -1,0 +1,65 @@
+.milestone {
+	overflow: hidden;
+}
+
+.milestone:not(.open) .milestone-head {
+	background: none;
+}
+
+.fold-toggle {
+	display: grid;
+	flex: 0 0 auto;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border: 0;
+	border-radius: var(--corner);
+	background: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.fold-toggle:hover {
+	background: color-mix(in srgb, var(--sunken) 70%, var(--line));
+	color: var(--ink);
+}
+
+.fold-toggle:focus-visible {
+	outline: 2px solid var(--brand);
+	outline-offset: -2px;
+}
+
+.fold-toggle[aria-expanded="true"] svg {
+	transform: rotate(90deg);
+}
+
+.milestone-phases {
+	padding: 8px 0 10px;
+}
+
+.phase-list {
+	overflow: hidden;
+	padding-block: 8px;
+}
+
+.phase-list-empty {
+	padding: 8px 22px;
+}
+
+.phase-outcome {
+	margin: 0;
+	padding: 4px 22px 8px 46px;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+	.fold-toggle {
+		position: relative;
+		z-index: 1;
+		width: 44px;
+		height: 44px;
+		margin: -6px -8px;
+	}
+}

@@ -28,3 +28,12 @@
 {#if result === "Copy failed"}
   <code class="needs-prompt">{prompt}</code>
 {/if}
+
+<style>
+  .needs-prompt {
+    grid-column: 1 / -1;
+    user-select: all;
+    overflow-wrap: anywhere;
+    font-size: var(--text-xs);
+  }
+</style>

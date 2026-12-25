@@ -4,6 +4,62 @@
 	margin-inline: auto;
 }
 
+.empty-note {
+	padding: 14px 0;
+	color: var(--text-muted);
+}
+
+.error-note {
+	padding: 14px 0;
+	color: var(--fail);
+}
+
+.lrow {
+	display: grid;
+	gap: 2px 8px;
+	align-items: baseline;
+	padding: 4px 2px;
+	border-radius: var(--corner-small);
+}
+
+.lrow + .lrow {
+	border-top: 1px solid var(--line);
+}
+
+.lrow .text {
+	color: var(--ink-2);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lrow .meta {
+	color: var(--text-muted);
+	font-size: var(--text-xs);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.lrow.clickable {
+	cursor: pointer;
+}
+
+a.lrow {
+	text-decoration: none;
+	color: inherit;
+}
+
+.lrow.clickable:hover {
+	background: var(--sunken);
+}
+
+@media (pointer: coarse) {
+	.lrow.clickable {
+		min-height: 44px;
+	}
+}
+
 .surface-list {
 	padding: 8px 22px;
 }
@@ -227,5 +283,47 @@
 	.peek-panel {
 		animation: none !important;
 		transition: none !important;
+	}
+}
+
+.explorer-link {
+	color: var(--brand);
+	text-decoration: underline;
+	text-underline-offset: 0.15em;
+}
+
+@media (pointer: coarse) {
+	.control {
+		min-height: 44px;
+	}
+}
+
+.icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2rem;
+	height: 2rem;
+	border: 1px solid var(--line);
+	border-radius: var(--corner);
+	background: transparent;
+	color: var(--ink);
+	cursor: pointer;
+}
+
+.icon-button:hover,
+.icon-button[aria-pressed="true"] {
+	background: var(--sunken);
+}
+
+.icon-button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+@media (pointer: coarse) {
+	.icon-button {
+		width: 2.75rem;
+		height: 2.75rem;
 	}
 }

@@ -43,3 +43,76 @@
   {/snippet}
   <PhasePeek {effort} phase={phase.subject} />
 </LinkPeek>
+
+<style>
+  .phase-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 22px 8px 46px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ink-2);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    font-size: var(--text-sm);
+    font-weight: 400;
+    min-height: 32px;
+  }
+
+  .phase-row:hover {
+    background: var(--sunken);
+  }
+
+  .phase-row.live .name {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .phase-row.done .name {
+    color: var(--text-muted);
+  }
+
+  .phase-row .name {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .phase-row .cnt {
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    font-size: var(--text-sm);
+    white-space: nowrap;
+  }
+
+  .phase-row .bar {
+    flex: 0 0 96px;
+    height: 6px;
+    border-radius: var(--corner-small);
+    background: var(--sunken);
+    overflow: hidden;
+  }
+
+  .phase-row .bar-fill {
+    display: block;
+    height: 100%;
+    background: var(--stage-now);
+  }
+
+  .phase-row.done .bar-fill {
+    background: var(--stage-done);
+  }
+
+  :global(.phase-list) .phase-row {
+    padding-left: 22px;
+  }
+
+  @media (pointer: coarse) {
+    .phase-row {
+      min-height: 44px;
+    }
+  }
+</style>

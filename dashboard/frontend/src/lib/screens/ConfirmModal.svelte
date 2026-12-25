@@ -64,3 +64,15 @@
     </Dialog.Content>
   {/if}
 </Dialog.Root>
+
+<style>
+  [data-confirm-reason] {
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--input);
+    border-radius: var(--corner);
+    background: var(--panel);
+    color: var(--ink);
+    font-size: var(--text-sm);
+  }
+</style>

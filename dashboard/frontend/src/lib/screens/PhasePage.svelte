@@ -3,16 +3,18 @@
   import Status from "$lib/parts/Status.svelte";
   import { phase } from "$lib/state/phase.svelte";
   import { md } from "$lib/state/refs";
+  import { review } from "$lib/state/review.svelte";
   import BuildTab from "./phase/BuildTab.svelte";
   import ContractTab from "./phase/ContractTab.svelte";
   import PhaseBlockers from "./phase/PhaseBlockers.svelte";
   import PhaseLegacy from "./phase/PhaseLegacy.svelte";
   import PhaseNotes from "./phase/PhaseNotes.svelte";
-  import PhasePrBadge from "./phase/PhasePrBadge.svelte";
   import PhaseStepper from "./phase/PhaseStepper.svelte";
   import PhaseTabBar from "./phase/PhaseTabBar.svelte";
   import PlanTab from "./phase/PlanTab.svelte";
-  import ProofTab from "./phase/ProofTab.svelte";
+  import PullRequestCard from "./review/PullRequestCard.svelte";
+  import ReviewTab from "./review/ReviewTab.svelte";
+  import { cardModel } from "./review/reviewModel";
 </script>
 
 <div class="page phase-page" data-phase-page data-detail="phase">
@@ -25,12 +27,17 @@
     <header class="phase-head">
       <h1 data-phase-title>{phase.chrome.title}</h1>
       <Status tone={phase.chrome.stateTone} data-phase-state>{phase.chrome.state}</Status>
-      {#if detail.blueprint}<PhasePrBadge pr={phase.chrome.pr} />{/if}
       {#if phase.chrome.lead}
         <div class="phase-lead md" data-phase-lead>{@html md(phase.chrome.lead, phase.linkCtx)}</div>
       {/if}
     </header>
     {#if detail.blueprint}
+      <PullRequestCard
+        model={cardModel(review.data, review.error, phase.chrome.pr)}
+        busy={review.acting}
+        error={review.actionError}
+        onact={(control) => review.act(control)}
+      />
       <PhaseStepper chrome={phase.chrome} />
       {#if phase.chrome.blockers}
         <PhaseBlockers blockers={phase.chrome.blockers} />
@@ -51,11 +58,11 @@
             <PhaseNotes outcome={phase.chrome.outcome} linkCtx={phase.linkCtx} />
           {/if}
         {:else}
-          <ProofTab
-            blueprint={detail.blueprint}
-            progress={phase.payload.progress ?? null}
+          <ReviewTab
             proof={detail.proof}
             landed={phase.chrome.outcome?.landed ?? ""}
+            effort={detail.effort}
+            phase={detail.subject}
             linkCtx={phase.linkCtx}
           />
         {/if}

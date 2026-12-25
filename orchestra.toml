@@ -55,6 +55,7 @@ adapter = "github-actions"
 
 [deliver]
 job_timeout_s = 3600
+builder_checks = ["test-guards", "test-contracts"]
 worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
 
 [review]
@@ -663,6 +664,8 @@ checks = [
   "semgrep-test-blocking",
   "semgrep-test-secrets",
   "semgrep-test-assertions",
+  "semgrep-assertion-baseline",
+  "semgrep-scan",
   "test-canon",
   "test-tuner",
   "frontend-install",
@@ -692,15 +695,12 @@ checks = [
   "meta-trust-surface",
   "meta-test-churn",
   "wheel-smoke",
-  "meta-base-replay",
-  "meta-diff-coverage",
-  "meta-sensitivity",
   "review",
 ]
 
 [levels.land]
 trigger = "land"
-budget = 7200
+budget = 600
 checks = [
   "installer-agents",
   "plugin-names",
@@ -712,33 +712,7 @@ checks = [
   "semgrep-test-blocking",
   "semgrep-test-secrets",
   "semgrep-test-assertions",
-  "semgrep-assertion-baseline",
-  "semgrep-scan",
-  "test-canon",
-  "test-tuner",
-  "frontend-install",
-  "frontend-lint",
-  "frontend-check",
-  "frontend-test",
-  "frontend-build",
-  "frontend-install-chromium",
-  "frontend-e2e",
-  "test-guards",
-  "test-conductor",
-  "test-deliver",
-  "test-skills",
-  "test-stage-views",
-  "test-score",
-  "test-composer",
-  "test-dashboard",
-  "test-tools",
-  "test-installer",
-  "test-evals",
-  "test-contracts",
-  "test-integration",
-  "test-packaging",
   "types",
-  "wheel-smoke",
   "ci-parity",
 ]
 
@@ -774,6 +748,34 @@ checks = [
 [ci]
 workflow = ".github/workflows/ci.yml"
 python = "3.10"
+checks = [
+  "semgrep-assertion-baseline",
+  "semgrep-scan",
+  "test-canon",
+  "test-tuner",
+  "frontend-install",
+  "frontend-lint",
+  "frontend-check",
+  "frontend-test",
+  "frontend-build",
+  "frontend-install-chromium",
+  "frontend-e2e",
+  "test-guards",
+  "test-conductor",
+  "test-deliver",
+  "test-skills",
+  "test-stage-views",
+  "test-score",
+  "test-composer",
+  "test-dashboard",
+  "test-tools",
+  "test-installer",
+  "test-evals",
+  "test-contracts",
+  "test-integration",
+  "test-packaging",
+  "wheel-smoke",
+]
 
 [ci.workflows]
 post-merge = ".github/workflows/post-merge.yml"

@@ -260,6 +260,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/phase/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge */
+        post: operations["merge_api_phase_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phase/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review */
+        get: operations["review_api_phase_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/phase/review/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Media */
+        get: operations["review_media_api_phase_review_media_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/product": {
         parameters: {
             query?: never;
@@ -1204,6 +1255,14 @@ export interface components {
             /** Weight */
             weight: string;
         };
+        /** PhaseMergeResponse */
+        PhaseMergeResponse: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+        };
         /** PhaseOutcome */
         PhaseOutcome: {
             /** Deferred */
@@ -1234,6 +1293,43 @@ export interface components {
         PhaseResponse: {
             detail: components["schemas"]["PhaseDetail"];
             progress?: components["schemas"]["Progress"] | null;
+        };
+        /** PhaseReviewResponse */
+        PhaseReviewResponse: {
+            /** Checks */
+            checks?: components["schemas"]["ReviewCheck"][];
+            /** Diff */
+            diff?: components["schemas"]["ReviewDiffGroup"][];
+            /** Github Error */
+            github_error?: string | null;
+            /**
+             * Github State
+             * @enum {string}
+             */
+            github_state: "no-pull-request" | "loading" | "available" | "unavailable";
+            media?: components["schemas"]["ReviewMedia"] | null;
+            /**
+             * Media State
+             * @enum {string}
+             */
+            media_state: "no-ui-change" | "available" | "unavailable";
+            /** Merge Action */
+            merge_action?: ("merge" | "cancel") | null;
+            merge_decision?: components["schemas"]["ReviewMergeDecision"] | null;
+            pull_request?: components["schemas"]["ReviewPullRequest"] | null;
+            /**
+             * Request State
+             * @enum {string}
+             */
+            request_state: "none" | "requested" | "stale" | "unknown";
+            /** Requested Head */
+            requested_head?: string | null;
+            review?: components["schemas"]["ReviewVerdict"] | null;
+            /**
+             * Review State
+             * @enum {string}
+             */
+            review_state: "no-review" | "available" | "unavailable";
         };
         /** PhaseSummary */
         PhaseSummary: {
@@ -1471,6 +1567,196 @@ export interface components {
             tasks_done: number;
             /** Text */
             text: string;
+        };
+        /** ReviewChapter */
+        ReviewChapter: {
+            /** Screen */
+            screen: string;
+            /** Start */
+            start: number;
+        };
+        /** ReviewCheck */
+        ReviewCheck: {
+            /** Completed At */
+            completed_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number | null;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pass" | "fail" | "pending" | "missing";
+            /** Url */
+            url: string;
+        };
+        /** ReviewDiffGroup */
+        ReviewDiffGroup: {
+            /**
+             * Additions
+             * @default 0
+             */
+            additions: number;
+            /**
+             * Deletions
+             * @default 0
+             */
+            deletions: number;
+            /**
+             * Files
+             * @default 0
+             */
+            files: number;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "tests" | "docs" | "styles" | "components" | "code" | "other";
+        };
+        /** ReviewFinding */
+        ReviewFinding: {
+            /**
+             * Blocking
+             * @default false
+             */
+            blocking: boolean;
+            /**
+             * Consequence
+             * @default
+             */
+            consequence: string;
+            /**
+             * Escape
+             * @default
+             */
+            escape: string;
+            /** Expected */
+            expected: string;
+            /**
+             * Follow Up
+             * @default
+             */
+            follow_up: string;
+            /** Kind */
+            kind: string;
+            /** Locations */
+            locations?: string[];
+            /** Observed */
+            observed: string;
+            /**
+             * Requirement
+             * @default
+             */
+            requirement: string;
+            /** Severity */
+            severity: string;
+            /** Task */
+            task: string;
+            /**
+             * Trigger
+             * @default
+             */
+            trigger: string;
+        };
+        /** ReviewImagePair */
+        ReviewImagePair: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string | null;
+        };
+        /** ReviewMedia */
+        ReviewMedia: {
+            /** Chapters */
+            chapters: components["schemas"]["ReviewChapter"][];
+            /** Files */
+            files: string[];
+            /** Revision */
+            revision: string;
+            /** Screens */
+            screens: components["schemas"]["ReviewScreen"][];
+            /** Video */
+            video: string;
+        };
+        /** ReviewMergeDecision */
+        ReviewMergeDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "wait-for-human" | "blocked";
+            /** Head */
+            head: string;
+            /** Pending Ci */
+            pending_ci: boolean;
+            /** Reasons */
+            reasons: components["schemas"]["ReviewMergeReason"][];
+        };
+        /** ReviewMergeReason */
+        ReviewMergeReason: {
+            /** Detail */
+            detail: string;
+            /** Kind */
+            kind: ("ci-unreadable" | "ci-missing" | "ci-stale" | "ci-pending" | "ci-failed") | ("head-mismatch" | "pull-request-closed" | "draft" | "phase-gate" | "conflicts" | "mergeability-unavailable" | "base-overlap" | "human-findings" | "visual-evidence" | "trust-surface" | "migration" | "contract-deviation" | "ui" | "human-policy");
+        };
+        /** ReviewPullRequest */
+        ReviewPullRequest: {
+            /** Closed At */
+            closed_at: string | null;
+            /** Created At */
+            created_at: string;
+            /** Head Sha */
+            head_sha: string;
+            /** Is Draft */
+            is_draft: boolean;
+            /** Merge Commit */
+            merge_commit: string | null;
+            /** Merged At */
+            merged_at: string | null;
+            /** Number */
+            number: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "OPEN" | "CLOSED" | "MERGED";
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** Url */
+            url: string;
+        };
+        /** ReviewScreen */
+        ReviewScreen: {
+            /** Images */
+            images: {
+                [key: string]: components["schemas"]["ReviewImagePair"];
+            };
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "new" | "changed" | "unchanged";
+        };
+        /** ReviewVerdict */
+        ReviewVerdict: {
+            /** Findings */
+            findings: components["schemas"]["ReviewFinding"][];
+            /** Head */
+            head: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "PASS" | "NEEDS_WORK";
         };
         /** RoleCost */
         RoleCost: {
@@ -1911,9 +2197,11 @@ export type OpenIdea = components['schemas']['OpenIdea'];
 export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
+export type PhaseMergeResponse = components['schemas']['PhaseMergeResponse'];
 export type PhaseOutcome = components['schemas']['PhaseOutcome'];
 export type PhasePreview = components['schemas']['PhasePreview'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
+export type PhaseReviewResponse = components['schemas']['PhaseReviewResponse'];
 export type PhaseSummary = components['schemas']['PhaseSummary'];
 export type PreviewRequirement = components['schemas']['PreviewRequirement'];
 export type PreviewTask = components['schemas']['PreviewTask'];
@@ -1932,6 +2220,17 @@ export type RepairProgress = components['schemas']['RepairProgress'];
 export type RepairRound = components['schemas']['RepairRound'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementRow = components['schemas']['RequirementRow'];
+export type ReviewChapter = components['schemas']['ReviewChapter'];
+export type ReviewCheck = components['schemas']['ReviewCheck'];
+export type ReviewDiffGroup = components['schemas']['ReviewDiffGroup'];
+export type ReviewFinding = components['schemas']['ReviewFinding'];
+export type ReviewImagePair = components['schemas']['ReviewImagePair'];
+export type ReviewMedia = components['schemas']['ReviewMedia'];
+export type ReviewMergeDecision = components['schemas']['ReviewMergeDecision'];
+export type ReviewMergeReason = components['schemas']['ReviewMergeReason'];
+export type ReviewPullRequest = components['schemas']['ReviewPullRequest'];
+export type ReviewScreen = components['schemas']['ReviewScreen'];
+export type ReviewVerdict = components['schemas']['ReviewVerdict'];
 export type RoleCost = components['schemas']['RoleCost'];
 export type RunFlags = components['schemas']['RunFlags'];
 export type RunState = components['schemas']['RunState'];
@@ -2751,6 +3050,243 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_api_phase_merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Action
+                     * @enum {string}
+                     */
+                    action: "merge" | "cancel";
+                    /** Effort */
+                    effort: string;
+                    /** Head */
+                    head: string;
+                    /** Phase */
+                    phase: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhaseMergeResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    review_api_phase_review_get: {
+        parameters: {
+            query: {
+                effort: string;
+                phase: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhaseReviewResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_media_api_phase_review_media_get: {
+        parameters: {
+            query: {
+                effort: string;
+                phase: string;
+                revision: string;
+                file: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                    "video/webm": unknown;
+                };
+            };
+            /** @description Partial Content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                    "video/webm": unknown;
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Range not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

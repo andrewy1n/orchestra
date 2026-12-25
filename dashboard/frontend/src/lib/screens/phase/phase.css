@@ -37,10 +37,6 @@ header.phase-head .status {
 	color: inherit;
 }
 
-.phase-pr {
-	margin: 0 0 0 auto;
-}
-
 .phase-progress {
 	display: grid;
 	gap: 18px;
@@ -124,21 +120,6 @@ header.phase-head .status {
 
 .requirement-body {
 	grid-column: 1 / -1;
-	min-width: 0;
-}
-
-.proof-checks {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
-	gap: 6px 28px;
-	padding: 16px 22px;
-	font-size: var(--text-xs);
-}
-
-.proof-check {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
 	min-width: 0;
 }
 
@@ -382,4 +363,10 @@ header.phase-head .status {
 
 [data-build-tone="bad"] .build-node-deviation {
 	color: var(--build-failure);
+}
+
+@media (max-width: 37.5rem) {
+	.phase-tab[data-slot="tabs-trigger"] {
+		padding-inline: 4px;
+	}
 }

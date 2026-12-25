@@ -15,13 +15,26 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.job import refuse_job_write
+from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents.telemetry import read_run_state
+from orchestra.conductor.landing import gate
+from orchestra.conductor.landing.github_pr import github_client
+from orchestra.conductor.landing.landing import latest_landing, latest_pull_request, phase_place
+from orchestra.conductor.landing.merge_request import (
+    MergeRequestError,
+    read_merge_request,
+    remove_merge_request,
+    write_merge_request,
+)
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import preflight
+from orchestra.stage.deliver.evidence import post_merge_blockers
 from orchestra.stage.deliver.progress import LOG_NAME, log_directory, recent_events
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
-from orchestra.tools import CliTool, ProcessHandle, pinned_code
+from orchestra.tools import CliTool, Git, ProcessHandle, pinned_code
 
 READY_TIMEOUT_SECONDS = 10.0
 RUNNING = "running"
@@ -37,6 +50,100 @@ class StartedDeliver:
     pid: int
     log_path: Path
     worker_log: Path
+
+
+class ActiveDeliver(RuntimeError):
+    """The phase already has a driver."""
+
+
+@contextmanager
+def merge_handoff(directory: Path) -> Generator[None]:
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / "merge-handoff.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def change_merge_request(
+    project: Project, repo: Path, phase: str, head: str, *, cancel: bool = False
+) -> None:
+    refuse_job_write(project.store_path)
+    records = project.records()
+    current = current_phase_model(phase, records)
+    if current is None:
+        raise MergeRequestError(f"phase {phase!r} does not exist")
+    directory = log_directory(repo, phase)
+    with merge_handoff(directory):
+        place = phase_place(current, repo)
+        if not place.worktree.is_dir():
+            raise MergeRequestError(f"phase worktree {place.worktree} is missing")
+        requested = read_merge_request(directory)
+        landing = latest_pull_request(records, phase)
+        if landing is None:
+            raise MergeRequestError("the phase has no recorded pull request")
+        pull = github_client(place.worktree).pull_request_details(landing.number)
+        if pull.state != "OPEN":
+            raise MergeRequestError(f"pull request {pull.number} is {pull.state}")
+        local = Git(place.worktree).head()
+        if head != pull.head_sha or head != local or head != landing.head_sha:
+            if (
+                not cancel
+                and requested is not None
+                and (requested != pull.head_sha or requested != local)
+            ):
+                remove_merge_request(directory, requested)
+            raise MergeRequestError(
+                f"stale head {head}; pull request head is {pull.head_sha} and worktree head is {local}"
+            )
+        if cancel:
+            remove_merge_request(directory, head, refuse_mismatch=True)
+            return
+        if pull.is_draft:
+            raise MergeRequestError("the pull request is a Draft")
+        state = read_run_state(repo, phase)
+        latest = latest_landing(records, phase)
+        if (
+            latest is None
+            or not latest.published
+            or (state is not None and state.status == "blocked")
+        ):
+            detail = state.blocker if state is not None else None
+            raise MergeRequestError(f"the phase is blocked: {detail or 'the landing is not Ready'}")
+        if findings := post_merge_blockers(records):
+            raise MergeRequestError(
+                "the phase is blocked by post-merge findings: " + ", ".join(findings)
+            )
+        terms = gate.gate_terms(project, phase, head_worktree=place.worktree)
+        if missing := gate.missing_terms(terms):
+            raise MergeRequestError(
+                "the phase is blocked: " + "; ".join(gate.format_missing(missing))
+            )
+        if load_project_config(place.worktree).merge_evidence_adapter is None:
+            raise MergeRequestError("merge_evidence.adapter must be configured")
+        write_merge_request(directory, head)
+
+
+def start_for_merge(
+    workspace: Workspace, start_dir: Path, repo: Path, phase: str
+) -> StartedDeliver | None:
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    directory = log_directory(repo, phase)
+    while True:
+        with merge_handoff(directory):
+            if read_merge_request(directory) is None:
+                return None
+            state = read_run_state(repo, phase)
+            if _lock_held(directory / _DRIVER_LOCK):
+                if state is None or state.status in ("running", "waiting"):
+                    return None
+            else:
+                try:
+                    return start(workspace, start_dir, repo, phase)
+                except ActiveDeliver:
+                    pass
+        if time.monotonic() >= deadline:
+            raise ActiveDeliver(f"the finishing deliver run for {phase!r} did not release its lock")
+        time.sleep(0.02)
 
 
 def write_json(path: Path, value: JsonObject) -> None:
@@ -64,7 +171,7 @@ def _open_nonblocking_lock(path: Path, busy_message: str) -> int:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError as error:
         os.close(descriptor)
-        raise RuntimeError(busy_message) from error
+        raise ActiveDeliver(busy_message) from error
     except BaseException:
         os.close(descriptor)
         raise
@@ -144,7 +251,7 @@ def start(
     refuse_job_write(project.store_path)
     log_dir = log_directory(repo, phase)
     if _lock_held(log_dir / _DRIVER_LOCK):
-        raise RuntimeError(f"a deliver run is already active for phase {phase!r}")
+        raise ActiveDeliver(f"a deliver run is already active for phase {phase!r}")
     ready = preflight.prepare(project, repo, phase, flags)
     _ = load_project_config(ready.place.worktree).deliver
     driver_fd = _open_nonblocking_lock(

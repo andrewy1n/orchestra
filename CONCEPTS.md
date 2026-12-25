@@ -41,24 +41,24 @@ one chat gets no records. [Kinds](README.md#kinds) ·
 
 A **requirement** describes an observable outcome. The project declares its
 **checks** in `orchestra.toml` and groups them in levels that run on a trigger.
-`task-close` checks run when a task lands. `phase-verify` checks run on the
-combined phase branch. An independent reviewer compares the blueprint contract
-with the phase diff.
+`task-close` checks run when a task lands. An independent reviewer compares the
+blueprint contract with the phase diff. When the review passes, `phase-verify`
+checks run on the combined phase branch.
 
 A **check-run** records one result at one code revision. The phase gate counts
 only results that apply to the revision it checks. That is why an earlier pass
 can stop counting. Blocking failures go to repair rounds.
 [Checks](README.md#testing) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
-**Meta-verifiers** check the checks. Five plugins run at `phase-verify` on
+**Meta-verifiers** check the checks. Five plugins read
 `base..head`: `meta-trust-surface` (edits to verification config and weakened
 lint or type rules), `meta-test-churn` (deleted, skipped, assertion-less or
 mock-heavy tests), `meta-base-replay` (do the new tests fail at `base`),
 `meta-diff-coverage` (are the added lines and branches executed) and
 `meta-sensitivity` (do tests notice a reverted hunk or a flipped condition).
-`meta-trust-surface` and `meta-test-churn` also run at
-task close on the task diff. They replace mandatory red-first TDD. Only unruled suppressions and policy weakenings block,
-plus a `repair` whose new tests all pass at `base`. The rest are surfaced in the proof
+`meta-trust-surface` and `meta-test-churn` run at `phase-verify`, and at
+task close on the task diff. The other three run by hand. Only unruled suppressions and policy weakenings block.
+Test churn is surfaced in the proof
 packet and the reviewer brief as a summary and capped lists. A blocking check also
 needs a pass at the exact clean `HEAD`, and CI at the PR head SHA seals the merge.
 [Meta-verifiers and calibration matrix](README.md#meta-verifiers)
@@ -78,7 +78,8 @@ Surfaced and advisory items do not block; the proof packet shows them to the
 human. GitHub
 landing publishes the phase commit and opens or updates its PR. By default, it
 also waits for checks on that commit. A configured merge-evidence adapter evaluates
-CI separately. A human merges the PR, and `close` then marks the phase `done`.
+CI separately. Deliver waits for CI and applies the configured merge policy.
+After a squash merge, `close` marks the phase `done`.
 Each milestone phase states its dependencies in `## Requires` and the facts
 later phases may rely on in `## Provides`. A dependency names a done phase or
 an earlier live phase in the same effort and repeats a Provides entry from it.
@@ -98,7 +99,7 @@ reports which Provides entries hold.
 | **Area** | A named part of the product used to organize ideas and efforts. |
 | **Blueprint** | The one record that holds a phase's contract and implementation plan. |
 | **Check-run** | The recorded result of one check at one revision, such as `pass` or `fail`. |
-| **Meta-verifier** | A plugin that checks the checks and tests on a diff. All five run at `phase-verify`. Trust surface, test churn, and diff coverage also run at task close. |
+| **Meta-verifier** | A plugin that checks the checks and tests on a diff. Trust surface and test churn run at `phase-verify` and at task close. The other three run by hand. |
 | **Closed** | The phase has been marked `done`. For a phase landed through GitHub, close follows merge. |
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |

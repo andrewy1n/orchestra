@@ -1,0 +1,420 @@
+"""Read the evidence shown on a phase's Review tab."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+from dashboard.backend.server import schemas
+from dashboard.backend.server.pull_requests import PhaseReviewCache, ReviewRead
+from orchestra.canon.check_run import read_check_run as recorded_check
+from orchestra.canon.project import Project
+from orchestra.canon.project_config import load_project_config, load_project_config_at_revision
+from orchestra.canon.sections import body_section
+from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.conductor.agents.telemetry import phase_deliver_dir, read_run_state
+from orchestra.conductor.landing import gate, land
+from orchestra.conductor.landing.landing import (
+    Landing,
+    latest_landing,
+    latest_pull_request,
+    phase_place,
+)
+from orchestra.conductor.landing.merge_decision import MergeDecision, MergeReason, decide_merge
+from orchestra.conductor.landing.merge_evidence import (
+    EvidenceError,
+    EvidenceSnapshot,
+    collect_evidence,
+    post_merge_blockers,
+)
+from orchestra.conductor.landing.merge_request import read_merge_request
+from orchestra.conductor.landing.visual_report import find_visual_report
+from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
+from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.conductor.verification.review.reviewer import parse_recorded_review
+from orchestra.score.planning.phase import Phase
+from orchestra.tools import Git
+from orchestra.tools.github import PULL_REQUEST_DETAIL_FIELDS, GitHubGh, GitHubPullRequestDetails
+from orchestra.tools.github_urls import pull_request_coordinates
+from orchestra.tuner.catalog import paths_in_scope
+
+_MEDIA_TYPES = {".webp": "image/webp", ".webm": "video/webm"}
+_REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
+
+
+@dataclass(frozen=True)
+class DiffFile:
+    path: str
+    additions: int
+    deletions: int
+
+
+@dataclass(frozen=True)
+class GitHubReview:
+    details: GitHubPullRequestDetails
+    pull: schemas.ReviewPullRequest
+    body: str
+    files: tuple[DiffFile, ...]
+    evidence: EvidenceSnapshot
+
+
+def _object(value: JsonValue) -> JsonObject:
+    if not isinstance(value, dict):
+        raise ValueError("GitHub returned an invalid pull request field")
+    return value
+
+
+def _rows(value: JsonValue) -> tuple[JsonObject, ...]:
+    if not isinstance(value, list):
+        raise ValueError("GitHub returned an invalid pull request list")
+    return tuple(map(_object, value))
+
+
+def _diff_file(file: JsonObject, field: str) -> DiffFile:
+    path, additions, deletions = file.get(field), file.get("additions"), file.get("deletions")
+    if not isinstance(path, str) or not PurePosixPath(path).parts:
+        raise ValueError("GitHub returned an invalid diff path")
+    if type(additions) is not int or type(deletions) is not int:
+        raise ValueError("GitHub returned invalid diff counts")
+    return DiffFile(path, additions, deletions)
+
+
+class _ReviewGitHub(GitHubGh):
+    def review(self, landing: Landing) -> GitHubReview:
+        host, owner, repo, _ = pull_request_coordinates(landing.url)
+        fields = (
+            f"{PULL_REQUEST_DETAIL_FIELDS},title,body,createdAt,updatedAt,closedAt,"
+            "mergeCommit,files,changedFiles"
+        )
+        data = _object(
+            self._json(
+                "pr", "view", str(landing.number), "--json", fields, "-R", f"{host}/{owner}/{repo}"
+            )
+        )
+        details = self.parse_pull_request_details(landing.number, data)
+        files = tuple(_diff_file(file, "path") for file in _rows(data.get("files")))
+        if len(files) != data.get("changedFiles"):
+            pages = self._json(
+                "api",
+                "--hostname",
+                host,
+                "--paginate",
+                "--slurp",
+                f"repos/{owner}/{repo}/pulls/{landing.number}/files?per_page=100",
+            )
+            if not isinstance(pages, list):
+                raise ValueError("GitHub returned an invalid pull request diff")
+            files = tuple(_diff_file(file, "filename") for page in pages for file in _rows(page))
+            if len(files) != data.get("changedFiles"):
+                raise ValueError("GitHub returned an incomplete pull request diff")
+            latest = self._json(
+                "pr",
+                "view",
+                str(landing.number),
+                "--json",
+                PULL_REQUEST_DETAIL_FIELDS,
+                "-R",
+                f"{host}/{owner}/{repo}",
+            )
+            if self.parse_pull_request_details(landing.number, latest) != details:
+                raise ValueError("GitHub pull request changed while reading the diff")
+        body = data.get("body")
+        if not isinstance(body, str):
+            raise ValueError("GitHub returned an invalid pull request description")
+        commit = data.get("mergeCommit")
+        pull = schemas.ReviewPullRequest.model_validate(
+            {
+                "number": details.number,
+                "url": details.url,
+                "state": details.state,
+                "is_draft": details.is_draft,
+                "head_sha": details.head_sha,
+                "title": data.get("title"),
+                "created_at": data.get("createdAt"),
+                "updated_at": data.get("updatedAt"),
+                "merged_at": data.get("mergedAt"),
+                "closed_at": data.get("closedAt"),
+                "merge_commit": _object(commit).get("oid") if commit is not None else None,
+            }
+        )
+        config = load_project_config(self.root)
+        if config.merge_evidence_adapter is None:
+            evidence = EvidenceSnapshot(
+                details.head_sha, unresolved="merge_evidence.adapter must be configured"
+            )
+        else:
+            evidence = collect_evidence(self.root, details.url, config, include_closed=True)
+            if evidence.head != details.head_sha:
+                raise EvidenceError(
+                    evidence.unresolved or "GitHub pull request head changed during refresh"
+                )
+        return GitHubReview(details, pull, body, files, evidence)
+
+
+def _group(path: str) -> schemas.DiffGroupName:
+    parts = PurePosixPath(path).parts
+    suffix = PurePosixPath(path).suffix
+    if set(parts) & {"tests", "test", "__tests__", "e2e"} or re.search(
+        r"(^test_|[.](test|spec)[.])", parts[-1]
+    ):
+        return "tests"
+    if "docs" in parts or suffix in {".md", ".rst", ".adoc"}:
+        return "docs"
+    if suffix in {".css", ".scss", ".sass", ".less"}:
+        return "styles"
+    if suffix in {".svelte", ".vue", ".tsx", ".jsx"}:
+        return "components"
+    if suffix in {".py", ".js", ".ts", ".rs", ".sh", ".go", ".java", ".rb", ".c", ".h", ".cpp"}:
+        return "code"
+    return "other"
+
+
+def _diff(files: Sequence[DiffFile]) -> list[schemas.ReviewDiffGroup]:
+    groups: dict[schemas.DiffGroupName, schemas.ReviewDiffGroup] = {}
+    for file in files:
+        group = _group(file.path)
+        row = groups.setdefault(group, schemas.ReviewDiffGroup(group=group))
+        row.files += 1
+        row.additions += file.additions
+        row.deletions += file.deletions
+    return sorted(groups.values(), key=lambda row: (-(row.additions + row.deletions), row.group))
+
+
+def _checks(gh: GitHubReview) -> list[schemas.ReviewCheck]:
+    observed = {item.check: item for item in gh.evidence.results}
+    checks: list[schemas.ReviewCheck] = []
+    for check in gh.evidence.required_checks:
+        item = observed.get(check)
+        url = item.run_url if item is not None else ""
+        state = item.state if item is not None else "missing"
+        start = item.started_at if item is not None else None
+        end = item.completed_at if item is not None else None
+        if end is None and state == "pending":
+            end = datetime.now(timezone.utc)
+        duration = (
+            max(0.0, (end - start).total_seconds())
+            if start is not None and end is not None
+            else None
+        )
+        checks.append(
+            schemas.ReviewCheck(
+                name=check.name,
+                source=check.source,
+                state=state,
+                url=url,
+                duration_seconds=duration,
+                started_at=start,
+                completed_at=item.completed_at if item is not None else None,
+            )
+        )
+    return checks
+
+
+def _media_type(file: str) -> str | None:
+    path = Path(file)
+    return _MEDIA_TYPES.get(path.suffix) if path.name == file else None
+
+
+def _media_directory(directory: Path, revision: str) -> Path | None:
+    if not _REVISION.fullmatch(revision):
+        return None
+    visual = directory / "visual"
+    head = visual / revision
+    if directory.is_symlink() or visual.is_symlink() or head.is_symlink():
+        return None
+    return head
+
+
+def read_media(directory: Path, revision: str) -> schemas.ReviewMedia | None:
+    head = _media_directory(directory, revision)
+    if head is None:
+        return None
+    manifest = head / "manifest.json"
+    if manifest.is_symlink() or not manifest.is_file():
+        return None
+    data = schemas.ReviewMedia.model_validate_json(manifest.read_bytes())
+    named = set(data.files)
+    referenced = {data.video}
+    for screen in data.screens:
+        for pair in screen.images.values():
+            referenced.add(pair.after)
+            if pair.before is not None:
+                referenced.add(pair.before)
+    if data.revision != revision or not referenced <= named or not all(map(_media_type, named)):
+        raise ValueError("invalid visual media manifest")
+    return data
+
+
+def media_file(directory: Path, revision: str, file: str) -> tuple[Path, str] | None:
+    media_type = _media_type(file)
+    head = _media_directory(directory, revision)
+    if media_type is None or head is None:
+        return None
+    media = read_media(directory, revision)
+    if media is None or file not in media.files:
+        return None
+    path = head / file
+    if not path.is_file() or path.is_symlink():
+        return None
+    return path, media_type
+
+
+def _review(records: list[Record], phase: Phase) -> tuple[schemas.ReviewVerdict | None, bool]:
+    record = latest_review(EvidenceIndex(records), phase.subject, phase.effort)
+    if record is None:
+        return None, False
+    parsed = parse_recorded_review(record.get("body") or "")
+    verdict = parsed["verdict"]
+    if verdict not in ("PASS", "NEEDS_WORK"):
+        return None, True
+    return schemas.ReviewVerdict(
+        verdict=verdict,
+        head=recorded_check(record).revision,
+        findings=[schemas.ReviewFinding.model_validate(finding) for finding in parsed["findings"]],
+    ), True
+
+
+def _decision(
+    project: Project,
+    phase: Phase,
+    records: list[Record],
+    landing: Landing,
+    gh: GitHubReview,
+    changed: tuple[str, ...],
+) -> MergeDecision:
+    root = project.project_root
+    head = landing.head_sha or ""
+    place = phase_place(phase, root)
+    if gh.details.state != "OPEN":
+        return MergeDecision(
+            head, "blocked", (MergeReason("pull-request-closed", "pull request is no longer open"),)
+        )
+    if not place.worktree.is_dir():
+        return MergeDecision(
+            head,
+            "blocked",
+            (MergeReason("phase-gate", f"phase worktree {place.worktree} is missing"),),
+        )
+    git = Git(place.worktree)
+    local = git.head()
+    terms = gate.gate_terms(project, phase.subject, head_worktree=place.worktree)
+    latest = latest_landing(records, phase.subject)
+    run = read_run_state(root, phase.subject)
+    if latest is None or not latest.published:
+        terms.append(gate.Term("landing", False, "the landing is not Ready"))
+    if run is not None and run.status == "blocked":
+        terms.append(gate.Term("deliver", False, run.blocker or "the deliver run is blocked"))
+    if local != head or git.status_porcelain():
+        terms.append(
+            gate.Term("worktree", False, "the worktree is dirty or differs from the published head")
+        )
+    config = load_project_config_at_revision(place.worktree, local)
+    base = gh.details.base_sha
+    fork = git.try_merge_base(local, base) if git.resolve(base) is not None else None
+    if fork is None:
+        return MergeDecision(
+            head,
+            "blocked",
+            (
+                MergeReason(
+                    "phase-gate",
+                    f"base commit {base} is not in the local repository",
+                ),
+            ),
+        )
+    base_config = load_project_config_at_revision(place.worktree, base)
+    deviations = land.detect_contract_deviations(
+        place.worktree,
+        records,
+        phase.subject,
+        phase_repair_passes(records, phase.subject),
+        body_section(gh.body, "Contract Deviations").splitlines(),
+        project=project,
+    )
+    return decide_merge(
+        head=head,
+        terms=terms,
+        snapshot=gh.evidence,
+        pull_request=gh.details,
+        changed_paths=changed,
+        open_human_findings=post_merge_blockers(records),
+        config=config,
+        base_changed_paths=git.changed_paths(fork, base),
+        contract_deviations=deviations,
+        visual_report_head=head if find_visual_report(project, phase.subject, head) else None,
+        trust_surface_paths=base_config.trust_surface_paths,
+    )
+
+
+def phase_review(
+    project: Project,
+    phase: Phase,
+    records: list[Record],
+    cache: PhaseReviewCache[GitHubReview],
+) -> schemas.PhaseReviewResponse:
+    root = project.project_root
+    landing = latest_pull_request(records, phase.subject)
+    read = (
+        cache.current(landing.url, lambda: _ReviewGitHub(root).review(landing))
+        if landing is not None
+        else ReviewRead[GitHubReview]()
+    )
+    gh = read.value
+    review, reviewed = _review(records, phase)
+    directory = phase_deliver_dir(root, phase.subject)
+    requested = read_merge_request(directory)
+    head = (
+        gh.details.head_sha
+        if gh is not None
+        else landing.head_sha
+        if landing is not None
+        else review.head
+        if review is not None
+        else None
+    )
+    media = read_media(directory, head) if head is not None else None
+    response = schemas.PhaseReviewResponse(
+        github_state="no-pull-request",
+        review=review,
+        review_state="available"
+        if review is not None
+        else "unavailable"
+        if reviewed
+        else "no-review",
+        media=media,
+        media_state="available" if media is not None else "no-ui-change",
+        requested_head=requested,
+        request_state="none" if requested is None else "unknown",
+    )
+    if landing is None:
+        return response
+    if gh is None:
+        response.github_state = "unavailable" if read.error is not None else "loading"
+        response.github_error = read.error
+        if media is None:
+            response.media_state = "unavailable"
+        return response
+
+    response.github_state = "available"
+    response.pull_request = gh.pull
+    response.diff = _diff(gh.files)
+    response.checks = _checks(gh)
+    changed = tuple(file.path for file in gh.files)
+    if media is None:
+        config = load_project_config(root)
+        visual = config.review.visual
+        if visual is not None and paths_in_scope(config.checks[visual.check].scope, changed):
+            response.media_state = "unavailable"
+    if requested is not None:
+        response.request_state = "requested" if requested == head else "stale"
+    decision = _decision(project, phase, records, landing, gh, changed)
+    response.merge_decision = schemas.ReviewMergeDecision.model_validate(decision)
+    if gh.details.state == "OPEN":
+        if requested is not None and requested == head == landing.head_sha:
+            response.merge_action = "cancel"
+        elif decision.decision == "wait-for-human" or decision.pending_ci:
+            response.merge_action = "merge"
+    return response

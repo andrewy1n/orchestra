@@ -42,3 +42,17 @@ def test_check_names_the_regenerate_command_when_the_schema_is_stale(tmp_path):
 
 def test_check_fails_when_the_schema_file_is_missing(tmp_path):
     assert run("--check", "--schema", str(tmp_path / "absent.json")).returncode == 1
+
+
+def test_phase_review_and_merge_routes_are_described() -> None:
+    paths = json.loads(COMMITTED.read_text())["paths"]
+    assert (
+        "PhaseReviewResponse"
+        in paths["/api/phase/review"]["get"]["responses"]["200"]["content"]["application/json"][
+            "schema"
+        ]["$ref"]
+    )
+    assert "video/webm" in paths["/api/phase/review/media"]["get"]["responses"]["206"]["content"]
+    merge = paths["/api/phase/merge"]["post"]
+    body = merge["requestBody"]["content"]["application/json"]["schema"]
+    assert set(body["required"]) == {"effort", "phase", "head", "action"}

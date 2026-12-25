@@ -127,9 +127,13 @@ def _ensure_coverage_map(project: Project, worktree: Path) -> None:
         return
 
 
-def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLAGS) -> Ready:
+def check_flags(place: LandingPlace, flags: RunnerFlags) -> None:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise Refused("--runner cannot be used with --prefer or --exclude")
+    _check_runner_names(place, flags)
+
+
+def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLAGS) -> Ready:
     records = project.records()
     phase = current_phase_model(slug, records)
     if phase is None:
@@ -143,7 +147,7 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
         place = phase_place(phase, repo)
     except LandingPlaceError as error:
         raise Refused(f"{error}; run `align` to add it") from error
-    _check_runner_names(place, flags)
+    check_flags(place, flags)
     _prepare_worktree(place)
     _ensure_coverage_map(project, place.worktree)
     try:

@@ -357,8 +357,8 @@ The phase body includes a `## Landing` section with branch
 `<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` handles landing from the
 phase worktree. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Merge stays human. Report the result
-`deliver run` prints.
+`[levels]` configure the checks. Deliver applies the configured merge policy
+after required CI passes. Report the result `deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
 
@@ -442,8 +442,8 @@ It refuses a phase with no active blueprint, no work item, a failing
 
 | Exit code | Result |
 |---|---|
-| 0 | A Ready pull request is open |
-| 1 | A Draft pull request names the blocker |
+| 0 | A Ready pull request is waiting for approval, or the phase merged and closed |
+| 1 | The run stopped at a blocker, which may be reported in a Draft pull request |
 | 2 | Usage, store, config, job or git error, or the phase is not ready |
 
 For runs that outlive a shell or tool timeout, run the driver detached instead:
@@ -451,7 +451,7 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
 - `orchestra deliver start <phase>` runs preflight, acquires the per-phase lock,
   and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
 - `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
-  (exit `3` while running, `0` when Ready, `1` when Draft, `2` on error).
+  (exit `3` while running, `0` when Ready or merged, `1` when blocked, `2` on error).
   With `--wait`, a crashed worker is started again once and the poll continues
   on the new run. A Draft or cancelled run stays stopped.
 - `orchestra deliver cancel <phase>` stops an active detached worker.
@@ -497,7 +497,8 @@ can write to your user cache directory.
 
 An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
 Setting either key beside it fails config load. An untracked
-`orchestra.local.toml` in the primary checkout may add or change `[agents]` only.
+`orchestra.local.toml` in the primary checkout may set `[agents]` and
+[dashboard merge access](docs/guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
 
 ```toml
 [agents]
@@ -646,7 +647,24 @@ fix_retries = 2
 poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
+builder_checks = []           # optional ids of command checks that a builder runs
 ```
+
+A build job runs the command of each `builder_checks` entry before it finishes. A
+fix or repair job does not. List suites that a change to one file can break
+anywhere, such as architecture guards. The command must hold no placeholder.
+
+### Review and checks
+
+After the last task lands, the review runs first. The blocking `phase-verify`
+checks start only when the review passes, so a repair of a review finding does not
+waste a suite run. After a failed check, the driver repairs it, runs that check
+again, reviews the repair, then runs the other checks at the new head. A phase
+needs a passing review and passing checks at the same head.
+
+A review after a passing review reads only the later changes. A finding outside
+them becomes a follow-up idea. The review reads the whole phase again after a merge
+into the branch or a newer blueprint.
 
 ### Stop events
 
@@ -655,6 +673,23 @@ Deliver records the reason for a BLOCKED event in `fields.reason`.
 reasons give the owner `contract`, including `unspecified` for a job blocker
 without a recognized kind. A check that also fails at the merge base keeps its
 check-run owner `outside-the-diff`.
+
+## Deliver merge
+
+With a merge-evidence adapter configured, deliver waits for required CI on the
+published head. It can rerun checks that passed at the same head in
+`phase-verify`, then repair a remaining failure and publish the verified head.
+Deliver updates the branch from `main` when the pull request conflicts or both
+branches changed the same file.
+
+`orchestra deliver merge <phase> --head <sha>` requests squash merge for that
+head. An active run reads the request, and an idle phase starts a detached run.
+`orchestra deliver merge <phase> --cancel --head <sha>` cancels the request for
+that head. A new head
+requires fresh approval. A blocked decision prevents merge.
+
+This repository sets `[land] merge = "human"`. Deliver closes a merged phase and
+reads the `post-merge` workflow for the merge commit.
 
 ## Deliver respond
 
@@ -755,8 +790,8 @@ the single configured runner is the pool.
 `orchestra levels record` refuses a review of a phase that needs a visual
 review, because the command has no visual evidence. Use `orchestra deliver`.
 
-The review job does not start the fixture server or Playwright. The
-`phase-verify` level runs the capture check before the review.
+The review job does not start the fixture server or Playwright. Orchestra runs
+the capture check before the review, and the other `phase-verify` checks after it.
 
 ### Visual report
 
@@ -809,8 +844,8 @@ phase has a contract contradiction since its blueprint.
 
 ### Results
 
-All `fix` comments go to one repair round. A new head gets `phase-verify` and a
-review before the pull request can be Ready. The command pushes before it
+All `fix` comments go to one repair round. A new head gets a review
+and `phase-verify` before the pull request can be Ready. The command pushes before it
 replies. The proof packet and the pull request body list each comment with its
 class and its commit or reason.
 
@@ -924,8 +959,7 @@ proof packet of a blueprint phase at the worktree's current commit. It
 requires a configured `[land].adapter` in `orchestra.toml`. With
 `github-pr`, it pushes the branch,
 opens the PR with the packet body, and reports the completed check runs
-and commit statuses. It never merges; the merge decision stays with a
-human.
+and commit statuses. The deliver merge loop applies the merge policy separately.
 
 `orchestra verify` runs tuner, the evidence CLI. Flags live in each
 subcommand's `--help`:
@@ -1275,12 +1309,13 @@ real timeout coverage and measure meta-checks separately.
 The [check catalog](orchestra.toml) has a Python check for each subsystem,
 with shared checks for architecture guards and interface contracts. The
 `phase` level uses each check's scope to select suites for the branch diff.
-Land and PR CI run the full set. The scheduled level runs the split suites
+PR CI runs the full set. Land runs only static checks, because `phase-verify` and
+CI already run the suites. The scheduled level runs the split suites
 and rebuilds the coverage map. At `task-close`, the `task` level runs static
 checks, `test-impacted`, and meta-verifiers on the task diff.
 
 The `frontend-e2e` check runs after the frontend build and Playwright Chromium
-installation at phase verification and land. The `canon-validate` check runs at
+installation at phase verification. The `canon-validate` check runs at
 phase verification against the repository's bound store. CI runners lack that
 store.
 
@@ -1353,7 +1388,11 @@ input, policy file, or tool version re-runs the check. A tool that fails to
 print a version makes the check run. The lookup uses a passing, non-flaky
 check-run of the same phase, check, and trigger. Test selection applies at task
 close. `phase-verify` keeps the three full test checks and can reuse their cached
-results. `land` and CI run the full suite.
+results. CI runs the full suite.
+
+`orchestra levels parity` fails when CI has no run line for a command check of a
+`land` level or of `[ci] checks`. List each check that CI must run and land does not
+in `[ci] checks`.
 
 When every work item is done, `deliver` runs the checks bound to
 `phase-verify` — agents must not waive them; a human changes `[checks]` and
@@ -1546,8 +1585,9 @@ It also does not change the output of the edit hook.
 A `sarif` check fails on a finding that
 `.tuner/baselines/<check>.json` does not hold. A pass lists baseline entries
 that no longer occur. `orchestra levels run --check <id>` runs one check on
-the whole tree, writes no records, and exits 1 on any result but pass. It takes
-no `--revision`, `--base`, `--phase`, or `--store`. Run it
+the whole tree, writes no records, and exits 1 on any result but pass. A command
+check takes no `--revision`, `--base`, `--phase`, or `--store`. A plugin check takes
+them with `--phase`. Run it
 in CI as `uv run orchestra levels run --check <id>`. `orchestra levels
 baseline <check>` rewrites the baseline from the latest such full run. It
 refuses when the tree changed after that run. `.tuner/baselines/<check>.json` is part of the trust surface (`[verification.trust_surface]`).
@@ -1560,11 +1600,10 @@ check documented Canon invocations against the registered schema modules.
 ### Meta-verifiers
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it
-never reports debt that was already in the repo. The `phase` level in `orchestra.toml`
-binds all five to `phase-verify`. `meta-trust-surface` and `meta-test-churn` also run
-on the task diff at task close. `meta-base-replay`, `meta-diff-coverage`, and
-`meta-sensitivity` stay at `phase-verify`. They replace mandatory red-first TDD: a test run at
-`base` shows whether a new test could fail, and no hook or task gate enforces it.
+never reports debt that was already in the repo. `meta-trust-surface` and `meta-test-churn` run at `phase-verify`, and on the task diff at
+task close. No level runs `meta-base-replay`, `meta-diff-coverage`, or `meta-sensitivity`.
+They are slow and advisory, so run one by hand on a phase branch when you want its report:
+`uv run orchestra levels run --check meta-sensitivity --phase <phase>`.
 
 | Check | Question | Disposition |
 |---|---|---|
@@ -1649,10 +1688,8 @@ distinct way. Use browser and installed-package tests for behavior that
 depends on those environments.
 
 For a repair, the regression case must fail on the bug and pass with the fix.
-`meta-base-replay` checks this at `phase-verify` by running the new and changed
-tests at `base`. The result is advisory: it is reported on the pull request and
-in the phase summary, and it does not block `task land` or phase verify. No local
-hook or task-level gate requires a red run first.
+`meta-base-replay` checks this when you run it by hand: it runs the new and changed
+tests at `base`. No local hook, level or task-level gate requires a red run first.
 In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 

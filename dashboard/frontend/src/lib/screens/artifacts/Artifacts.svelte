@@ -54,3 +54,11 @@
     {/if}
   {/if}
 </div>
+
+<style>
+  :global(.main .artifact-page h1) {
+    margin: 0;
+    font-size: var(--text-base);
+    letter-spacing: normal;
+  }
+</style>

@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.briefs.render import read_section
 from orchestra.score.planning.phase_contract import DEVIATION_CAUSES
 from orchestra.stage.deliver.evidence import BLOCKER_KINDS
@@ -65,15 +66,28 @@ def _rules(name: str, *extra: str) -> str:
     return "# Job rules\n\n" + "\n".join(f"- {line}" for line in lines)
 
 
-def build_prompt(task: TaskPrompt) -> str:
+def _finish_checks(checks: Sequence[CheckSpec]) -> tuple[str, ...]:
+    if not checks:
+        return ()
+    commands = "".join(
+        f"\n  - `{check.command}`{f' in `{check.cwd}`' if check.cwd else ''}" for check in checks
+    )
+    return (
+        "Before you finish a task, run each of these commands in its write_root, one at a time. "
+        "They are the only full test suites that you run. Fix each failure that your change "
+        "causes, then run that command again. Name each other failure in your report." + commands,
+    )
+
+
+def build_prompt(task: TaskPrompt, checks: Sequence[CheckSpec] = ()) -> str:
     return _join(
         f"# Build task `{task.task}`\n\nWork only in `{task.write_root}`.",
-        _rules(task.task),
+        _rules(task.task, *_finish_checks(checks)),
         task.brief,
     )
 
 
-def batch_prompt(tasks: Sequence[TaskPrompt]) -> str:
+def batch_prompt(tasks: Sequence[TaskPrompt], checks: Sequence[CheckSpec] = ()) -> str:
     briefs = [
         f"# Task `{task.task}`\n\nwrite_root: `{task.write_root}`\n\n{task.brief.strip()}"
         for task in tasks
@@ -81,7 +95,7 @@ def batch_prompt(tasks: Sequence[TaskPrompt]) -> str:
     return _join(
         f"# Build {len(tasks)} tasks\n\n"
         "Build each task in its own write_root. Do not mix the changes of two tasks.",
-        _rules("<task>"),
+        _rules("<task>", *_finish_checks(checks)),
         *briefs,
     )
 
@@ -97,14 +111,29 @@ def fix_prompt(task: TaskPrompt, reasons: Sequence[str]) -> str:
 
 
 def resolve_prompt(
-    tree: Path, task: str, files: Sequence[str], briefs: Sequence[TaskPrompt]
+    tree: Path,
+    task: str,
+    files: Sequence[str],
+    briefs: Sequence[TaskPrompt],
+    *,
+    from_main: bool = False,
 ) -> str:
     listed = "\n".join(f"- `{path}`" for path in files)
     sides = [f"# Task `{side.task}`\n\n{side.brief.strip()}" for side in briefs]
+    heading = (
+        "Resolve the merge of `main` into the phase branch"
+        if from_main
+        else f"Resolve the merge of task `{task}`"
+    )
+    behaviour = (
+        "Keep the agreed phase behavior and the changes from `main`."
+        if from_main
+        else "Keep the behaviour of every task."
+    )
     return _join(
-        f"# Resolve the merge of task `{task}`\n\nWork only in `{tree}`.",
+        f"# {heading}\n\nWork only in `{tree}`.",
         f"## Conflicted files\n\n{listed}",
-        "Keep the behaviour of every task. Remove every conflict marker. Do not run `git add`.",
+        f"{behaviour} Remove every conflict marker. Do not run `git add`.",
         _rules(task),
         *sides,
     )

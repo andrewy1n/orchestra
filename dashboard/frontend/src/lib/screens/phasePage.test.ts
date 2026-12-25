@@ -2,18 +2,38 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PhaseResponse } from "../../api-types";
+import type { PhaseResponse, PhaseReviewResponse } from "../../api-types";
 import {
 	blueprint,
 	phaseResponse,
 	pullRequest,
 	stagesAt,
 } from "../../testing/phaseFixture";
+import {
+	pullRequestReview,
+	REVIEW_HEAD,
+	reviewCheck,
+	reviewFinding,
+	reviewResponse,
+} from "../../testing/reviewFixture";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 
 beforeEach(() => {
+	mergeReply = { status: 200, body: { ok: true } };
+	reviewData = reviewResponse({
+		github_state: "no-pull-request",
+		pull_request: null,
+		checks: [],
+		diff: [],
+		review_state: "no-review",
+		review: null,
+		media_state: "no-ui-change",
+		media: null,
+		merge_decision: null,
+		merge_action: null,
+	});
 	document.body.innerHTML = "";
 	window.location.hash = "";
 	vi.useFakeTimers();
@@ -49,6 +69,22 @@ afterEach(() => {
 });
 
 let current: PhaseResponse = phaseResponse();
+let reviewData: PhaseReviewResponse = reviewResponse({
+	github_state: "no-pull-request",
+	pull_request: null,
+	checks: [],
+	diff: [],
+	review_state: "no-review",
+	review: null,
+	media_state: "no-ui-change",
+	media: null,
+	merge_decision: null,
+	merge_action: null,
+});
+let mergeReply: { status: number; body: unknown } = {
+	status: 200,
+	body: { ok: true },
+};
 
 function building(): PhaseResponse {
 	return phaseResponse(
@@ -103,13 +139,24 @@ async function settle() {
 	flushSync();
 }
 
-async function mountApp(hash: string, payload: PhaseResponse = building()) {
+async function mountApp(
+	hash: string,
+	payload: PhaseResponse = building(),
+	review?: PhaseReviewResponse,
+) {
 	current = payload;
+	if (review) reviewData = review;
 	const fetchMock = vi.fn(
 		async (input: RequestInfo | URL, _init?: RequestInit) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+			if (url.includes("/api/phase/merge"))
+				return new Response(JSON.stringify(mergeReply.body), {
+					status: mergeReply.status,
+					headers: { "content-type": "application/json" },
+				});
+			if (url.includes("/api/phase/review")) return json(reviewData);
 			if (url.includes("/api/phase")) return json(current);
 			return json(snapshot);
 		},
@@ -200,8 +247,13 @@ describe("phase page", () => {
 					},
 				},
 			),
+			pullRequestReview(
+				{ number: 170, is_draft: true },
+				{ merge_action: null },
+			),
 		);
-		expect(text("[data-phase-pr]")).toContain("Draft #170");
+		expect(text("[data-phase-pr]")).toContain("#170");
+		expect(text("[data-phase-pr]")).toContain("Draft pull request");
 		expect(text("[data-phase-blockers]")).toContain("Draft PR blockers");
 		expect(text("[data-phase-blockers]")).toContain("test-canon fails");
 		expect(
@@ -211,7 +263,7 @@ describe("phase page", () => {
 		).toBe("blocked");
 	});
 
-	it("a done phase shows its notes on Overview and what landed on Proof", async () => {
+	it("a done phase shows its notes on Overview and what landed on Review", async () => {
 		await mountApp(
 			PAGE,
 			phaseResponse(
@@ -232,8 +284,13 @@ describe("phase page", () => {
 					pull_request: pullRequest("merged", 163),
 				},
 			),
+			pullRequestReview(
+				{ number: 163, state: "MERGED" },
+				{ merge_action: null },
+			),
 		);
-		expect(text("[data-phase-pr]")).toContain("⇄ Merged #163");
+		expect(text("[data-phase-pr]")).toContain("#163");
+		expect(text("[data-phase-pr]")).toContain("Merged into main");
 		expect(document.querySelector("main [data-phase-next]")).toBeNull();
 		const lists = [...document.querySelectorAll("main [data-outcome-list]")];
 		expect(
@@ -245,7 +302,7 @@ describe("phase page", () => {
 			["Worth knowing", ["one", "two"]],
 			["Left for later", ["later"]],
 		]);
-		await visit(`${PAGE}/tab/proof`);
+		await visit(`${PAGE}/tab/review`);
 		expect(
 			document.querySelector("main [data-outcome-landed] strong")?.textContent,
 		).toBe("it");
@@ -261,7 +318,7 @@ describe("phase page", () => {
 		const tabs = [...document.querySelectorAll("main [data-phase-tab]")].map(
 			(el) => el.getAttribute("data-phase-tab"),
 		);
-		expect(tabs).toEqual(["build", "contract", "plan", "proof"]);
+		expect(tabs).toEqual(["build", "review", "contract", "plan"]);
 		const panels = document.querySelectorAll("main [data-phase-panel]");
 		expect(panels).toHaveLength(1);
 		expect(panels[0]?.getAttribute("data-phase-panel")).toBe("build");
@@ -301,13 +358,13 @@ describe("phase page", () => {
 	it("R3 clicking a tab writes it to the URL", async () => {
 		await mountApp(PAGE);
 		document
-			.querySelector<HTMLElement>('main [data-phase-tab="proof"]')
+			.querySelector<HTMLElement>('main [data-phase-tab="review"]')
 			?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
 		document
-			.querySelector<HTMLElement>('main [data-phase-tab="proof"]')
+			.querySelector<HTMLElement>('main [data-phase-tab="review"]')
 			?.click();
 		await settle();
-		expect(window.location.hash).toBe(`${PAGE}/tab/proof`);
+		expect(window.location.hash).toBe(`${PAGE}/tab/review`);
 	});
 
 	it("R8 a phase without a blueprint shows three read-only sections and no tabs", async () => {
@@ -439,7 +496,7 @@ describe("phase page", () => {
 
 	it("R29 the page writes nothing to the store", async () => {
 		const fetchMock = await mountApp(PAGE);
-		for (const tab of ["contract", "plan", "build", "proof"]) {
+		for (const tab of ["contract", "plan", "build", "review"]) {
 			await visit(`${PAGE}/tab/${tab}`);
 		}
 		expect(document.querySelector("main [data-phase-page]")).not.toBeNull();
@@ -449,5 +506,276 @@ describe("phase page", () => {
 			return method !== "GET";
 		});
 		expect(writes).toEqual([]);
+	});
+});
+
+describe("pull request card and Review tab", () => {
+	const REVIEW_PAGE = `${PAGE}/tab/review`;
+	const pending = reviewResponse({
+		checks: [
+			reviewCheck("test-a", "pass", 20),
+			reviewCheck("test-b", "pending", 33),
+			reviewCheck("test-c", "missing", null),
+		],
+		merge_decision: {
+			head: REVIEW_HEAD,
+			decision: "blocked",
+			reasons: [{ kind: "ci-pending", detail: "test-b is running" }],
+			pending_ci: true,
+		},
+	});
+
+	function control(): HTMLButtonElement | null {
+		return document.querySelector("main [data-merge-control]");
+	}
+
+	it("R9 the card sits above the tabs and shows the checks, review and size", async () => {
+		await mountApp(PAGE, building(), reviewResponse());
+		const card = document.querySelector("main [data-phase-pr]");
+		const tabs = document.querySelector("main [data-phase-tabs]");
+		expect(card).not.toBeNull();
+		expect(
+			(card as Node).compareDocumentPosition(tabs as Node) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		const link = document.querySelector<HTMLAnchorElement>(
+			"main [data-phase-pr-badge]",
+		);
+		expect(link?.href).toBe("https://github.com/example/repo/pull/242");
+		expect(link?.textContent).toContain("#242");
+		expect(text("[data-pr-facts]")).toContain("2 checks passed");
+		expect(text("[data-pr-facts]")).toContain("Review passed");
+		expect(text("[data-pr-size]")).toContain("+70");
+		expect(control()?.textContent?.trim()).toBe("Merge");
+	});
+
+	it("R9 the card stays above every tab", async () => {
+		await mountApp(PAGE, building(), reviewResponse());
+		for (const tab of ["contract", "plan", "build", "review"]) {
+			await visit(`${PAGE}/tab/${tab}`);
+			expect(document.querySelector("main [data-phase-pr]")).not.toBeNull();
+		}
+	});
+
+	it("R9 the control reads Enable auto-merge while CI is pending", async () => {
+		await mountApp(PAGE, building(), pending);
+		expect(control()?.textContent?.trim()).toBe("Enable auto-merge");
+		expect(text("[data-pr-facts]")).toContain("1 of 3 checks passed");
+	});
+
+	it("R9 a stored request reads Auto-merge on and a click turns it off", async () => {
+		const stored = reviewResponse({
+			...pending,
+			request_state: "requested",
+			requested_head: REVIEW_HEAD,
+			merge_action: "cancel",
+		});
+		const fetchMock = await mountApp(PAGE, building(), stored);
+		expect(control()?.textContent?.trim()).toBe("Auto-merge on");
+		expect(control()?.title).toBe("Click to turn off");
+		reviewData = pending;
+		control()?.click();
+		await settle();
+		const post = fetchMock.mock.calls.find(
+			([url]) => String(url) === "/api/phase/merge",
+		);
+		expect(JSON.parse(String(post?.[1]?.body))).toEqual({
+			effort: "dashboard",
+			phase: "phase-overview",
+			head: REVIEW_HEAD,
+			action: "cancel",
+		});
+		expect(control()?.textContent?.trim()).toBe("Enable auto-merge");
+	});
+
+	it("R9 a merge request goes to the server and the card reloads", async () => {
+		const fetchMock = await mountApp(PAGE, building(), reviewResponse());
+		reviewData = reviewResponse({
+			request_state: "requested",
+			requested_head: REVIEW_HEAD,
+			merge_action: "cancel",
+		});
+		control()?.click();
+		await settle();
+		const post = fetchMock.mock.calls.find(
+			([url]) => String(url) === "/api/phase/merge",
+		);
+		expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({
+			action: "merge",
+			head: REVIEW_HEAD,
+		});
+		expect(control()?.textContent?.trim()).toBe("Auto-merge on");
+	});
+
+	it("R9 a refused merge request shows its message on the card", async () => {
+		mergeReply = { status: 409, body: { error: "Checks changed. Reload." } };
+		await mountApp(PAGE, building(), reviewResponse());
+		control()?.click();
+		await settle();
+		expect(text("[data-phase-pr] [data-merge-error]")).toBe(
+			"Checks changed. Reload.",
+		);
+		expect(control()?.textContent?.trim()).toBe("Merge");
+	});
+
+	it("R9 a blocked phase shows the problem and no control", async () => {
+		await mountApp(
+			PAGE,
+			building(),
+			reviewResponse({
+				merge_action: null,
+				review: {
+					verdict: "NEEDS_WORK",
+					head: REVIEW_HEAD,
+					findings: [
+						reviewFinding({
+							severity: "major",
+							observed: "The close button shows no focus ring.",
+							blocking: true,
+						}),
+					],
+				},
+				merge_decision: {
+					head: REVIEW_HEAD,
+					decision: "blocked",
+					reasons: [{ kind: "phase-gate", detail: "x" }],
+					pending_ci: false,
+				},
+			}),
+		);
+		expect(control()).toBeNull();
+		expect(
+			document
+				.querySelector("main [data-phase-pr]")
+				?.getAttribute("data-pr-tone"),
+		).toBe("bad");
+		expect(text("[data-pr-facts]")).toContain("1 problem to fix");
+	});
+
+	it("R9 unavailable GitHub data shows no control", async () => {
+		await mountApp(
+			PAGE,
+			building(),
+			reviewResponse({
+				github_state: "unavailable",
+				github_error: "gh timed out",
+				pull_request: null,
+				merge_action: null,
+				merge_decision: null,
+			}),
+		);
+		expect(control()).toBeNull();
+		expect(text("[data-pr-message]")).toBe("gh timed out");
+	});
+
+	it("R9 a merged phase shows the branch joining main and no control", async () => {
+		await mountApp(
+			PAGE,
+			building(),
+			reviewResponse({
+				merge_action: null,
+				pull_request: {
+					...(reviewResponse().pull_request as NonNullable<
+						PhaseReviewResponse["pull_request"]
+					>),
+					state: "MERGED",
+					merged_at: "2026-01-05T11:28:00Z",
+					merge_commit: "d0a90cd1234",
+				},
+			}),
+		);
+		expect(control()).toBeNull();
+		expect(text("[data-merged-stats]")).toContain("28 min");
+		expect(text("[data-pr-facts]")).toContain("Merged into main");
+	});
+
+	it("R9 the Review tab lists CI and Change, Review, Walkthrough and Screens in order", async () => {
+		await mountApp(REVIEW_PAGE, building(), reviewResponse());
+		const sections = [
+			"[data-review-ci]",
+			"[data-review-change]",
+			"[data-review-findings]",
+			"[data-review-walkthrough]",
+			"[data-review-screens]",
+		].map((selector) => document.querySelector(`main ${selector}`));
+		expect(sections.every((node) => node !== null)).toBe(true);
+		for (const [index, node] of sections.slice(1).entries()) {
+			expect(
+				(sections[index] as Node).compareDocumentPosition(node as Node) &
+					Node.DOCUMENT_POSITION_FOLLOWING,
+			).toBeTruthy();
+		}
+		expect(text("[data-review-result]")).toBe("Passed with a note");
+		expect(
+			[...document.querySelectorAll("main [data-chapter]")].map((el) =>
+				el.getAttribute("data-chapter"),
+			),
+		).toEqual(["areas", "effort"]);
+		const shots = [...document.querySelectorAll("main [data-screen] img")];
+		expect(shots.length).toBeGreaterThan(0);
+		expect(shots.every((img) => img.getAttribute("loading") === "lazy")).toBe(
+			true,
+		);
+	});
+
+	it("R9 the Review tab shows a changed screen before and after, and hides unchanged ones", async () => {
+		await mountApp(REVIEW_PAGE, building(), reviewResponse());
+		expect(
+			[...document.querySelectorAll("main [data-screen]")].map((el) =>
+				el.getAttribute("data-screen"),
+			),
+		).toEqual(["areas", "effort"]);
+		expect(text("[data-screen-new]")).toBe("This screen is new");
+		document
+			.querySelector<HTMLButtonElement>("main [data-show-unchanged]")
+			?.click();
+		await settle();
+		expect(document.querySelector('main [data-screen="home"]')).not.toBeNull();
+	});
+
+	it("R9 a phase with no UI change shows no Walkthrough and no Screens", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({ media_state: "no-ui-change", media: null }),
+		);
+		expect(document.querySelector("main [data-review-ci]")).not.toBeNull();
+		expect(document.querySelector("main [data-review-walkthrough]")).toBeNull();
+		expect(document.querySelector("main [data-review-screens]")).toBeNull();
+	});
+
+	it("R9 a proof link opens the Review tab", async () => {
+		await mountApp(`${PAGE}/tab/proof`, building(), reviewResponse());
+		expect(selectedTabs()).toEqual(["review"]);
+	});
+
+	it("R9 the Review tab keeps the proof packet and the landed summary", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			phaseResponse(
+				{
+					state: "done",
+					blueprint: blueprint({
+						outcome: {
+							landed: "- shipped it",
+							deviations: "",
+							deferred: "",
+							met_exit_criteria: "",
+						},
+					}),
+					proof: {
+						id: "p",
+						kind: "claims",
+						revision: "abcdef1234",
+						base: "main",
+						sections: [{ title: "Summary", body: "ok" }],
+					},
+				},
+				{ current: "close", stages: stagesAt("done") },
+			),
+			reviewResponse(),
+		);
+		expect(text("[data-outcome-landed]")).toContain("shipped it");
+		expect(text("[data-packet-meta]")).toContain("claims");
 	});
 });

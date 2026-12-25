@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     app = ProjectApps(target, build(target), build)
-    uvicorn.run(app, host=HOST, port=args.port)
+    uvicorn.run(app, host=HOST, port=args.port, proxy_headers=False)
     return 0
 
 

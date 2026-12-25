@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,7 @@ META_DISPOSITIONS = {
     "meta-diff-coverage": "advise",
     "meta-sensitivity": "advise",
 }
+PHASE_META = {"meta-trust-surface", "meta-test-churn"}
 META_KINDS = {
     "meta-trust-surface": ("static", "static"),
     "meta-test-churn": ("static", "static"),
@@ -90,7 +92,7 @@ def test_repo_orchestra_toml_declares_the_meta_checks_with_calibrated_dispositio
         assert check.dimension == "meta"
         assert (check.kind, check.fidelity) == META_KINDS[check_id]
         assert effective_disposition(check, phase) == disposition
-        assert check_id in phase.checks
+        assert (check_id in phase.checks) == (check_id in PHASE_META)
 
 
 def _plan(
@@ -113,13 +115,12 @@ def _plan(
     )
 
 
-def test_verification_plan_lists_every_meta_check_with_its_disposition_and_status() -> None:
+def test_verification_plan_lists_each_phase_meta_check_with_its_disposition_and_status() -> None:
     plan = _plan(
         _repo_config(),
         [
             ("meta-trust-surface", "pass"),
             ("meta-test-churn", "fail"),
-            ("meta-diff-coverage", "pass"),
         ],
     )
 
@@ -127,19 +128,26 @@ def test_verification_plan_lists_every_meta_check_with_its_disposition_and_statu
 
     assert {
         check_id: (by_id[f"check:{check_id}"].disposition, by_id[f"check:{check_id}"].status)
-        for check_id in META_DISPOSITIONS
+        for check_id in PHASE_META
     } == {
         "meta-trust-surface": ("block", "passed"),
         "meta-test-churn": ("surface", "failed"),
-        "meta-base-replay": ("advise", "not-run"),
-        "meta-diff-coverage": ("advise", "passed"),
-        "meta-sensitivity": ("advise", "not-run"),
     }
-    assert all(by_id[f"check:{check_id}"].dimension == "meta" for check_id in META_DISPOSITIONS)
+    assert all(by_id[f"check:{check_id}"].dimension == "meta" for check_id in PHASE_META)
+    assert not {f"check:{check_id}" for check_id in META_DISPOSITIONS.keys() - PHASE_META} & set(
+        by_id
+    )
+
+
+def _config_with_base_replay() -> ProjectConfig:
+    config = _repo_config()
+    phase = config.levels["phase"]
+    bound = replace(phase, checks=(*phase.checks, "meta-base-replay"))
+    return replace(config, levels={**config.levels, "phase": bound})
 
 
 def test_a_failed_base_replay_stays_advisory_on_a_repair_phase() -> None:
-    plan = _plan(_repo_config(), [("meta-base-replay", "fail")], kind="repair")
+    plan = _plan(_config_with_base_replay(), [("meta-base-replay", "fail")], kind="repair")
 
     obligation = next(ob for ob in plan.obligations if ob.id == "check:meta-base-replay")
 
@@ -148,7 +156,7 @@ def test_a_failed_base_replay_stays_advisory_on_a_repair_phase() -> None:
 
 
 def test_a_failed_base_replay_stays_advisory_on_a_deliver_phase() -> None:
-    plan = _plan(_repo_config(), [("meta-base-replay", "fail")], kind="deliver")
+    plan = _plan(_config_with_base_replay(), [("meta-base-replay", "fail")], kind="deliver")
 
     obligation = next(ob for ob in plan.obligations if ob.id == "check:meta-base-replay")
 

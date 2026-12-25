@@ -129,3 +129,67 @@
     </Dialog.Content>
   {/if}
 </Dialog.Root>
+
+<style>
+  :global(.detail-panel[data-slot="dialog-content"]) {
+    gap: 0;
+    max-height: calc(100dvh - 2rem);
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--surface-radius);
+    background: var(--card);
+  }
+
+  .detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 22px 24px 0;
+  }
+
+  :global(.detail-title) {
+    font-size: var(--text-base);
+    font-weight: 670;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .detail-context {
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+  }
+
+  .detail-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 20px;
+    padding: 16px 24px 24px;
+  }
+
+  .detail-body :global(.md > :last-child) {
+    margin: 0;
+  }
+
+  .overlay-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .write-error {
+    color: var(--fail);
+    margin: 0 0 12px;
+    font-size: var(--text-xs);
+  }
+</style>

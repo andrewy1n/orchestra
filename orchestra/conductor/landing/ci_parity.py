@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import shlex
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TypeGuard
@@ -53,18 +53,24 @@ def _steps(workflow_text: str) -> list[Mapping[object, object]]:
     return steps
 
 
-def _land_commands(config: ProjectConfig) -> dict[str, set[str]]:
+def _land_checks(config: ProjectConfig) -> tuple[str, ...]:
+    return tuple(
+        check_id
+        for level in config.levels.values()
+        if level.trigger == LAND_TRIGGER
+        for check_id in level.checks
+    )
+
+
+def _commands(config: ProjectConfig, check_ids: Iterable[str]) -> dict[str, set[str]]:
     commands: dict[str, set[str]] = {}
-    for level in config.levels.values():
-        if level.trigger != LAND_TRIGGER:
-            continue
-        for check_id in level.checks:
-            command = config.checks[check_id].command
-            if command is not None:
-                lines = commands.setdefault(command.strip(), set())
-                if not config.checks[check_id].sarif:
-                    lines.add(command.strip())
-                lines.add(f"{SINGLE_CHECK} {check_id}")
+    for check_id in check_ids:
+        command = config.checks[check_id].command
+        if command is not None:
+            lines = commands.setdefault(command.strip(), set())
+            if not config.checks[check_id].sarif:
+                lines.add(command.strip())
+            lines.add(f"{SINGLE_CHECK} {check_id}")
     return commands
 
 
@@ -93,7 +99,11 @@ def _scan(
     triggers: frozenset[str],
 ) -> _Scan:
     covering = (
-        {line for lines in _land_commands(config).values() for line in lines}
+        {
+            line
+            for lines in _commands(config, (*_land_checks(config), *config.ci.checks)).values()
+            for line in lines
+        }
         if land
         else set[str]()
     )
@@ -131,10 +141,11 @@ def _scan(
     return scan
 
 
-def _missing_land_commands(config: ProjectConfig, seen: set[str]) -> list[str]:
+def _missing_commands(config: ProjectConfig, seen: set[str]) -> list[str]:
     return [
-        f"land check command has no CI run line: {command}"
-        for command, lines in sorted(_land_commands(config).items())
+        f"{source} check command has no CI run line: {command}"
+        for source, check_ids in (("land", _land_checks(config)), ("ci", config.ci.checks))
+        for command, lines in sorted(_commands(config, check_ids).items())
         if not lines & seen
     ]
 
@@ -153,7 +164,7 @@ def workflow_problems(workflow_text: str, config: ProjectConfig) -> list[str]:
     )
     return [
         *scan.problems,
-        *_missing_land_commands(config, scan.lines),
+        *_missing_commands(config, scan.lines),
         *_stale_ci_only(config, scan.lines),
     ]
 
@@ -210,7 +221,7 @@ def problems(root: Path) -> list[str]:
     seen = {line for scan in scans.values() for line in scan.lines}
     return [
         *found,
-        *_missing_land_commands(config, scans[land_path].lines),
+        *_missing_commands(config, scans[land_path].lines),
         *_unrun_levels(config, scans),
         *_stale_ci_only(config, seen),
     ]

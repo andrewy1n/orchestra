@@ -11,6 +11,7 @@ from PIL import Image
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.conductor.landing.visual_report import build_visual_report
 from orchestra.conductor.verification.review.visual_evidence import (
+    Chapter,
     VisualEvidenceError,
     read_visual_evidence,
 )
@@ -77,8 +78,17 @@ def _write_capture(path: Path, screens: dict[str, str], revision: str = "BASE") 
                 image.save(path / name, compress_level=0 if revision == "BASE" else 9)
             images.append(name)
     (path / "walkthrough.webm").write_bytes(b"video")
+    manifest: dict[str, object] = {
+        "revision": revision,
+        "images": images,
+        "video": "walkthrough.webm",
+    }
+    if revision != "BASE":
+        manifest["chapters"] = [
+            {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
+        ]
     (path / "manifest.json").write_text(
-        json.dumps({"revision": revision, "images": images, "video": "walkthrough.webm"}),
+        json.dumps(manifest),
         encoding="utf-8",
     )
 
@@ -91,6 +101,7 @@ def test_visual_evidence_pairs_decoded_changes_and_reuses_base(tmp_path: Path) -
     assert config.review.visual.dashboard_url == "http://localhost:8765"
     evidence = read_visual_evidence(root, config, base, tmp_path / "log")
     assert evidence.before_reason is None
+    assert evidence.chapters == (Chapter("equal", 0), Chapter("changed", 2), Chapter("new", 4))
     assert evidence.video == root / ".suite/capture/walkthrough.webm"
     assert [pair.after.name for pair in evidence.pairs] == [
         "changed-1280.png",
@@ -201,3 +212,34 @@ def test_invalid_visual_config(tmp_path: Path, old: str, new: str, message: str)
     (tmp_path / "orchestra.toml").write_text(CONFIG.replace(old, new), encoding="utf-8")
     with pytest.raises(ProjectConfigError, match=message):
         load_project_config(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("chapters", "message"),
+    [
+        (None, "video needs chapters"),
+        ([], "video needs chapters"),
+        ([{"screen": "other", "start": 0}], "chapter screen"),
+        ([{"screen": "equal", "start": 0}, {"screen": "equal", "start": 2}], "chapter screen"),
+        ([{"screen": "equal", "start": "0"}], "chapter start"),
+        ([{"screen": "equal", "start": True}], "chapter start"),
+        ([{"screen": "equal", "start": float("nan")}], "chapter start"),
+        ([{"screen": "equal", "start": 1}, {"screen": "changed", "start": 0}], "chapter start"),
+        ([{"screen": "equal", "start": 45}], "chapter start"),
+        ([{"screen": "equal", "start": 0}], "each screen needs a chapter"),
+    ],
+)
+def test_invalid_head_chapters_are_refused(tmp_path: Path, chapters: object, message: str) -> None:
+    root, base, calls = _repo(tmp_path)
+    manifest = root / ".suite/capture/manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if chapters is None:
+        del data["chapters"]
+    else:
+        data["chapters"] = chapters
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(VisualEvidenceError, match=message):
+        read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+
+    assert not calls.exists()

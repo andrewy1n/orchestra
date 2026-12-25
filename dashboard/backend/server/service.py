@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
-from typing import TypeVar
+from typing import TYPE_CHECKING, TypeVar
 
 import orchestra.views.read.journal as journal
 import orchestra.views.read.store as store
@@ -26,6 +26,7 @@ from dashboard.backend import (
 from dashboard.backend.artifact import ServedArtifact, load_artifact, load_artifact_revision
 from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
+from dashboard.backend.server.pull_requests import PhaseReviewCache
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
@@ -38,7 +39,8 @@ from orchestra.conductor.agents.telemetry import (
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
 from orchestra.score.facts.detail_facts import PHASE_TYPE
-from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.blueprint import current_blueprint_record
+from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
 from orchestra.tools.errors import ToolError
 from orchestra.views.read import artifacts
@@ -62,6 +64,9 @@ from orchestra.views.read.snapshot import (
 )
 from orchestra.views.read.stages import refs_fingerprint
 from orchestra.views.read.task import load_task_detail
+
+if TYPE_CHECKING:
+    from dashboard.backend.review import GitHubReview
 
 CachedResponse = (
     schemas.AreasResponse
@@ -207,6 +212,7 @@ class Cache:
     ) -> None:
         self.target = replace(target, read_only=True)
         self.store_sync = StoreSync(target)
+        self.reviews: PhaseReviewCache[GitHubReview] = PhaseReviewCache()
         self.read_pull_requests = read_pull_requests
         self.pull_requests: PullRequestListing = ()
         self.pull_request_version = ""
@@ -257,14 +263,16 @@ class Cache:
             self.store_sync.refresh()
             self.sync_refs()
             self.sync_pull_requests()
+        review_version = self.reviews.version(refresh)
         with self.lock:
-            return api_token(
+            token = api_token(
                 self._sync_store_token(),
                 self.refs,
                 self.pull_request_version,
                 self.deliver,
                 self.store_sync.error,
             )
+        return ".".join(filter(None, (token, review_version)))
 
     def _invalidate(self) -> None:
         self.generation += 1
@@ -343,14 +351,11 @@ class Cache:
     def snapshot_payload(self) -> schemas.SnapshotResponse:
         snapshot, refs = self._current_with_refs()
         sync_error = self.store_sync.error
+        token = api_token(
+            snapshot.token, refs, listing_version(snapshot.pull_requests), self.deliver, sync_error
+        )
         return schemas.SnapshotResponse(
-            token=api_token(
-                snapshot.token,
-                refs,
-                listing_version(snapshot.pull_requests),
-                self.deliver,
-                sync_error,
-            ),
+            token=".".join(filter(None, (token, self.reviews.version(False)))),
             generated_at=snapshot.generated_at.isoformat(),
             store=str(self.target.store_path),
             sync_error=sync_error,
@@ -445,6 +450,53 @@ class Reader:
         phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
         if current_phase_model(phase, phases) is None:
             raise store.ModelError(f"phase {phase} not found in {effort}")
+
+    def require_phase(self, effort: str, phase: str) -> Phase:
+        try:
+            phase_deliver_dir(self.target.project_root, phase)
+        except TelemetryInputError as exc:
+            raise WriteError(str(exc), 400) from exc
+        records = store.catalog_records(self.read_target)
+        model = current_phase_model(phase, records)
+        if model is None or model.effort != effort:
+            raise store.ModelError(f"phase {phase} not found in {effort}")
+        return model
+
+    def _require_review_phase(self, effort: str, phase: str) -> Phase:
+        model = self.require_phase(effort, phase)
+        if current_blueprint_record(store.catalog_records(self.read_target), phase) is None:
+            raise store.ModelError(f"blueprint phase {phase} not found in {effort}")
+        return model
+
+    def phase_review(self, effort: str, phase: str) -> schemas.PhaseReviewResponse:
+        from dashboard.backend.review import phase_review
+
+        with self.cache.request():
+            model = self._require_review_phase(effort, phase)
+            try:
+                return phase_review(
+                    self.read_target,
+                    model,
+                    store.catalog_records(self.read_target),
+                    self.cache.reviews,
+                )
+            except (OSError, ValueError, ToolError) as exc:
+                raise WriteError(str(exc), 500) from exc
+
+    def phase_media(self, effort: str, phase: str, revision: str, file: str) -> tuple[Path, str]:
+        from dashboard.backend.review import media_file
+
+        with self.cache.request():
+            self._require_review_phase(effort, phase)
+            try:
+                served = media_file(
+                    phase_deliver_dir(self.target.project_root, phase), revision, file
+                )
+            except (OSError, ValueError) as exc:
+                raise WriteError(str(exc), 500) from exc
+        if served is None:
+            raise WriteError("review media file not found", 404)
+        return served
 
     def snapshot(self) -> schemas.SnapshotResponse:
         with self.cache.request():

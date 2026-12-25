@@ -180,3 +180,12 @@
     {/if}
   </nav>
 {/if}
+
+<style>
+  .rail-heading {
+    margin: 2px 12px 9px;
+    font-size: var(--text-xs);
+    font-weight: 650;
+    color: var(--text-muted);
+  }
+</style>
