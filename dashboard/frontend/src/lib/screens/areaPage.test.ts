@@ -135,14 +135,14 @@ function json(body: unknown): Response {
 	});
 }
 
-function stubFetch(areas: AreasResponse) {
+function stubFetch(areas: AreasResponse, extra: EffortView[]) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
 			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
-			return json(snapshot);
+			return json({ ...snapshot, efforts: [...snapshot.efforts, ...extra] });
 		}),
 	);
 }
@@ -154,8 +154,8 @@ async function settle() {
 	flushSync();
 }
 
-async function mountArea() {
-	stubFetch([billing]);
+async function mountArea(extra: EffortView[] = []) {
+	stubFetch([billing], extra);
 	window.location.hash = areaHref("billing");
 	const module = await import("../../App.svelte");
 	mounted = mount(module.default as Component, { target: document.body });
@@ -242,13 +242,51 @@ describe("area page", () => {
 		]);
 	});
 
-	it("lists open phases that have no milestone and leaves out done phases", async () => {
-		const screen = await mountArea();
+	it("shows open efforts as branches and finished efforts as rows", async () => {
+		const screen = await mountArea([
+			effort({
+				effort: "ledger",
+				finished: true,
+				phases: [
+					{ subject: "books", title: "Books", ordinal: 1, state: "done" },
+				],
+			}),
+		]);
+		const invoices = screen.querySelector('[data-explorer-effort="invoices"]');
+		expect(invoices?.textContent).toContain("1 of 2 phases left");
 		expect(
-			[...screen.querySelectorAll("[data-area-phase]")].map((row) =>
-				row.getAttribute("data-area-phase"),
-			),
-		).toEqual(["invoices/verifying"]);
-		expect(screen.querySelector(".phase-row.done")).toBeNull();
+			[...invoices!.querySelectorAll("[data-stop]")].map((stop) => [
+				stop.getAttribute("data-stop"),
+				stop.querySelector("a")?.getAttribute("href"),
+			]),
+		).toEqual([
+			["earlier", undefined],
+			["verifying", "#/phase/invoices/verifying"],
+		]);
+		const ledger = screen.querySelector('[data-explorer-effort="ledger"]');
+		expect(ledger?.textContent).toContain("1 phase done");
+		expect(ledger?.querySelector("[data-phase-strip]")).not.toBeNull();
+		expect(ledger?.querySelector("[data-stop]")).toBeNull();
+	});
+
+	it("names the milestone under a planned phase", async () => {
+		const screen = await mountArea([
+			effort({
+				effort: "payouts",
+				phases: [
+					{
+						subject: "batch",
+						title: "Batch payouts",
+						ordinal: 1,
+						state: "planned",
+						milestone: "scale",
+						milestone_title: "Scale up",
+					},
+				],
+			}),
+		]);
+		expect(
+			screen.querySelector('[data-stop="batch"] .stop-note')?.textContent,
+		).toBe("Scale up");
 	});
 });

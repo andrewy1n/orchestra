@@ -14,7 +14,7 @@ export interface FoldStop {
 	kind: "fold";
 	key: "earlier" | "later";
 	state: StopState;
-	count: number;
+	phases: PhaseRow[];
 }
 
 export type BranchStop = PhaseStop | FoldStop;
@@ -53,37 +53,42 @@ function phaseStop(phase: PhaseRow): PhaseStop {
 	};
 }
 
-/** At most `limit` stops, with the oldest done and the last open phases folded. */
-export function branchStops(phases: PhaseRow[], limit: number): BranchStop[] {
-	const stops = orderedPhases(phases).map(phaseStop);
+/**
+ * At most `limit` stops, with the oldest done and the last open phases folded.
+ * `foldDone` folds every done phase when there is open work.
+ */
+export function branchStops(
+	phases: PhaseRow[],
+	limit: number,
+	foldDone = false,
+): BranchStop[] {
+	const rows = orderedPhases(phases);
+	const done = rows.filter((phase) => stopState(phase) === "done");
+	const open = rows.filter((phase) => stopState(phase) !== "done");
 	const max = Math.max(3, limit);
-	if (stops.length <= max) return stops;
-	const done = stops.filter((stop) => stop.state === "done");
-	const open = stops.filter((stop) => stop.state !== "done");
+	const hideDone = foldDone && open.length > 0 && done.length > 0;
+	if (rows.length <= max && !hideDone) return rows.map(phaseStop);
 	const room = max - (done.length > 0 ? 1 : 0);
 	const tail: BranchStop[] =
 		open.length <= room
-			? open
+			? open.map(phaseStop)
 			: [
-					...open.slice(0, room - 1),
+					...open.slice(0, room - 1).map(phaseStop),
 					{
 						kind: "fold",
 						key: "later",
 						state: "planned",
-						count: open.length - room + 1,
+						phases: open.slice(room - 1),
 					},
 				];
 	const left = max - tail.length;
-	if (done.length <= left) return [...done, ...tail];
-	const shown = left > 1 ? done.slice(1 - left) : [];
+	if (!hideDone && done.length <= left)
+		return [...done.map(phaseStop), ...tail];
+	const shown = hideDone ? 0 : Math.max(0, left - 1);
+	const folded = done.slice(0, done.length - shown);
 	return [
-		{
-			kind: "fold",
-			key: "earlier",
-			state: "done",
-			count: done.length - shown.length,
-		},
-		...shown,
+		{ kind: "fold", key: "earlier", state: "done", phases: folded },
+		...done.slice(folded.length).map(phaseStop),
 		...tail,
 	];
 }

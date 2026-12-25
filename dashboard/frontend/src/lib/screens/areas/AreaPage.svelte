@@ -3,16 +3,14 @@
   import { groupByArea } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { areaWork } from "../../../areaCards";
-  import { milestoneHref } from "../../../detail";
   import { renderMarkdown } from "../../../markdown";
+  import { stopState } from "../../../milestoneBranch";
+  import type { EffortView } from "../../../types";
   import AreaIdeas from "../Area.svelte";
   import NeedsGrid from "../NeedsGrid.svelte";
-  import PhaseLink from "../PhaseLink.svelte";
   import SiblingMenu from "../SiblingMenu.svelte";
   import AreaIcon from "./AreaIcon.svelte";
   import EffortSummary from "./EffortSummary.svelte";
-  import WorkGroupCard from "./WorkGroupCard.svelte";
 
   let { subject }: { subject: string } = $props();
 
@@ -24,10 +22,15 @@
       ? grouped.unplaced
       : (grouped.groups.find((group) => group.area.subject === subject)?.efforts ?? []),
   );
-  const sorted = $derived(efforts.toSorted((a, b) => Number(a.finished) - Number(b.finished)));
-  const work = $derived(areaWork(efforts));
-  const showEffort = $derived(efforts.length > 1);
-  const active = $derived(work.open.length > 0 || work.loose.length > 0);
+  const inProgress = (view: EffortView): boolean =>
+    view.phases.some((phase) => stopState(phase) === "now");
+  const open = $derived(
+    efforts
+      .filter((view) => !view.finished)
+      .toSorted((a, b) => Number(inProgress(b)) - Number(inProgress(a))),
+  );
+  const finished = $derived(efforts.filter((view) => view.finished));
+  const active = $derived(open.some((view) => view.phases.some((phase) => stopState(phase) !== "done")));
 </script>
 
 <section class="page area-page" data-area-screen={subject || "unassigned"}>
@@ -59,52 +62,27 @@
     {:else}
       <NeedsGrid {efforts} showEffort />
 
-      {#if work.open.length}
-        <section class="block" aria-label="Open milestones">
-          <SectionHeading title="Open milestones" />
-          {#each work.open as item (`${item.effort}/${item.group.key}`)}
-            <WorkGroupCard {item} {showEffort} />
-          {/each}
-        </section>
-      {/if}
-
-      {#if work.loose.length}
-        <section class="block" aria-label="Open phases">
-          <SectionHeading title={work.open.length ? "Open phases with no milestone" : "Open phases"} />
-          <div class="surface phase-list">
-            {#each work.loose as { effort, phase } (`${effort}/${phase.subject}`)}
-              <PhaseLink {effort} {phase} data-area-phase={`${effort}/${phase.subject}`} />
+      <div class="efforts" data-area-efforts>
+        {#if open.length}
+          <section class="block" aria-label="Open efforts">
+            <SectionHeading title="Open efforts" />
+            {#each open as effort (effort.effort)}
+              <div class="surface effort-card"><EffortSummary {effort} /></div>
             {/each}
-          </div>
-        </section>
-      {/if}
-
-      {#if work.finished.length}
-        <section class="block" aria-label="Finished milestones">
-          <SectionHeading title="Finished milestones" />
-          <ul class="finished">
-            {#each work.finished as { effort, group } (`${effort}/${group.key}`)}
-              <li>
-                <a class="font-semibold hover:underline" href={milestoneHref(effort, group.key)}>{group.title}</a>
-                <span class="text-muted-foreground">
-                  {group.phases.length} {group.phases.length === 1 ? "phase" : "phases"}
-                </span>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
-
-      <section class="block" aria-label="Efforts" data-area-efforts>
-        <SectionHeading title="Efforts" />
-        {#if sorted.length}
-          <div class="surface efforts">
-            {#each sorted as effort (effort.effort)}<EffortSummary {effort} />{/each}
-          </div>
-        {:else}
+          </section>
+        {/if}
+        {#if finished.length}
+          <section class="block" aria-label="Finished efforts">
+            <SectionHeading title="Finished efforts" />
+            <div class="surface finished">
+              {#each finished as effort (effort.effort)}<EffortSummary {effort} />{/each}
+            </div>
+          </section>
+        {/if}
+        {#if !efforts.length}
           <p class="empty-note">{unassigned ? "No unassigned efforts." : "No efforts in this area."}</p>
         {/if}
-      </section>
+      </div>
     {/if}
 
     {#if area}
@@ -134,29 +112,24 @@
     font-size: var(--text-sm);
   }
 
+  .efforts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
   .block {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
 
+  .effort-card {
+    padding: 18px 22px 20px;
+  }
+
   .finished {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
-    gap: 14px 28px;
-    margin: 0;
-    padding: 0;
-    font-size: var(--text-sm);
-    list-style: none;
-  }
-
-  .finished li {
-    display: grid;
-    align-content: start;
-  }
-
-  .efforts {
-    padding: 6px 22px;
+    padding: 8px 22px;
   }
 
   @media (max-width: 37.5rem) {

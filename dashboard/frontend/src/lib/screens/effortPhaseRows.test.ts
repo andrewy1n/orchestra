@@ -121,13 +121,19 @@ function rows(): HTMLElement[] {
 	return [...document.querySelectorAll<HTMLElement>("main [data-phase-row]")];
 }
 
+function openList(): void {
+	document.querySelector<HTMLElement>('[data-act="list-phases"]')?.click();
+	flushSync();
+}
+
 describe("effort page phase rows", () => {
-	it("R21 the effort page lists the phases as rows with a progress bar", async () => {
+	it("R21 the full list of the effort page shows the phases as rows with a progress bar", async () => {
 		await mountApp("#/effort/invoicing");
+		openList();
 		expect(rows().map((el) => el.getAttribute("data-phase-row"))).toEqual([
-			"draft",
-			"send",
 			"remind",
+			"send",
+			"draft",
 		]);
 		for (const row of rows()) {
 			expect(
@@ -136,21 +142,22 @@ describe("effort page phase rows", () => {
 			).not.toBeNull();
 		}
 		expect(rows().map((el) => el.textContent)).toEqual([
-			expect.stringContaining("Draft invoices"),
-			expect.stringContaining("Send invoices"),
 			expect.stringContaining("Remind payers"),
+			expect.stringContaining("Send invoices"),
+			expect.stringContaining("Draft invoices"),
 		]);
 	});
 
 	it("R22 a phase row links to the phase page", async () => {
 		await mountApp("#/effort/invoicing");
+		openList();
 		const hrefs = rows().map((row) =>
 			(row.closest("a") ?? row.querySelector("a"))?.getAttribute("href"),
 		);
 		expect(hrefs).toEqual([
-			"#/phase/invoicing/draft",
-			"#/phase/invoicing/send",
 			"#/phase/invoicing/remind",
+			"#/phase/invoicing/send",
+			"#/phase/invoicing/draft",
 		]);
 	});
 
@@ -210,6 +217,7 @@ describe("effort page phase rows", () => {
 		const module = await import("../../App.svelte");
 		mounted = mount(module.default as Component, { target: document.body });
 		await settle();
+		openList();
 
 		const verifying = document.querySelector('[data-phase-row="verifying"]');
 		const shipped = document.querySelector('[data-phase-row="shipped"]');
@@ -272,9 +280,8 @@ describe("effort page phase rows", () => {
 		window.location.hash = "#/effort/second";
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		await settle();
-		expect(rows().map((r) => r.getAttribute("data-phase-row"))).toEqual([
-			"alpha",
-		]);
+		expect(rows()).toEqual([]);
+		expect(document.querySelector('main [data-stop="alpha"]')).not.toBeNull();
 	});
 
 	it("preserves the typed phase filter across snapshot token refreshes on the same effort", async () => {

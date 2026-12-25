@@ -189,16 +189,15 @@ test.describe("connected Areas explorer", () => {
 		page,
 	}) => {
 		await page.locator('[data-area-choice="e2e-area"]').click();
-		const open = page.getByRole("region", { name: "Open phases" });
+		const alpha = page.locator('[data-explorer-effort="e2e-alpha"]');
 		await expect(
-			open.getByRole("link", { name: /E2E chain phase/ }),
+			alpha.getByRole("link", { name: /E2E chain phase/ }),
 		).toBeVisible();
 		await expect(
-			open.getByRole("link", { name: /E2E done phase/ }),
+			alpha.getByRole("link", { name: /E2E done phase/ }),
 		).toHaveCount(0);
-		await expect(
-			page.locator('[data-explorer-effort="e2e-alpha"]'),
-		).toContainText(/1 of \d phases done/);
+		await expect(alpha).toContainText(/\d of \d phases left/);
+		await expect(alpha).toContainText("1 phase done");
 		await expect(
 			page.locator('[data-explorer-effort="other-effort"]'),
 		).toContainText("No phases");
@@ -249,7 +248,9 @@ test.describe("connected Areas explorer", () => {
 
 	test("@r12 clicking a phase row opens the phase page", async ({ page }) => {
 		await page.locator('[data-area-choice="e2e-area"]').click();
-		await page.locator('[data-area-phase="e2e-alpha/e2e-phase"]').click();
+		await page
+			.locator('[data-explorer-effort="e2e-alpha"] [data-stop="e2e-phase"] a')
+			.click();
 		await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 		await expect(
 			page.getByRole("heading", { name: "E2E phase", exact: true }),
@@ -297,7 +298,9 @@ for (const width of [390, 1280]) {
 			await expect(area).toBeFocused();
 			await page.keyboard.press("Enter");
 			await expect(page).toHaveURL(/#\/area\/e2e-area$/);
-			const phase = page.locator('[data-area-phase="e2e-alpha/e2e-phase"]');
+			const phase = page.locator(
+				'[data-explorer-effort="e2e-alpha"] [data-stop="e2e-phase"] a',
+			);
 			await tabTo(page, phase);
 			await expect(phase).toBeFocused();
 			await expect(page.locator("html")).toHaveAttribute("data-theme", theme);

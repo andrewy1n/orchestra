@@ -49,7 +49,7 @@
         Phases <span class="count">{milestone.done} of {milestone.total} done</span>
       </h2>
       {#if group.phases.length}
-        <BranchCard effort={effort.effort} phases={group.phases} label="Phases of {group.title}" open={!isFinished(group)} />
+        <BranchCard effort={effort.effort} phases={group.phases} tasks={effort.tasks} label="Phases of {group.title}" open={!isFinished(group)} />
       {:else}
         <p class="empty-note">No phases yet.</p>
       {/if}

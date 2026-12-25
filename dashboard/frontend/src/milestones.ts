@@ -41,49 +41,8 @@ export function groupPhasesByMilestone(effort: EffortView): MilestoneGroup[] {
 	return groups;
 }
 
-/** Text beside a group title: state and phase count, or the count alone for Ungrouped. */
-export function groupMeta(group: MilestoneGroup): string {
-	const { milestone, phases } = group;
-	if (!milestone)
-		return `${phases.length} ${phases.length === 1 ? "phase" : "phases"}`;
-	const state = String(milestone.state || "").replaceAll("_", " ");
-	return [state, `${milestone.done}/${milestone.total}`]
-		.filter(Boolean)
-		.join(", ");
-}
-
 export function isFinished(group: MilestoneGroup): boolean {
 	return group.milestone?.state === "done";
-}
-
-/** Groups with open work. Ungrouped keeps only its unfinished phases. */
-export function unfinishedGroups(groups: MilestoneGroup[]): MilestoneGroup[] {
-	return groups
-		.filter((group) => !isFinished(group))
-		.map((group) =>
-			group.milestone
-				? group
-				: {
-						...group,
-						phases: group.phases.filter((phase) => phase.state !== "done"),
-					},
-		)
-		.filter((group) => group.milestone || group.phases.length > 0);
-}
-
-/** What `unfinishedGroups` leaves out, or an empty string for nothing. */
-export function finishedSummary(groups: MilestoneGroup[]): string {
-	const milestones = groups.filter(isFinished).length;
-	const phases = groups
-		.filter((group) => !group.milestone)
-		.flatMap((group) => group.phases)
-		.filter((phase) => phase.state === "done").length;
-	const parts = [
-		milestones &&
-			`${milestones} finished milestone${milestones === 1 ? "" : "s"}`,
-		phases && `${phases} ungrouped done phase${phases === 1 ? "" : "s"}`,
-	];
-	return parts.filter(Boolean).join(" and ");
 }
 
 export interface GoalItem {

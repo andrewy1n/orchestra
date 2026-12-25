@@ -16,7 +16,7 @@ function phases(...states: string[]): PhaseRow[] {
 
 const keys = (stops: BranchStop[]) =>
 	stops.map((stop) =>
-		stop.kind === "fold" ? `${stop.key} ${stop.count}` : stop.key,
+		stop.kind === "fold" ? `${stop.key} ${stop.phases.length}` : stop.key,
 	);
 
 describe("branchStops", () => {
@@ -53,6 +53,17 @@ describe("branchStops", () => {
 		]);
 	});
 
+	it("folds every done phase on request while there is open work", () => {
+		const rows = phases("done", "done", "in_progress", "planned");
+		expect(keys(branchStops(rows, 10, true))).toEqual([
+			"earlier 2",
+			"p3",
+			"p4",
+		]);
+		const finished = phases("done", "done");
+		expect(keys(branchStops(finished, 10, true))).toEqual(["p1", "p2"]);
+	});
+
 	it.each([3, 4, 5, 6, 7, 8])(
 		"never loses a phase at a limit of %i",
 		(limit) => {
@@ -64,7 +75,7 @@ describe("branchStops", () => {
 				);
 				const stops = branchStops(rows, limit);
 				const total = stops.reduce(
-					(sum, stop) => sum + (stop.kind === "fold" ? stop.count : 1),
+					(sum, stop) => sum + (stop.kind === "fold" ? stop.phases.length : 1),
 					0,
 				);
 				expect(total).toBe(9);

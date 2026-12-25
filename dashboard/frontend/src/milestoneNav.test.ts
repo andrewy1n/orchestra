@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
- * Milestone-grouped Phases block acceptance cases.
+ * Effort page and milestone page acceptance cases.
  *
- * R1: milestones present → Phases block groups phases.
- * R2: milestone headers show title/subject, state, and done/total.
- * R4: no milestones → phases list flat as rows.
- * R9: a phase row links to the phase page.
+ * R1: milestones present → phases show under their milestone.
+ * R2: milestone cards show title/subject and the done count.
+ * R4: no milestones → the phases show on one line.
+ * R9: a phase links to the phase page.
  * R10: phase rows show title (else subject) and done/total.
  *
  * Source wiring always asserts. DOM mounts when the Svelte vitest plugin
@@ -245,14 +245,8 @@ const flatEffort = effort({
 	],
 });
 
-describe("milestone-nav Phases block", () => {
-	it("R1: When an effort's snapshot includes one or more milestones, the main pane shows a Phases block that groups that effort's phases under those milestones instead of the flat phase stepper.", async () => {
-		expect(appSource).toMatch(/groupPhasesByMilestone/);
-		expect(appSource).toMatch(/title="Milestones"/);
-		expect(appSource).toMatch(/data-phases-block/);
-		expect(appSource).toMatch(/hasMilestones/);
-		expect(appSource).toMatch(/\{#if hasMilestones\}/);
-
+describe("effort page phases", () => {
+	it("R1: phases show under their open milestone", async () => {
 		const groups = groupPhasesByMilestone(milestoneEffort);
 		expect(groups.map((g) => g.key)).toEqual(["cutover", "harden"]);
 		expect(groups[0]!.phases.map((p) => p.subject)).toEqual(["p-cut"]);
@@ -263,15 +257,13 @@ describe("milestone-nav Phases block", () => {
 
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
-		expect(document.querySelector("[data-phases-block]")).toBeTruthy();
-		expect(document.querySelector('[data-milestone="cutover"]')).toBeNull();
-		expect(document.querySelector('[data-milestone="harden"]')).toBeTruthy();
-		expect(document.querySelector('[data-phase="p-hard"]')).toBeTruthy();
+		expect(stops("Phases of Harden")).toEqual(["p-hard", "p-hard-2"]);
+		expect(
+			document.querySelector('ol[aria-label="Phases of Cutover"]'),
+		).toBeNull();
 	});
 
-	it("R2: Each milestone group header shows the milestone title (else subject), its state, and its done/total counts from the snapshot milestone row.", async () => {
-		expect(appSource).toMatch(/group\.title/);
-
+	it("R2: a milestone shows its title, else its subject, and its done count", async () => {
 		const groups = groupPhasesByMilestone(milestoneEffort);
 		expect(groups[0]!.title).toBe("Cutover");
 		expect(groups[0]!.milestone?.state).toBe("done");
@@ -291,38 +283,28 @@ describe("milestone-nav Phases block", () => {
 
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
-		click('[data-act="show-finished-milestones"]');
-		const harden = document.querySelector('[data-milestone="harden"]');
-		expect(harden?.textContent).toContain("Harden");
-		expect(harden?.textContent).toMatch(/in progress/);
-		expect(harden?.textContent).toContain("0/2");
-		const cutover = document.querySelector('[data-milestone="cutover"]');
-		expect(cutover?.textContent).toContain("Cutover");
-		expect(cutover?.textContent).toMatch(/done/);
-		expect(cutover?.textContent).toContain("1/1");
+		const page = document.querySelector("[data-effort-phases]");
+		expect(page?.textContent).toContain("Harden");
+		expect(page?.textContent).toContain("0 of 2 phases done");
+		const finished = document.querySelector("[data-finished-milestones]");
+		expect(finished?.textContent).toContain("Cutover");
+		expect(finished?.textContent).toContain("1 phase");
 	});
 
-	it("R4: When an effort has no milestones, the phases list flat as rows.", async () => {
-		expect(appSource).toMatch(/\{#if hasMilestones\}/);
-		expect(appSource).toMatch(/\{:else\}/);
-		expect(flatEffort.milestones?.length ?? 0).toBe(0);
-
+	it("R4: phases of an effort with no milestones show on one line", async () => {
 		stubFetch(makeSnapshot([flatEffort]));
 		await mountDashboard();
-		expect(document.querySelector("[data-phases-block]")).toBeNull();
-		expect(document.querySelector('[data-phase="a"]')).toBeTruthy();
-		expect(document.querySelector('[data-phase="b"]')).toBeTruthy();
-		expect(document.querySelector('[data-phase="all"]')).toBeNull();
+		expect(document.querySelector("[data-finished-milestones]")).toBeNull();
+		expect(stops("Phases with no milestone")).toEqual(["earlier", "b"]);
 	});
 
-	it("R9: A phase row links to the phase page.", async () => {
-		expect(appSource).toMatch(/phaseHref/);
+	it("R9: a phase links to the phase page", async () => {
 		expect(phaseHref("dashboard", "p-hard")).toBe("#/phase/dashboard/p-hard");
 
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
-		const row = document.querySelector<HTMLElement>('[data-phase="p-hard"]');
-		expect(row?.getAttribute("href")).toBe(phaseHref("dashboard", "p-hard"));
+		const link = document.querySelector('[data-stop="p-hard"] a');
+		expect(link?.getAttribute("href")).toBe(phaseHref("dashboard", "p-hard"));
 	});
 
 	it("R10: Phase rows show title when present, otherwise subject, plus a done/total cue for that phase.", async () => {
@@ -343,9 +325,8 @@ describe("milestone-nav Phases block", () => {
 
 		stubFetch(makeSnapshot([milestoneEffort]));
 		await mountDashboard();
-		click('[data-act="show-finished-milestones"]');
 		expect(document.querySelector('[data-phase="p-cut"]')).toBeNull();
-		click('[data-milestone-toggle="cutover"]');
+		click('[data-act="list-phases"]');
 		const cutRow = document.querySelector('[data-phase="p-cut"]');
 		expect(cutRow?.textContent).toContain("Cut phase");
 		expect(cutRow?.textContent).toContain("1/1");
@@ -354,7 +335,7 @@ describe("milestone-nav Phases block", () => {
 		expect(hard2?.textContent).toContain("1/3");
 	});
 
-	it("opens every unfinished milestone and hides finished ones until asked", async () => {
+	it("shows open milestones first, then phases with no milestone, then finished milestones", async () => {
 		const two = effort({
 			...milestoneEffort,
 			effort: "dashboard",
@@ -371,17 +352,22 @@ describe("milestone-nav Phases block", () => {
 		});
 		stubFetch(makeSnapshot([two]));
 		await mountDashboard();
-		expect(phaseRows()).toEqual(["p-hard-2", "p-hard", "p-later", "p-loose"]);
-		const toggle = document.querySelector(
-			'[data-act="show-finished-milestones"]',
-		);
-		expect(toggle?.textContent?.trim()).toBe(
-			"Show 1 finished milestone and 1 ungrouped done phase",
-		);
-		click('[data-milestone-toggle="harden"]');
-		expect(phaseRows()).toEqual(["p-later", "p-loose"]);
-		click('[data-act="show-finished-milestones"]');
-		expect(phaseRows()).toEqual(["p-later", "p-loose-done", "p-loose"]);
+		expect(phaseRows()).toEqual([]);
+		expect(
+			[...document.querySelectorAll("[data-phase-branches] ol")].map((list) =>
+				list.getAttribute("aria-label"),
+			),
+		).toEqual([
+			"Phases of Harden",
+			"Phases of Later",
+			"Phases with no milestone",
+		]);
+		expect(stops("Phases with no milestone")).toEqual(["earlier", "p-loose"]);
+		expect(
+			[...document.querySelectorAll("[data-milestone-link]")].map((link) =>
+				link.getAttribute("data-milestone-link"),
+			),
+		).toEqual(["cutover"]);
 	});
 
 	it("finds phases of finished milestones with the filter", async () => {
@@ -409,9 +395,6 @@ describe("milestone-nav Phases block", () => {
 	it("keeps goal, criteria, and Outcome text off the effort page", async () => {
 		stubFetch(makeSnapshot([detailedEffort]));
 		await mountDashboard();
-		click('[data-act="show-finished-milestones"]');
-		click('[data-milestone-toggle="harden"]');
-		expect(phaseRows()).toEqual(["p-new", "p-old"]);
 		const text = document.querySelector("main")?.textContent;
 		expect(text).not.toContain("Carry the milestone purpose.");
 		expect(text).not.toContain("Ships");
@@ -423,6 +406,12 @@ describe("milestone-nav Phases block", () => {
 		).toBe("#/milestone/dashboard/harden");
 	});
 });
+
+function stops(label: string): (string | null)[] {
+	return [
+		...document.querySelectorAll(`ol[aria-label="${label}"] [data-stop]`),
+	].map((stop) => stop.getAttribute("data-stop"));
+}
 
 function phaseRows(): (string | null)[] {
 	return [...document.querySelectorAll("main [data-phase-row]")].map((el) =>
@@ -533,7 +522,7 @@ describe("milestone page", () => {
 		await open();
 		expect(document.querySelector("nav.rail")).toBeNull();
 		expect(
-			[...document.querySelectorAll("[data-milestone-branch] [data-stop]")].map(
+			[...document.querySelectorAll("[data-phase-branches] [data-stop]")].map(
 				(stop) => [
 					stop.getAttribute("data-stop"),
 					stop.getAttribute("data-state"),
