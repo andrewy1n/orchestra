@@ -20,8 +20,25 @@ def _configure_repairs(repairs: argparse.ArgumentParser) -> None:
     repairs.add_argument("directory", nargs="?", default=None, help="Project directory")
 
 
+def _positive_int(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a positive integer")
+    return value
+
+
 def _configure_compare(compare: argparse.ArgumentParser) -> None:
     compare.add_argument("boundary", help="Phase whose landing time splits the done phases")
+    compare.add_argument(
+        "--first",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="Only the first N phases that landed after the boundary",
+    )
     compare.add_argument("--json", action="store_true", help="Print the comparison as JSON")
     compare.add_argument("directory", nargs="?", default=None, help="Project directory")
 
@@ -60,7 +77,7 @@ def _compare(args: argparse.Namespace) -> int:
 
     root = _root(args)
     try:
-        comparison = compare_phases(root, args.boundary)
+        comparison = compare_phases(root, args.boundary, first=args.first)
     except (StoreBindingError, StoreError, UnknownBoundaryError, OSError) as exc:
         raise CommandError(str(exc), 1) from exc
     if args.json:

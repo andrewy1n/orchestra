@@ -403,7 +403,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra metrics compare [-h] [--json] boundary [directory]\n\npositional arguments:\n  boundary    Phase whose landing time splits the done phases\n  directory   Project directory\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the comparison as JSON\n"
+  "stdout": "usage: orchestra metrics compare [-h] [--first N] [--json]\n                                 boundary [directory]\n\npositional arguments:\n  boundary    Phase whose landing time splits the done phases\n  directory   Project directory\n\noptions:\n  -h, --help  show this help message and exit\n  --first N   Only the first N phases that landed after the boundary\n  --json      Print the comparison as JSON\n"
  },
  "help metrics phases": {
   "argv": [

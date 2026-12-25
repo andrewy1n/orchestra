@@ -109,7 +109,7 @@ def test_record_count_unchanged_after_phases_repairs_and_compare(
         assert project.change_token() == token_before, command
 
 
-def test_compare_boundary_gives_medians_and_sizes_for_each_side_and_weight(
+def test_compare_boundary_gives_medians_maxima_and_sizes_for_each_side_and_weight(
     tmp_path: Path, clock: Clock
 ) -> None:
     project = make_project(tmp_path)
@@ -128,10 +128,10 @@ def test_compare_boundary_gives_medians_and_sizes_for_each_side_and_weight(
     before, after = data["sides"]["before"], data["sides"]["after"]
     assert before["phases"] == 2
     assert set(before["weights"]) == {"light"}
-    assert before["weights"]["light"]["columns"]["tasks"] == {"median": 2, "n": 2}
+    assert before["weights"]["light"]["columns"]["tasks"] == {"median": 2, "max": 3, "n": 2}
     assert after["phases"] == 3
-    assert after["weights"]["light"]["columns"]["tasks"] == {"median": 4, "n": 1}
-    assert after["weights"]["full"]["columns"]["tasks"] == {"median": 7, "n": 2}
+    assert after["weights"]["light"]["columns"]["tasks"] == {"median": 4, "max": 4, "n": 1}
+    assert after["weights"]["full"]["columns"]["tasks"] == {"median": 7, "max": 8, "n": 2}
 
     text = _metrics(tmp_path, "compare", "ph-edge")
     assert text.returncode == 0, text.stdout + text.stderr
