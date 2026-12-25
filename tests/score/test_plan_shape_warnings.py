@@ -4,12 +4,10 @@ import itertools
 
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.score.planning.analyze import analyze_phase
+from orchestra.score.planning.plan_shape import plan_shape_warnings
 
 _CLOCK = itertools.count()
-_SHAPE_CODES = {
-    "task-split-candidate",
-    "estimate-outside-size-band",
-}
+_SHAPE_CODES = {"estimate-outside-size-band"}
 
 _ACCEPTANCE: JsonObject = {"effort": "e", "method": "check", "verify_command": "true"}
 
@@ -76,14 +74,10 @@ def test_parallel_medium_subagent_tasks_get_no_shape_warning() -> None:
     assert _shape(*_pair()) == set()
 
 
-def test_xl_task_is_a_split_candidate() -> None:
-    task = _item("a", executor="inline", size="XL", estimate_minutes=30)
-    assert _shape(task) == {("task-split-candidate", "a")}
-
-
-def test_task_with_more_than_four_requirements_is_a_split_candidate() -> None:
-    task = _item("a", executor="inline", requirements=["R1", "R2", "R3", "R4", "R5"])
-    assert ("task-split-candidate", "a") in _shape(task)
+def test_one_large_task_for_the_whole_phase_gets_no_shape_warning() -> None:
+    requirements: list[JsonValue] = ["R1", "R2", "R3", "R4", "R5"]
+    task = _item("a", size="XL", estimate_minutes=30, requirements=requirements)
+    assert plan_shape_warnings([task]) == []
 
 
 def test_estimate_above_the_size_band_is_reported() -> None:
