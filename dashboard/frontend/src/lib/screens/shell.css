@@ -34,6 +34,7 @@
 }
 
 .main {
+	position: relative;
 	grid-area: main;
 	overflow-y: auto;
 	min-width: 0;
