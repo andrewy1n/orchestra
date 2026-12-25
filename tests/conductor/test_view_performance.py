@@ -507,13 +507,10 @@ def test_requirement_derivation_bounds_full_record_visits(fixture: Fixture) -> N
 
 
 @pytest.mark.parametrize("name", ["status", "plan", "verification"])
-def test_render_derives_each_phase_requirement_status_once(
-    fixture: Fixture, monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
+def test_render_derives_each_phase_requirement_status_once(fixture: Fixture, name: str) -> None:
     records = views.load_records(_project(fixture, read_only=True))
-    monkeypatch.chdir(fixture.root)
     profiler = cProfile.Profile()
-    text = profiler.runcall(views.render_view, views.VIEWS[name], records)
+    text = profiler.runcall(views.render_view, views.VIEWS[name], records, root=fixture.root)
     calls = sum(
         entry.callcount
         for entry in profiler.getstats()
