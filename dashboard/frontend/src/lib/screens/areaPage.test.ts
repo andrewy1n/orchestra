@@ -97,6 +97,7 @@ const billing = {
 	subject: "billing",
 	title: "Billing",
 	scope: "Invoices and **payment** flows.",
+	icon: "",
 	open_count: 1,
 	ideas: [
 		{

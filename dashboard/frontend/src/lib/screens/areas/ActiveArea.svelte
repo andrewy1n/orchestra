@@ -33,7 +33,7 @@
   data-area-active
 >
   {#snippet head()}
-    <AreaIcon tone="now" />
+    <AreaIcon name={area.icon} tone="now" />
     <div class="min-w-0 grow basis-48">
       <h2 class="text-xl font-semibold">
         <a class="hover:underline" data-area-choice={area.key} href={area.href}>{area.title}</a>

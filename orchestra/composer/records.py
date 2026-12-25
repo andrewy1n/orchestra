@@ -45,6 +45,7 @@ class Area:
     subject: str
     title: str
     scope: str
+    icon: str
 
 
 @dataclass(frozen=True)
@@ -176,6 +177,7 @@ def read_area(record: Record) -> Area:
         subject=record["subject"],
         title=optional_blank_text(record, payload, "title") or record["subject"],
         scope=_scope(record.get("body") or ""),
+        icon=optional_blank_text(record, payload, "icon") or "",
     )
 
 

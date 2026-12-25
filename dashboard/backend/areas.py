@@ -44,6 +44,7 @@ class AreaView:
     subject: str
     title: str
     scope: str
+    icon: str
     open_count: int
     ideas: list[AreaIdea] = field(default_factory=list)
 
@@ -105,6 +106,7 @@ def load_areas(target: Project) -> list[AreaView]:
                 subject=area.subject,
                 title=area.title,
                 scope=area.scope,
+                icon=area.icon,
                 open_count=sum(idea.status == "open" for idea in listed),
                 ideas=listed,
             )

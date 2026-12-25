@@ -94,6 +94,7 @@ const areas: AreasResponse = [
 		subject: "billing",
 		title: "Billing",
 		scope: "Invoices",
+		icon: "",
 		open_count: 0,
 		ideas: [],
 	},

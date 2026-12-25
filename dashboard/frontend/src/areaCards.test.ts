@@ -24,6 +24,7 @@ const area = (subject: string): AreaView => ({
 	subject,
 	title: subject,
 	scope: "The `store`. More text.",
+	icon: "database",
 	open_count: 0,
 	ideas: [],
 });
@@ -45,6 +46,7 @@ describe("areaCards", () => {
 		);
 		expect(first?.active.map((item) => item.group.key)).toEqual(["m1"]);
 		expect(first?.scope).toBe("The store.");
+		expect(first?.icon).toBe("database");
 		expect(second?.active).toEqual([]);
 		expect(second?.planned.map((item) => item.phase.subject)).toEqual(["c"]);
 		expect(third).toMatchObject({ key: "unassigned", planned: [], active: [] });

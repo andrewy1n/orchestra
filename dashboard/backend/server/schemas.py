@@ -283,6 +283,7 @@ class AreaView(Model):
     subject: str
     title: str
     scope: str
+    icon: str
     open_count: int
     ideas: list[AreaIdea]
 

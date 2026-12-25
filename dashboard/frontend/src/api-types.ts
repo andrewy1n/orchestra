@@ -603,6 +603,8 @@ export interface components {
         };
         /** AreaView */
         AreaView: {
+            /** Icon */
+            icon: string;
             /** Ideas */
             ideas: components["schemas"]["AreaIdea"][];
             /** Open Count */

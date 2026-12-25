@@ -55,6 +55,7 @@ function area(subject: string, title: string): AreasResponse[number] {
 		subject,
 		title,
 		scope: "",
+		icon: "",
 		open_count: 0,
 		ideas: [],
 	};

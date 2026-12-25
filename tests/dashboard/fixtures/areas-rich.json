@@ -1,6 +1,7 @@
 {
   "body": [
     {
+      "icon": "",
       "ideas": [
         {
           "area": "billing",
@@ -74,6 +75,7 @@
       "title": "Billing"
     },
     {
+      "icon": "",
       "ideas": [
         {
           "area": "search",

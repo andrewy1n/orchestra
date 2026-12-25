@@ -23,7 +23,14 @@ function effort(
 }
 
 function area(subject: string, title = subject, openCount = 0): AreaView {
-	return { subject, title, scope: "", open_count: openCount, ideas: [] };
+	return {
+		subject,
+		title,
+		scope: "",
+		icon: "",
+		open_count: openCount,
+		ideas: [],
+	};
 }
 
 function snapshotOf(efforts: EffortView[]): Snapshot {

@@ -44,7 +44,7 @@
   {:else}
     <SiblingMenu />
     <header>
-      <AreaIcon large tone={active ? "now" : ""} />
+      <AreaIcon name={area?.icon ?? ""} large tone={active ? "now" : ""} />
       <div class="min-w-0">
         <h1 data-area-title>{area?.title || subject || "Unassigned"}</h1>
         {#if unassigned}

@@ -86,7 +86,14 @@ const snapshot = {
 } as Snapshot;
 
 const areas: AreasResponse = [
-	{ subject: "billing", title: "Billing", scope: "", open_count: 0, ideas: [] },
+	{
+		subject: "billing",
+		title: "Billing",
+		scope: "",
+		icon: "",
+		open_count: 0,
+		ideas: [],
+	},
 ];
 
 function json(body: unknown): Response {

@@ -60,12 +60,16 @@ canon supersede --type composer:idea --id <id> \
 6. When no area fits, create one, then assign it. An area is a part of
    the product that a user works with. The one exception is
    `engineering`: work on the repo that users do not see. Name no area
-   for a quality theme. The body must include `## Scope`:
+   for a quality theme. The body must include `## Scope`.
+   Choose an `icon` that fits the scope and that no other active area
+   uses. `canon schemas show --type composer:area` lists the allowed
+   names. Leave `icon` out when none fits. Show the title, scope, and
+   icon to the user before you create the record:
 
 ```bash
 canon create --type composer:area \
   --subject "<area-slug>" \
-  --payload '{"title":"<area-title>"}' \
+  --payload '{"title":"<area-title>","icon":"<icon-name>"}' \
   --body-file "<area-body.md>"
 
 canon supersede --type composer:idea --id <id> \

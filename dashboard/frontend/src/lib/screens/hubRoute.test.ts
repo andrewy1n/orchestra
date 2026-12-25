@@ -58,6 +58,7 @@ const areas: AreasResponse = [
 		subject: "billing",
 		title: "Billing",
 		scope: "Invoices and payment flows.",
+		icon: "",
 		open_count: 0,
 		ideas: [],
 	},
