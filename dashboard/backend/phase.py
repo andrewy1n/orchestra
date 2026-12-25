@@ -109,9 +109,11 @@ def load_phase_detail(
     def by_effort(record_type: str) -> dict[str | None, list[Record]]:
         return records_by_effort(list_records(target, record_type))
 
-    snapshot_phases = by_effort(PHASE_TYPE).get(effort, [])
+    phases = by_effort(PHASE_TYPE)
+    snapshot_phases = phases.get(effort, [])
     phase = current_phase_model(phase_subject, snapshot_phases)
     if phase is None:
+        current_phase_model(phase_subject, phases.get(None, []))
         raise ModelError(f"phase {phase_subject} not found in {effort}")
     record = phase.record
     tasks = records_by_effort(list_records(target, WORK_ITEM_TYPE)).get(effort, [])

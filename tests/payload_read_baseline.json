@@ -4,7 +4,7 @@
   "orchestra/canon/incremental.py": 2,
   "orchestra/canon/merge.py": 2,
   "orchestra/canon/migrate.py": 4,
-  "orchestra/canon/project.py": 9,
+  "orchestra/canon/project.py": 4,
   "orchestra/canon/query.py": 1,
   "orchestra/canon/sqlite_backend.py": 6,
   "orchestra/canon/store_commands.py": 1,

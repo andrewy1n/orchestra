@@ -137,6 +137,17 @@ def replay_identity_at_revision(
     return plugin_id, identity.payload
 
 
+def validate_verify_config(
+    plugin_id: str, registration: PluginRegistration, config: ProjectConfig
+) -> None:
+    validate_plugin_config(
+        plugin_id,
+        registration.descriptor.config_shape,
+        config.verify_config.get(plugin_id, {}),
+        key=f"verify.{plugin_id}",
+    )
+
+
 def _load_replay_technique(
     root: Path | str,
     revision: str,
@@ -156,11 +167,7 @@ def _load_replay_technique(
         raise TechniqueContractError(
             f"verification plugin {selected_plugin_id!r} has an invalid technique contract"
         )
-    validate_plugin_config(
-        selected_plugin_id,
-        registration.descriptor.config_shape,
-        config.verify_config.get(selected_plugin_id, {}),
-    )
+    validate_verify_config(selected_plugin_id, registration, config)
     technique.validate_config(config)
     if not _supports_claim_replay(technique):
         source = f"{key}: " if key else ""

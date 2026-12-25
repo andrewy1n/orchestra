@@ -213,3 +213,21 @@ def test_a_corrupt_stored_row_stays_not_found(project: Project, stored: str) -> 
     response = TestClient(create_app(project), raise_server_exceptions=False).get("/api/snapshot")
 
     assert response.status_code == 404, response.text
+
+
+def test_phase_route_names_a_non_text_effort(project: Project) -> None:
+    record = _seeded(project, "score:phase")
+    client = TestClient(create_app(project), raise_server_exceptions=False)
+    path = ROUTES["phase"]
+    assert client.get(path).status_code == 200
+
+    changed: Record = {**record}
+    changed["payload"] = {**record["payload"], "effort": ["alpha"]}
+    open_backend(project.store_path).write_record(changed, expected_revision=record["revision"])
+
+    response = client.get(path)
+    assert response.status_code == 500, response.text
+    error = response.json()["error"]
+    assert record["id"] in error
+    assert "effort" in error
+    assert client.get("/api/phase?effort=alpha&phase=missing").status_code == 404

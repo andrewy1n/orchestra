@@ -11,7 +11,6 @@ from orchestra.canon.extensions import (
     PluginCatalogError,
     compute_execution_identity,
     resolve_plugin,
-    validate_plugin_config,
 )
 from orchestra.canon.project_config import (
     CONFIG_PATH,
@@ -36,6 +35,7 @@ from orchestra.tuner.plugins.technique import (
     TechniqueResult,
     VerificationTechnique,
     validate_technique_result,
+    validate_verify_config,
 )
 
 NAMESPACE = "orchestra-plugin-evidence"
@@ -186,11 +186,7 @@ def _execution_identity(
     plugin = factory()
     if not isinstance(plugin, VerificationTechnique):
         raise ValueError(f"verification plugin {plugin_id!r} has an invalid technique contract")
-    validate_plugin_config(
-        plugin_id,
-        registration.descriptor.config_shape,
-        config.verify_config.get(plugin_id, {}),
-    )
+    validate_verify_config(plugin_id, registration, config)
     plugin.validate_config(config)
     definition = plugin.execution_definition(config)
     identity = compute_execution_identity(
@@ -225,11 +221,7 @@ def _validate_plugin_result(
     plugin = factory()
     if not isinstance(plugin, VerificationTechnique):
         raise ValueError(f"verification plugin {plugin_id!r} has an invalid technique contract")
-    validate_plugin_config(
-        plugin_id,
-        registration.descriptor.config_shape,
-        config.verify_config.get(plugin_id, {}),
-    )
+    validate_verify_config(plugin_id, registration, config)
     plugin.validate_config(config)
     if result not in ("pass", "fail", "error", "skip"):
         raise ValueError(f"verification plugin {plugin_id!r} returned an invalid verdict")
