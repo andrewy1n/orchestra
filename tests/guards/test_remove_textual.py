@@ -115,7 +115,7 @@ def test_r7_survivors_live_under_backend_and_server_under_backend_server():
     missing = [name for name in expected if not (BACKEND / f"{name}.py").is_file()]
     assert missing == []
     read = REPO_ROOT / "orchestra" / "views" / "read"
-    shared = ("records", "task", "snapshot", "journal", "landing")
+    shared = ("records", "task", "snapshot", "landing")
     missing_shared = [name for name in shared if not (read / f"{name}.py").is_file()]
     assert missing_shared == []
     leftover = [name for name in shared if (BACKEND / f"{name}.py").is_file()]

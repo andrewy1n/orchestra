@@ -89,7 +89,6 @@ async function start(hash: string) {
 			calls.push(url);
 			if (url.includes("/api/token")) return json({ token });
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase")) return json(phaseBody());
 			if (url.includes("/api/deliver/transcript"))
 				return transcript(

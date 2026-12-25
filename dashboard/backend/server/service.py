@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, TypeVar
 
-import orchestra.views.read.journal as journal
+import orchestra.views.read.records as records
 import orchestra.views.read.store as store
 from dashboard.backend import (
     architecture,
@@ -74,7 +74,6 @@ CachedResponse = (
     | schemas.ProductResponse
     | schemas.PhaseResponse
     | schemas.TaskResponse
-    | schemas.JournalResponse
     | schemas.RecordResponse
 )
 T = TypeVar("T", bound=CachedResponse)
@@ -578,24 +577,13 @@ class Reader:
                 schemas.TaskResponse,
             )
 
-    def journal(self, effort: str) -> schemas.JournalResponse:
-        def load() -> schemas.JournalResponse:
-            opened, rest = journal.ordered(journal.load_journal(self.read_target, effort))
-            return schemas.JournalResponse(
-                open=[schemas.JournalItem.model_validate(item) for item in opened],
-                rest=[schemas.JournalItem.model_validate(item) for item in rest],
-            )
-
-        with self.cache.request():
-            return self.cache.remember(("journal", effort), load, schemas.JournalResponse)
-
     def record(self, record_id: str) -> schemas.RecordResponse:
         with self.cache.request():
             return self.cache.remember(
                 ("record", record_id),
                 lambda: schemas.RecordResponse(
                     record=schemas.StoredRecord.model_validate(
-                        journal.load_record(self.read_target, record_id)
+                        records.load_record(self.read_target, record_id)
                     )
                 ),
                 schemas.RecordResponse,

@@ -81,12 +81,6 @@ function stubFetch(snap: Snapshot, details: DetailMap = {}) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/journal")) {
-				return new Response(JSON.stringify({ open: [], rest: [] }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			for (const [key, payload] of Object.entries(details)) {
 				if (url.includes(key)) {
 					return new Response(JSON.stringify(payload), {
@@ -224,18 +218,17 @@ describe("web-dashboard detail", () => {
 
 	it("R17: Opening a record shows the payload of GET /api/record.", async () => {
 		expect(detailSource).toMatch(/record\?id=/);
-		expect(appSource).toMatch(/recordHref/);
 
-		const href = recordHref("rec-journal-1");
-		expect(href).toBe("#/record/rec-journal-1");
+		const href = recordHref("rec-finding-1");
+		expect(href).toBe("#/record/rec-finding-1");
 		expect(detailTarget(parseRoute(href))).toEqual({
 			kind: "record",
-			apiPath: "record?id=rec-journal-1",
+			apiPath: "record?id=rec-finding-1",
 		});
 
 		const recordPayload = {
 			record: {
-				id: "rec-journal-1",
+				id: "rec-finding-1",
 				record_type: "tuner:finding",
 				subject: "open-finding",
 				body: "Record payload marker",

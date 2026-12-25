@@ -41,7 +41,6 @@ describe("areas guard", () => {
 			vi.fn(async (input: RequestInfo | URL) => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json({ error: "boom" });
-				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				return json(snapshot);
 			}),
 		);

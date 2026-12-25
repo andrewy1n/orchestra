@@ -133,7 +133,6 @@ async function mountHub(hub: Partial<HubResponse>) {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/hub")) return json(response);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
 	);

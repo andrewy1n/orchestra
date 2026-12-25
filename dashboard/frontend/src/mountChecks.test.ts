@@ -39,8 +39,6 @@ function recordedFor(url: URL): Recorded | undefined {
 				: undefined;
 		case "/api/task":
 			return q.get("id") === TASK_ID ? RECORDED.task : undefined;
-		case "/api/journal":
-			return q.get("effort") === "alpha" ? RECORDED.journal : undefined;
 		case "/api/record":
 			return q.get("id") === RECORD_ID ? RECORDED.record : undefined;
 		case "/api/backlog":
@@ -63,7 +61,6 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 	},
 	{ name: "Area", hash: "#/area/billing", text: "No efforts in this area." },
 	{ name: "Home", hash: "#/effort/alpha", text: "ship alpha" },
-	{ name: "Journal", hash: "#/journal/alpha", text: "port-choice" },
 	{ name: "PhasePage", hash: "#/phase/alpha/p-one", text: "first phase" },
 	{
 		name: "Overlay task",
@@ -175,7 +172,6 @@ describe("dashboard components mount against the recorded HTTP bodies", () => {
 			"hub",
 			"phase",
 			"task",
-			"journal",
 			"record",
 			"backlog",
 		]) {

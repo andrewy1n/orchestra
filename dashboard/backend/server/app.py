@@ -281,10 +281,6 @@ def create_app(
     def task(id: str = Query(...)) -> schemas.TaskResponse:
         return reader.task(id)
 
-    @app.get("/api/journal", response_model=schemas.JournalResponse, responses=ERRORS)
-    def journal(effort: str = Query(...)) -> schemas.JournalResponse:
-        return reader.journal(effort)
-
     @app.get("/api/record", response_model=schemas.RecordResponse, responses=ERRORS)
     def record(id: str = Query(...)) -> schemas.RecordResponse:
         return reader.record(id)

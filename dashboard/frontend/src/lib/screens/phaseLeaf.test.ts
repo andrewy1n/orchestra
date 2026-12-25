@@ -86,7 +86,6 @@ async function mountApp(hash: string) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase")) return json(phasePayload);
 			if (url.includes("/api/task?")) {
 				return json({

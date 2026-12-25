@@ -27,7 +27,6 @@ from orchestra.score.facts.work_item_facts import record_scope
 from orchestra.score.planning.effort import record_effort
 from orchestra.tuner.authoring.oracle_red import is_assertion_level_red
 from orchestra.tuner.evidence.check_signing import verify_result
-from orchestra.views.read.journal import load_journal
 from orchestra.views.read.task import load_task_detail
 
 CHECK_RUN = "tuner:check-run"
@@ -447,10 +446,6 @@ def _command(*args: str) -> Callable[[Store], None]:
     return action
 
 
-def _journal(store: Store) -> None:
-    assert load_journal(store.project, EFFORT) is not None
-
-
 def _task_detail(store: Store) -> None:
     detail = load_task_detail(store.project, store.task["id"])
     assert {store.run["id"], store.red["id"]} <= {event.id for event in detail.timeline}
@@ -475,7 +470,6 @@ ACTIONS: dict[str, Callable[[Store], None]] = {
     "review-brief": _command("review-brief", "--phase", PHASE, "--base", "HEAD"),
     "metrics phases": _command("metrics", "phases"),
     "sessions report": _command("sessions", "report", "--records", "{transcripts}"),
-    "journal": _journal,
     "task detail": _task_detail,
     "assertion-red of a stored run": _stored_red,
     "check-run signature": _signature,

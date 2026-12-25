@@ -23,7 +23,6 @@ tests/dashboard/test_areas_placement_edge.py
 tests/dashboard/test_areas_promoted.py
 tests/dashboard/test_dashboard_derived.py
 tests/dashboard/test_dashboard_gates.py
-tests/dashboard/test_dashboard_journal.py
 tests/dashboard/test_dashboard_model.py
 tests/dashboard/test_data_layer.py
 tests/dashboard/test_endpoint_shapes.py

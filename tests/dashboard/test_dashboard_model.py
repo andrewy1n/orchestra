@@ -1876,71 +1876,35 @@ def test_phase_body_and_last_record_at_on_running_task(store, cli, defs):
     assert running.last_record_at == datetime.fromisoformat(report["recorded_at"])
 
 
-def test_journal_kind_repair_and_evaluate_carry_journal_open(store, cli, defs):
-    from orchestra.views.read import journal as journal_mod
-
-    for effort, kind in (("repair-e", "repair"), ("eval-e", "evaluate")):
-        _goal(cli, defs, effort, kind=kind)
-        _phase(cli, defs, effort, f"{effort}-phase", 1, "in_progress")
-        _work_item(cli, defs, effort, f"{effort}-task", f"{effort}-phase")
-        _record(
-            cli,
-            defs,
-            "tuner:finding",
-            f"{effort}-task",
-            {
-                "claim": f"{effort} claim",
-                "basis": "b",
-                "needs": "human",
-                "effort": effort,
-                "invalidated_when": "w",
-            },
-        )
-
-    snapshot = snapshot_mod.load_snapshot(_target(store))
-    for effort, kind in (("repair-e", "repair"), ("eval-e", "evaluate")):
-        view = _effort(snapshot, effort)
-        assert view.kind == kind
-        assert view.journal_open
-        assert all(item.open for item in view.journal_open)
-        open_items, _ = journal_mod.ordered(journal_mod.load_journal(_target(store), effort))
-        assert [item.id for item in view.journal_open] == [item.id for item in open_items]
+@pytest.mark.parametrize("kind", ["repair", "evaluate", "deliver", "incidental"])
+def test_an_effort_view_carries_its_kind(store, cli, defs, kind):
+    _goal(cli, defs, "alpha", kind=kind)
+    assert _effort(snapshot_mod.load_snapshot(_target(store)), "alpha").kind == kind
 
 
-def test_journal_kind_deliver_and_incidental_skip_journal_open(store, cli, defs, monkeypatch):
-    from orchestra.views.read import journal as journal_mod
-
-    for effort, kind in (("deliver-e", "deliver"), ("incidental-e", "incidental")):
-        _goal(cli, defs, effort, kind=kind)
-        _phase(cli, defs, effort, f"{effort}-phase", 1, "in_progress")
-        _work_item(cli, defs, effort, f"{effort}-task", f"{effort}-phase")
-        _record(
-            cli,
-            defs,
-            "tuner:finding",
-            f"{effort}-task",
-            {
-                "claim": f"{effort} claim",
-                "basis": "b",
-                "needs": "human",
-                "effort": effort,
-                "invalidated_when": "w",
-            },
-        )
-
-    calls = []
-
-    def boom(target, effort):
-        calls.append(effort)
-        raise AssertionError("load_journal must not run for deliver/incidental")
-
-    monkeypatch.setattr(journal_mod, "load_journal", boom)
-    snapshot = snapshot_mod.load_snapshot(_target(store))
-    for effort, kind in (("deliver-e", "deliver"), ("incidental-e", "incidental")):
-        view = _effort(snapshot, effort)
-        assert view.kind == kind
-        assert view.journal_open == []
-    assert calls == []
+def test_agent_work_is_empty_without_assignments(store, cli, defs):
+    _goal(cli, defs, "alpha")
+    _phase(cli, defs, "alpha", "agent-phase", 1, "in_progress")
+    task = _work_item(cli, defs, "alpha", "agent-task", "agent-phase")
+    h.transition(cli, "score:work-item", task, "in_progress")
+    _record(
+        cli,
+        defs,
+        "conductor:execution-report",
+        "agent-task",
+        {
+            "work_item": task["subject"],
+            "result": "ok",
+            "verdict": "pass",
+            "revision": "r2",
+            "effort": "alpha",
+        },
+        "report body line",
+    )
+    detail = task_mod.load_task_detail(_target(store), task["id"])
+    assert detail.agent_work == ()
+    report = next(event for event in detail.timeline if event.kind == "execution-report")
+    assert "report body line" in report.body
 
 
 def _backlog(

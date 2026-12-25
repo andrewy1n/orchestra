@@ -196,7 +196,6 @@ function stubRequests(
 				detail: { id: "t-cap", subject: "cap", title: "Cap task" },
 			});
 		}
-		if (url.startsWith("/api/journal?")) return json({ open: [], rest: [] });
 		throw new Error(`Unexpected request: ${url}`);
 	});
 	vi.stubGlobal("fetch", fetcher);
@@ -246,9 +245,6 @@ describe("Work data loading", () => {
 		);
 		expect(requests(fetcher)).not.toContain("/api/snapshot");
 		expect(requests(fetcher)).not.toContain("/api/areas");
-		expect(
-			requests(fetcher).some((url) => url.startsWith("/api/journal")),
-		).toBe(false);
 	});
 
 	it("R7 refreshes Work when the store token changes without loading a snapshot", async () => {
@@ -345,9 +341,6 @@ describe("Work data loading", () => {
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(
 			"Review caps",
 		);
-		expect(
-			requests(fetcher).some((url) => url.startsWith("/api/journal")),
-		).toBe(false);
 		expect(requests(fetcher)).not.toContain("/api/areas");
 	});
 
@@ -361,7 +354,6 @@ describe("Work data loading", () => {
 		expect(fresh).toContain("/api/hub");
 		expect(fresh).not.toContain("/api/snapshot");
 		expect(fresh).not.toContain("/api/areas");
-		expect(fresh.some((url) => url.startsWith("/api/journal"))).toBe(false);
 		expect(document.querySelector("[data-hub]")?.textContent).toContain(
 			"Review caps",
 		);

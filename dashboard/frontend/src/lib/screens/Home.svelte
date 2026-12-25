@@ -1,10 +1,8 @@
 <script lang="ts">
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
-  import Status from "$lib/parts/Status.svelte";
-  import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { backlogHref, journalHref, openHash } from "../../detail";
+  import { backlogHref, openHash } from "../../detail";
   import { ideaTitle } from "../../ideas";
   import type { EffortView } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
@@ -20,25 +18,7 @@
 <div class="page effort-page">
   <SiblingMenu />
   <header class="effort-head">
-    <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
-      {#if polling.showJournalTeaser}
-        <Status
-          data-side-journal-teaser
-          data-journal-teaser
-          href={journalHref(effort.effort)}
-          onclick={(e) => {
-            e.preventDefault();
-            openHash(journalHref(effort.effort));
-          }}
-        >
-          Journal
-          {#if journal.openCount !== null && journal.openCount > 0}
-            <span class="ml-1 tabular-nums">{journal.openCount} open</span>
-          {/if}
-        </Status>
-      {/if}
-    </div>
+    <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
     <p class="goal" data-goal>{effort.goal}</p>
   </header>
 

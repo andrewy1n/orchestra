@@ -15,7 +15,6 @@ const PAGES = [
 	["effort", "/#/effort/e2e-bp", "[data-effort-title]"],
 	["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
 	["Ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
-	["Journal", "/#/journal/e2e-alpha", "[data-journal-screen]"],
 	["Artifacts", "/#/artifacts", "main .artifact-card"],
 ] as const;
 

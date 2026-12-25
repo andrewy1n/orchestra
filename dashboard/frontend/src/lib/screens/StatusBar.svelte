@@ -10,7 +10,7 @@
 
 {#if polling.pollError || syncError}
   <footer
-    class="flex min-h-7 flex-col justify-center gap-1 border-t border-[var(--line)] px-4 py-1.5 text-xs text-muted-foreground"
+    class="[grid-area:status] flex min-h-7 flex-col justify-center gap-1 border-t border-[var(--line)] px-4 py-1.5 text-xs text-muted-foreground"
     role="alert"
   >
     {#if polling.pollError}

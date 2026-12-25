@@ -67,8 +67,6 @@ from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.blueprint import blueprint_requirement_texts
-from orchestra.views.read.journal import JournalItem, load_journal
-from orchestra.views.read.journal import ordered as journal_ordered
 from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
     MilestoneRow,
@@ -163,7 +161,6 @@ class EffortView:
     release_ready: bool = False
     position: str = ""
     kind: str = ""
-    journal_open: list[JournalItem] = field(default_factory=list)
     backlog: list[BacklogItem] = field(default_factory=list)
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
@@ -655,10 +652,6 @@ def _load_snapshot(
             phase.subject: phase.record["lifecycle_state"]
             for phase in current_phase_models(phases.get(effort, []))
         }
-        journal_open = []
-        if kind in ("repair", "evaluate"):
-            open_items, _ = journal_ordered(load_journal(target, effort))
-            journal_open = open_items
         efforts.append(
             EffortView(
                 effort=effort,
@@ -682,7 +675,6 @@ def _load_snapshot(
                 ),
                 position=positions.get(effort, ""),
                 kind=kind,
-                journal_open=journal_open,
                 backlog=_backlog_items(ideas, areas),
                 origin_ideas=_promoted_origins(ideas, phase_states),
                 area=area,

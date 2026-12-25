@@ -15,10 +15,10 @@ SRC = FRONTEND / "src"
 LIB = SRC / "lib"
 APP_SVELTE = SRC / "App.svelte"
 
-STATE_MODULES = ("polling.svelte.ts", "journal.svelte.ts", "overlay.svelte.ts")
+STATE_MODULES = ("polling.svelte.ts", "overlay.svelte.ts")
 SCREENS = (
     "Home.svelte",
-    "Journal.svelte",
+    "Sidebar.svelte",
     "Overlay.svelte",
     "CommandPalette.svelte",
     "TopBar.svelte",
@@ -67,7 +67,7 @@ def test_r3_app_svelte_has_fewer_than_150_lines():
     assert len(lines) < 150, f"App.svelte has {len(lines)} lines"
 
 
-def test_r4_polling_journal_and_overlay_state_live_in_svelte_ts_modules():
+def test_r4_polling_and_overlay_state_live_in_svelte_ts_modules():
     state_dir = LIB / "state"
     assert state_dir.is_dir(), f"missing {relative(state_dir)}"
     for name in STATE_MODULES:
@@ -75,7 +75,7 @@ def test_r4_polling_journal_and_overlay_state_live_in_svelte_ts_modules():
         assert RUNE.search(text), f"{name} has no $state or $derived rune"
 
 
-def test_r5_home_journal_overlay_and_shell_components_live_under_lib():
+def test_r5_home_overlay_and_shell_components_live_under_lib():
     screens_dir = LIB / "screens"
     app = require_file(APP_SVELTE)
     for name in SCREENS:

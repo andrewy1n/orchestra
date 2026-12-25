@@ -28,6 +28,14 @@ def list_records(
     return store.list_records(target, record_type, state=state, payload=payload)
 
 
+def load_record(target: Project, record_id: str) -> Record:
+    """Fetch one record by id (type optional on the CLI)."""
+    record = store.get_record(target, record_id)
+    if "subject" not in record:
+        raise store.ModelError(f"get {record_id} returned unreadable output")
+    return record
+
+
 def derived_values(record: Record) -> DerivedValues:
     return record.get("derived") or {}
 

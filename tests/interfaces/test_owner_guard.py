@@ -240,12 +240,6 @@ DASHBOARD_TASK_DECIDERS: dict[str, tuple[str, ...]] = {
         "belongs",
         "task_rows",
     ),
-    "journal.py": (
-        "_phase_for_task",
-        "_belongs_to_effort",
-        "_assignment_task",
-        "load_journal",
-    ),
     "records.py": ("records_by_effort",),
 }
 

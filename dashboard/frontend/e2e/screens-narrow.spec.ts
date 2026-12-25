@@ -11,7 +11,6 @@ const EFFORT = "/#/effort/e2e-alpha";
 const PHASES = ["e2e-phase", "e2e-chain", "e2e-wide", "e2e-done"].map(
 	(phase) => `/#/phase/e2e-alpha/${phase}`,
 );
-const JOURNAL = "/#/journal/e2e-alpha";
 
 test.use({ viewport: { width: 420, height: 800 } });
 
@@ -57,12 +56,6 @@ test("R24 the phase page does not scroll horizontally at 420px", async ({
 	for (const url of PHASES) await expectNoScroll(page, url);
 });
 
-test("R25 the journal page does not scroll horizontally at 420px", async ({
-	page,
-}) => {
-	await expectNoScroll(page, JOURNAL);
-});
-
 test("R26 the theme switch lies fully inside the viewport at 420px", async ({
 	page,
 }) => {
@@ -78,7 +71,7 @@ test("R26 the theme switch lies fully inside the viewport at 420px", async ({
 test("R27 the breadcrumb shows the current page label at 420px", async ({
 	page,
 }) => {
-	for (const url of [AREA, EFFORT, PHASES[0], PHASES[2], JOURNAL]) {
+	for (const url of [AREA, EFFORT, PHASES[0], PHASES[2]]) {
 		await open(page, url);
 		const current = page.locator("[data-breadcrumb] [aria-current='page']");
 		await expect(current, url).toBeVisible();
@@ -104,8 +97,8 @@ async function expectContextNavigation(page: Page, url: string, label: string) {
 	const toggle = page.getByRole("button", { name: label, exact: true });
 	await expect(toggle).toBeInViewport();
 	const bounds = (await toggle.boundingBox())!;
-	const main = (await page.locator("main").boundingBox())!;
-	expect(bounds.y + bounds.height).toBeLessThanOrEqual(main.y);
+	const content = (await page.locator(".artifact-page").boundingBox())!;
+	expect(bounds.y + bounds.height).toBeLessThanOrEqual(content.y);
 }
 
 test("R29 the Artifacts disclosure is above the artifact content at 420px", async ({
@@ -207,7 +200,7 @@ test.describe("coarse pointer", () => {
 		);
 		expect(coarse).toBe(true);
 		for (const control of await page
-			.locator(".top-tab, .search-trigger, .theme-switch, [data-siblings]")
+			.locator(".side-tab, .search-trigger, .theme-switch, [data-siblings]")
 			.all()) {
 			const size = (await control.boundingBox())!;
 			expect(size.height).toBeGreaterThanOrEqual(44);
@@ -216,7 +209,7 @@ test.describe("coarse pointer", () => {
 	});
 });
 
-test("a long project name never covers the top bar controls", async ({
+test("a long project name never covers the shell controls", async ({
 	page,
 }) => {
 	const name = "a-project-with-a-very-long-name-that-has-to-shorten";
@@ -228,12 +221,12 @@ test("a long project name never covers the top bar controls", async ({
 			],
 		}),
 	);
-	for (const width of [390, 700, 800, 900, 901, 1000, 1056, 1057, 1280]) {
+	for (const width of [320, 390, 600, 601, 900, 1280]) {
 		await page.setViewportSize({ width, height: 800 });
 		await open(page, HOME);
 		await expect(page.locator(".project-trigger")).toBeVisible();
 		const covered = await page
-			.locator(".brand, .project-trigger, .top-tab, .top-actions button")
+			.locator(".brand, .project-trigger, .side-tab, .side-tools button")
 			.evaluateAll(
 				(controls) =>
 					controls.filter((control) => {

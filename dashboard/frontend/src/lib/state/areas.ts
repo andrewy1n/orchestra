@@ -31,7 +31,6 @@ const EFFORT_ROUTES: ReadonlySet<string> = new Set([
 	"phase",
 	"record",
 	"milestone",
-	"journal",
 ]);
 
 export function groupByArea(
@@ -69,7 +68,7 @@ export function routeEffort(
 		name =
 			efforts.find((view) => view.tasks.some((task) => task.id === id))
 				?.effort ?? selected;
-	} else if (route.name !== "journal" && route.name !== "record") {
+	} else if (route.name !== "record") {
 		name = route.parts[1] ?? selected;
 	}
 	return (

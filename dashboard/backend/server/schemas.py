@@ -725,24 +725,6 @@ class PhaseResponse(Model):
     progress: Progress | None = None
 
 
-class JournalItem(Model):
-    id: str
-    record_type: str
-    subject: str
-    phase: str | None
-    recorded_at: Timestamp
-    text: str
-    open: bool
-    task_id: str
-    assignee: str
-    write_root: str
-
-
-class JournalResponse(Model):
-    open: list[JournalItem]
-    rest: list[JournalItem]
-
-
 class StoredRecord(Model):
     model_config = ConfigDict(from_attributes=True, extra="allow")
 

@@ -268,8 +268,8 @@ def seed(
         "tuner:finding",
         "e2e-note",
         {
-            "claim": "E2E journal entry",
-            "basis": "The journal lists a live finding.",
+            "claim": "E2E finding",
+            "basis": "A live finding is open.",
             "invalidated_when": "The entry is no longer needed.",
             "effort": EFFORT,
             "needs": "none",

@@ -121,7 +121,6 @@ def test_r5_each_loader_lives_in_its_own_module():
     modules = {
         "snapshot": read / "snapshot.py",
         "task": read / "task.py",
-        "journal": read / "journal.py",
         "phase": BACKEND / "phase.py",
     }
     missing = [relative(path) for path in modules.values() if not path.is_file()]
@@ -132,7 +131,6 @@ def test_r5_each_loader_lives_in_its_own_module():
 
     functions = {name: defined_functions(path) for name, path in modules.items()}
     assert "load_snapshot" in functions["snapshot"], "snapshot.py defines no load_snapshot"
-    assert "load_journal" in functions["journal"], "journal.py defines no load_journal"
     for name in ("task", "phase"):
         assert any(fn.startswith("load_") for fn in functions[name]), (
             f"{name}.py defines no load_* function"

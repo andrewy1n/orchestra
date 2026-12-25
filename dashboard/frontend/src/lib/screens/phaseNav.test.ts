@@ -132,7 +132,6 @@ async function mountApp(hash: string) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase")) {
 				const query = new URL(url, "http://localhost").searchParams;
 				return json(

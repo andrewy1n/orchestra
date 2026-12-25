@@ -6,7 +6,6 @@ const ROUTES = [
 	"/#/area/e2e-area",
 	"/#/effort/e2e-alpha",
 	"/#/phase/e2e-alpha/e2e-phase",
-	"/#/journal",
 ];
 
 const ALLOWED_SIZES = [12, 14, 16, 20, 24, 30];

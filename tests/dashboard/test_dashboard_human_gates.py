@@ -15,7 +15,6 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.attention import GateRow, gate_rows
 from orchestra.score.workflow.workflow_blockers import human_gates
 from orchestra.views.read import (
-    journal,
     store,
 )
 
@@ -201,31 +200,6 @@ def test_r13_gate_rows_omits_corrected_unsigned_run(project: Project, at: At) ->
     at(2)
     project.correct(run["id"], payload={"signed_by": "alice"})
     assert _rows(project) == []
-
-
-@pytest.mark.parametrize(
-    ("needs", "state", "expected_open"),
-    [
-        ("human", "asserted", True),
-        ("human", "supported", True),
-        ("human", "disputed", True),
-        ("human", "refuted", False),
-        ("human", "retracted", False),
-        ("none", "asserted", False),
-        ("none", "supported", False),
-        ("none", "disputed", False),
-        ("agent", "asserted", False),
-    ],
-)
-def test_r14_journal_marks_finding_open_by_needs_and_state(
-    project: Project, needs: str, state: str, expected_open: bool
-) -> None:
-    finding = _finding(project, "j-finding", needs)
-    if state != "asserted":
-        project.update(finding["id"], transition=state)
-    items = journal.load_journal(project, EFFORT)
-    open_ids = {item.id for item in items if item.open}
-    assert (finding["id"] in open_ids) is expected_open
 
 
 KIND_RECORD_TYPE = {

@@ -240,45 +240,6 @@
 		},
 		"status": 200
 	},
-	"journal": {
-		"body": {
-			"open": [
-				{
-					"assignee": "",
-					"id": "<score:continuity-question:alpha:port-choice>",
-					"open": true,
-					"phase": null,
-					"record_type": "score:continuity-question",
-					"recorded_at": "<timestamp>",
-					"subject": "alpha",
-					"task_id": "",
-					"text": "port-choice, open",
-					"write_root": ""
-				},
-				{
-					"assignee": "",
-					"id": "<tuner:finding:human-finding>",
-					"open": true,
-					"phase": null,
-					"record_type": "tuner:finding",
-					"recorded_at": "<timestamp>",
-					"subject": "human-finding",
-					"task_id": "",
-					"text": "a human must decide; needs human",
-					"write_root": ""
-				}
-			],
-			"rest": []
-		},
-		"status": 200
-	},
-	"journal-unknown-effort": {
-		"body": {
-			"open": [],
-			"rest": []
-		},
-		"status": 200
-	},
 	"phase": {
 		"body": {
 			"detail": {

@@ -10,7 +10,6 @@ from orchestra.conductor.phases.progress.phase_progress import phase_counts as p
 from orchestra.metrics.ops import tasks_of
 from orchestra.metrics.phases import build_phase_rows
 from orchestra.score.facts.work_item_facts import owning_task_id
-from orchestra.views.read.journal import _phase_for_task
 
 
 def _project(tmp_path: Path) -> Project:
@@ -59,19 +58,6 @@ def test_r16_acceptance_owner_is_the_live_longest_subject_item(tmp_path: Path) -
     assert owning_task_id("foo-bar-1", [old, new, foo]) == new["id"]
     assert owning_task_id("foo-1", [old, new, foo]) == foo["id"]
     assert owning_task_id("other-1", [old, new, foo]) == ""
-
-
-def test_r16_journal_phase_for_task_uses_longest_live_subject(tmp_path: Path) -> None:
-    project = _project(tmp_path)
-    _phase(project, "p1")
-    _phase(project, "p2")
-    foo = _item(project, "foo", phase="p1")
-    old = _item(project, "foo-bar", phase="p2")
-    new = project.supersede(old["id"], payload={"title": "again"})["record"]
-    old = _stored(project, old["id"])
-
-    assert _phase_for_task("foo-bar-1", [old, new, foo]) == ("p2", new["id"])
-    assert _phase_for_task("foo-1", [old, new, foo]) == ("p1", foo["id"])
 
 
 def test_r16_progress_counts_only_live_items_of_the_phase(tmp_path: Path) -> None:

@@ -424,7 +424,7 @@ for (const width of [390, 1280]) {
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBeLessThanOrEqual(width);
 			await page.screenshot({ path: info.outputPath("phase.png") });
-			await page.getByRole("link", { name: "Work", exact: true }).click();
+			await page.locator('.side-tab[data-tab="work"]').click();
 			await expect(
 				page.locator('[data-work-effort="e2e-alpha"] [data-phase-progress]'),
 			).toBeVisible();
@@ -436,7 +436,7 @@ for (const width of [390, 1280]) {
 				["e2e-alpha", "e2e-phase"],
 				["e2e-beta", "e2e-beta-phase"],
 			]) {
-				await page.getByRole("link", { name: "Work", exact: true }).click();
+				await page.locator('.side-tab[data-tab="work"]').click();
 				const response = page.waitForResponse((candidate) => {
 					const url = new URL(candidate.url());
 					return (

@@ -6,10 +6,12 @@ import type { AreasResponse } from "../../api-types";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
+let needs: { id: string }[] = [];
 
 beforeEach(() => {
 	document.body.innerHTML = "";
 	window.location.hash = "";
+	needs = [];
 	vi.useFakeTimers();
 });
 
@@ -95,9 +97,11 @@ async function mountApp(hash: string) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
+			if (url.includes("/api/artifacts")) return json([]);
+			if (url.includes("/api/ideas")) return json([]);
 			if (url.includes("/api/areas")) return json(areas);
-			if (url.includes("/api/hub")) return json({ items: [] });
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+			if (url.includes("/api/hub"))
+				return json({ work_next: [], needs_you: needs, active_phases: [] });
 			if (url.includes("/api/phase")) return json(phasePayload);
 			return json(snapshot);
 		}),
@@ -108,18 +112,27 @@ async function mountApp(hash: string) {
 	await settle();
 }
 
-describe("top tabs", () => {
-	function tabs(): { label: string; href: string | null; current: boolean }[] {
-		return [...document.querySelectorAll("[data-top-tabs] a")].map((a) => ({
-			label: a.textContent?.trim() ?? "",
-			href: a.getAttribute("href"),
-			current: a.getAttribute("aria-current") === "page",
-		}));
-	}
+function tabs(): { label: string; href: string | null }[] {
+	return [
+		...document.querySelectorAll<HTMLElement>("[data-sidebar] [data-tab]"),
+	].map((a) => ({
+		label: a.querySelector(".side-label")?.textContent ?? "",
+		href: a.getAttribute("href"),
+	}));
+}
 
-	it("R1 the top bar has Work, Areas, Ideas and Artifacts tabs", async () => {
+function currentTab(): (string | undefined)[] {
+	return [
+		...document.querySelectorAll<HTMLElement>(
+			"[data-sidebar] [aria-current='page']",
+		),
+	].map((tab) => tab.dataset.tab);
+}
+
+describe("sidebar", () => {
+	it("lists every section with its name in the page", async () => {
 		await mountApp("");
-		expect(tabs().map(({ label, href }) => ({ label, href }))).toEqual([
+		expect(tabs()).toEqual([
 			{ label: "Work", href: "#/" },
 			{ label: "Areas", href: "#/areas" },
 			{ label: "Ideas", href: "#/ideas" },
@@ -127,58 +140,38 @@ describe("top tabs", () => {
 		]);
 	});
 
-	it("R1 the Work tab is current on the hub", async () => {
-		await mountApp("");
-		expect(tabs().map((tab) => tab.current)).toEqual([
-			true,
-			false,
-			false,
-			false,
-		]);
+	it.each([
+		["", "work"],
+		["#/areas", "product"],
+		["#/effort/dashboard", "product"],
+		["#/phase/dashboard/phase-overview", "product"],
+		["#/ideas?area=dashboard", "ideas"],
+		["#/artifacts", "artifacts"],
+	])("marks one section current on %s", async (hash, tab) => {
+		await mountApp(hash);
+		expect(currentTab()).toEqual([tab]);
 	});
 
-	it("R1 the Areas tab is current on the areas page and below it", async () => {
-		await mountApp("#/areas");
-		expect(tabs().map((tab) => tab.current)).toEqual([
-			false,
-			true,
-			false,
-			false,
-		]);
-		unmount(mounted as ReturnType<typeof mount>);
-		mounted = undefined;
-		document.body.innerHTML = "";
-		await mountApp("#/effort/dashboard");
-		expect(tabs().map((tab) => tab.current)).toEqual([
-			false,
-			true,
-			false,
-			false,
-		]);
+	it("shows how many items need the reader on a page other than Work", async () => {
+		needs = [{ id: "a" }, { id: "b" }];
+		await mountApp("#/ideas");
+		expect(document.querySelector("[data-needs-count]")?.textContent).toBe(
+			"2 need you",
+		);
 	});
 
-	it("marks Ideas current on a filtered Ideas bookmark", async () => {
-		await mountApp("#/ideas?area=dashboard");
-		expect(tabs().map((tab) => tab.current)).toEqual([
-			false,
-			false,
-			true,
-			false,
-		]);
+	it("shows no count when nothing needs the reader", async () => {
+		await mountApp("#/ideas");
+		expect(document.querySelector("[data-needs-count]")).toBeNull();
 	});
 
 	it("legacy Architecture bookmarks open Areas", async () => {
 		await mountApp("#/architecture");
-		expect(tabs().map((tab) => tab.current)).toEqual([
-			false,
-			true,
-			false,
-			false,
-		]);
+		expect(currentTab()).toEqual(["product"]);
 		expect(window.location.hash).toBe("#/areas");
 	});
 
-	it("R1 the hub has no breadcrumb and no Areas link of its own", async () => {
+	it("the hub has no breadcrumb and no Areas link of its own", async () => {
 		await mountApp("");
 		expect(document.querySelector("[data-breadcrumb]")).toBeNull();
 		expect(

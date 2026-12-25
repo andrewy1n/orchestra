@@ -77,7 +77,6 @@ ROUTES: dict[str, Callable[[dict[str, str]], str]] = {
     "areas": lambda _ids: "/api/areas",
     "phase": lambda _ids: "/api/phase?effort=e&phase=p",
     "task": lambda ids: f"/api/task?id={ids['task']}",
-    "journal": lambda _ids: "/api/journal?effort=e",
     "record": lambda ids: f"/api/record?id={ids['task']}",
     "backlog": lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
 }

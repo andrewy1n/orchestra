@@ -554,8 +554,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "deliver-transcript-invalid": _get(
         "/api/deliver/transcript", effort="alpha", phase="p-work", file="../run.json"
     ),
-    "journal-rich": _get("/api/journal", effort="alpha"),
-    "journal-minimal": _get("/api/journal", effort="beta"),
     "record-finding": _get("/api/record", id=_id("tuner:finding", "human-finding")),
     "artifact-unlisted": lambda _seed: (
         "GET",

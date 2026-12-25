@@ -8,8 +8,6 @@ import type { EffortView, Snapshot } from "../../types";
 import { routeEffort, routePhase } from "./areas";
 import { navigation } from "./route.svelte";
 
-const JOURNAL_TEASER_KINDS = new Set(["repair", "evaluate"]);
-
 class Polling {
 	snapshot = $state<Snapshot | null>(null);
 	token = $state("");
@@ -31,17 +29,9 @@ class Polling {
 		);
 	});
 
-	showNeedsInMain = $derived(
-		!!this.effort &&
-			navigation.route.name !== "journal" &&
-			this.effort.needs_you.length > 0,
-	);
+	showNeedsInMain = $derived((this.effort?.needs_you.length ?? 0) > 0);
 
 	backlogItems = $derived(openBacklog(this.effort));
-
-	showJournalTeaser = $derived(
-		!!this.effort && JOURNAL_TEASER_KINDS.has(this.effort.kind),
-	);
 
 	reset() {
 		this.snapshot = null;

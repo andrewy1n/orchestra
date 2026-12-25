@@ -380,8 +380,3 @@ def test_r19_canon_record_payload() -> None:
 def test_r20_views_reads_payload_only_through_owners() -> None:
     """R20: orchestra.views reads payloads only through the owners."""
     assert not _reads_payload_directly(ROOT / "orchestra" / "views" / "render.py")
-
-
-def test_r22_model_reads_payload_only_through_owners() -> None:
-    """R22: the shared journal read payloads only through the owners."""
-    assert not _reads_payload_directly(ROOT / "orchestra" / "views" / "read" / "journal.py")
