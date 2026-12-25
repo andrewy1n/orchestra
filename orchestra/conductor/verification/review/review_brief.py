@@ -11,6 +11,7 @@ from typing import TypeGuard
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
     AFTER_IMAGES,
@@ -68,7 +69,7 @@ def load_review_records(project: Project) -> list[Record]:
         except StoreError as exc:
             failures.append(f"{record_type}: {exc}")
             continue
-        records.extend(row for row in rows if isinstance(row, dict))  # pyright: ignore[reportUnnecessaryIsInstance]
+        records.extend(row for row in rows if not is_inactive(row["lifecycle_state"]))
     if failures:
         raise RuntimeError("; ".join(failures))
     return readable_acceptances(readable_work_items(records))

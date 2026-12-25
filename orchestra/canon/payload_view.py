@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from orchestra.canon import record_payload
-from orchestra.canon.types import JsonValue, Record, get_list
+from orchestra.canon.types import JsonObject, JsonValue, Record, get_list
 
 
 def payload_field_equals(record: Record, field: str, expected: str) -> bool:
@@ -19,3 +19,7 @@ def payload_field(record: Record, field: str) -> JsonValue | None:
 
 def payload_items(record: Record) -> list[tuple[str, JsonValue]]:
     return list(record_payload(record).items())
+
+
+def has_payload_object(record: Record | JsonObject) -> bool:
+    return isinstance(record.get("payload"), dict)
