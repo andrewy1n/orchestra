@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from canon_support import create
 from conductor_support import CLOSE_PHASE as PHASE
 from conductor_support import Landed, fake_gh_on_path, make_landed
 
+from orchestra.canon.cli import main as canon_main
 from orchestra.canon.project import Project
 from orchestra.cli import main
 from orchestra.score.planning.milestone import Criterion, MilestoneReport, phase_outcome
@@ -79,7 +81,7 @@ def test_close_refuses_an_open_phase_without_an_outcome(tmp_path: Path) -> None:
     assert not result.ready
     [refusal] = result.refusals
     assert "has no ## Outcome" in refusal
-    assert "canon supersede --type score:phase --id" in refusal
+    assert "canon update --type score:phase --id" in refusal
     assert landed.phase_tree.is_dir()
     assert landed.task_tree.is_dir()
     assert landed.project.resolve("score:phase", PHASE)["lifecycle_state"] == "planned"
@@ -313,4 +315,22 @@ def test_done_phase_accepts_an_old_untagged_outcome(landed: Landed) -> None:
     )
     landed.project.update(phase["id"], transition="done")
 
+    assert landed.close(landed.states()).ready
+
+
+def test_the_command_that_close_prints_keeps_the_phase_in_progress(
+    landed: Landed, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    phase = landed.project.resolve("score:phase", PHASE)
+    untagged = _body().replace("### Deviations\n\nnone", "### Deviations\n\nUntagged.")
+    landed.project.update(phase["id"], transition="in_progress", body=untagged + "\n\n## Landing\n")
+    [refusal] = landed.close(landed.states()).refusals
+    command = shlex.split(refusal.split("Correct the phase body with canon ", 1)[1])
+    corrected = tmp_path / "phase-body.md"
+    corrected.write_text(untagged.replace("Untagged.", "[code] Tagged.") + "\n\n## Landing\n")
+    command[command.index("<phase-body.md>")] = str(corrected)
+    monkeypatch.chdir(landed.project.project_root)
+
+    assert canon_main(command) == 0
+    assert landed.project.resolve("score:phase", PHASE)["lifecycle_state"] == "in_progress"
     assert landed.close(landed.states()).ready

@@ -835,7 +835,7 @@ def _deviation_summary(records: list[Record], effort: str) -> str:
         if tagged
         else "no deviation is tagged"
     )
-    return f"Deviation causes: {summary}, {excluded} untagged excluded."
+    return f"Deviation causes: {summary}, {excluded} without a valid tag excluded."
 
 
 def _outcome_lines(records: list[Record], effort: str) -> list[str]:

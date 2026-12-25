@@ -24,6 +24,9 @@ Bash is read-only in practice:
 - Forbidden: any mutating command (`rm`, `mv`, `cp` into the tree, `git add`,
   `git commit`, `git checkout` that changes files, redirects that write,
   `sed -i`, package installs, chmod, etc.).
+- Forbidden: a full test suite, a test directory, a type check or a linter. The
+  driver runs them after this review. To confirm one suspected defect, you can
+  run the single test that covers it.
 - Forbidden: `canon` and any write into `.canon/` (records,
   log, history). Reviewer writes **no store records**. The parent session is
   the single writer.
