@@ -34,7 +34,7 @@ Phase
 
 `align` is an optional conversation, and `plan` is an optional stop to read the
 plan, before `deliver`. A one-off that fits in
-one chat gets no records. [Kinds](README.md#kinds) ·
+one chat gets no records. [Kinds](docs/workflow.md#kinds) ·
 [Blueprint](orchestra/score/planning/blueprint.py)
 
 ## How verification works
@@ -48,7 +48,7 @@ checks run on the combined phase branch.
 A **check-run** records one result at one code revision. The phase gate counts
 only results that apply to the revision it checks. That is why an earlier pass
 can stop counting. Blocking failures go to repair rounds.
-[Checks](README.md#testing) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
+[Checks](docs/verification.md#verification-checks) · [Evidence selection](orchestra/conductor/verification/evidence/head_evidence.py)
 
 **Meta-verifiers** check the checks. Five plugins read
 `base..head`: `meta-trust-surface` (edits to verification config and weakened
@@ -61,7 +61,7 @@ task close on the task diff. The other three run by hand. Only unruled suppressi
 Test churn is surfaced in the proof
 packet and the reviewer brief as a summary and capped lists. A blocking check also
 needs a pass at the exact clean `HEAD`, and CI at the PR head SHA seals the merge.
-[Meta-verifiers and calibration matrix](README.md#meta-verifiers)
+[Meta-verifiers and calibration matrix](docs/verification.md#meta-verifiers)
 
 `orchestra verify` can also judge a claim against **frozen oracle** tests, which
 pin the tests used as evidence. [Verdict](orchestra/tuner/evidence/verdict.py)

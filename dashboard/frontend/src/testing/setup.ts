@@ -5,3 +5,9 @@ beforeEach(() => {
 	FakeEventSource.reset();
 	vi.stubGlobal("EventSource", FakeEventSource);
 });
+
+globalThis.ResizeObserver ??= class {
+	observe() {}
+	unobserve() {}
+	disconnect() {}
+};

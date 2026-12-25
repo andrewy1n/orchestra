@@ -1,0 +1,126 @@
+# Web dashboard
+
+`dashboard/bin/web` runs the web dashboard through `uv` for the repo of the
+current directory. It serves the snapshot of the store on a loopback port.
+Pass `--port N` to pick the port.
+
+When `[land].adapter` is `github-pr`, the server reads pull request states with
+one `gh pr list` call in the background and reuses the answer for 60 seconds.
+A failed or missing `gh` shows the state as unknown.
+
+To keep the dashboard on an always-on VM and reach it over Tailscale, follow
+[Private dashboard hosting](guides/private-dashboard-hosting.md).
+
+## Projects
+
+One dashboard can serve many repos. Each repo keeps its own store. The registry at
+`~/.canon/projects.json` lists the repos and gives each one a permanent id.
+
+```bash
+orchestra project add ~/code/billing
+orchestra project add ~/code/web --id storefront --name "Storefront"
+orchestra project list
+orchestra project remove storefront
+```
+
+`add` registers the primary checkout, so you can run it from a worktree. The default id
+comes from the directory name and does not change later. `add` refuses a repo without a
+store, and a repo that shares its record database with a registered project. Two repos with
+the same directory name share one global store. `remove` changes only the registry.
+
+If you move a repo, remove the project and add it again with the same `--id`.
+
+The dashboard serves the repo it starts in at `/` and each registered project at
+`/p/<id>/`. The top bar shows a project selector when there is more than one project.
+A project opens on its first request. A project that cannot open shows its error in the
+selector, and the other projects keep working. You can register a project while the server
+runs. If the dashboard starts outside a repo, `/` serves the first registered project that opens.
+
+A project path always uses the store that the repo binds. It ignores `$CANON_STORE` and
+`$ORCHESTRA_STORE`, which affect only the repo at `/`.
+
+## Local dashboard service
+
+On Linux or WSL with a running systemd user manager, install the dashboard
+from the primary Orchestra checkout. Git, Node/npm, and uv must be on your
+PATH. The service starts with your user manager and listens on loopback.
+
+```bash
+dashboard/bin/deploy install
+dashboard/bin/deploy status
+dashboard/bin/deploy update
+dashboard/bin/deploy rollback
+```
+
+Open <http://localhost:8765/>. If a development server already uses that port,
+stop it or pass `--port N` before the subcommand. Use the same port for all
+commands for that installation.
+
+`update` fetches `origin/main` and builds a wheel in an isolated checkout.
+It starts the candidate on a temporary loopback port and checks that it
+serves the built UI and can read Work. It then restarts the service on its
+usual port and restores the previous release if that check fails again.
+The service uses the primary checkout and Canon store selected during install.
+Releases live under `$XDG_STATE_HOME/orchestra/dashboard` (default
+`~/.local/state/orchestra/dashboard`). Deployments perform no Canon migration.
+
+Run `dashboard/bin/deploy install --auto-update` to enable a user timer that
+checks for merged changes about every five minutes. Rollback pauses automatic
+updates. Run the same install command to resume them. The timer skips a
+failed commit until `origin/main` changes. Run `dashboard/bin/deploy update`
+to retry it manually. The open page continues to refresh plan and progress
+data. Reload the page to pick up new dashboard code. View service logs with
+`journalctl --user -u orchestra-dashboard-8765.service`.
+
+## Store binding
+
+The web launcher (and `orchestra store`) pick **one** store for the git
+toplevel — local (`<toplevel>/.canon`) or global
+(`~/.canon/<toplevel name>`), never both.
+
+Resolution order:
+
+1. A store path passed by the caller.
+2. `$CANON_STORE` (a store directory).
+3. `<toplevel>/.canon/store-binding.local.json` (gitignored override).
+4. `<toplevel>/.canon/store-binding.json` (committed default).
+5. Default: local if it has `config.json`, else global if it has
+   `config.json`. If neither exists, opening the store fails.
+
+Binding files are JSON: `{"store":"local"}` or `{"store":"global"}`.
+A set binding that points at a path without `config.json` fails; it does
+not fall through to the other store. This repository pins local in
+`.canon/store-binding.json`.
+
+`orchestra` phase-end verbs (`review-brief`, `gate`, `land`, `close`,
+`levels`) take `--store` to name a store repo root. They resolve
+the root from `--store`, then `$ORCHESTRA_STORE`, then the cwd. An
+explicit `--store` or `$ORCHESTRA_STORE` beats `$CANON_STORE`: the verb
+opens the store that root's binding names. It does not change the
+process environment, so child commands see `$CANON_STORE` unchanged.
+
+If a personal shell function wraps `canon` and forces
+`--store ~/.canon/<name>`, it bypasses this binding for bare CLI
+calls. Prefer `command canon`, or pass `--store` from the resolved
+target.
+
+The only dashboard write is idea promote and dismiss. The dashboard does not
+clear a finding or sign a manual check. Ask a session to do it. The session
+runs these commands:
+
+```bash
+canon update --type tuner:finding --id <finding-id> \
+  --expected-revision <revision> \
+  --payload '{"needs":"none"}'
+
+canon correct --type tuner:check-run --id <check-run-id> \
+  --payload '{"signed_by":"<signer>"}'
+```
+
+The launcher finds `uv` in this order:
+
+1. `$ORCHESTRA_UV`.
+2. `uv` on `PATH`.
+3. `~/.local/bin/uv`.
+
+If the launcher finds no store or no `uv`, it prints the reason and exits.

@@ -86,6 +86,7 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 | One discrete item, or one list                | `surface`, with `surface-list` for a list                    |
 | Title row of a surface                        | `surface-band`                                               |
 | Phase summary                                 | `PhaseCard`                                                  |
+| Phases of a milestone                         | `MilestoneBranch`                                            |
 | Item that waits on a person                   | `NeedTile`                                                   |
 | More detail when the pointer is on a link     | `LinkPeek`, with a panel from `src/lib/screens/peeks`        |
 | More detail behind a button                   | `Peek`                                                       |

@@ -1,4 +1,4 @@
-"""README Install section leads with the published install commands."""
+"""The install guide leads with the published install commands."""
 
 from __future__ import annotations
 
@@ -16,13 +16,13 @@ _SENTENCE_END: re.Pattern[str] = re.compile(r"(?<=[.!?])\s+")
 _COPY_SCRIPT = "".join(("sync-", "plugin"))
 
 
-def _readme() -> str:
-    return (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+def _guide() -> str:
+    return (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8")
 
 
 def _install_section() -> str:
-    text = _readme()
-    marker = "\n## Install\n"
+    text = _guide()
+    marker = "\n## Quick install\n"
     rest = text[text.index(marker) + len(marker) :]
     end = rest.find("\n## ")
     return rest if end < 0 else rest[:end]
@@ -36,7 +36,7 @@ def _fenced_bash_commands(section: str) -> list[str]:
 
 
 def _cursor_section() -> str:
-    text = _readme()
+    text = _guide()
     marker = "\n### Cursor\n"
     rest = text[text.index(marker) + len(marker) :]
     match = _CURSOR_END.search(rest)
@@ -54,7 +54,7 @@ def test_curl_script_is_second() -> None:
 
 
 def test_claude_marketplace_commands() -> None:
-    text = _readme()
+    text = _guide()
     assert "claude plugin marketplace add andrewy1n/orchestra" in text
     assert "claude plugin install orchestra@orchestra -y" in text
 

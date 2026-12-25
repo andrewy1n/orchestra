@@ -20,7 +20,7 @@ def _flat(text: str) -> str:
 
 def test_landing_section_has_no_merge_or_suite_command() -> None:
     shared = _flat(section_text("kinds-and-focus"))
-    for flat in (shared, _flat((REPO_ROOT / "README.md").read_text())):
+    for flat in (shared, _flat((REPO_ROOT / "docs/workflow.md").read_text())):
         assert "`merge: <command>`" not in flat
         assert "`suite: <command>`" not in flat
         assert "replaces `phase_gate.suite.command`" not in flat

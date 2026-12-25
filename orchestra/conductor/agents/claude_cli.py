@@ -98,7 +98,7 @@ class ClaudeCliAdapter(CliAdapter):
                     _atomic_write_private(creds, staged_creds.read_bytes())
             return
         # Keychain-auth hosts (no .credentials.json or ANTHROPIC_API_KEY) share ~/.claude and
-        # ~/.claude.json; see README for the parallel-job race limitation.
+        # ~/.claude.json; see docs/deliver.md for the parallel-job race limitation.
         shared = tuple(path for path in (claude_dir, home / ".claude.json") if path.exists())
         yield shared, {}
 

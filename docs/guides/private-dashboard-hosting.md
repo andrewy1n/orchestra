@@ -110,7 +110,7 @@ dashboard/bin/deploy status
 ```
 
 Add `--auto-update` to also deploy merged dashboard code. See
-[Local dashboard service](../../README.md#local-dashboard-service). Keep the service
+[Local dashboard service](../dashboard.md#local-dashboard-service). Keep the service
 on loopback; do not pass any option that changes its bind address. View logs with
 `journalctl --user -u orchestra-dashboard-8765.service`. Each failed replica sync is
 logged there. The dashboard keeps serving the last synced replica and shows

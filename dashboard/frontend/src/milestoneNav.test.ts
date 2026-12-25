@@ -529,13 +529,21 @@ describe("milestone page", () => {
 		expect(notes.every((el) => !el.open)).toBe(true);
 	});
 
-	it("selects the effort in the rail and ends the breadcrumb on the milestone", async () => {
+	it("shows its phases on a branch in place of the left rail", async () => {
 		await open();
+		expect(document.querySelector("nav.rail")).toBeNull();
 		expect(
-			document
-				.querySelector('[data-rail-item="dashboard"]')
-				?.getAttribute("aria-current"),
-		).toBe("page");
+			[...document.querySelectorAll("[data-milestone-branch] [data-stop]")].map(
+				(stop) => [
+					stop.getAttribute("data-stop"),
+					stop.getAttribute("data-state"),
+					stop.querySelector("a")?.getAttribute("href"),
+				],
+			),
+		).toEqual([
+			["p-old", "done", "#/phase/dashboard/p-old"],
+			["p-new", "done", "#/phase/dashboard/p-new"],
+		]);
 		expect(
 			document.querySelector("[data-breadcrumb] [aria-current]")?.textContent,
 		).toBe("Harden");

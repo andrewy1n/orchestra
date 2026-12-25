@@ -1,5 +1,5 @@
 import type { AreaView } from "../../api-types";
-import { areaHref, effortHref, phaseHref } from "../../detail";
+import { areaHref, effortHref } from "../../detail";
 import { groupPhasesByMilestone, type MilestoneGroup } from "../../milestones";
 import {
 	areaSubject,
@@ -31,7 +31,7 @@ export interface RailItem {
 }
 
 export interface Rail {
-	level: "product" | "area" | "effort" | "phase";
+	level: "product" | "area" | "effort";
 	items: RailItem[];
 }
 
@@ -173,23 +173,12 @@ export function railItems(
 			items,
 		};
 	}
-	const onPhase = routePhase(route, efforts);
-	if (onPhase) {
-		const { effort, phase } = onPhase;
-		return {
-			level: "phase",
-			items: [...effort.phases]
-				.sort((a, b) => a.ordinal - b.ordinal)
-				.map((row) => ({
-					key: row.subject,
-					label: row.title || row.subject,
-					href: phaseHref(effort.effort, row.subject),
-					current: row.subject === phase.subject,
-					finished: row.state === "done",
-					dormant: false,
-					needs: 0,
-				})),
-		};
+	if (
+		route.name === "phase" ||
+		route.name === "milestone" ||
+		routePhase(route, efforts)
+	) {
+		return { level: "product", items: [] };
 	}
 	const current = routeEffort(route, efforts, selected);
 	if (!current) {

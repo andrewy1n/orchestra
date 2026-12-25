@@ -14,7 +14,7 @@
   } = $props();
 
   const label = $derived(
-    artifacts ? "Artifacts" : level === "area" ? "Areas" : level === "phase" ? "Phases" : "Efforts",
+    artifacts ? "Artifacts" : level === "area" ? "Areas" : "Efforts",
   );
 </script>
 

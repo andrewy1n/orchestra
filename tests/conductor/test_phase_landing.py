@@ -90,12 +90,12 @@ def _landing_paragraph(text: str) -> str:
 
 
 def landing_surfaces() -> list[tuple[str, str]]:
-    """Landing instructions: shared kinds and README."""
+    """Landing instructions: shared kinds and the workflow guide."""
     shared = section_text("kinds-and-focus")
-    readme = (REPO_ROOT / "README.md").read_text()
+    guide = (REPO_ROOT / "docs/workflow.md").read_text()
     return [
         ("orchestra/conductor/briefs/sections/kinds-and-focus.md", _landing_paragraph(shared)),
-        ("README.md", _landing_paragraph(readme)),
+        ("docs/workflow.md", _landing_paragraph(guide)),
     ]
 
 

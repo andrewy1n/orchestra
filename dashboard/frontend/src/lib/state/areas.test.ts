@@ -165,15 +165,13 @@ describe("railItems", () => {
 		expect(rail.items.map((i) => i.finished)).toEqual([true]);
 	});
 
-	it("uses the effort level on routes that show an effort", () => {
-		const phase = railItems(
-			parseRoute("#/phase/invoices/p1"),
-			snapshot,
-			areas,
-			true,
-		);
-		expect(phase.level).toBe("effort");
-		expect(phase.items.find((i) => i.current)?.key).toBe("invoices");
+	it("has no rail on a phase or a milestone", () => {
+		for (const hash of ["#/phase/invoices/p1", "#/milestone/invoices/m1"]) {
+			expect(railItems(parseRoute(hash), snapshot, areas, true)).toEqual({
+				level: "product",
+				items: [],
+			});
+		}
 	});
 });
 

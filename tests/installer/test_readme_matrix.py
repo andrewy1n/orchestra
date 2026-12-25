@@ -1,8 +1,8 @@
-"""README host matrix and install commands match the installer.
+"""Documented host matrix and install commands match the installer.
 
 The provider matrix in ``installer/providers.json`` is the source of truth.
 These tests read it through the installer and compare every row and command
-that the README documents, so a new provider or a renamed root cannot leave
+that the docs list, so a new provider or a renamed root cannot leave
 the docs stale.
 """
 
@@ -17,7 +17,7 @@ from conftest import REPO_ROOT
 from installer.matrix import load_matrix
 
 HEADING = "## Install with the CLI"
-AGENT_SKILLS_HEADING = "#### Codex / other Agent Skills hosts"
+AGENT_SKILLS_HEADING = "### Codex / other Agent Skills hosts"
 EXPECTED_HEADER = (
     "Host",
     "Provider id",
@@ -53,12 +53,12 @@ DOCUMENTED_COMMANDS = (
 SEPARATOR = re.compile(r":?-{3,}:?")
 
 
-def _readme() -> str:
-    return (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+def _guide() -> str:
+    return (REPO_ROOT / "docs/install.md").read_text(encoding="utf-8")
 
 
 def _section_of(heading: str) -> str:
-    text = _readme()
+    text = _guide()
     marker = f"\n{heading}\n"
     start = text.index(marker) + 1
     rest = text[start + len(heading) :]
@@ -71,7 +71,7 @@ def _section() -> str:
 
 
 def _agent_skills_section() -> str:
-    text = _readme()
+    text = _guide()
     start = text.index(AGENT_SKILLS_HEADING)
     rest = text[start + len(AGENT_SKILLS_HEADING) :]
     end = rest.find("\n## ")
@@ -165,7 +165,7 @@ def test_scope_and_flags_are_documented():
         assert f"./bin/orchestra install --only claude {example}" in section, example
 
 
-def test_readme_documents_wizard_flags():
+def test_guide_documents_wizard_flags():
     section = _section()
     assert "host-selection wizard" in section
     assert "detected hosts" in section
@@ -207,7 +207,7 @@ def test_agent_skills_section_points_at_the_cli_install():
 
 
 def test_cli_section_lists_the_current_subcommands():
-    section = _section_of("## CLI")
+    section = (REPO_ROOT / "docs/cli.md").read_text(encoding="utf-8")
     for command in DOCUMENTED_COMMANDS:
         assert f"`{command}`" in section, command
 

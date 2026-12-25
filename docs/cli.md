@@ -1,0 +1,69 @@
+# CLI
+
+The `orchestra` console script (and `bin/orchestra` in a checkout) dispatches
+subcommands and shells to `canon` for store reads/writes:
+
+| Command | Effect |
+|---|---|
+| `install` | Install the payload for one or more agent hosts. |
+| `handoff` | Print the handoff markdown. Writes no file. |
+| `view` | Print the `plan`, `status`, `verification`, or `stops` view. Writes no file. `view stops` counts only the stops that reach you (`BLOCKED` events). It prints `owner reason count hours` rows. A `BLOCKED` event with no reason has reason `untyped`. One with no owner has owner `unknown`. `FAULT` and `REFUSED` events are not counted. `--json` adds `reason` to each row. |
+| `brief` | Print one work-item's brief. Writes no file. |
+| `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for ideas to triage. Writes no file. |
+| `hook-start` | SessionStart hook: inject the handoff. |
+| `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
+| `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
+| `sessions` | Summarize Claude Code session transcripts. |
+| `workflow brief` | Print the shared rules for one skill. |
+| `wave` | Start, end, and resolve the task waves of a phase. |
+| `task` | Land one task, or name the step where an interrupted task resumes. |
+| `review-brief` | Build the phase-end reviewer brief from records and a diff. |
+| `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. |
+| `artifact` | `publish`, `associate`, `list`, `history` and `export` planning artifacts in the bound store. |
+| `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Writes no records. |
+| `blueprint-hash` | Print `contract_sha256` for a blueprint body. Pass `--artifact-id` for revision pins. |
+| `plan scaffold` | Print the blueprint skeleton for a phase. |
+| `plan migrate-artifacts` | Inventory historical artifact pins, or import them after a backup with `--apply`. |
+| `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
+| `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
+| `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
+| `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
+| `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
+| `store` | Resolve the bound store and run `canon` through it. |
+| `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
+
+`orchestra land --phase <phase> --cwd <phase-worktree>` runs
+`orchestra gate <phase>` first. When the gate fails, it prints each
+missing term, exits 5, and pushes nothing. It checks the HEAD of
+`--cwd` and reads the check catalog from that worktree's
+`orchestra.toml`. Exit codes: 0 landed (adapter success), 1 the adapter
+did not succeed (a PR may exist), 2 usage error, unknown phase or
+config error, 5 the gate failed and nothing was pushed. It builds the
+proof packet of a blueprint phase at the worktree's current commit. It
+requires a configured `[land].adapter` in `orchestra.toml`. With
+`github-pr`, it pushes the branch,
+opens the PR with the packet body, and reports the completed check runs
+and commit statuses. The deliver merge loop applies the merge policy separately.
+
+`orchestra verify` runs tuner, the evidence CLI. Flags live in each
+subcommand's `--help`:
+
+| Command | Role |
+|---|---|
+| `verdict` | Re-execute frozen oracle tests at two revisions |
+| `runner-template` | Print a shipped runner template argv as JSON |
+| `attest` | Emit or verify a signed verdict attestation |
+| `lint` | Report no-assert witnesses, new skips, or claim wording |
+| `claim` | Author manifest claims |
+| `freeze` | Record oracle file hashes into the manifest |
+| `audit` | Advisory: label diff blocks; optional mutants and probes |
+| `trail` | List evidence-observations from the store |
+| `bind` | Attach an observation to a claim under pinned revisions |
+| `ingest` | Write check-runs from a bundle file or from the CI artifacts of a commit |
+| `unbind` | Retire a binding |
+| `recheck` | Re-judge a claim under its active binding pins |
+| `assertion-red` | Classify check-run JSON as assertion-level red (exit 0/1) |
+
+`verdict` does not read a workflow store for its gate answer.
+`trail`, `bind`, `unbind` and `recheck` use the work repo's `.canon/`
+store when present.

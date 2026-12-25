@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Orchestra runs product planning through verified code. See the [component map](README.md#components)
+Orchestra runs product planning through verified code. See the [component map](ARCHITECTURE.md#components)
 and the import contracts in [pyproject.toml](pyproject.toml) before moving code across packages.
 `uv run lint-imports --no-cache` checks those contracts.
 
@@ -45,7 +45,7 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   Run `uv run lint-imports --no-cache` when an import crosses packages.
 - After an automated fix, bulk replace, or rename, review `git diff --stat` and
   removed lines. Search the affected code and entry points for retired names and run affected tests.
-- See [Testing](README.md#testing) for the phase checks and brief and reviewer checks.
+- See [Testing](docs/testing.md) for the phase checks and brief and reviewer checks.
   See [frontend instructions](dashboard/frontend/AGENTS.md) for dashboard UI work.
 - See [Cursor Cloud setup](dashboard/frontend/README.md#cursor-cloud) for cloud development.
 
@@ -60,9 +60,9 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   are surfaced in Proof Packets and Reviewer briefs; CI on the PR head is the
   authoritative seal.
 - Do not add local edit or commit hooks, or a task-level red-first gate, to enforce the
-  meta-verifier checks. See [Meta-verifiers](README.md#meta-verifiers).
+  meta-verifier checks. See [Meta-verifiers](docs/verification.md#meta-verifiers).
 - Run `orchestra coverage-map fetch` before a task close. `test-impacted` fails when the
   coverage map is missing or too far behind `base`.
 - `orchestra deliver run` starts, waits for and collects the delivery checks, which include
   types and Ruff at task close. Do not run them by hand during a delivery.
-  See [Testing](README.md#testing) to inspect or cancel a detached run.
+  See [Testing](docs/testing.md#keeping-local-verification-responsive) to inspect or cancel a detached run.

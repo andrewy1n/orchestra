@@ -1,0 +1,444 @@
+# Deliver
+
+## Deliver run
+
+`orchestra deliver run <phase>` builds a planned phase from one command. A
+Python loop owns the workflow. Agent CLI jobs do only the build, fix,
+resolve, repair, review and outcome work, under your login for that CLI.
+
+It refuses a phase with no active blueprint, no work item, a failing
+`blueprint check` or no `## Landing` section. A refusal writes no record.
+
+| Exit code | Result |
+|---|---|
+| 0 | A Ready pull request is waiting for approval, or the phase merged and closed |
+| 1 | The run stopped at a blocker, which may be reported in a Draft pull request |
+| 2 | Usage, store, config, job or git error, or the phase is not ready |
+
+For runs that outlive a shell or tool timeout, run the driver detached instead:
+
+- `orchestra deliver start <phase>` runs preflight, acquires the per-phase lock,
+  and starts a detached worker (`runs/<run-id>/worker.log`), returning at once.
+- `orchestra deliver poll <phase> [--wait <seconds>]` returns the run state
+  (exit `3` while running, `0` when Ready or merged, `1` when blocked, `2` on error).
+  With `--wait`, a crashed worker is started again once and the poll continues
+  on the new run. A Draft or cancelled run stays stopped.
+- `orchestra deliver cancel <phase>` stops an active detached worker.
+
+A second run reads the store and git and continues from the first unfinished
+step. A repair round that ends with `contract-contradiction` keeps blocking
+later runs. After a human fixes the cause, run
+`orchestra deliver resolve <phase>` to record a correction of that repair
+pass. The command fails when the phase has no active contradiction. Then run
+`deliver run` again so verification starts at the current HEAD.
+
+Progress goes to stderr and `run.log`. The same directory,
+`<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
+status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
+`jobs.jsonl`. Each attempt appends a start line before the runner and an end
+line after it. The end line has the role, status, runner, model, tokens, cost,
+duration, pick, and the bare prompt and transcript filenames.
+
+`task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
+`job_duration_s` and `attempt` on each execution report. A batch job splits its
+tokens, cost and duration over its tasks. `attempt` is 1 plus the number of
+earlier reports of the task from the same dispatch. The pick is `runner`,
+`pool`, `policy`, `dropped` and `tier_moves`.
+
+Without an `[agents]` table, `[deliver] adapter` picks the
+`orchestra.conductor.agent` plugin that runs each job. The default is
+`claude-cli`. An unknown name fails at config load. A job that stays failed
+ends the run with exit 2, and the message names the error kind: `none`,
+`rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
+next to its prompt.
+
+| Adapter | CLI | Review, outcome and triage jobs | Other jobs | Usage reported |
+|---|---|---|---|---|
+| `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
+| `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
+| `cursor` | `cursor-agent -p` | `--mode ask` | `--force` | None |
+
+The model of the runner goes to its adapter. `claude-cli` jobs load no MCP
+server. `codex` jobs ignore your Codex user config. They have network access and
+can write to your user cache directory.
+
+## Runner pools
+
+An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
+Setting either key beside it fails config load. An untracked
+`orchestra.local.toml` in the primary checkout may set `[agents]` and
+[dashboard merge access](guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
+
+```toml
+[agents]
+tier_order = ["light", "heavy"]   # lowest first
+
+[agents.runners.haiku]
+adapter = "claude-cli"
+model = "claude-haiku-5-5"
+tags = ["python"]
+
+[agents.runners.opus]
+adapter = "claude-cli"
+model = "claude-opus-5-5"
+tags = ["python", "frontend"]
+
+[agents.tiers.light]
+pool = ["haiku"]
+policy = "preference"   # or least-used, round-robin, weighted
+
+[agents.tiers.heavy]
+pool = ["opus"]
+policy = "preference"
+
+[agents.sizes]
+XS = "light"
+S = "light"
+M = "light"
+L = "heavy"
+XL = "heavy"
+
+[agents.roles]
+repair = "light"
+review = "heavy"
+```
+
+A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
+`[agents.profiles.<name>]` takes a `pool` and a `min_context`.
+
+A work item picks its route with three fields:
+
+| Field | Effect |
+|---|---|
+| `size` | `[agents.sizes]` maps it to a tier. No `size` means `M` |
+| `profile` | Optional name of a profile. Its `pool` replaces the tier pool |
+| `needs` | Optional tags. The runner must have each one |
+
+| Job | Route |
+|---|---|
+| build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
+| batch | One job for each distinct route of the inline tasks in a wave |
+| repair, review | `roles.repair`, `roles.review` |
+| outcome, triage | `roles.outcome`, `roles.triage`, else the review tier |
+
+Each job picks its runner in these steps:
+
+1. Start from the profile pool, else the tier pool of the size or role.
+2. Drop runners that miss a `needs` tag or are below `min_context`.
+3. Drop paused runners.
+4. Drop runners at their quota for the current window.
+5. Apply the policy of the pool. A profile pool uses `preference`.
+
+| Policy | Picks |
+|---|---|
+| `preference` | The first runner in pool order |
+| `least-used` | The runner with the fewest jobs in the last 24 hours |
+| `round-robin` | The next runner after the last pick from the pool |
+| `weighted` | A random runner, by `weight` |
+
+The run refuses a task with an undefined profile. It also refuses a task that no
+runner of its route, or of a higher tier, can serve.
+
+Three flags of `deliver run` and `deliver respond` change the pick for one run:
+
+| Flag | Effect |
+|---|---|
+| `--prefer <runner>` | The runner wins over the policy when its pool has it and it passes the filters. Repeats |
+| `--exclude <runner>` | Drops the runner. Repeats |
+| `--runner <runner>` | Runs every job on this runner, with no tier move. `needs`, `min_context`, pause and quota still apply |
+
+An unknown runner name, or `--runner` with either other flag, exits 2 and writes
+nothing. Without `[agents]`, the runner name is the adapter name.
+
+A job with a `rate_limit`, `auth`, `crash` or `output` fault runs again on another
+runner, and keeps the partial work. A job tries each runner once at most. The
+`none` error kind is a model failure and gets no retry. A runner pauses after
+`pause_after_faults` (default 3) `rate_limit`, `auth` or `crash` faults in a row,
+and returns after `cooldown_s` (default 900).
+
+When no runner of a pool is left, the run waits for the earliest quota reset or
+pause end, if that wait is at most `quota_wait_max_s` (default 900). Otherwise the
+job moves to the next tier of `tier_order`. At the top tier the run exits 2, and a
+later run continues. After `task land` refuses a task twice, its next fix job runs
+one tier up. A move up leaves the profile pool. Each move and its reason go to the
+log, `events.jsonl`, `jobs.jsonl` and the execution report. A quota or pause wait
+records `waiting_until` and `waiting_reason` on `run.json` until it ends.
+
+`<git-common-dir>/orchestra/deliver/runners.jsonl` records the start and end of
+each job for quotas, pauses and policies. A start line from `deliver run` includes
+the phase, role, and task.
+
+Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
+`canon` and `orchestra` refuse each command that writes the store. Read commands
+work. A test suite that writes a temporary store clears the variable first.
+`claude-cli` also denies `canon` and `orchestra` to the job.
+
+## Sandboxing and write checks
+
+By default (`[deliver] sandbox = "required"`), each agent job runs inside an OS
+write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
+(kernel 5.13+) and `/usr/bin/sandbox-exec` (Seatbelt) on macOS.
+
+- Edit jobs may write only to their assigned worktree(s), a per-job temporary
+  directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
+  adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
+- Read-only jobs (`review`, `outcome`, `triage`) get no worktree write access.
+- The primary checkout, shared `.git` directory, sibling worktrees, and live
+  Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
+  directly in their own worktrees and your own edits or pulls in the primary
+  checkout do not stop the run.
+- Preflight refuses to start when `sandbox = "required"` and the host OS lacks a
+  supported sandbox or a configured `sandbox_writable_paths` entry does not exist.
+  Entries in `sandbox_writable_paths` must be absolute paths (or start with `~`).
+- On macOS hosts using Keychain auth for `claude-cli` (no `~/.claude/.credentials.json`
+  and no `ANTHROPIC_API_KEY`), sandboxed `claude-cli` jobs fall back to sharing writable
+  `~/.claude` and `~/.claude.json`, which can race on `~/.claude.json` under parallel
+  Claude jobs. Set `ANTHROPIC_API_KEY` or use file-based credentials for per-job config
+  isolation.
+
+The driver also checks after each job that its owned root did not move HEAD or
+switch branches, that read-only jobs changed no files, and that no record of the
+phase changed.
+
+Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
+post-hoc guard instead: parallel jobs run in private temporary clones and the
+driver fails the group if any unowned run worktree (including the primary
+checkout, except a fast-forward pull of `origin/HEAD`) changes while jobs run.
+
+Run `deliver run` only on a repo where you trust the plan.
+
+```toml
+[deliver]
+adapter = "claude-cli"        # default
+model = "claude-sonnet-5-5"   # optional; default: the CLI default
+job_timeout_s = 900
+fix_retries = 2
+poll_interval_s = 10
+sandbox = "required"          # "required" (default) or "off"
+sandbox_writable_paths = []   # optional extra writable directories
+builder_checks = []           # optional ids of command checks that a builder runs
+```
+
+A build job runs the command of each `builder_checks` entry before it finishes. A
+fix or repair job does not. List suites that a change to one file can break
+anywhere, such as architecture guards. The command must hold no placeholder.
+
+## Review and checks
+
+After the last task lands, the review runs first. The blocking `phase-verify`
+checks start only when the review passes, so a repair of a review finding does not
+waste a suite run. After a failed check, the driver repairs it, runs that check
+again, reviews the repair, then runs the other checks at the new head. A phase
+needs a passing review and passing checks at the same head.
+
+A review after a passing review reads only the later changes. A finding outside
+them becomes a follow-up idea. The review reads the whole phase again after a merge
+into the branch or a newer blueprint.
+
+## Stop events
+
+Deliver records the reason for a BLOCKED event in `fields.reason`.
+`environment` and `base-failure` give the event owner `environment`. All other
+reasons give the owner `contract`, including `unspecified` for a job blocker
+without a recognized kind. A check that also fails at the merge base keeps its
+check-run owner `outside-the-diff`.
+
+## Deliver merge
+
+With a merge-evidence adapter configured, deliver waits for required CI on the
+published head. It can rerun checks that passed at the same head in
+`phase-verify`, then repair a remaining failure and publish the verified head.
+Deliver updates the branch from `main` when the pull request conflicts or both
+branches changed the same file.
+
+`orchestra deliver merge <phase> --head <sha>` requests squash merge for that
+head. An active run reads the request, and an idle phase starts a detached run.
+`orchestra deliver merge <phase> --cancel --head <sha>` cancels the request for
+that head. A new head
+requires fresh approval. A blocked decision prevents merge.
+
+This repository sets `[land] merge = "human"`. Deliver closes a merged phase and
+reads the `post-merge` workflow for the merge commit.
+
+## Deliver respond
+
+`orchestra deliver respond <phase>` handles review comments on the pull request
+of a phase. A human runs it.
+
+```bash
+orchestra deliver respond <phase> [--only <comment-id>]... [--skip <comment-id>]...
+    [--prefer <runner>]... [--exclude <runner>]... [--runner <runner>]
+```
+
+`--only` and `--skip` select the new comments. They do not drop a comment that an
+earlier run recorded and did not answer. The runner flags are the flags of
+[Runner pools](#runner-pools).
+
+The command refuses to start in these cases. A refusal writes no record and posts
+nothing.
+
+- A check of `deliver run` fails, or a work item is not done.
+- The phase has no open pull request.
+- The reviewer list is empty, or `--only` names no comment of a reviewer.
+- The phase worktree is not clean, and no repair round is pending.
+- The phase branch diverged from the pull request head. The command
+  fast-forwards a branch that is only behind.
+
+### Review order
+
+The review first asks if the phase diff is safe to merge, then if it matches the
+contract. A `behavior-bug`, `data-loss` or `visual-defect` that names a trigger,
+a consequence and locations blocks at every severity except `minor`, also when
+the reviewer marks it advisory. On a repeat review, a late finding outside the
+repair still becomes a follow-up idea. When the contract asks for or allows the
+defect, the reviewer reports a blocking `judgment` and the delivery waits for a
+human decision.
+
+### Repository review rules
+
+Set `[review] rules` to a TOML file inside the phase worktree. Each
+`[[rule]]` entry supplies a unique one-line `name` and a one-line
+`description`. First and repeat review briefs list these rules. A reviewer
+can block with the exact rule name in `requirement`, a trigger, a consequence,
+and locations. This repository lists its rules in
+[docs/review-rules.toml](review-rules.toml) and includes that file in
+`[verification.trust_surface].paths`.
+
+### Visual review
+
+Set `[review.visual]` to give the review the rendered screens of a UI phase.
+
+```toml
+[review.visual]
+check = "frontend-capture"
+output_dir = ".suite/capture"
+runner_tag = "vision"
+dashboard_url = "http://localhost:8765"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `check` | yes | The id of a command check that renders the screens. Its `scope` decides which phases get a visual review. |
+| `output_dir` | yes | A relative directory in the phase worktree. It must not overlap `.suite/capture-base` or `.suite/capture-head`. The check writes `manifest.json`, the PNG screens and `walkthrough.webm` there. |
+| `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
+| `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
+
+A phase gets a visual review when its diff touches a path in the `scope` of
+`check`. Other phases get no visual section and need no `visual:` line.
+
+The capture writes each screen at 390 and 1280 pixels wide. Orchestra pairs
+each after image with the image from the merge base. The review gets only the
+images whose pixels changed and the new images. The report shows every
+screen at both widths, with the changed screens first. It runs the check once at the merge
+base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
+result under the delivery log directory by merge-base SHA. When that capture
+fails, the screens have no before image. The brief states the reason.
+
+The first and the repeat review briefs then hold a `## Visual evidence`
+section. It lists the path of each changed or new after image and its before
+image. Orchestra copies the before images to `.suite/capture-base/` and the
+after images to `.suite/capture-head/` in the phase worktree. The review job
+reads these copies, and the recorded pass covers them. The review job reads
+images, not the video.
+
+Before the review, and before it reuses a recorded pass, Orchestra reads
+`output_dir` at the phase head. A recorded pass covers only the images that
+the reviewer got. When they differ, Orchestra runs the review again. When the
+output is absent, or its manifest names another revision, Orchestra runs `check`
+once through the phase-verify level run and reads the output again. When it is
+still unusable, the delivery stops with an error and no review passes.
+
+A review of listed screens must carry an `integration.visual` line that names
+each listed screen by its image file name. A review that omits a listed screen
+is invalid. When no screen changed, the line says so.
+Without `runner_tag`, any runner can take the review. With it, a pool in which
+no runner has the tag stops the review with an error that names the tag. Tag a
+runner only after it has read one image successfully. With no `[agents]` table,
+the single configured runner is the pool.
+
+`orchestra levels record` refuses a review of a phase that needs a visual
+review, because the command has no visual evidence. Use `orchestra deliver`.
+
+The review job does not start the fixture server or Playwright. Orchestra runs
+the capture check before the review, and the other `phase-verify` checks after it.
+
+### Visual report
+
+The visual report gives a person the same screens as the review. It is one HTML
+file that embeds the images as WebP data and the walkthrough as WebM data.
+Orchestra publishes it as a planning artifact whose title holds the full
+revision of the phase head. A phase outside the `scope` of `check` has no report.
+A Ready landing publishes the report or stops. It stops when the screens differ
+from the screens that the passing review covered, or when no delivery recorded
+those screens. The error names the `orchestra deliver start` command. A Draft landing publishes it when
+the capture names the phase head. Lookup by phase and revision returns the matching
+report, including an earlier revision of the same phase. The pull request body
+gets a section that links to the exact report revision at `dashboard_url`. The section also names the revision ID, so
+`orchestra artifact export --id <revision-id> --output report.html` returns the
+exact bytes. The artifact page policy allows `media-src data:` and no network
+source. A screen with no before image states that in the report.
+
+### Reviewers
+
+```toml
+[review.external]
+reviewers = ["your-github-login"]
+```
+
+The command reads this list from `orchestra.toml` at the Landing base, not from
+the phase branch. Logins match without regard to case.
+
+The command reads line comments, conversation comments and review bodies from
+these logins only. It skips pending reviews, empty review bodies and its own
+replies. Add the login of each review bot that you trust.
+
+### Classes
+
+A comment that starts with `/fix` or `/decline` gets that class. Otherwise, a
+comment in a thread with two handled comments gets `escalate`. A `triage` job
+sorts all other comments against the blueprint.
+
+| Class | Rule | Action |
+|---|---|---|
+| `fix` | A defect, and the fix stays within the blueprint and task scope | Repair, then reply with the commit |
+| `decline` | Contradicts the blueprint, is out of scope, or asks for no change | Reply with the reason |
+| `escalate` | The fix would change the contract | Change no code, make the pull request a Draft and ask for a decision |
+
+A thread is a line comment with its replies. Each conversation comment and each
+review body is its own thread. An edit of a comment body makes the comment new.
+
+A `fix` comment becomes `escalate` when the repair job changes nothing or reports
+`BLOCKED`, when the repair-round limit or breaker stops the repair, or when the
+phase has a contract contradiction since its blueprint.
+
+### Results
+
+All `fix` comments go to one repair round. A new head gets a review
+and `phase-verify` before the pull request can be Ready. The command pushes before it
+replies. The proof packet and the pull request body list each comment with its
+class and its commit or reason.
+
+| Exit code | Result |
+|---|---|
+| 0 | The pull request is Ready |
+| 1 | The pull request is a Draft |
+| 2 | Usage, store, config, job, `gh` or git error, or the phase is not ready |
+
+A second run reads the store, git and the pull request. It continues the
+unfinished work and posts no reply twice.
+
+### Clear an escalation
+
+An open escalation keeps the pull request a Draft. It also blocks the gate of a
+later `deliver run` of the phase.
+
+1. Start a comment with `/fix` or `/decline`:
+   - For a line comment, reply in its thread.
+   - For a conversation comment or a review body, edit that comment. A new
+     comment is a different thread and does not clear the escalation.
+2. Run `orchestra deliver respond <phase>` again.
+
+After a contract contradiction, `/fix` escalates again until
+`orchestra deliver resolve <phase>` records that a human resolved it.
+`/decline` retracts the escalation, and the pull request stays a Draft until
+the blueprint changes or the contradiction is resolved.

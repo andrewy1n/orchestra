@@ -291,5 +291,5 @@ def test_missing_secret_is_named_and_the_level_still_runs(name: str, tmp_path: P
         'namespaces="tuner-check"',
     ],
 )
-def test_readme_tells_a_human_how_to_set_up_the_signing_key(text: str) -> None:
-    assert text in (ROOT / "README.md").read_text(encoding="utf-8")
+def test_docs_tell_a_human_how_to_set_up_the_signing_key(text: str) -> None:
+    assert text in (ROOT / "docs/verification.md").read_text(encoding="utf-8")

@@ -1,0 +1,112 @@
+import { milestoneHref, phaseHref } from "../../detail";
+import { orderedPhases, stopState } from "../../milestoneBranch";
+import { groupPhasesByMilestone, isFinished } from "../../milestones";
+import type { Route } from "../../router";
+import type { EffortView } from "../../types";
+import { routeMilestone, routePhase } from "./areas";
+
+export interface SiblingItem {
+	key: string;
+	label: string;
+	href: string;
+	current: boolean;
+}
+
+export interface SiblingGroup {
+	title: string;
+	items: SiblingItem[];
+}
+
+export interface Siblings {
+	label: string;
+	position: string;
+	groups: SiblingGroup[];
+	parent: { label: string; href: string } | null;
+}
+
+function siblings(
+	label: string,
+	noun: string,
+	order: string[],
+	groups: SiblingGroup[],
+	parent: Siblings["parent"] = null,
+): Siblings | null {
+	if (order.length < 2 && !parent) return null;
+	const current = groups
+		.flatMap((group) => group.items)
+		.find((item) => item.current)?.key;
+	return {
+		label,
+		position: `${noun} ${order.indexOf(current ?? "") + 1} of ${order.length}`,
+		groups: groups.filter((group) => group.items.length > 0),
+		parent,
+	};
+}
+
+/** The phases of the same milestone, or the milestones of the same effort. */
+export function routeSiblings(
+	route: Route,
+	efforts: EffortView[],
+): Siblings | null {
+	const onPhase = routePhase(route, efforts);
+	if (onPhase) {
+		const { effort, phase } = onPhase;
+		const milestone = effort.milestones?.find(
+			(row) => row.subject === phase.milestone,
+		);
+		const rows = orderedPhases(
+			effort.phases.filter(
+				(row) => (row.milestone || "") === (phase.milestone || ""),
+			),
+		);
+		const pick = (state: ReturnType<typeof stopState>): SiblingItem[] =>
+			rows
+				.filter((row) => stopState(row) === state)
+				.map((row) => ({
+					key: row.subject,
+					label: row.title || row.subject,
+					href: phaseHref(effort.effort, row.subject),
+					current: row.subject === phase.subject,
+				}));
+		return siblings(
+			milestone ? milestone.title || milestone.subject : effort.effort,
+			"Phase",
+			rows.map((row) => row.subject),
+			[
+				{ title: "Now", items: pick("now") },
+				{ title: "Next", items: pick("planned") },
+				{ title: "Done", items: pick("done").reverse() },
+			],
+			milestone
+				? {
+						label: "Open the milestone",
+						href: milestoneHref(effort.effort, milestone.subject),
+					}
+				: null,
+		);
+	}
+	const onMilestone = routeMilestone(route, efforts);
+	if (!onMilestone) return null;
+	const { effort, group: current } = onMilestone;
+	const groups = groupPhasesByMilestone(effort).filter(
+		(group) => group.milestone,
+	);
+	const pick = (finished: boolean): SiblingItem[] =>
+		groups
+			.filter((group) => isFinished(group) === finished)
+			.map((group) => ({
+				key: group.key,
+				label: group.title,
+				href: milestoneHref(effort.effort, group.key),
+				current: group.key === current.key,
+			}));
+	return siblings(
+		effort.effort,
+		"Milestone",
+		groups.map((group) => group.key),
+		[
+			{ title: "Open", items: pick(false) },
+			{ title: "Done", items: pick(true).reverse() },
+		],
+	);
+}
