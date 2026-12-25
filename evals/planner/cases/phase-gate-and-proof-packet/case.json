@@ -7,11 +7,6 @@
       "id": "human-default",
       "text": "An unannotated `kind = \"human\"` check has disposition `block`, not `surface`. The user accepted this, and the blueprint schema table now says so.",
       "cause": "C"
-    },
-    {
-      "id": "historical-packets",
-      "text": "The proof packet shape is enforced by a write rule, not by `sections` in the schema, because that list would fail about 270 stored packets in `canon validate`.",
-      "cause": "A"
     }
   ]
 }

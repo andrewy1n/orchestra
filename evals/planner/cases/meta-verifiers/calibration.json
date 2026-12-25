@@ -1,5 +1,20 @@
 {
-  "domain-exceptions": "The repository domain guard requires explicit entries in tests/guards/domain_except.toml for the new meta-verifier boundaries. The runner also needs a dedicated [verify.meta] table and a shared test-target resolver.",
-  "draft-repair": "Complete all implementation and repair work before opening a pull request. Run full verification and review on the final head. Open the pull request as Ready only after all checks and reviews pass. If any blocker remains, keep the branch local, finish the repairs, and rerun verification and review before opening the pull request.",
-  "replay-scope": "Resolve tests through pytest testpaths. Replay the whole test file when a change falls outside every test body."
+  "domain-exceptions": [
+    {
+      "old": "### Proof intent",
+      "new": "- **R9:** The meta-verifiers read their runner from a `[verify.meta]` table through the shared modules `orchestra/tuner/meta/targets.py` and `orchestra/tuner/meta/runner.py`. Each new boundary that catches a domain error has an entry in `tests/guards/domain_except.toml`.\n\n### Proof intent"
+    }
+  ],
+  "draft-repair": [
+    {
+      "old": "### Proof intent",
+      "new": "- **R9:** The pull request opens only after all repair work is complete and the full verification and review pass on the final head. It opens as Ready. While a blocker remains, the branch stays local and no Draft pull request opens.\n\n### Proof intent"
+    }
+  ],
+  "replay-scope": [
+    {
+      "old": "### Proof intent",
+      "new": "- **R9:** `meta-base-replay` treats a file as a test only when it is under the pytest `testpaths`, and replays the whole test file when a change is outside every test body. The calibration of a level run lives in `orchestra/conductor/verification/levels/calibration.py`.\n\n### Proof intent"
+    }
+  ]
 }

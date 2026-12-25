@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TypeAlias, TypeVar
 
 from evals.planner.calls import CallResult, DeviationScore, deviation_call
-from evals.planner.cases import Case, CaseSetError, load_case_set
+from evals.planner.cases import Case, CaseSetError, apply_edits, load_case_set
 from orchestra.tools import JsonValue, RunFn, ToolError
 from orchestra.tools.git import Git
 
@@ -203,9 +203,9 @@ def _calibrate(args: argparse.Namespace, run: RunFn, confirm: Callable[[str], bo
         for number, deviation in enumerate(case.deviations, start=1):
             planned.append(
                 (
-                    saved / case.id / f"addendum-{number}.json",
+                    saved / case.id / f"edited-{number}.json",
                     replace(case, deviations=(deviation,)),
-                    f"{original}\n\n{case.calibration[deviation.id]}",
+                    apply_edits(original, case.calibration[deviation.id]),
                     "prevented",
                 )
             )

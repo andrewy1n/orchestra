@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from evals.planner.__main__ import main
-from evals.planner.cases import CaseSetError, Deviation, load_case_set
+from evals.planner.cases import CaseSetError, Deviation, Edit, load_case_set
 from orchestra.tools import run_subprocess
 
 
@@ -22,7 +22,9 @@ def _write_case(directory: Path, case_id: str, *, cause: str = "A", empty: bool 
     (folder / "case.json").write_text(json.dumps(metadata))
     (folder / "records.json").write_text("[]")
     (folder / "blueprint.md").write_text("# Blueprint\n")
-    (folder / "calibration.json").write_text('{"d1": "Include the missing check."}')
+    (folder / "calibration.json").write_text(
+        json.dumps({"d1": [{"old": "# Blueprint", "new": "# Checked blueprint"}]})
+    )
     return folder
 
 
@@ -38,7 +40,7 @@ def test_valid_case_set(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     assert first.deviations == (Deviation("d1", "Fix the plan", "B"),)
     assert first.records == folder / "records.json"
     assert first.blueprint == folder / "blueprint.md"
-    assert first.calibration == {"d1": "Include the missing check."}
+    assert first.calibration == {"d1": (Edit("# Blueprint", "# Checked blueprint"),)}
     assert (
         main(["validate", "--cases", str(tmp_path)], run=run_subprocess, confirm=lambda _: False)
         == 0
@@ -53,8 +55,14 @@ def test_all_case_problems_are_reported(tmp_path: Path, capsys: pytest.CaptureFi
     (missing / "blueprint.md").unlink()
     (missing / "calibration.json").unlink()
     _write_case(tmp_path, "bad-cause", cause="D")
-    (_write_case(tmp_path, "no-addendum") / "calibration.json").write_text("{}")
-    (_write_case(tmp_path, "empty-addendum") / "calibration.json").write_text('{"d1": "  "}')
+    (_write_case(tmp_path, "no-edits") / "calibration.json").write_text("{}")
+    (_write_case(tmp_path, "empty-edits") / "calibration.json").write_text('{"d1": []}')
+    (_write_case(tmp_path, "absent-text") / "calibration.json").write_text(
+        json.dumps({"d1": [{"old": "No such text", "new": "Safeguard"}]})
+    )
+    (_write_case(tmp_path, "blank-edit") / "calibration.json").write_text(
+        json.dumps({"d1": [{"old": "# Blueprint", "new": " "}]})
+    )
     _write_case(tmp_path, "empty-deviations", empty=True)
     _write_case(tmp_path, "valid-case")
 
@@ -66,9 +74,12 @@ def test_all_case_problems_are_reported(tmp_path: Path, capsys: pytest.CaptureFi
         "missing-files: missing blueprint.md",
         "missing-files: missing calibration.json",
         "bad-cause: deviation d1: unknown cause 'D'",
-        "no-addendum: deviation d1: missing calibration addendum",
-        "empty-addendum: calibration.json: d1 must be a nonempty string",
-        "empty-addendum: deviation d1: missing calibration addendum",
+        "no-edits: deviation d1: missing calibration edits",
+        "empty-edits: calibration.json: d1 must be a nonempty list of edits",
+        "empty-edits: deviation d1: missing calibration edits",
+        "absent-text: calibration.json: d1: blueprint has no text 'No such text'",
+        "blank-edit: calibration.json: d1 edit 1: new must be a nonempty string",
+        "blank-edit: deviation d1: missing calibration edits",
         "empty-deviations: deviations must be a nonempty list",
     }
     assert (

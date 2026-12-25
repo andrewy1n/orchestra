@@ -1,3 +1,8 @@
 {
-  "unknown-states": "Reject unknown stage states, PR states, requirement statuses, and check results, and show a phase-page error note. Accept pass, fail, blocked, insufficient, and skip as check results."
+  "unknown-states": [
+    {
+      "old": "### Proof intent",
+      "new": "- **R11:** The frontend rejects an unknown stage state, PR state, requirement status, or check result, and the phase page shows an error note. The accepted check results are `pass`, `fail`, `blocked`, `insufficient`, and `skip`.\n\n### Proof intent"
+    }
+  ]
 }

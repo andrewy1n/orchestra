@@ -1,4 +1,8 @@
 {
-  "human-default": "Default unannotated kind = \"human\" checks to block and document that default in the blueprint schema table.",
-  "historical-packets": "About 270 historical proof packets lack the new headings. Enforce the new shape at write time so historical packets still validate."
+  "human-default": [
+    {
+      "old": "### Proof intent",
+      "new": "- **R5:** A check with `kind = \"human\"` and no `disposition` has disposition `block`, and the blueprint schema table documents that default.\n\n### Proof intent"
+    }
+  ]
 }
