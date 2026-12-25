@@ -75,6 +75,15 @@ def test_read_refs_outside_repository_reads_missing(
     assert landing.read_refs(tmp_path, ["main"], strict=True) == {"main": None}
 
 
+@pytest.mark.parametrize("strict", [False, True])
+def test_read_refs_in_an_absent_folder_reads_missing(tmp_path: Path, strict: bool) -> None:
+    gone = tmp_path / "gone"
+    assert landing.read_refs(gone, ["main", "refs/heads/work"], strict=strict) == {
+        "main": None,
+        "refs/heads/work": None,
+    }
+
+
 def test_refs_fingerprint_batches_per_repository_and_matches_per_ref_reader(
     tmp_path: Path, counting: type[CountingGit]
 ) -> None:

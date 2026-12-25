@@ -2,6 +2,7 @@ from pathlib import Path
 
 import pytest
 from canon_support import create, make_project, seed_effort
+from record_readers.plant import plant
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
@@ -312,6 +313,12 @@ def test_verification_groups_by_subject_with_checks_and_findings(project):
 
 def test_brief_collects_the_work_item_without_retired_roles(project):
     work_item(project, "build-it")
+    plant(
+        project,
+        "score:position",
+        "alpha",
+        {"position": "midway through alpha", "scope": "effort", "effort": "alpha"},
+    )
     create(
         project,
         "score:standing-constraint",
@@ -328,7 +335,8 @@ def test_brief_collects_the_work_item_without_retired_roles(project):
     assert "state: planned" in text
     assert "## Acceptance Criteria\n\n_None._" in text
     assert "## Constraints\n\n_None._" in text
-    assert "## Position\n\n_None._" in text
+    assert "Position" not in text
+    assert "midway through alpha" not in text
     assert "stay-small" not in text
     assert "## Findings\n\n_None._" in text
     assert "## Unapplied Amendments\n\n_None._" in text

@@ -71,7 +71,7 @@ from orchestra.score.facts.work_item_facts import (
     record_scope,
     work_item_facts,
 )
-from orchestra.score.facts.workspace_facts import DESIGN_TYPE, POSITION_TYPE
+from orchestra.score.facts.workspace_facts import DESIGN_TYPE
 from orchestra.score.lookups import (
     corrected_ids,
     current_phases,
@@ -171,12 +171,6 @@ class View:
 
 
 GOAL = Role("goal", EFFORT_TYPE, ("goal", "kind"), _all(_state("active"), _not_closed))
-POSITION = Role(
-    "position",
-    POSITION_TYPE,
-    ("position", "scope"),
-    _all(_state("active"), _not_closed),
-)
 ACCEPTANCE = Role(
     "acceptance",
     ACCEPTANCE_TYPE,
@@ -1043,16 +1037,13 @@ BRIEF_ROLES = (
         ("statement", "applies_to", "effort"),
         _state("active"),
     ),
-    POSITION,
     Role("amendment", ASSIGNMENT_AMENDMENT_TYPE, ("assignment", "effort")),
 )
-_BRIEF_EFFORT_SCOPED = frozenset({"constraint", "position"})
 _BRIEF_TITLES = {
     "work": "Work Item",
     "acceptance": "Acceptance Criteria",
     "finding": "Findings",
     "constraint": "Constraints",
-    "position": "Position",
     "amendment": "Unapplied Amendments",
 }
 
@@ -1060,7 +1051,7 @@ _BRIEF_TITLES = {
 def _brief_in_scope(role: Role, subject: str, effort: str | None, record: Record) -> bool:
     if role.name == "work":
         return record.get("subject") == subject
-    if role.name in _BRIEF_EFFORT_SCOPED:
+    if role.name == "constraint":
         return record_scope(record).effort == effort
     return subject_related(subject, record.get("subject") or "")
 

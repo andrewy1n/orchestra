@@ -11,12 +11,14 @@ from orchestra.canon.payload_view import payload_field_equals, payload_list_cont
 from orchestra.canon.types import JsonValue, Record
 from orchestra.score.lookups import (
     current_phase,
+    current_phases,
     live_acceptances,
     record_order,
     records_of_type,
 )
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.workflow.workflow_blockers import is_settled_question
 
 Step = Literal["spec", "design", "tasks", "execute", "verify", "land"]
 Authority = Literal["user-approval", "explicit-delegation"]
@@ -179,8 +181,9 @@ def _behavior_question(record: Record, phase: str) -> bool:
 
 
 def has_blocking_behavior_question(records: Sequence[Record], phase: str) -> bool:
+    phases = current_phases(records)
     return any(
-        _behavior_question(record, phase)
+        _behavior_question(record, phase) and not is_settled_question(record, phases)
         for record in records_of_type(records, "score:continuity-question")
     )
 

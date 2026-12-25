@@ -9,11 +9,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from canon_support import create
+from record_readers.plant import plant
+from test_metrics_phases import Clock, _run, _several_phases
 from test_ops_per_task import BODY, PHASE, _script, _world
 
+from orchestra.canon.backend import Backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import open_store
 from orchestra.metrics import ops
+from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, read_acceptance
 
 
 def test_r14_count_operations_counts_each_record_type_and_the_tasks(tmp_path: Path) -> None:
@@ -145,9 +149,9 @@ def test_r14_count_operations_opens_the_backend_read_only_for_a_read_only_projec
     opened: list[bool] = []
     real = ops.open_backend
 
-    def spy(*args: object, **kwargs: object):
-        opened.append(bool(kwargs.get("read_only", False)))
-        return real(*args, **kwargs)  # type: ignore[arg-type]
+    def spy(path: Path, *, read_only: bool = False) -> Backend:
+        opened.append(read_only)
+        return real(path, read_only=read_only)
 
     monkeypatch.setattr(ops, "open_backend", spy)
     counts, tasks = ops.count_operations(read_only, PHASE)
@@ -167,3 +171,56 @@ def test_r14_count_operations_on_a_read_only_project_creates_no_database(tmp_pat
     with pytest.raises(StoreError):
         ops.count_operations(read_only, PHASE)
     assert list(empty.iterdir()) == []
+
+
+def test_index_members_equal_the_records_that_belongs_to_accepts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _several_phases(tmp_path, Clock(monkeypatch))
+    acceptance = plant(
+        project,
+        ACCEPTANCE_TYPE,
+        "ph-a-oracle",
+        {
+            "criterion": "c",
+            "method": "check",
+            "phase": "ph-a",
+            "effort": "ef",
+            "verify_command": "true",
+        },
+    )
+    _run(project, "elsewhere", "pass", criterion=acceptance["id"])
+    with ops.open_index(project) as index:
+        for phase in ("ph", "ph-a", "ph-b", "ph-c", "ph-open", "missing"):
+            acceptance_ids = {
+                r["id"]
+                for r in index.records
+                if r["record_type"] == ACCEPTANCE_TYPE and read_acceptance(r).phase == phase
+            }
+            subjects = {t["subject"] for t in index.tasks(phase)}
+            expected = {
+                r["id"]: r
+                for r in index.records
+                if ops.belongs_to(r, phase, acceptance_ids, subjects)
+            }
+            assert index.members(phase) == expected
+        ids = index.members("ph-a")
+        assert any(r["subject"] == "elsewhere" for r in ids.values())
+
+
+def test_index_reads_the_operation_chains_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _several_phases(tmp_path, Clock(monkeypatch))
+    opened: list[bool] = []
+    real = ops.open_backend
+
+    def spy(*args: object, **kwargs: object):
+        opened.append(bool(kwargs.get("read_only", False)))
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ops, "open_backend", spy)
+    with ops.open_index(project) as index:
+        for phase in ("ph", "ph-a", "ph-b"):
+            index.operations(index.members(phase))
+    assert len(opened) == 1

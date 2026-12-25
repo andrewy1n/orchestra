@@ -25,7 +25,10 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.server.app import create_app
+from orchestra.canon.backend import open_backend
 from orchestra.canon.project import open_store
+from orchestra.canon.record import base_record
+from orchestra.canon.revision import with_revision
 from orchestra.conductor.landing.packet_rules import PROOF_SECTIONS
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -670,3 +673,24 @@ def test_snapshot_effort_carries_area(store, cli):
     rows = {row["effort"]: row for row in response.json()["efforts"]}
     assert rows["placed-effort"].get("area") == "billing"
     assert rows["unplaced-effort"].get("area") == ""
+
+
+def test_snapshot_ignores_malformed_position_records(store, cli):
+    _plain_create(cli, "score:effort", "alpha", {"goal": "goal of alpha", "kind": "deliver"})
+    project = open_store(store)
+    backend = open_backend(project.store_path)
+    record = base_record(
+        project.schemas().types["score:position"],
+        subject="alpha",
+        payload={"position": 7, "scope": ["effort"], "status": {}},
+        record_id=backend.new_id(),
+        body="",
+        lifecycle_state=None,
+        relationships=None,
+    )
+    backend.create_record(with_revision(record))
+    client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
+    response = client.get("/api/snapshot")
+    assert response.status_code == 200, response.text
+    (row,) = response.json()["efforts"]
+    assert "position" not in row

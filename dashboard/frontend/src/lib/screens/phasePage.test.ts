@@ -114,7 +114,6 @@ function effort(
 		tasks: [],
 		needs_you: [],
 		backlog: [],
-		position: "Continue phase-overview",
 		...partial,
 	} as EffortView;
 }

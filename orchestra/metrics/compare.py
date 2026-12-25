@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from statistics import median
 from typing import TypedDict
@@ -20,6 +21,7 @@ UNRECORDED = "unrecorded"
 
 class Cell(TypedDict):
     median: float | None
+    max: float | None
     n: int
 
 
@@ -33,10 +35,14 @@ class Side(TypedDict):
     weights: dict[str, WeightGroup]
 
 
-class Comparison(TypedDict):
+class _Placed(TypedDict):
     boundary: str
     sides: dict[str, Side]
     unplaced: int
+
+
+class Comparison(_Placed, total=False):
+    phases_after: list[str]
 
 
 class UnknownBoundaryError(ValueError):
@@ -50,12 +56,16 @@ def _summarize(rows: list[PhaseRow]) -> Side:
         columns: dict[str, Cell] = {}
         for column in COLUMNS:
             values: list[float] = [v for r in group if (v := getattr(r, column)) is not None]
-            columns[column] = {"median": median(values) if values else None, "n": len(values)}
+            columns[column] = {
+                "median": median(values) if values else None,
+                "max": max(values) if values else None,
+                "n": len(values),
+            }
         weights[weight] = {"phases": len(group), "columns": columns}
     return {"phases": len(rows), "weights": weights}
 
 
-def compare_phases(directory: Path, boundary: str) -> Comparison:
+def compare_phases(directory: Path, boundary: str, *, first: int | None = None) -> Comparison:
     rows = build_phase_rows(directory)
     anchor = next((r for r in rows if r.phase == boundary), None)
     if anchor is None:
@@ -64,22 +74,33 @@ def compare_phases(directory: Path, boundary: str) -> Comparison:
         raise UnknownBoundaryError(f"phase {boundary} has no landing time")
     cut = parse_instant(anchor.landing_time)
     before: list[PhaseRow] = []
-    after: list[PhaseRow] = []
+    after: list[tuple[datetime, PhaseRow]] = []
     unplaced = 0
     for r in rows:
         if r is anchor:
             continue
         if r.landing_time is None:
             unplaced += 1
-        elif parse_instant(r.landing_time) < cut:
+            continue
+        landed = parse_instant(r.landing_time)
+        if landed < cut:
             before.append(r)
         else:
-            after.append(r)
-    return {
+            after.append((landed, r))
+    after.sort(key=lambda item: (item[0], item[1].phase))
+    later = [r for _, r in after[:first]]
+    comparison: Comparison = {
         "boundary": boundary,
-        "sides": {"before": _summarize(before), "after": _summarize(after)},
+        "sides": {"before": _summarize(before), "after": _summarize(later)},
         "unplaced": unplaced,
     }
+    if first is not None:
+        comparison["phases_after"] = [r.phase for r in later]
+    return comparison
+
+
+def _shown(value: float | None) -> float | str:
+    return "-" if value is None else value
 
 
 def render_text(comparison: Comparison) -> str:
@@ -89,7 +110,11 @@ def render_text(comparison: Comparison) -> str:
         for weight, group in summary["weights"].items():
             lines.append(f"  {weight}\t{group['phases']} phases")
             for column, cell in group["columns"].items():
-                shown = "-" if cell["median"] is None else cell["median"]
-                lines.append(f"    {column}\t{shown}\t{cell['n']}")
+                lines.append(
+                    f"    {column}\t{_shown(cell['median'])}\t{_shown(cell['max'])}\t{cell['n']}"
+                )
+    if "phases_after" in comparison:
+        lines.append("phases_after")
+        lines.extend(f"  {phase}" for phase in comparison["phases_after"])
     lines.append(f"unplaced\t{comparison['unplaced']}")
     return "\n".join(lines)
