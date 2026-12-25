@@ -211,8 +211,14 @@ def test_handoff_leaves_out_a_settled_question_and_keeps_an_open_one(project: Pr
     assert settled["id"] not in text
 
 
-def test_behavior_question_of_a_settled_phase_does_not_block_review(project: Project) -> None:
-    _phase(project, "old", 1, "done")
-    records = _records(project)
+@pytest.mark.parametrize(
+    ("state", "blocks"),
+    [("planned", True), ("in_progress", True), ("done", False), ("withdrawn", False)],
+)
+def test_behavior_question_blocks_review_only_while_its_phase_is_open(
+    project: Project, state: str, blocks: bool
+) -> None:
+    _phase(project, "target", 1, state)
+    _question(project, phase="target", scope="behavior")
 
-    assert has_blocking_behavior_question(records, "old") is False
+    assert has_blocking_behavior_question(_records(project), "target") is blocks
