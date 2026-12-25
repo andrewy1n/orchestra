@@ -19,16 +19,18 @@ _CHILD = """\
 import os, subprocess, sys, time
 from pathlib import Path
 
-role, pid_dir, writes_into = sys.argv[1:4]
+role, pid_dir, writes_into, orphans = sys.argv[1:5]
 Path(pid_dir, role).write_text(str(os.getpid()))
 if role == "middle":
     subprocess.Popen(
-        [sys.executable, __file__, "leaf", pid_dir, writes_into],
+        [sys.executable, __file__, "leaf", pid_dir, writes_into, orphans],
         start_new_session=True,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
+    if orphans == "yes":
+        sys.exit(0)
     time.sleep(120)
 elif writes_into == "-":
     time.sleep(120)
@@ -47,7 +49,7 @@ from pathlib import Path
 pid_dir = {pid_dir!r}
 writes_into = os.environ["TMPDIR"] if {writes} else "-"
 subprocess.Popen(
-    [sys.executable, {child!r}, "middle", pid_dir, writes_into],
+    [sys.executable, {child!r}, "middle", pid_dir, writes_into, {orphans!r}],
     start_new_session=True,
     stdin=subprocess.DEVNULL,
     stdout=subprocess.DEVNULL,
@@ -93,13 +95,17 @@ class Scene:
         self.root = root
         self.pid_dir = root / "pids"
 
-    def install(self, *, writes: bool) -> None:
+    def install(self, *, writes: bool, orphans: bool = False) -> None:
         child = self.root / "child.py"
         child.write_text(_CHILD)
         agent = self.root / "bin" / "claude"
         agent.write_text(
             _AGENT.format(
-                python=sys.executable, pid_dir=str(self.pid_dir), child=str(child), writes=writes
+                python=sys.executable,
+                pid_dir=str(self.pid_dir),
+                child=str(child),
+                writes=writes,
+                orphans="yes" if orphans else "no",
             )
         )
         agent.chmod(0o755)
@@ -159,6 +165,17 @@ def test_a_job_at_its_time_limit_stops_every_process_it_started(
     assert (result.status, result.error_kind) == ("timeout", "crash")
     assert "timed out after 2s" in result.final_text
     assert _wait_gone(list(pids.values())) == []
+
+
+def test_a_job_at_its_time_limit_stops_a_process_whose_parent_exited(scene: Scene) -> None:
+    scene.install(writes=False, orphans=True)
+
+    result = scene.run(sandbox=False)
+
+    pids = _read_pids(scene.pid_dir)
+    assert sorted(pids) == ["leaf", "middle"]
+    assert result.status == "timeout"
+    assert _wait_gone([pids["leaf"]]) == []
 
 
 def test_a_job_at_its_time_limit_keeps_the_output_it_had_written(scene: Scene) -> None:

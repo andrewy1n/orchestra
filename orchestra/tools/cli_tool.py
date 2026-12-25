@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import subprocess
+import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
@@ -136,15 +137,22 @@ class ProcessHandle:
 RunTimeout = subprocess.TimeoutExpired
 
 _TREE_READS = 8
+_TREE_MARKER = "ORCHESTRA_PROCESS_TREE"
 _TABLE_TIMEOUT_S = 10.0
 
 
-def _descendants(parents: Mapping[int, int], root: int) -> set[int]:
+@dataclass(frozen=True)
+class _ProcessRow:
+    parent: int
+    marked: bool
+
+
+def _tree(rows: Mapping[int, _ProcessRow], root: int) -> set[int]:
     children: dict[int, list[int]] = {}
-    for pid, parent in parents.items():
-        children.setdefault(parent, []).append(pid)
-    found: set[int] = set()
-    pending = [root]
+    for pid, row in rows.items():
+        children.setdefault(row.parent, []).append(pid)
+    found = {root, *(pid for pid, row in rows.items() if row.marked)}
+    pending = list(found)
     while pending:
         for child in children.get(pending.pop(), ()):
             if child not in found:
@@ -359,11 +367,13 @@ class CliTool:
     def attempt_tree(self, args: Sequence[str], input: str | None) -> Attempt:
         """Run once in a new session; at the time limit, stop the program and all its descendants."""
         argv = [self.executable, *args]
+        marker = uuid.uuid4().hex
+        env = {**(os.environ if self._env is None else self._env), _TREE_MARKER: marker}
         try:
             process = subprocess.Popen(
                 argv,
                 cwd=self._cwd,
-                env=self._env,
+                env=env,
                 stdin=subprocess.PIPE if input is not None else None,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
@@ -377,20 +387,20 @@ class CliTool:
             try:
                 stdout, stderr = process.communicate(input, timeout=self._timeout)
             except subprocess.TimeoutExpired as error:
-                self._stop_tree(process.pid)
+                self._stop_tree(process.pid, marker)
                 return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
             except BaseException:
-                self._stop_tree(process.pid)
+                self._stop_tree(process.pid, marker)
                 raise
         return Attempt(process.returncode, stdout, stderr)
 
-    def _stop_tree(self, root: int) -> None:
+    def _stop_tree(self, root: int, marker: str) -> None:
         table = _ProcessTable(self._cwd, timeout=_TABLE_TIMEOUT_S)
         frozen: set[int] = set()
         try:
             with suppress(ToolError):
                 for _ in range(_TREE_READS):
-                    found = ({root} | _descendants(table.parents(), root)) - frozen
+                    found = _tree(table.rows(marker), root) - frozen
                     if not found:
                         break
                     for pid in found:
@@ -501,18 +511,19 @@ class CliTool:
 class _ProcessTable(CliTool):
     executable: ClassVar[str] = "ps"
 
-    def parents(self) -> dict[int, int]:
-        """Map each process id to its parent id; the flags work on Linux and macOS."""
-        argv = [self.executable, "-A", "-o", "pid=,ppid="]
+    def rows(self, marker: str) -> dict[int, _ProcessRow]:
+        """Map each process id to its parent and to whether its environment holds the marker."""
+        argv = [self.executable, "axeww", "-o", "pid=,ppid=,command="]
         output = self._execute(argv[1:], None).stdout
-        table: dict[int, int] = {}
+        entry = f"{_TREE_MARKER}={marker}"
+        rows: dict[int, _ProcessRow] = {}
         for line in output.splitlines():
-            fields = line.split()
+            fields = line.split(maxsplit=2)
             if not fields:
                 continue
             try:
-                pid, parent = (int(field) for field in fields)
-            except ValueError as error:
+                pid, parent = int(fields[0]), int(fields[1])
+            except (IndexError, ValueError) as error:
                 raise ToolError(f"cannot parse ps output: {line!r}", argv, 0, "") from error
-            table[pid] = parent
-        return table
+            rows[pid] = _ProcessRow(parent, entry in line)
+        return rows
