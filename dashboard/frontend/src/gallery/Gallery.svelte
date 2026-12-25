@@ -1,6 +1,13 @@
 <script lang="ts">
+  import Check from "@lucide/svelte/icons/check";
+  import CircleStop from "@lucide/svelte/icons/circle-stop";
+  import GitMerge from "@lucide/svelte/icons/git-merge";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
+  import CardRow from "$lib/parts/CardRow.svelte";
+  import DiffSize from "$lib/parts/DiffSize.svelte";
+  import Fact from "$lib/parts/Fact.svelte";
+  import FilterChips from "$lib/parts/FilterChips.svelte";
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
@@ -17,6 +24,7 @@
   import { branchPhases, branchTasks, colours, corners, kinds, needs, phases, textSizes } from "./samples";
 
   let theme = $state(currentTheme());
+  let filter = $state("all");
 
   function switchTheme(): void {
     theme = toggle(theme);
@@ -83,6 +91,37 @@
       <SectionHeading title="In progress" count={3} />
       <SectionHeading title="Timeline" />
     </div>
+  </Sample>
+
+  <Sample title="CardRow, Fact and DiffSize" use="The summary line of a phase or a merged change. The whole row can be a link.">
+    <div class="grid items-start gap-4 lg:grid-cols-2">
+      <div class="surface">
+        <CardRow tone="done" href="#/">
+          {#snippet icon()}<GitMerge size={22} />{/snippet}
+          {#snippet title()}<b>Save the filters</b>{" "}<span>#12</span>{/snippet}
+          {#snippet facts()}
+            <Fact tone="ok">{#snippet icon()}<Check size={14} aria-hidden="true" />{/snippet}3 requirements proven</Fact>
+            <DiffSize additions={120} deletions={14} />
+          {/snippet}
+        </CardRow>
+      </div>
+      <div class="surface">
+        <CardRow tone="bad">
+          {#snippet icon()}<CircleStop size={22} />{/snippet}
+          {#snippet title()}<b>Remember the last filter</b>{/snippet}
+          {#snippet facts()}<Fact>Stopped 12 min ago</Fact>{/snippet}
+          {#snippet action()}<Button variant="outline" size="xs">Copy prompt</Button>{/snippet}
+        </CardRow>
+      </div>
+    </div>
+  </Sample>
+
+  <Sample title="FilterChips" use="A filter for a list. Each choice shows its count.">
+    <FilterChips
+      label="Sample filter"
+      options={[{ value: "all", label: "All", count: 12 }, { value: "stopped", label: "Stopped", count: 4 }]}
+      bind:value={filter}
+    />
   </Sample>
 
   <Sample title="Peek and LinkPeek" use="More detail in a panel. Peek opens from a button and LinkPeek opens from a link.">

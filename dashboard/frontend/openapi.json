@@ -3908,6 +3908,240 @@
         "title": "RunFlags",
         "type": "object"
       },
+      "RunJob": {
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "error_kind": {
+            "enum": [
+              "none",
+              "rate_limit",
+              "auth",
+              "crash",
+              "output"
+            ],
+            "title": "Error Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "runner",
+          "started_at",
+          "duration_s",
+          "tokens_total",
+          "error_kind"
+        ],
+        "title": "RunJob",
+        "type": "object"
+      },
+      "RunPhase": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "ended_runs_s": {
+            "title": "Ended Runs S",
+            "type": "number"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "stopped",
+              "ready",
+              "merged",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stops_in_a_row": {
+            "title": "Stops In A Row",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "tasks_done": {
+            "title": "Tasks Done",
+            "type": "integer"
+          },
+          "tasks_total": {
+            "title": "Tasks Total",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens_total": {
+            "title": "Tokens Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "effort",
+          "state",
+          "stage",
+          "prompt",
+          "merged_at",
+          "runs",
+          "stops_in_a_row",
+          "ended_runs_s",
+          "tokens_total",
+          "tasks_done",
+          "tasks_total"
+        ],
+        "title": "RunPhase",
+        "type": "object"
+      },
+      "RunRow": {
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/RunJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "outcome": {
+            "enum": [
+              "running",
+              "ready",
+              "merged",
+              "stopped",
+              "cancelled",
+              "no-result"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "tasks_merged": {
+            "title": "Tasks Merged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase",
+          "run_id",
+          "started_at",
+          "ended_at",
+          "outcome",
+          "cause",
+          "detail",
+          "tasks_merged",
+          "jobs",
+          "next_run_at"
+        ],
+        "title": "RunRow",
+        "type": "object"
+      },
       "RunState": {
         "properties": {
           "blocker": {
@@ -4108,6 +4342,40 @@
           "runners"
         ],
         "title": "RunnersResponse",
+        "type": "object"
+      },
+      "RunsResponse": {
+        "properties": {
+          "older": {
+            "title": "Older",
+            "type": "integer"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/RunPhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunRow"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "older",
+          "phases",
+          "runs"
+        ],
+        "title": "RunsResponse",
         "type": "object"
       },
       "SnapshotResponse": {
@@ -6559,6 +6827,64 @@
           }
         },
         "summary": "Runners"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "runs_api_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Runs"
       }
     },
     "/api/snapshot": {

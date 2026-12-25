@@ -1,0 +1,126 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import { runs } from "$lib/state/runs.svelte";
+  import RunCard from "./RunCard.svelte";
+  import RunFigure from "./RunFigure.svelte";
+  import RunLog from "./RunLog.svelte";
+  import RunSummary from "./RunSummary.svelte";
+  import { countTones, plural, quietText, runEntries } from "./runsModel";
+
+  let log = $state<RunLog>();
+
+  const entries = $derived(runs.data ? runEntries(runs.data, runs.now) : []);
+  const active = $derived((runs.data?.phases ?? []).filter(({ state }) => state === "running" || state === "stopped"));
+  const older = $derived(runs.data?.older ?? 0);
+
+  async function openRun(id: string): Promise<void> {
+    log?.open(id);
+    await tick();
+    const row = [...document.querySelectorAll<HTMLElement>("[data-run]")]
+      .find((item) => item.dataset.run === id)
+      ?.querySelector("summary");
+    row?.scrollIntoView({ block: "center" });
+    row?.focus({ preventScroll: true });
+  }
+</script>
+
+<section class="page runs" data-runs>
+  <h1>Runs</h1>
+  {#if runs.error}
+    <p class="error-note" role="alert">Runs unavailable. {runs.error}</p>
+  {:else if !runs.data}
+    <LoadingSkeleton screen="runs" />
+  {:else}
+    {#if entries.length}
+      <RunFigure {entries} counts={countTones(entries)} onopen={openRun} />
+    {/if}
+    <div class="board">
+      <div class="active" data-runs-active>
+        {#each active as phase (phase.subject)}
+          <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
+        {:else}
+          <p class="quiet">{quietText(entries[0], runs.now)}</p>
+        {/each}
+      </div>
+      {#if entries.length}
+        <div class="log">
+          <RunLog bind:this={log} {entries} now={runs.now} />
+        </div>
+        <div class="aside">
+          <RunSummary {entries} phases={runs.data.phases} />
+        </div>
+      {/if}
+    </div>
+    {#if older}
+      <p class="older" data-runs-older>{plural(older, "older run")} not shown.</p>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .runs {
+    container: runs / inline-size;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .board {
+    display: grid;
+    grid-template-areas:
+      "active aside"
+      "log aside";
+    grid-template-columns: minmax(0, 1fr) 272px;
+    grid-template-rows: auto 1fr;
+    gap: 30px 48px;
+    align-items: start;
+  }
+
+  .board:not(:has(> .log)) {
+    grid-template-areas: "active";
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .active {
+    display: grid;
+    grid-area: active;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .log {
+    grid-area: log;
+    min-width: 0;
+  }
+
+  .aside {
+    grid-area: aside;
+    min-width: 0;
+  }
+
+  .quiet {
+    padding: 16px;
+    border: 1px dashed var(--input);
+    border-radius: var(--radius);
+    color: var(--text-muted);
+  }
+
+  .older {
+    margin-top: 26px;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  @container runs (max-width: 900px) {
+    .board {
+      grid-template-areas: "active" "aside" "log";
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: none;
+    }
+  }
+
+  @container runs (max-width: 560px) {
+    .board {
+      grid-template-areas: "active" "log" "aside";
+    }
+  }
+</style>

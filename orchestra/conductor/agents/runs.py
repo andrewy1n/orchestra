@@ -47,6 +47,7 @@ STOP_LABELS: Mapping[str, str] = {
     "no-result": "No result recorded",
     "untyped": "Delivery stopped",
 }
+NO_REASON = "The run recorded no reason."
 _STORE_LOCK_SIGNS = ("database is locked", "wal_insert_begin failed")
 _DEPENDENCY_SIGN = "depends on phase"
 _EVENT_SLACK_S = 1.0
@@ -112,6 +113,14 @@ def stopped_runs(runs: Mapping[str, Sequence[DeliverRun]]) -> dict[str, StoppedR
         if in_a_row:
             found[phase] = StoppedRun(run=history[-1], in_a_row=in_a_row)
     return found
+
+
+def resume_prompt(run: DeliverRun) -> str:
+    reason = run.detail or NO_REASON
+    return (
+        f"The last delivery run of phase {run.phase} stopped. Reason: {reason}\n"
+        f"Fix the cause. Then run `deliver {run.phase}`."
+    )
 
 
 def runs_fingerprint(repo: Path) -> str:

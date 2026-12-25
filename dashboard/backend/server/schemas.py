@@ -7,11 +7,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, RootModel
 
+from orchestra.conductor.agents.runs import RunOutcome
+from orchestra.conductor.agents.types import ErrorKind
 from orchestra.conductor.landing.merge_decision import DecisionKind, ReasonKind
 from orchestra.conductor.landing.merge_evidence import CheckState
 from orchestra.conductor.phases.progress.attention import NeedKind
 from orchestra.conductor.phases.progress.phase_progress import PullRequestState
 from orchestra.views.read.artifacts import CompareMode, LineKind
+from orchestra.views.read.runs import RunPhaseState
 
 Timestamp = Annotated[
     datetime,
@@ -868,6 +871,52 @@ class RunnerStatus(Model):
 class RunnersResponse(Model):
     tiers: list[TierPool]
     runners: list[RunnerStatus]
+
+
+class RunJob(Model):
+    role: str
+    name: str
+    runner: str
+    started_at: Timestamp
+    duration_s: float | None
+    tokens_total: int | None
+    error_kind: ErrorKind
+
+
+class RunRow(Model):
+    phase: str
+    run_id: str
+    started_at: Timestamp
+    ended_at: Timestamp | None
+    outcome: RunOutcome
+    cause: str
+    detail: str
+    tasks_merged: int
+    jobs: list[RunJob]
+    next_run_at: Timestamp | None
+
+
+class RunPhase(Model):
+    subject: str
+    title: str
+    effort: str
+    state: RunPhaseState
+    stage: str
+    prompt: str
+    merged_at: Timestamp | None
+    runs: int
+    stops_in_a_row: int
+    ended_runs_s: float
+    tokens_total: int
+    tasks_done: int
+    tasks_total: int
+
+
+class RunsResponse(Model):
+    since: Timestamp
+    older: int
+    phases: list[RunPhase]
+    runs: list[RunRow]
 
 
 class DeliverResponse(Model):

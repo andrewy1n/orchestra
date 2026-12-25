@@ -29,9 +29,16 @@ from dashboard.backend.server.pull_requests import PullRequestCache
 from dashboard.backend.server.service import WriteError
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.workspace import Access, Workspace
-from orchestra.conductor.agents.telemetry import phase_deliver_dir
+from orchestra.conductor.agents.telemetry import (
+    DeliverEvent,
+    JobEndEntry,
+    append_event,
+    append_job,
+    phase_deliver_dir,
+)
+from orchestra.conductor.agents.types import ErrorKind
 from orchestra.conductor.landing.visual_report import (
     build_visual_report,
     report_subject,
@@ -371,6 +378,138 @@ _WALKTHROUGH_WEBM = base64.b64decode(
     "WC/0AAhwAKOVgQJxALEBAAUQrAAYABhYL/QACHAAo5WBAu4AsQEABRCsABgAGFgv9AAIcACjlYED"
     "awCxAQAFEBAUYABhYL/QACHAABxTu2uRu4+zgQC3iveBAfGCAabwgQM="
 )
+
+
+RunJobSeed = tuple[str, str, float, int | None, ErrorKind]
+REVIEW_JOB: RunJobSeed = ("review", "sonnet", 6, 310_000, "none")
+FIX_JOB: RunJobSeed = ("fix", "sol", 9, 1_900_000, "none")
+REPAIR_JOB: RunJobSeed = ("repair", "sol", 21, 4_200_000, "none")
+BUILD_JOB: RunJobSeed = ("build", "sol", 34, 5_100_000, "none")
+CRASHED_JOB: RunJobSeed = ("build", "grok", 2, None, "crash")
+LIMITED_JOB: RunJobSeed = ("review", "sonnet", 1, None, "rate_limit")
+REPAIR_LIMIT = "repair stopped (stalled): max repair rounds (3) reached"
+WIDE_STOP = "The last review says: the list of failed tests can miss a test or repeat one."
+
+
+def stopped(blocker: str) -> JsonObject:
+    return {
+        "ok": False,
+        "exit_code": 1,
+        "reason": "completed",
+        "result": "draft",
+        "blocker": blocker,
+    }
+
+
+def crashed(error: str) -> JsonObject:
+    return {"ok": False, "exit_code": 2, "reason": "crashed", "error": error}
+
+
+def finished(result: str) -> JsonObject:
+    return {"ok": True, "exit_code": 0, "reason": "completed", "result": result, "blocker": ""}
+
+
+CANCELLED: JsonObject = {"ok": False, "exit_code": 2, "reason": "cancelled", "error": "cancelled"}
+
+
+def write_run(
+    store_root: Path,
+    phase: str,
+    run_id: str,
+    started: datetime,
+    ended: datetime,
+    result: JsonObject,
+) -> None:
+    directory = phase_deliver_dir(store_root, phase) / "runs" / run_id
+    directory.mkdir(parents=True)
+    ready: JsonObject = {"worker_pid": os.getpid(), "started_at": started.timestamp()}
+    (directory / "ready.json").write_text(json.dumps(ready), encoding="utf-8")
+    (directory / "worker.log").touch()
+    path = directory / "result.json"
+    path.write_text(json.dumps(result), encoding="utf-8")
+    os.utime(path, (ended.timestamp(), ended.timestamp()))
+
+
+def seed_runs(store_root: Path, now: datetime) -> None:
+    """Seed the runs of three days. The last run of the wide phase stopped and waits."""
+    merged, wide = BP_MERGED, WIDE_PHASE
+    runs: tuple[tuple[str, float, float, JsonObject, str, int, tuple[RunJobSeed, ...]], ...] = (
+        (BP_DONE, 220, 40, finished("merged"), "", 0, ()),
+        (merged, 71, 9, crashed("database is locked"), "", 0, ()),
+        (merged, 70, 88, stopped(REPAIR_LIMIT), "repair-stalled", 1, (BUILD_JOB, REPAIR_JOB)),
+        (merged, 66, 3, stopped("the worktree has no node_modules"), "environment", 0, ()),
+        (merged, 65, 52, stopped("the port is taken"), "environment", 0, (CRASHED_JOB,)),
+        (merged, 62, 5, CANCELLED, "", 0, ()),
+        (
+            merged,
+            48,
+            26,
+            stopped("R2 names a file that R1 forbids"),
+            "contract-repo",
+            0,
+            (FIX_JOB,),
+        ),
+        (merged, 46, 74, stopped(REPAIR_LIMIT), "repair-stalled", 0, (REPAIR_JOB, REVIEW_JOB)),
+        (merged, 43, 31, stopped("the checks refused the task"), "task-refused", 0, (LIMITED_JOB,)),
+        (merged, 40, 106, finished("ready"), "", 1, (BUILD_JOB, FIX_JOB, REVIEW_JOB)),
+        (merged, 28, 24, CANCELLED, "", 0, (REVIEW_JOB,)),
+        (merged, 26, 44, finished("ready"), "", 0, (REVIEW_JOB,)),
+        (merged, 25, 4, finished("merged"), "", 0, ()),
+        (wide, 7, 2, crashed(f"{wide} depends on phase {CHAIN_PHASE}"), "", 0, ()),
+        (wide, 6, 95, stopped(REPAIR_LIMIT), "repair-stalled", 2, (BUILD_JOB, REPAIR_JOB)),
+        (wide, 1.5, 78, stopped(WIDE_STOP), "review-blocking", 0, (FIX_JOB, REVIEW_JOB)),
+    )
+    for index, (phase, hours, minutes, result, reason, merged_tasks, jobs) in enumerate(runs):
+        started = now - timedelta(hours=hours)
+        ended = started + timedelta(minutes=minutes)
+        write_run(store_root, phase, f"run-{index:02}", started, ended, result)
+        for number, (role, runner, length, tokens, fault) in enumerate(jobs):
+            append_job(
+                store_root,
+                phase,
+                JobEndEntry(
+                    role=role,
+                    name=f"{phase}-{role}",
+                    runner=runner,
+                    status="ok" if fault == "none" else "error",
+                    error_kind=fault,
+                    duration_s=length * 60,
+                    pool=(runner,),
+                    policy="round-robin",
+                    dropped=(),
+                    tier_moves=(),
+                    job_id=f"run-{index:02}-{number}",
+                    at=(started + timedelta(minutes=length * (number + 1))).isoformat(),
+                    tokens_total=tokens,
+                ),
+            )
+        if merged_tasks:
+            names: list[JsonValue] = [f"{phase}-{task + 1}" for task in range(merged_tasks)]
+            append_event(
+                store_root,
+                phase,
+                DeliverEvent(
+                    at=(ended - timedelta(minutes=2)).isoformat(),
+                    group="build",
+                    scope=phase,
+                    kind="MERGE",
+                    summary=f"merged {merged_tasks}",
+                    fields={"merged": names},
+                ),
+            )
+        if reason:
+            append_event(
+                store_root,
+                phase,
+                DeliverEvent(
+                    at=ended.isoformat(),
+                    group="finish",
+                    scope=phase,
+                    kind="BLOCKED",
+                    summary="stopped",
+                    fields={"reason": reason},
+                ),
+            )
 
 
 def seed_visual_report(project: Project, store_root: Path) -> None:
@@ -1163,6 +1302,8 @@ def main() -> int:
                 )
             else:
                 seed(store_root, env)
+            if args.blueprints:
+                seed_runs(store_root, SERVED_AT if args.fixed_clock else datetime.now(timezone.utc))
         write_fake_gh(bin_dir)
         server = subprocess.Popen(
             [

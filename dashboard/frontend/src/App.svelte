@@ -10,6 +10,7 @@
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
+  import Runs from "$lib/screens/runs/Runs.svelte";
   import Sidebar from "$lib/screens/Sidebar.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
@@ -25,6 +26,7 @@
   import { bindProduct } from "$lib/state/product.svelte";
   import { bindReview } from "$lib/state/review.svelte";
   import { navigation } from "$lib/state/route.svelte";
+  import { bindRuns } from "$lib/state/runs.svelte";
   import { effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
@@ -37,6 +39,7 @@
   bindProduct();
   bindHub();
   bindIdeas();
+  bindRuns();
   bindOverlay();
   bindPhase();
   bindBuild();
@@ -80,6 +83,8 @@
   <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>
     {#if navigation.route.name === "home"}
       <Hub />
+    {:else if navigation.route.name === "runs"}
+      <Runs />
     {:else if navigation.route.name === "ideas"}
       <Ideas />
     {:else if onArtifacts}

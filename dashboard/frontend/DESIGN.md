@@ -94,6 +94,9 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 | State of an item                              | `Status`. A state is a word, and only a problem gets a shape |
 | Tag on an item                                | `Label`                                                      |
 | Text field or select                          | `control`                                                    |
+| Summary line of a phase or a merged change    | `CardRow`, with a `Fact` for each fact                       |
+| Lines added and removed                       | `DiffSize`                                                   |
+| Filter of a list, with counts                 | `FilterChips`                                                |
 | Action                                        | `Button` from `src/lib/components/ui/button`                 |
 | Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`                     |
 | First load                                    | `LoadingSkeleton`                                            |

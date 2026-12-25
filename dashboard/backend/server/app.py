@@ -273,6 +273,10 @@ def create_app(
     ) -> schemas.TranscriptResponse:
         return reader.deliver_transcript(effort, phase, file)
 
+    @app.get("/api/runs", response_model=schemas.RunsResponse, responses={**ERRORS, **SERVER_ERROR})
+    def runs() -> schemas.RunsResponse:
+        return reader.runs()
+
     @app.get("/api/runners", response_model=schemas.RunnersResponse, responses=ERRORS)
     def runners() -> schemas.RunnersResponse:
         return reader.runners()

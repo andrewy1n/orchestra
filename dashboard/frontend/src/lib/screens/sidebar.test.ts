@@ -134,6 +134,7 @@ describe("sidebar", () => {
 		await mountApp("");
 		expect(tabs()).toEqual([
 			{ label: "Work", href: "#/" },
+			{ label: "Runs", href: "#/runs" },
 			{ label: "Areas", href: "#/areas" },
 			{ label: "Ideas", href: "#/ideas" },
 			{ label: "Artifacts", href: "#/artifacts" },
@@ -142,6 +143,7 @@ describe("sidebar", () => {
 
 	it.each([
 		["", "work"],
+		["#/runs", "runs"],
 		["#/areas", "product"],
 		["#/effort/dashboard", "product"],
 		["#/phase/dashboard/phase-overview", "product"],

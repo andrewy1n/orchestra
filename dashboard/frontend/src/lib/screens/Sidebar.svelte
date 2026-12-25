@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Activity from "@lucide/svelte/icons/activity";
   import Archive from "@lucide/svelte/icons/archive";
   import Layers from "@lucide/svelte/icons/layers";
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
@@ -23,12 +24,14 @@
 
   const SECTIONS = [
     { tab: "work", label: "Work", href: "#/", icon: LayoutGrid },
+    { tab: "runs", label: "Runs", href: "#/runs", icon: Activity },
     { tab: "product", label: "Areas", href: "#/areas", icon: Layers },
     { tab: "ideas", label: "Ideas", href: "#/ideas", icon: Lightbulb },
     { tab: "artifacts", label: "Artifacts", href: "#/artifacts", icon: Archive },
   ];
   const TAB_OF_ROUTE: Partial<Record<RouteName, string>> = {
     home: "work",
+    runs: "runs",
     ideas: "ideas",
     artifacts: "artifacts",
   };

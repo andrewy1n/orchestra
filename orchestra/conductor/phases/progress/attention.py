@@ -13,7 +13,7 @@ from typing import Literal
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.types import Record
-from orchestra.conductor.agents.runs import STOP_LABELS, StoppedRun
+from orchestra.conductor.agents.runs import NO_REASON, STOP_LABELS, StoppedRun, resume_prompt
 from orchestra.conductor.landing.landing import Landing, latest_pull_request
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, is_draft
@@ -200,7 +200,7 @@ def _stopped_item(
     if stopped is None or (pull_request is not None and pull_request.state == "merged"):
         return None
     label = STOP_LABELS.get(stopped.run.cause, stopped.run.cause)
-    detail = stopped.run.detail or "The run recorded no reason."
+    detail = stopped.run.detail or NO_REASON
     text = detail
     if stopped.in_a_row > 1:
         text = f"{detail.rstrip('.')}. The last {stopped.in_a_row} runs stopped."
@@ -209,8 +209,7 @@ def _stopped_item(
         phase,
         label,
         text,
-        f"The last delivery run of phase {phase.subject} stopped. Reason: {detail}\n"
-        f"Fix the cause. Then run `deliver {phase.subject}`.",
+        resume_prompt(stopped.run),
         stopped.run.ended_at or stopped.run.started_at,
         details=(detail, *((draft.details or ()) if draft else ())),
     )

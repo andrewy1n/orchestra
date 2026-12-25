@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  let { screen }: { screen: "work" | "ideas" | "phase" } = $props();
+  let { screen }: { screen: "work" | "ideas" | "phase" | "runs" } = $props();
   let visible = $state(false);
   const slots = [0, 1, 2];
 
@@ -11,7 +11,7 @@
   });
 </script>
 
-<p class="sr-only" role="status">Loading {screen === "work" ? "work" : screen === "ideas" ? "ideas" : "phase"}…</p>
+<p class="sr-only" role="status">Loading {screen}…</p>
 
 <div class="loading-skeleton" class:visible aria-hidden="true" data-loading-skeleton={screen}>
   {#if screen === "work"}

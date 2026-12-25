@@ -55,6 +55,7 @@ from orchestra.views.read.deliver import (
 from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.pull_requests import PullRequestListing, listing_version
 from orchestra.views.read.records import list_records, records_by_effort
+from orchestra.views.read.runs import runs_view
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
@@ -75,6 +76,7 @@ CachedResponse = (
     | schemas.PhaseResponse
     | schemas.TaskResponse
     | schemas.RecordResponse
+    | schemas.RunsResponse
 )
 T = TypeVar("T", bound=CachedResponse)
 
@@ -433,6 +435,17 @@ class Reader:
         except TelemetryError as exc:
             raise WriteError(str(exc), 500) from exc
         return schemas.TranscriptResponse.model_validate(tail)
+
+    def runs(self) -> schemas.RunsResponse:
+        with self.cache.request():
+            pull_requests = self.cache.sync_pull_requests()
+            return self.cache.remember(
+                ("runs", listing_version(pull_requests)),
+                lambda: schemas.RunsResponse.model_validate(
+                    runs_view(self.read_target, datetime.now(timezone.utc), pull_requests)
+                ),
+                schemas.RunsResponse,
+            )
 
     def runners(self) -> schemas.RunnersResponse:
         try:
