@@ -10,12 +10,12 @@ from conftest import make_task
 
 from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StaleWriteError, StoreError
-from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.project import NewEvent, Project, open_store
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError, _rule_plugins, _RulePlugin
 
 
-def history_revisions(project: Project, record: dict) -> set[str]:
+def history_revisions(project: Project, record: dict | Record) -> set[str]:
     return {
         snapshot["revision"]
         for snapshot in open_backend(project.store_path).read_history()
@@ -185,6 +185,45 @@ def test_a_write_refuses_an_unreadable_referenced_record(project: Project) -> No
     tamper(project, make_task(project, "t")["id"])
     with pytest.raises(StoreError, match="revision tamper detected"):
         project.create(record_type="alpha:log", subject="t", payload={"task": "t", "message": "m"})
+
+
+def _log(message: JsonValue, task: str = "t") -> NewEvent:
+    return NewEvent(task, {"task": task, "message": message}, f"body of {message}")
+
+
+def test_appended_events_keep_their_order_and_history(project: Project) -> None:
+    make_task(project, "t")
+
+    records = project.append("alpha:log", [_log(f"m{number}") for number in range(250)])
+
+    assert [record["payload"]["message"] for record in records] == [f"m{n}" for n in range(250)]
+    assert [project.get(record["id"]) for record in records] == records
+    with closing(sqlite3.connect(project.store_path / "canon.db")) as connection:
+        written = [
+            row[0]
+            for row in connection.execute(
+                "SELECT ops.record_id FROM ops JOIN records USING (record_id) "
+                "WHERE record_type = 'alpha:log' ORDER BY ops.rowid"
+            )
+        ]
+    assert written == [record["id"] for record in records]
+    assert history_revisions(project, records[0]) == {records[0]["revision"]}
+    assert project.validate() == []
+
+
+def test_one_invalid_event_leaves_the_store_unchanged(project: Project) -> None:
+    make_task(project, "t")
+    before = project.records()
+
+    with pytest.raises(ValidationError):
+        project.append("alpha:log", [_log("good"), _log("bad", task="absent")])
+
+    assert project.records() == before
+
+
+def test_append_refuses_a_type_that_is_not_an_event(project: Project) -> None:
+    with pytest.raises(StoreError, match="alpha:task records are not events"):
+        project.append("alpha:task", [NewEvent("t", {"title": "t"})])
 
 
 def test_a_correction_applies_once(project: Project) -> None:

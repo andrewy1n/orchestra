@@ -5,11 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.canon.project import Project, Record
+from orchestra.canon.project import NewEvent, Project, Record
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, JsonValue, get_list
 from orchestra.conductor.verification.levels import job, quarantine
-from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
+from orchestra.conductor.verification.levels.records import (
+    RESULT_BY_STATUS,
+    new_check_run,
+    write_check_runs,
+)
 from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
 from orchestra.tuner.catalog.select import select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -51,7 +55,7 @@ def collect_run(
         s.check.id: s.gate for s in select_checks(config, str(request["trigger"]), quarantined)
     }
     results = get_list(state, "results") or []
-    records: list[Record] = []
+    runs: list[NewEvent] = []
     awaiting: list[str] = []
     blocked = False
     pending = False
@@ -79,9 +83,8 @@ def collect_run(
         original = item.get("reused_from")
         owner = item.get("owner")
         replay = item.get("replay_revision")
-        records.append(
-            write_check_run(
-                project,
+        runs.append(
+            new_check_run(
                 phase=phase,
                 effort=effort,
                 check=config.checks[str(item["check_id"])],
@@ -108,4 +111,5 @@ def collect_run(
                 reused_from=original if isinstance(original, str) else None,
             )
         )
+    records = write_check_runs(project, runs)
     return Collected(results, records, tuple(awaiting), blocked, pending)

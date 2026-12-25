@@ -57,12 +57,6 @@ class FunctionConnection(DbConnection, Protocol):
     ) -> None: ...
 
 
-def _decide_create(current: Record | None, record: Record) -> tuple[str, Record, JsonObject]:
-    if current is not None:
-        return "rejected_exists", current, {"conflict_revision": current.get("revision")}
-    return "accepted", with_revision(prepare_record(record)), {}
-
-
 def _decide_write(
     current: Record | None,
     record: Record,
@@ -110,6 +104,32 @@ CREATE TABLE IF NOT EXISTS content (
     digest TEXT NOT NULL PRIMARY KEY, data BLOB NOT NULL
 ) WITHOUT ROWID
 """
+
+
+_CREATE_BATCH = 100
+
+
+def _insert_rows(
+    connection: DbConnection, table: str, rows: Sequence[Sequence[object]], conflict: str = ""
+) -> None:
+    """Insert rows in one statement, because a remote store sends each statement on its own."""
+    row = f"({', '.join('?' for _ in rows[0])})"
+    connection.execute(
+        f"INSERT INTO {table} VALUES {', '.join(row for _ in rows)} {conflict}",
+        tuple(value for values in rows for value in values),
+    )
+
+
+def _accepted_op(kind: str, record: Record) -> str:
+    return json.dumps(
+        {
+            "op_id": uuid.uuid4().hex,
+            "kind": kind,
+            "outcome": "accepted",
+            "applied_at": _applied_at(),
+            "record": record,
+        }
+    )
 
 
 def _has_content(connection: DbConnection) -> bool:
@@ -709,78 +729,84 @@ class SqliteBackend:
             ).fetchall()
         ]
 
-    def _materialize(self, connection: DbConnection, record: Record) -> None:
-        connection.execute(
-            "INSERT INTO records VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+    def _materialize(
+        self, connection: DbConnection, *records: Record, archived: bool = False
+    ) -> None:
+        _insert_rows(
+            connection,
+            "records",
+            [
+                (
+                    record["id"],
+                    record["record_type"],
+                    record["subject"],
+                    record["lifecycle_state"],
+                    record["revision"],
+                    record["recorded_at"],
+                    json.dumps(record.get("payload", {})),
+                    record.get("body", ""),
+                    json.dumps(record.get("relationships", {})),
+                    json.dumps(record),
+                )
+                for record in records
+            ],
             "ON CONFLICT(record_id) DO UPDATE SET "
             "record_type=excluded.record_type, subject=excluded.subject, "
             "lifecycle_state=excluded.lifecycle_state, revision=excluded.revision, "
             "recorded_at=excluded.recorded_at, payload_json=excluded.payload_json, "
             "body=excluded.body, relationships_json=excluded.relationships_json, "
             "record_json=excluded.record_json",
-            (
-                record["id"],
-                record["record_type"],
-                record["subject"],
-                record["lifecycle_state"],
-                record["revision"],
-                record["recorded_at"],
-                json.dumps(record.get("payload", {})),
-                record.get("body", ""),
-                json.dumps(record.get("relationships", {})),
-                json.dumps(record),
-            ),
         )
-        connection.execute(
-            "INSERT OR IGNORE INTO revisions(record_id, revision, record_json) VALUES (?, ?, ?)",
-            (record["id"], record["revision"], json.dumps(record)),
+        _insert_rows(
+            connection,
+            "revisions",
+            [
+                (record["id"], record["revision"], json.dumps(record), int(archived))
+                for record in records
+            ],
+            "ON CONFLICT(record_id, revision) DO "
+            + ("UPDATE SET archived=1" if archived else "NOTHING"),
         )
-
-    def _write(
-        self,
-        record: Record,
-        *,
-        create: bool,
-        expected_revision: object = None,
-        archive_prior: Record | None = None,
-    ) -> Record:
-        record_id = record["id"]
-        self._validate_key(record["record_type"], record_id)
-        with self.transaction(), self._reader() as connection:
-            chain = self._chain(connection, record_id)
-            current = fold(chain)
-            outcome, state, _ = (
-                _decide_create(current, record)
-                if create
-                else _decide_write(current, record, expected_revision)
-            )
-            if outcome == "rejected_exists":
-                raise StoreError(f"record already exists: {record_id}")
-            if outcome == "rejected_missing_expected":
-                raise StoreError(f"record {record_id} exists; expected revision required")
-            if outcome == "rejected_stale":
-                assert current is not None
-                raise StaleWriteError(
-                    f"stale write for {record_id}: expected {expected_revision}, got {current['revision']}"
-                )
-            op = {
-                "op_id": uuid.uuid4().hex,
-                "kind": "create" if create else "write",
-                "outcome": "accepted",
-                "applied_at": _applied_at(),
-                "record": state,
-            }
-            connection.execute(
-                "INSERT INTO ops VALUES (?, ?, ?)",
-                (record_id, chain[-1]["seq"] + 1 if chain else 1, json.dumps(op)),
-            )
-            self._materialize(connection, state)
-            if archive_prior is not None and current is not None:
-                self.archive_history(archive_prior)
-            return state
 
     def create_record(self, record: Record) -> Record:
-        return self._write(record, create=True)
+        return self.create_records([record])[0]
+
+    def create_records(self, records: Sequence[Record], *, archived: bool = False) -> list[Record]:
+        """Create new records in one transaction. `archived` also adds them to the history."""
+        for record in records:
+            self._validate_key(record["record_type"], record["id"])
+        stored: list[Record] = []
+        with self.transaction(), self._reader() as connection:
+            for start in range(0, len(records), _CREATE_BATCH):
+                batch = records[start : start + _CREATE_BATCH]
+                chains = self._chains(connection, [record["id"] for record in batch])
+                states: list[Record] = []
+                ops: list[tuple[str, int, str]] = []
+                for record in batch:
+                    chain = chains[record["id"]]
+                    if fold(chain) is not None:
+                        raise StoreError(f"record already exists: {record['id']}")
+                    state = with_revision(prepare_record(record))
+                    seq = chain[-1]["seq"] + 1 if chain else 1
+                    states.append(state)
+                    ops.append((state["id"], seq, _accepted_op("create", state)))
+                _insert_rows(connection, "ops", ops)
+                self._materialize(connection, *states, archived=archived)
+                stored.extend(states)
+        return stored
+
+    def _chains(
+        self, connection: DbConnection, record_ids: Sequence[str]
+    ) -> dict[str, list[StoredOp]]:
+        chains: dict[str, list[StoredOp]] = {record_id: [] for record_id in record_ids}
+        rows = connection.execute(
+            "SELECT record_id, seq, op_json FROM ops WHERE record_id IN "
+            f"({', '.join('?' for _ in record_ids)}) ORDER BY record_id, seq",
+            tuple(record_ids),
+        ).fetchall()
+        for record_id, seq, text in rows:
+            chains[record_id].append(_decode_op(text, seq))
+        return chains
 
     def write_record(
         self,
@@ -789,12 +815,25 @@ class SqliteBackend:
         expected_revision: object = None,
         archive_prior: Record | None = None,
     ) -> Record:
-        return self._write(
-            record,
-            create=False,
-            expected_revision=expected_revision,
-            archive_prior=archive_prior,
-        )
+        record_id = record["id"]
+        self._validate_key(record["record_type"], record_id)
+        with self.transaction(), self._reader() as connection:
+            chain = self._chain(connection, record_id)
+            current = fold(chain)
+            outcome, state, _ = _decide_write(current, record, expected_revision)
+            if outcome == "rejected_missing_expected":
+                raise StoreError(f"record {record_id} exists; expected revision required")
+            if outcome == "rejected_stale":
+                assert current is not None
+                raise StaleWriteError(
+                    f"stale write for {record_id}: expected {expected_revision}, got {current['revision']}"
+                )
+            seq = chain[-1]["seq"] + 1 if chain else 1
+            _insert_rows(connection, "ops", [(record_id, seq, _accepted_op("write", state))])
+            self._materialize(connection, state)
+            if archive_prior is not None and current is not None:
+                self.archive_history(archive_prior)
+            return state
 
     def _content_result(self, digest: str) -> bytes | str:
         if not is_content_digest(digest):

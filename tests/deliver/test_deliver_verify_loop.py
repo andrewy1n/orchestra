@@ -32,7 +32,7 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
@@ -537,16 +537,20 @@ checks = ["clean", "other", "review"]
         item.check.id: item
         for item in select_checks(load_project_config(run.ready.place.worktree), "phase-verify")
     }
-    write_check_run(
+    write_check_runs(
         run.project,
-        phase=PHASE,
-        effort=EFFORT,
-        check=selected["clean"].check,
-        trigger="phase-verify",
-        levels=selected["clean"].levels,
-        revision=head,
-        result="fail",
-        exit_code=1,
+        [
+            new_check_run(
+                phase=PHASE,
+                effort=EFFORT,
+                check=selected["clean"].check,
+                trigger="phase-verify",
+                levels=selected["clean"].levels,
+                revision=head,
+                result="fail",
+                exit_code=1,
+            )
+        ],
     )
     started: list[tuple[str, ...] | None] = []
 

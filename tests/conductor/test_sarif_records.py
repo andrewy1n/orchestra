@@ -14,7 +14,7 @@ from test_sarif_checks import GONE, _fingerprints, _report
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels import run_trigger
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.tools import Git
 from orchestra.tuner.evidence.sarif import (
     Baseline,
@@ -113,18 +113,22 @@ def test_the_store_schema_accepts_the_finding_fields(tmp_path: Path) -> None:
     seed_effort(project)
     config = project.project_root / "orchestra.toml"
     config.write_text(BASE + _sarif_check(tmp_path / "r") + _level("land"), encoding="utf-8")
-    record = write_check_run(
+    (record,) = write_check_runs(
         project,
-        phase="p1",
-        effort="alpha",
-        check=load_project_config(project.project_root).checks[CHECK],
-        trigger="land",
-        levels=("lvl",),
-        revision="rev",
-        result="fail",
-        new_findings=1,
-        new_fingerprints=("fp:1",),
-        stale_baseline=("gone:1",),
+        [
+            new_check_run(
+                phase="p1",
+                effort="alpha",
+                check=load_project_config(project.project_root).checks[CHECK],
+                trigger="land",
+                levels=("lvl",),
+                revision="rev",
+                result="fail",
+                new_findings=1,
+                new_fingerprints=("fp:1",),
+                stale_baseline=("gone:1",),
+            )
+        ],
     )
     assert record["payload"]["new_findings"] == 1
     assert record["payload"]["new_fingerprints"] == ["fp:1"]

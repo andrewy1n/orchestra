@@ -18,7 +18,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.blueprint import compute_contract_sha256
@@ -197,16 +197,20 @@ def _recorded_check(
     spec = load_project_config(project.project_root).checks.get(check_id)
     if spec is None:
         spec = CheckSpec(id=check_id, kind="dynamic", command="true")
-    return write_check_run(
+    return write_check_runs(
         project,
-        phase=PHASE,
-        effort=EFFORT,
-        check=spec,
-        trigger=trigger,
-        levels=("phase",),
-        revision=revision,
-        result=result,
-    )["id"]
+        [
+            new_check_run(
+                phase=PHASE,
+                effort=EFFORT,
+                check=spec,
+                trigger=trigger,
+                levels=("phase",),
+                revision=revision,
+                result=result,
+            )
+        ],
+    )[0]["id"]
 
 
 def _check(

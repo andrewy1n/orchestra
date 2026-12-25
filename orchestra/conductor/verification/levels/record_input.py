@@ -9,7 +9,7 @@ from pathlib import Path
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project import Project, Record
 from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 
@@ -69,8 +69,7 @@ def record_input_check(
     body = technique.output.get("reviewer_output")
     if not isinstance(body, str):
         raise ValueError(f"plugin {check.plugin} returned no reviewer_output to record")
-    record = write_check_run(
-        open_project(),
+    run = new_check_run(
         phase=phase,
         effort=effort,
         check=check,
@@ -80,4 +79,5 @@ def record_input_check(
         result="pass" if passed else "fail",
         body=body,
     )
+    (record,) = write_check_runs(open_project(), [run])
     return RecordedInput(record, passed)

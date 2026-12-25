@@ -8,7 +8,7 @@ from test_levels_cli import BASE, _run, _start, _wait_done, created
 
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.conductor.verification.levels import run_trigger
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.levels.runner import CheckOutcome, Reuse
 from orchestra.tools import Git
 
@@ -127,17 +127,21 @@ def test_flaky_fields_fit_the_store_schema(tmp_path: Path) -> None:
     project = make_project(tmp_path / "store")
     seed_effort(project)
     _configure(project.project_root, "true")
-    record = write_check_run(
+    (record,) = write_check_runs(
         project,
-        phase="p1",
-        effort="alpha",
-        check=load_project_config(project.project_root).checks[CHECK],
-        trigger="land",
-        levels=("lvl",),
-        revision="rev",
-        result="pass",
-        attempts=2,
-        flaky=True,
+        [
+            new_check_run(
+                phase="p1",
+                effort="alpha",
+                check=load_project_config(project.project_root).checks[CHECK],
+                trigger="land",
+                levels=("lvl",),
+                revision="rev",
+                result="pass",
+                attempts=2,
+                flaky=True,
+            )
+        ],
     )
     assert (record["payload"]["attempt_count"], record["payload"]["flaky"]) == (2, True)
 
