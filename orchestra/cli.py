@@ -47,7 +47,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
     )
     parser.epilog = command_kit.plumbing_help(conductor_commands)
     command_kit.mount(sub, conductor_commands)
-    command_kit.mount(sub, score_cli.commands())
+    command_kit.mount(sub, score_cli.commands(plan_extensions=stage_cli.plan_commands()))
     command_kit.mount(sub, canon_cli.commands(scan=scan, recover=recover))
     command_kit.mount(sub, composer_cli.commands())
     if selection is not None and not selection.selects_known_command:

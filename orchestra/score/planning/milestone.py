@@ -107,6 +107,10 @@ def milestone_goal(body: str) -> str:
     return goal
 
 
+def current_milestone(subject: str, records: Sequence[Record]) -> Record | None:
+    return current_version("score:milestone", subject, records)
+
+
 @dataclass(frozen=True)
 class PhaseOutcome:
     landed: str

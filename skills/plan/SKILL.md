@@ -111,9 +111,21 @@ canon update --type score:work-item --id <work-item-id> \
 orchestra blueprint check --phase <phase-slug>
 ```
 
-6. Print a review summary and stop: requirements, non-goals, work items in
+6. After the check passes, run the plan review once. It runs one read-only
+   job and prints the gaps as JSON with the verdict `PASS` or `NEEDS_WORK`.
+   Correct each gap that the code or a record proves, and run
+   `orchestra blueprint check --phase <phase-slug>` again. Do not correct a gap
+   that has no such proof. The review does not block `deliver`. When the review
+   run fails, report the failure in the summary and go on. The plan does not stop.
+
+```bash
+orchestra plan review <phase-slug>
+```
+
+7. Print a review summary and stop: requirements, non-goals, work items in
    dependency order, the reason for each split, local decisions, risks and open
-   questions. Tell the user that running `deliver` approves the plan.
+   questions. List the review gaps that you did not correct. Tell the user that
+   running `deliver` approves the plan.
 
 ## Do not
 

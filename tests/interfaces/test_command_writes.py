@@ -424,6 +424,7 @@ STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
     {
         "blueprint-hash",
         "plan check-outline",
+        "plan review",
         "plan scaffold",
         "task resume",
         "verify attest emit",

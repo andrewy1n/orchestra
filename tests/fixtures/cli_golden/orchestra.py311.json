@@ -464,6 +464,16 @@
   "stderr": "",
   "stdout": "usage: orchestra plan migrate-template-v1 [-h] [--cwd CWD] [--store DIR]\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
  },
+ "help plan review": {
+  "argv": [
+   "plan",
+   "review",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra plan review [-h] [--cwd CWD] [--prefer RUNNER]\n                             [--exclude RUNNER] [--runner RUNNER]\n                             [--store DIR]\n                             phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n  --store DIR       Store repo root\n"
+ },
  "help plan scaffold": {
   "argv": [
    "plan",

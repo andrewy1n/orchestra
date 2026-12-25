@@ -192,6 +192,33 @@ class Run:
         members: Sequence[str] = (),
     ) -> RoutedResult:
         """Run a job, again on another runner after each runner fault."""
+        loop = JobLoop(
+            self.router, self.settings, self.progress, self.phase, self._check_before_retry
+        )
+        return loop.run(role, name, prompt, cwd, extra_dirs, route=route, members=members)
+
+
+@dataclass(frozen=True)
+class JobLoop:
+    """Run one agent job and retry it on the next runner after a runner fault."""
+
+    router: Router
+    settings: DeliverSettings
+    progress: Progress
+    phase: str
+    check_before_retry: Callable[[], None] = lambda: None
+
+    def run(
+        self,
+        role: JobRole,
+        name: str,
+        prompt: str,
+        cwd: Path,
+        extra_dirs: Sequence[Path] = (),
+        *,
+        route: JobRoute,
+        members: Sequence[str] = (),
+    ) -> RoutedResult:
         if role == "batch" and not members:
             raise ValueError("a batch job needs members")
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
@@ -240,7 +267,7 @@ class Run:
             result = self._attempt(name, claim, job, roots, tuple(members))
             if result.error_kind == "none":
                 break
-            self._check_before_retry()
+            self.check_before_retry()
             failed.append(result.runner)
             self.progress.event(f"{role} {name}: runner {result.runner} fault {result.error_kind}")
         changes = [change_since(root, start) for root, start in before]
