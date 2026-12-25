@@ -5,7 +5,7 @@
     "email": "andrewyingo@gmail.com"
   },
   "metadata": {
-    "description": "Software-engineering skills on canon: classify work, focused-effort records, parallel subagents, verification.",
+    "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships.",
     "version": "0.2.0"
   },
   "plugins": [
@@ -13,7 +13,7 @@
       "name": "orchestra",
       "source": ".",
       "skills": "skills",
-      "description": "Classify work, plan a focused effort as records, execute with parallel subagents, verify with checks or findings."
+      "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships."
     }
   ]
 }

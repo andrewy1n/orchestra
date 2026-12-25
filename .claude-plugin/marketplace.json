@@ -4,12 +4,12 @@
     "name": "andrewy1n",
     "email": "andrewyingo@gmail.com"
   },
-  "description": "Software-engineering loop on canon: classify, plan focused effort, execute, verify.",
+  "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships.",
   "plugins": [
     {
       "name": "orchestra",
       "source": "./",
-      "description": "Classify work, plan a focused effort as records, execute with parallel subagents, verify with checks or findings."
+      "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships."
     }
   ]
 }
