@@ -13,7 +13,7 @@ from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels import job, run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.collect import collect_run
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.levels.runner import CheckOutcome
 from orchestra.tuner.evidence.digests import reset_tool_versions
 
@@ -100,19 +100,23 @@ def trigger(
     )
     (outcome,) = run.outcomes
     if record:
-        write_check_run(
+        write_check_runs(
             project,
-            phase="p1",
-            effort="alpha",
-            check=load_project_config(root).checks["slow"],
-            trigger="phase-verify",
-            levels=outcome.levels,
-            revision="HEAD",
-            result="pass",
-            exit_code=outcome.exit_code,
-            execution_digest=outcome.execution_digest,
-            scope_digest=outcome.scope_digest,
-            reused_from=outcome.reused_from,
+            [
+                new_check_run(
+                    phase="p1",
+                    effort="alpha",
+                    check=load_project_config(root).checks["slow"],
+                    trigger="phase-verify",
+                    levels=outcome.levels,
+                    revision="HEAD",
+                    result="pass",
+                    exit_code=outcome.exit_code,
+                    execution_digest=outcome.execution_digest,
+                    scope_digest=outcome.scope_digest,
+                    reused_from=outcome.reused_from,
+                )
+            ],
         )
     return outcome
 

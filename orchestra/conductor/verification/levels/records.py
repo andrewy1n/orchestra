@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from orchestra.canon.project import Project, Record
+from orchestra.canon.check_run import CHECK_RUN_TYPE
+from orchestra.canon.project import NewEvent, Project, Record
 from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.verification.levels.runner import FAIL, PASS, SKIP, TIMEOUT
 from orchestra.tuner.evidence.levels import (
@@ -26,8 +27,11 @@ def check_kind(check: CheckSpec) -> CheckKind:
     raise ValueError(f"unknown check kind: {check.kind}")
 
 
-def write_check_run(
-    project: Project,
+def write_check_runs(project: Project, runs: Sequence[NewEvent]) -> list[Record]:
+    return project.append(CHECK_RUN_TYPE, runs)
+
+
+def new_check_run(
     *,
     phase: str,
     effort: str,
@@ -53,7 +57,7 @@ def write_check_run(
     refreshed: bool = False,
     failing_node_ids: Sequence[str] = (),
     replay_revision: str | None = None,
-) -> Record:
+) -> NewEvent:
     payload = build_check_run_payload(
         subject=phase,
         check=check.id,
@@ -81,4 +85,4 @@ def write_check_run(
         failing_node_ids=failing_node_ids,
         replay_revision=replay_revision,
     )
-    return project.create(record_type="tuner:check-run", subject=phase, payload=payload, body=body)
+    return NewEvent(phase, payload, body)

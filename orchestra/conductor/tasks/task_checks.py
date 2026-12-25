@@ -14,7 +14,11 @@ from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.calibration import known_calibration
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
-from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, write_check_run
+from orchestra.conductor.verification.levels.records import (
+    RESULT_BY_STATUS,
+    new_check_run,
+    write_check_runs,
+)
 from orchestra.conductor.verification.levels.runner import (
     PASS,
     SKIP,
@@ -117,9 +121,8 @@ def task_check_refusals(
             if ob.source == "catalog" and ob.verifiers
         },
     )
-    for outcome in run.outcomes:
-        write_check_run(
-            project,
+    results = [
+        new_check_run(
             phase=phase,
             effort=effort,
             check=config.checks[outcome.check_id],
@@ -142,6 +145,9 @@ def task_check_refusals(
             failing_node_ids=outcome.failing_node_ids,
             replay_revision=outcome.replay_revision,
         )
+        for outcome in run.outcomes
+    ]
+    write_check_runs(project, results)
 
     failed_checks = {
         outcome.check_id: outcome

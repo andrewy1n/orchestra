@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from orchestra import cli
+from orchestra.canon.project import NewEvent
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.verification.levels.job import run_dir
 
@@ -100,9 +102,13 @@ def created(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[dict]:
         def list(self, record_type: str) -> list[dict]:
             return []
 
-        def create(self, **kwargs):
-            records.append(kwargs)
-            return {"id": f"rec-{len(records)}", "subject": kwargs.get("subject")}
+        def append(self, record_type: str, events: Sequence[NewEvent]) -> list[dict]:
+            start = len(records)
+            records.extend({"record_type": record_type, **event._asdict()} for event in events)
+            return [
+                {"id": f"rec-{number}", "subject": event.subject}
+                for number, event in enumerate(events, start + 1)
+            ]
 
     monkeypatch.setattr(
         Workspace,

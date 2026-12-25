@@ -31,16 +31,19 @@ def _contents(project: Project) -> str:
         return "\n".join(connection.iterdump())
 
 
-def test_failed_event_audit_leaves_no_record_or_op(
-    sqlite_project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _reject_history(project: Project) -> None:
+    with closing(sqlite3.connect(project.store_path / "canon.db")) as connection:
+        connection.execute(
+            "CREATE TRIGGER reject_history BEFORE INSERT ON revisions WHEN NEW.archived "
+            "BEGIN SELECT RAISE(ABORT, 'injected audit failure'); END"
+        )
+
+
+def test_failed_event_audit_leaves_no_record_or_op(sqlite_project: Project) -> None:
     sqlite_project.create(record_type="alpha:task", subject="task", payload={"title": "Task"})
+    _reject_history(sqlite_project)
     before = _contents(sqlite_project)
 
-    def reject(self: SqliteBackend, record: dict) -> None:
-        raise StoreError("injected audit failure")
-
-    monkeypatch.setattr(SqliteBackend, "archive_history", reject)
     with pytest.raises(StoreError, match="injected audit failure"):
         sqlite_project.create(
             record_type="alpha:log",
@@ -51,21 +54,16 @@ def test_failed_event_audit_leaves_no_record_or_op(
     assert sqlite_project.validate() == []
 
 
-def test_failed_correction_restores_original_event_and_history(
-    sqlite_project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_failed_correction_restores_original_event_and_history(sqlite_project: Project) -> None:
     sqlite_project.create(record_type="alpha:task", subject="task", payload={"title": "Task"})
     event = sqlite_project.create(
         record_type="alpha:log",
         subject="task",
         payload={"task": "task", "message": "Event"},
     )
+    _reject_history(sqlite_project)
     before = _contents(sqlite_project)
 
-    def reject(self: SqliteBackend, record: dict) -> None:
-        raise StoreError("injected audit failure")
-
-    monkeypatch.setattr(SqliteBackend, "archive_history", reject)
     with pytest.raises(StoreError, match="injected audit failure"):
         sqlite_project.correct(event["id"], payload={"message": "Correction"})
     assert _contents(sqlite_project) == before

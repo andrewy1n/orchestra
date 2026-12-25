@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager
 from datetime import timedelta
 from pathlib import Path
@@ -56,6 +56,9 @@ class Backend(Protocol):
     ) -> list[Record]: ...
     def record_exists(self, record_type: str, record_id: str) -> bool: ...
     def create_record(self, record: Record) -> Record: ...
+    def create_records(
+        self, records: Sequence[Record], *, archived: bool = False
+    ) -> list[Record]: ...
     def write_record(
         self,
         record: Record,

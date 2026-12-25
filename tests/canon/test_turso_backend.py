@@ -194,6 +194,22 @@ def clock(world: FakeWorld, monkeypatch: pytest.MonkeyPatch) -> FakeWorld:
     return world
 
 
+def test_a_batch_of_creates_sends_as_many_statements_as_one_create(
+    store: Path, world: FakeWorld
+) -> None:
+    backend = _initialized(store)
+
+    world.statements.clear()
+    backend.create_records([_record("one")], archived=True)
+    one = [line for line in world.statements if line[:6] in ("INSERT", "SELECT")]
+    world.statements.clear()
+    backend.create_records([_record(f"many-{number}") for number in range(40)], archived=True)
+    many = [line for line in world.statements if line[:6] in ("INSERT", "SELECT")]
+
+    assert len(one) == len(many) == 4
+    assert world.statements.count("sync") == 1
+
+
 def test_turso_open_waits_for_a_locked_replica(store: Path, clock: FakeWorld) -> None:
     backend = _initialized(store)
     clock.connects.clear()

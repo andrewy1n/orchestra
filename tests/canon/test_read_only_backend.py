@@ -69,6 +69,7 @@ def test_r2_mutating_methods_raise_read_only_error(roots: tuple[Path, Path]) -> 
         "init": lambda: reader.init(new_config({"contract": "0.1.0"}), {}),
         "backup": lambda: reader.backup(),
         "create_record": lambda: reader.create_record(record),
+        "create_records": lambda: reader.create_records([record]),
         "write_record": lambda: reader.write_record(record, expected_revision="x"),
         "delete_record": lambda: reader.delete_record(record["record_type"], record["id"]),
         "archive_history": lambda: reader.archive_history(record),

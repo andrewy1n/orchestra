@@ -7,10 +7,10 @@ import binascii
 import hashlib
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.content import content_digest
@@ -97,6 +97,12 @@ class RecordChanges:
     token: str
     records: list[Record]
     deleted: tuple[str, ...]
+
+
+class NewEvent(NamedTuple):
+    subject: str
+    payload: JsonObject
+    body: str = ""
 
 
 @dataclass(frozen=True)
@@ -367,6 +373,31 @@ class Project:
                 provenance=provenance,
                 content=content,
             )
+
+    def append(self, record_type: str, events: Sequence[NewEvent]) -> list[Record]:
+        """Write event records in one transaction. An event cannot refer to another one here."""
+        self._require_writable()
+        if not events:
+            return []
+        store, schemas = self._session()
+        type_def = schemas.types[schemas.resolve_type(record_type)]
+        if not type_def.lifecycle.appends_only:
+            raise StoreError(f"{record_type} records are not events; use create")
+        with store.transaction():
+            index = _write_index(store)
+            records = [
+                _new_record(
+                    store,
+                    schemas,
+                    type_def,
+                    index,
+                    subject=subject,
+                    payload=payload,
+                    body=body,
+                )
+                for subject, payload, body in events
+            ]
+            return store.create_records(records, archived=True)
 
     def update(
         self,
@@ -797,14 +828,7 @@ def _verify_record_content(
 
 
 def _persist_new(store: Backend, type_def: TypeDef, record: Record) -> Record:
-    stored = store.create_record(record)
-    if type_def.lifecycle.appends_only:
-        try:
-            store.archive_history(stored)
-        except Exception:
-            store.delete_record(stored["record_type"], stored["id"])
-            raise
-    return stored
+    return store.create_records([record], archived=type_def.lifecycle.appends_only)[0]
 
 
 def _write_index(store: Backend) -> RecordIndex | SqlIndex:
@@ -838,8 +862,35 @@ def _create_record(
     provenance: JsonValue = None,
     content: bytes | None = None,
 ) -> Record:
-    resolved = schemas.resolve_type(record_type)
-    type_def = schemas.types[resolved]
+    type_def = schemas.types[schemas.resolve_type(record_type)]
+    record = _new_record(
+        store,
+        schemas,
+        type_def,
+        _write_index(store),
+        subject=subject,
+        payload=payload,
+        body=body,
+        time=time,
+        provenance=provenance,
+        content=content,
+    )
+    return _persist_new(store, type_def, record)
+
+
+def _new_record(
+    store: Backend,
+    schemas: SchemaSet,
+    type_def: TypeDef,
+    index: RecordIndex | SqlIndex,
+    *,
+    subject: JsonValue | None,
+    payload: JsonValue | None,
+    body: JsonValue | None = None,
+    time: JsonValue = None,
+    provenance: JsonValue = None,
+    content: bytes | None = None,
+) -> Record:
     reject_retired_type(type_def)
     if not isinstance(subject, str) or not subject:
         raise StoreError("missing subject")
@@ -852,12 +903,11 @@ def _create_record(
         time=time,
         provenance=provenance,
     )
-    index = _write_index(store)
     _require_one_active(type_def, index, record)
     validate_record(schemas, record, index)
     validate_phase_effort(record, schemas, index)
     _verify_record_content(store, type_def, record, content)
-    return _persist_new(store, type_def, record)
+    return record
 
 
 def _read_for_update(store: Backend, schemas: SchemaSet, op: JsonObject, *, verb: str) -> Record:

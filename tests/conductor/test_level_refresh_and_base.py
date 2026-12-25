@@ -12,7 +12,7 @@ from canon_support import make_project, seed_effort
 from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.conductor.verification.check import run_verify_command
 from orchestra.conductor.verification.levels import base_run, run_trigger
-from orchestra.conductor.verification.levels.records import write_check_run
+from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.levels.worker import outcome_to_json
 from orchestra.tools import Git, pinned_code
 from orchestra.tuner.evidence.levels import FailureOwner
@@ -285,17 +285,21 @@ def test_refreshed_failure_owner_fits_check_run_schema(tmp_path: Path, owner: Fa
     seed_effort(project)
     _configure(tmp_path, "false")
 
-    record = write_check_run(
+    (record,) = write_check_runs(
         project,
-        phase="p1",
-        effort="alpha",
-        check=load_project_config(tmp_path).checks["tests"],
-        trigger="task-close",
-        levels=("testing",),
-        revision="head",
-        result="fail",
-        owner=owner,
-        refreshed=True,
+        [
+            new_check_run(
+                phase="p1",
+                effort="alpha",
+                check=load_project_config(tmp_path).checks["tests"],
+                trigger="task-close",
+                levels=("testing",),
+                revision="head",
+                result="fail",
+                owner=owner,
+                refreshed=True,
+            )
+        ],
     )
 
     assert record["payload"]["owner"] == owner
