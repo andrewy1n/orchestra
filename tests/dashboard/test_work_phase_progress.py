@@ -99,7 +99,16 @@ def _landed_phase(project: Project, result: str) -> None:
 def _listed(is_draft: bool) -> PullRequestListing:
     return (
         GitHubPullRequest(
-            7, "https://github.com/o/r/pull/7", "OPEN", is_draft, None, "phase/current", "abc"
+            7,
+            "https://github.com/o/r/pull/7",
+            "OPEN",
+            is_draft,
+            None,
+            "phase/current",
+            "abc",
+            "feat: add filters",
+            120,
+            14,
         ),
     )
 

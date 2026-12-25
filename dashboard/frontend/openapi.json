@@ -4378,6 +4378,137 @@
         "title": "RunsResponse",
         "type": "object"
       },
+      "ShippedChange": {
+        "properties": {
+          "additions": {
+            "title": "Additions",
+            "type": "integer"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "phase",
+              "feature",
+              "fix",
+              "internal",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "merged_at": {
+            "title": "Merged At",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShippedPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url",
+          "title",
+          "kind",
+          "scope",
+          "merged_at",
+          "additions",
+          "deletions",
+          "phase"
+        ],
+        "title": "ShippedChange",
+        "type": "object"
+      },
+      "ShippedPhase": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "requirements_proven": {
+            "title": "Requirements Proven",
+            "type": "integer"
+          },
+          "requirements_total": {
+            "title": "Requirements Total",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "tasks_done": {
+            "title": "Tasks Done",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "effort",
+          "tasks_done",
+          "requirements_proven",
+          "requirements_total"
+        ],
+        "title": "ShippedPhase",
+        "type": "object"
+      },
+      "ShippedResponse": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ShippedChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "loading",
+              "available",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "changes"
+        ],
+        "title": "ShippedResponse",
+        "type": "object"
+      },
       "SnapshotResponse": {
         "properties": {
           "efforts": {
@@ -6885,6 +7016,64 @@
           }
         },
         "summary": "Runs"
+      }
+    },
+    "/api/shipped": {
+      "get": {
+        "operationId": "shipped_api_shipped_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Shipped"
       }
     },
     "/api/snapshot": {

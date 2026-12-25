@@ -28,6 +28,9 @@ def listing_version(pull_requests: PullRequestListing) -> str:
             str(found.merged_at),
             found.url,
             found.head_branch,
+            found.title,
+            found.additions,
+            found.deletions,
         )
         for found in pull_requests
     )

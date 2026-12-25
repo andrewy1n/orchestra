@@ -5,6 +5,7 @@
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import Lightbulb from "@lucide/svelte/icons/lightbulb";
   import Moon from "@lucide/svelte/icons/moon";
+  import PackageCheck from "@lucide/svelte/icons/package-check";
   import Search from "@lucide/svelte/icons/search";
   import Sun from "@lucide/svelte/icons/sun";
   import { hub } from "$lib/state/hub.svelte";
@@ -25,6 +26,7 @@
   const SECTIONS = [
     { tab: "work", label: "Work", href: "#/", icon: LayoutGrid },
     { tab: "runs", label: "Runs", href: "#/runs", icon: Activity },
+    { tab: "shipped", label: "Shipped", href: "#/shipped", icon: PackageCheck },
     { tab: "product", label: "Areas", href: "#/areas", icon: Layers },
     { tab: "ideas", label: "Ideas", href: "#/ideas", icon: Lightbulb },
     { tab: "artifacts", label: "Artifacts", href: "#/artifacts", icon: Archive },
@@ -32,6 +34,7 @@
   const TAB_OF_ROUTE: Partial<Record<RouteName, string>> = {
     home: "work",
     runs: "runs",
+    shipped: "shipped",
     ideas: "ideas",
     artifacts: "artifacts",
   };
@@ -154,6 +157,20 @@
   .side-item:hover {
     background: var(--sidebar-accent);
     color: var(--ink);
+  }
+
+  .side-tab[data-tab="product"] {
+    margin-top: 21px;
+  }
+
+  .side-tab[data-tab="product"]::before {
+    position: absolute;
+    top: -13px;
+    right: 12px;
+    left: 12px;
+    height: 1px;
+    background: var(--line);
+    content: "";
   }
 
   .side-tab[aria-current="page"] {
@@ -327,6 +344,14 @@
       min-height: 50px;
       padding: 4px 0;
       font-size: var(--text-xs);
+    }
+
+    .side-tab[data-tab="product"] {
+      margin-top: 0;
+    }
+
+    .side-tab[data-tab="product"]::before {
+      content: none;
     }
 
     .side-tab .side-label {

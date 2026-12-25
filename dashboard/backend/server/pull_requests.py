@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, Protocol, TypeVar
 
+from dashboard.backend.shipped import ListingState
 from orchestra.canon.project_config import load_project_config
 from orchestra.tools import RunFn, ToolError, run_subprocess
 from orchestra.tools.github import GitHubGh
@@ -40,6 +41,7 @@ class PullRequestCache:
         self._start = start
         self._lock = threading.Lock()
         self._answer: PullRequestListing = ()
+        self._state: ListingState = "loading"
         self._answered_at: float | None = None
         self._refreshing = False
 
@@ -56,22 +58,32 @@ class PullRequestCache:
             self._start(self._refresh)
         return answer
 
+    def state(self) -> ListingState:
+        """Tell whether the held answer comes from GitHub."""
+        with self._lock:
+            return self._state
+
     def _refresh(self) -> None:
         answer: PullRequestListing = ()
+        state: ListingState = "unavailable"
         try:
-            answer = self._read()
+            read = self._read()
+            answer = read or ()
+            state = "off" if read is None else "available"
         except ToolError as error:
             _log.warning("pull request states are unknown: %s", error)
         finally:
             with self._lock:
                 self._answer = answer
+                self._state = state
                 self._answered_at = self._clock()
                 self._refreshing = False
 
-    def _read(self) -> PullRequestListing:
+    def _read(self) -> PullRequestListing | None:
+        """Return the listing, or None when the project does not land on GitHub."""
         config = load_project_config(self._root)
         if config.land_adapter != "github-pr":
-            return ()
+            return None
         client = GitHubGh(self._root, adapter_config=config.land_config, run=self._run)
         return client.list_pull_requests()
 

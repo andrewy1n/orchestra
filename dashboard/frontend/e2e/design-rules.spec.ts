@@ -11,6 +11,7 @@ import {
 const PAGES = [
 	["Work", "/#/", "main [data-hub]"],
 	["Runs", "/#/runs", "[data-run-card]"],
+	["Shipped", "/#/shipped", "[data-shipped-phase]"],
 	["Areas", "/#/areas", "main [data-product-index]"],
 	["area", "/#/area/e2e-area", "[data-area-screen]"],
 	["effort", "/#/effort/e2e-bp", "[data-effort-title]"],

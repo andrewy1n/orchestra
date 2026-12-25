@@ -916,7 +916,8 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
     patch("dashboard.backend.review.phase_review", fake_phase_review).start()
     patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
-    app = create_app(target, PullRequestCache(target.project_root).current)
+    pull_requests = PullRequestCache(target.project_root)
+    app = create_app(target, pull_requests.current, pull_request_state=pull_requests.state)
 
     @app.post("/__e2e__/review/{subject}")
     def set_review_state(subject: str, state: str) -> dict[str, str]:
@@ -954,17 +955,26 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
 
 
 def pull_request_row(
-    number: int, branch: str, *, state: str = "OPEN", draft: bool = False
+    number: int,
+    branch: str,
+    *,
+    title: str = "",
+    merged_at: datetime | None = None,
+    draft: bool = False,
+    size: tuple[int, int] = (120, 14),
 ) -> dict[str, object]:
     return {
         "number": number,
-        "state": state,
+        "state": "MERGED" if merged_at else "OPEN",
         "isDraft": draft,
-        "mergedAt": "2026-01-02T03:04:05Z" if state == "MERGED" else None,
+        "mergedAt": merged_at.strftime("%Y-%m-%dT%H:%M:%SZ") if merged_at else None,
         "url": f"{PR_URL}{number}",
         "headRefName": branch,
         "headRefOid": "abc",
         "isCrossRepository": False,
+        "title": title or f"Merge {branch}",
+        "additions": size[0],
+        "deletions": size[1],
     }
 
 
@@ -1249,14 +1259,37 @@ def seed_blueprints(
     phase(BP_LEGACY, "Phase without a blueprint", 7, sections, "in_progress")
 
 
-def write_fake_gh(bin_dir: Path) -> None:
+SHIPPED_CHANGES = (
+    ("feat(dashboard): remember the last filter", 3, (184, 22)),
+    ("fix(canon): wait for a locked replica at open", 5, (71, 3)),
+    ("refactor(dashboard): keep the graph styles with their components", 6, (649, 612)),
+    ("feat(deliver): run a setup command in each new worktree", 27, (304, 10)),
+    ("perf(canon): stop reading every record on each write", 29, (107, 88)),
+    ("docs: add the MIT license", 30, (26, 2)),
+    ("chore(deliver): raise the agent job timeout to one hour", 31, (1, 1)),
+    ("fix(dashboard): render markdown tables and rework the artifact viewer", 52, (801, 340)),
+    ("Update the project notes", 53, (12, 4)),
+)
+
+
+def write_fake_gh(bin_dir: Path, now: datetime) -> None:
     script = bin_dir / "gh"
     script.write_text(GH_SCRIPT, encoding="utf-8")
     script.chmod(0o755)
     rows = [
-        pull_request_row(11, f"phase/{BP_DONE}", state="MERGED"),
+        pull_request_row(11, f"phase/{BP_DONE}", merged_at=now - timedelta(hours=50)),
         pull_request_row(12, f"phase/{BP_DRAFT}", draft=True),
-        pull_request_row(14, f"phase/{BP_MERGED}", state="MERGED"),
+        pull_request_row(14, f"phase/{BP_MERGED}", merged_at=now - timedelta(hours=24.9)),
+        *(
+            pull_request_row(
+                20 + index,
+                f"change-{index}",
+                title=title,
+                merged_at=now - timedelta(hours=hours),
+                size=size,
+            )
+            for index, (title, hours, size) in enumerate(SHIPPED_CHANGES)
+        ),
     ]
     (bin_dir / "pull-requests.json").write_text(json.dumps(rows), encoding="utf-8")
 
@@ -1291,6 +1324,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    now = SERVED_AT if args.fixed_clock else datetime.now(timezone.utc)
     try:
         with seed_clock() if args.fixed_clock else nullcontext():
             if args.work_walkthrough or args.blueprints:
@@ -1303,8 +1337,8 @@ def main() -> int:
             else:
                 seed(store_root, env)
             if args.blueprints:
-                seed_runs(store_root, SERVED_AT if args.fixed_clock else datetime.now(timezone.utc))
-        write_fake_gh(bin_dir)
+                seed_runs(store_root, now)
+        write_fake_gh(bin_dir, now)
         server = subprocess.Popen(
             [
                 sys.executable,

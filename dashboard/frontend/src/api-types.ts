@@ -379,6 +379,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shipped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shipped */
+        get: operations["shipped_api_shipped_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/snapshot": {
         parameters: {
             query?: never;
@@ -1893,6 +1910,54 @@ export interface components {
             /** Since */
             since: string;
         };
+        /** ShippedChange */
+        ShippedChange: {
+            /** Additions */
+            additions: number;
+            /** Deletions */
+            deletions: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "phase" | "feature" | "fix" | "internal" | "other";
+            /** Merged At */
+            merged_at: string;
+            /** Number */
+            number: number;
+            phase: components["schemas"]["ShippedPhase"] | null;
+            /** Scope */
+            scope: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** ShippedPhase */
+        ShippedPhase: {
+            /** Effort */
+            effort: string;
+            /** Requirements Proven */
+            requirements_proven: number;
+            /** Requirements Total */
+            requirements_total: number;
+            /** Subject */
+            subject: string;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Title */
+            title: string;
+        };
+        /** ShippedResponse */
+        ShippedResponse: {
+            /** Changes */
+            changes: components["schemas"]["ShippedChange"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "loading" | "available" | "unavailable";
+        };
         /** SnapshotResponse */
         SnapshotResponse: {
             /** Efforts */
@@ -2299,6 +2364,9 @@ export type RunState = components['schemas']['RunState'];
 export type RunnerStatus = components['schemas']['RunnerStatus'];
 export type RunnersResponse = components['schemas']['RunnersResponse'];
 export type RunsResponse = components['schemas']['RunsResponse'];
+export type ShippedChange = components['schemas']['ShippedChange'];
+export type ShippedPhase = components['schemas']['ShippedPhase'];
+export type ShippedResponse = components['schemas']['ShippedResponse'];
 export type SnapshotResponse = components['schemas']['SnapshotResponse'];
 export type Stage = components['schemas']['Stage'];
 export type StoredRecord = components['schemas']['StoredRecord'];
@@ -3501,6 +3569,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    shipped_api_shipped_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippedResponse"];
                 };
             };
             /** @description Bad Request */

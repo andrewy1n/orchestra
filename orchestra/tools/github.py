@@ -54,6 +54,9 @@ class GitHubPullRequest:
     merged_at: datetime | None
     head_branch: str
     head_sha: str
+    title: str
+    additions: int
+    deletions: int
 
 
 @dataclass(frozen=True)
@@ -78,7 +81,10 @@ _REPOSITORY = re.compile(r"[^/\s]+/[^/\s]+")
 
 _LIST_LIMIT = 100
 _PULL_REQUEST_LIMIT = 200
-_PULL_REQUEST_FIELDS = "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository"
+_PULL_REQUEST_FIELDS = (
+    "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository,"
+    "title,additions,deletions"
+)
 PULL_REQUEST_DETAIL_FIELDS = f"{_PULL_REQUEST_FIELDS},baseRefName,baseRefOid,mergeable"
 
 _BUCKET_STATES: dict[str, tuple[str, str | None]] = {
@@ -105,6 +111,12 @@ def _merge_time(value: JsonValue) -> datetime | None:
         raise _unexpected_list() from error
 
 
+def _line_count(value: JsonValue) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise _unexpected_list()
+    return value
+
+
 def _listed_pull_request(item: JsonValue) -> tuple[GitHubPullRequest, bool]:
     if not isinstance(item, dict) or "mergedAt" not in item:
         raise _unexpected_list()
@@ -123,6 +135,7 @@ def _listed_pull_request(item: JsonValue) -> tuple[GitHubPullRequest, bool]:
     branch = item.get("headRefName")
     sha = item.get("headRefOid")
     cross_repository = item.get("isCrossRepository")
+    title = item.get("title")
     if (
         isinstance(number, bool)
         or not isinstance(number, int)
@@ -131,10 +144,22 @@ def _listed_pull_request(item: JsonValue) -> tuple[GitHubPullRequest, bool]:
         or not isinstance(branch, str)
         or not isinstance(sha, str)
         or not isinstance(cross_repository, bool)
+        or not isinstance(title, str)
     ):
         raise _unexpected_list()
     merged_at = _merge_time(item["mergedAt"])
-    found = GitHubPullRequest(number, url, state, is_draft, merged_at, branch, sha)
+    found = GitHubPullRequest(
+        number=number,
+        url=url,
+        state=state,
+        is_draft=is_draft,
+        merged_at=merged_at,
+        head_branch=branch,
+        head_sha=sha,
+        title=title,
+        additions=_line_count(item.get("additions")),
+        deletions=_line_count(item.get("deletions")),
+    )
     return found, cross_repository
 
 

@@ -8,6 +8,22 @@ When `[land].adapter` is `github-pr`, the server reads pull request states with
 one `gh pr list` call in the background and reuses the answer for 60 seconds.
 A failed or missing `gh` shows the state as unknown.
 
+## Pages
+
+The sidebar shows icons. It shows the labels when the cursor or the keyboard focus is
+in it. On a phone, the sidebar is a bar at the bottom of the screen.
+
+| Page | Contents |
+|---|---|
+| Work | What needs you, active phases, and work to start next. A phase whose last run stopped appears in Needs you with the prompt that resumes it. |
+| Runs | The `orchestra deliver` runs of the last seven days, by phase. |
+| Shipped | Merged pull requests by day. A phase links to its phase page. The page covers the 200 newest pull requests and needs the `github-pr` land adapter. |
+| Areas | The product areas and their efforts. |
+| Ideas | The backlog. |
+| Artifacts | The published artifact revisions. |
+
+## Hosting
+
 To keep the dashboard on an always-on VM and reach it over Tailscale, follow
 [Private dashboard hosting](guides/private-dashboard-hosting.md).
 
@@ -31,7 +47,7 @@ the same directory name share one global store. `remove` changes only the regist
 If you move a repo, remove the project and add it again with the same `--id`.
 
 The dashboard serves the repo it starts in at `/` and each registered project at
-`/p/<id>/`. The top bar shows a project selector when there is more than one project.
+`/p/<id>/`. The project selector appears when there is more than one project.
 A project opens on its first request. A project that cannot open shows its error in the
 selector, and the other projects keep working. You can register a project while the server
 runs. If the dashboard starts outside a repo, `/` serves the first registered project that opens.

@@ -292,6 +292,8 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
     covered.add("/api/events")
     # tests/dashboard/test_runs_endpoint.py exercises this route.
     covered.add("/api/runs")
+    # tests/dashboard/test_shipped_endpoint.py exercises this route.
+    covered.add("/api/shipped")
     # tests/dashboard/test_phase_review_endpoint.py exercises the review and media routes.
     covered.update({"/api/phase/review", "/api/phase/review/media"})
     assert routes <= covered

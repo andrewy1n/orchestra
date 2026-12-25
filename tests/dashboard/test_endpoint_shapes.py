@@ -625,6 +625,8 @@ def test_every_route_is_covered(seeded):
     covered.add(("GET", "/api/projects"))
     # test_runs_endpoint.py checks this response against deliver telemetry.
     covered.add(("GET", "/api/runs"))
+    # test_shipped_endpoint.py checks this response against listed pull requests.
+    covered.add(("GET", "/api/shipped"))
     # test_artifact_library_endpoint.py checks these responses against published revisions.
     covered.update(
         {

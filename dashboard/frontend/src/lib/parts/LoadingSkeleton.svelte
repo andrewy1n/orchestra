@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
-  let { screen }: { screen: "work" | "ideas" | "phase" | "runs" } = $props();
+  let { screen }: { screen: "work" | "ideas" | "phase" | "runs" | "shipped" } = $props();
   let visible = $state(false);
   const slots = [0, 1, 2];
 

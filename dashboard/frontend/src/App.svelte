@@ -13,6 +13,7 @@
   import Runs from "$lib/screens/runs/Runs.svelte";
   import Sidebar from "$lib/screens/Sidebar.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
+  import Shipped from "$lib/screens/shipped/Shipped.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
   import { routePhase } from "$lib/state/areas";
   import { bindAreas } from "$lib/state/areas.svelte";
@@ -27,6 +28,7 @@
   import { bindReview } from "$lib/state/review.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import { bindRuns } from "$lib/state/runs.svelte";
+  import { bindShipped } from "$lib/state/shipped.svelte";
   import { effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
@@ -40,6 +42,7 @@
   bindHub();
   bindIdeas();
   bindRuns();
+  bindShipped();
   bindOverlay();
   bindPhase();
   bindBuild();
@@ -85,6 +88,8 @@
       <Hub />
     {:else if navigation.route.name === "runs"}
       <Runs />
+    {:else if navigation.route.name === "shipped"}
+      <Shipped />
     {:else if navigation.route.name === "ideas"}
       <Ideas />
     {:else if onArtifacts}

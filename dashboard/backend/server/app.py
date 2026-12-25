@@ -21,7 +21,13 @@ from starlette.types import Scope as ASGIScope
 from dashboard.backend.artifact import SANDBOX_HEADERS, ArtifactNotFound
 from dashboard.backend.server import schemas
 from dashboard.backend.server.merge_action import authorize, start_merge
-from dashboard.backend.server.service import Reader, WriteError, no_pull_requests
+from dashboard.backend.server.service import (
+    Reader,
+    WriteError,
+    no_pull_requests,
+    pull_requests_off,
+)
+from dashboard.backend.shipped import ListingState
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.registry import RegistryError
@@ -95,13 +101,14 @@ def create_app(
     target: Project,
     read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
     read_projects: Callable[[], schemas.ProjectsResponse] = no_projects,
+    pull_request_state: Callable[[], ListingState] = pull_requests_off,
 ) -> FastAPI:
     """Return a FastAPI app serving the read/write API (and built UI) for ``target``.
 
     The app reads no pull request unless the caller passes ``read_pull_requests``.
     """
     app = DashboardApp(title="orchestra dashboard")
-    reader = Reader(target, read_pull_requests)
+    reader = Reader(target, read_pull_requests, pull_request_state)
 
     @app.exception_handler(store.ModelError)
     async def _model_error(_request: Request, exc: store.ModelError) -> JSONResponse:
@@ -276,6 +283,12 @@ def create_app(
     @app.get("/api/runs", response_model=schemas.RunsResponse, responses={**ERRORS, **SERVER_ERROR})
     def runs() -> schemas.RunsResponse:
         return reader.runs()
+
+    @app.get(
+        "/api/shipped", response_model=schemas.ShippedResponse, responses={**ERRORS, **SERVER_ERROR}
+    )
+    def shipped() -> schemas.ShippedResponse:
+        return reader.shipped()
 
     @app.get("/api/runners", response_model=schemas.RunnersResponse, responses=ERRORS)
     def runners() -> schemas.RunnersResponse:

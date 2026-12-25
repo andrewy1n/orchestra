@@ -122,7 +122,18 @@ def test_events_send_a_different_token_after_only_pull_requests_change(
     def change_listing() -> None:
         nonlocal listing
         listing = (
-            GitHubPullRequest(1, "https://example.com/pull/1", "OPEN", False, None, "alpha", "abc"),
+            GitHubPullRequest(
+                1,
+                "https://example.com/pull/1",
+                "OPEN",
+                False,
+                None,
+                "alpha",
+                "abc",
+                "feat: add filters",
+                120,
+                14,
+            ),
         )
 
     app = server_app.create_app(target, read_listing)

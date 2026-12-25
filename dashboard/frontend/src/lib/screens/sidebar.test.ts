@@ -135,6 +135,7 @@ describe("sidebar", () => {
 		expect(tabs()).toEqual([
 			{ label: "Work", href: "#/" },
 			{ label: "Runs", href: "#/runs" },
+			{ label: "Shipped", href: "#/shipped" },
 			{ label: "Areas", href: "#/areas" },
 			{ label: "Ideas", href: "#/ideas" },
 			{ label: "Artifacts", href: "#/artifacts" },
@@ -144,6 +145,7 @@ describe("sidebar", () => {
 	it.each([
 		["", "work"],
 		["#/runs", "runs"],
+		["#/shipped", "shipped"],
 		["#/areas", "product"],
 		["#/effort/dashboard", "product"],
 		["#/phase/dashboard/phase-overview", "product"],

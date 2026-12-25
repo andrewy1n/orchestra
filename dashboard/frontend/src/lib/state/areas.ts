@@ -132,7 +132,7 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (["home", "ideas", "runs"].includes(route.name)) return [];
+	if (["home", "ideas", "runs", "shipped"].includes(route.name)) return [];
 	if (route.name === "artifacts") {
 		const artifact = artifactRoute(route);
 		const library: CrumbPart = { label: "Artifacts", href: artifactHref() };

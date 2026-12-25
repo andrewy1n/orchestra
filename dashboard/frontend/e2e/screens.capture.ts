@@ -102,6 +102,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			for (const [screen, route, ready] of [
 				["home", "/#/", "main [data-hub]"],
 				["runs", "/#/runs", "[data-run-card]"],
+				["shipped", "/#/shipped", '[data-shipped-phase="bp-merged"]'],
 				["areas", "/#/areas", "main [data-product-index]"],
 				["area", "/#/area/e2e-area", "[data-area-screen]"],
 				["effort", "/#/effort/e2e-bp", "[data-effort-title]"],

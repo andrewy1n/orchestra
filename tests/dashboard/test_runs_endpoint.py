@@ -183,7 +183,16 @@ def test_a_merged_pull_request_ends_the_wait_of_its_phase(project: Project) -> N
     started, merged_at = NOW - timedelta(hours=3), NOW - timedelta(hours=1)
     write_run(project.project_root, PHASE, "r1", started, result=blocked("no compiler"))
     listed = GitHubPullRequest(
-        7, "https://github.com/a/b/pull/7", "MERGED", False, merged_at, f"phase/{PHASE}", "abc"
+        7,
+        "https://github.com/a/b/pull/7",
+        "MERGED",
+        False,
+        merged_at,
+        f"phase/{PHASE}",
+        "abc",
+        "feat: add filters",
+        120,
+        14,
     )
     create(
         project,

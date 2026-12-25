@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, RootModel
 
+from dashboard.backend.shipped import ChangeKind, ListingState
 from orchestra.conductor.agents.runs import RunOutcome
 from orchestra.conductor.agents.types import ErrorKind
 from orchestra.conductor.landing.merge_decision import DecisionKind, ReasonKind
@@ -917,6 +918,32 @@ class RunsResponse(Model):
     older: int
     phases: list[RunPhase]
     runs: list[RunRow]
+
+
+class ShippedPhase(Model):
+    subject: str
+    title: str
+    effort: str
+    tasks_done: int
+    requirements_proven: int
+    requirements_total: int
+
+
+class ShippedChange(Model):
+    number: int
+    url: str
+    title: str
+    kind: ChangeKind
+    scope: str
+    merged_at: Timestamp
+    additions: int
+    deletions: int
+    phase: ShippedPhase | None
+
+
+class ShippedResponse(Model):
+    state: ListingState
+    changes: list[ShippedChange]
 
 
 class DeliverResponse(Model):

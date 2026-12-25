@@ -112,6 +112,8 @@ export async function recordWalkthrough(
 		await chapter("home", "main [data-hub]");
 		await openSection("runs");
 		await chapter("runs", "[data-run-card]");
+		await openSection("shipped");
+		await chapter("shipped", "[data-shipped-phase]");
 		await openSection("product");
 		await chapter("areas", "main [data-product-index]");
 		await click('main [data-area-choice="e2e-area"]');

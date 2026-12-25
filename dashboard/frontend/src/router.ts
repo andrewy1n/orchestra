@@ -9,6 +9,7 @@
 export type RouteName =
 	| "home"
 	| "runs"
+	| "shipped"
 	| "areas"
 	| "ideas"
 	| "artifacts"
@@ -32,6 +33,7 @@ export interface Route {
 const NAMES: ReadonlySet<string> = new Set<RouteName>([
 	"home",
 	"runs",
+	"shipped",
 	"areas",
 	"ideas",
 	"artifacts",
