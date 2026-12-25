@@ -40,6 +40,7 @@ _SLOW_COMMAND_RULE = (
     "project or make the results less reliable."
 )
 _OUTCOME_SHAPE = re.compile(r"^```markdown\n(## Outcome\n.*?)^```$", re.MULTILINE | re.DOTALL)
+_BASE_JOB_NAME = re.compile(r"[^\w.-]+")
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,11 @@ def fix_prompt(task: TaskPrompt, reasons: Sequence[str]) -> str:
     )
 
 
+def base_job_name(base: str) -> str:
+    name = _BASE_JOB_NAME.sub("-", base).strip("-.")
+    return name or "base"
+
+
 def resolve_prompt(
     tree: Path,
     task: str,
@@ -134,7 +140,7 @@ def resolve_prompt(
         f"# {heading}\n\nWork only in `{tree}`.",
         f"## Conflicted files\n\n{listed}",
         f"{behaviour} Remove every conflict marker. Do not run `git add`.",
-        _rules(task),
+        _rules(base_job_name(task) if from_base else task),
         *sides,
     )
 

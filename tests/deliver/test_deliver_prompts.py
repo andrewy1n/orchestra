@@ -62,6 +62,14 @@ EDIT_PROMPTS = (
             ),
         ),
         (
+            prompts.resolve_prompt(Path("/w/ph"), "release/1.0", ("x.py",), (), from_base=True),
+            (
+                "Resolve the merge of `release/1.0` into the phase branch",
+                "Keep the agreed phase behavior and the changes from `release/1.0`.",
+                "BLOCKED release-1.0:",
+            ),
+        ),
+        (
             prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")),
             ("/w/l", "Fix it.", "orchestra artifact export"),
         ),

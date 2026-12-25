@@ -167,9 +167,10 @@ def _main_update(run: Run, git: Git, pull: GitHubPullRequestDetails) -> str | No
     if not result.unmerged:
         raise JobFailed(f"merging {base} failed: {result.output}")
     tree = run.ready.place.worktree
+    job = prompts.base_job_name(base)
     prompt = prompts.resolve_prompt(tree, base, result.unmerged, (), from_base=True)
     try:
-        stop = resolve_files(run, base, result.unmerged, prompt, run.role_route("repair"))
+        stop = resolve_files(run, job, result.unmerged, prompt, run.role_route("repair"))
         if stop:
             return stop.text
         checked = git.run("diff", "--cached", "--check", "--", *result.unmerged)
