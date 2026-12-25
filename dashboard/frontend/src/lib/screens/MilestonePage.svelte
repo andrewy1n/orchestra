@@ -15,13 +15,19 @@
     milestonePhaseEntries,
     NO_OUTCOME_NOTE,
   } from "../../milestones";
+  import MilestoneBranch from "./MilestoneBranch.svelte";
   import PhaseLink from "./PhaseLink.svelte";
+  import SiblingMenu from "./SiblingMenu.svelte";
 
   const found = $derived(routeMilestone(navigation.route, polling.snapshot?.efforts ?? []));
   const linkCtx = $derived(found ? linkContext(found.effort.effort, null, null) : null);
   const goal = $derived(goalView(found?.group.milestone?.goal ?? ""));
   const criteria = $derived(exitCriteriaView(found?.group.milestone ?? null));
-  const entries = $derived(found ? milestonePhaseEntries(found.group) : []);
+  const entries = $derived(
+    found
+      ? milestonePhaseEntries(found.group).filter((entry) => entry.landed || entry.noOutcome)
+      : [],
+  );
 
   let openOutcomes: Record<string, boolean> = $state({});
 </script>
@@ -30,6 +36,7 @@
   {@const { effort, group } = found}
   {@const milestone = found.group.milestone}
   <div class="page milestone-page" data-milestone-page={group.key}>
+    <SiblingMenu />
     <header class="phase-head">
       <h1 data-milestone-title>{group.title}</h1>
       <Status tone={isFinished(group) ? "ok" : ""} data-milestone-state>
@@ -48,24 +55,33 @@
       <h2 class="milestone-section">
         Phases <span class="count">{milestone.done} of {milestone.total} done</span>
       </h2>
-      {#if entries.length}
+      {#if group.phases.length}
+        <div class="surface milestone-branch" class:open={!isFinished(group)}>
+          <MilestoneBranch effort={effort.effort} phases={group.phases} label="Phases of {group.title}" />
+        </div>
+      {:else}
+        <p class="empty-note">No phases yet.</p>
+      {/if}
+    </section>
+
+    {#if entries.length}
+      <section data-milestone-outcomes>
+        <h2 class="milestone-section">Outcomes</h2>
         <div class="surface milestone-list">
           {#each entries as { phase, landed, noOutcome } (phase.subject)}
             {@const key = `${effort.effort}/${phase.subject}`}
             {@const open = openOutcomes[key] ?? false}
             <div class="milestone-entry">
-              {#if landed || noOutcome}
-                <button
-                  type="button"
-                  class="fold-toggle"
-                  aria-expanded={open}
-                  aria-label="Outcome of {phase.title || phase.subject}"
-                  data-outcome-toggle={phase.subject}
-                  onclick={() => (openOutcomes[key] = !open)}
-                >
-                  <ChevronRight size={16} aria-hidden="true" />
-                </button>
-              {/if}
+              <button
+                type="button"
+                class="fold-toggle"
+                aria-expanded={open}
+                aria-label="Outcome of {phase.title || phase.subject}"
+                data-outcome-toggle={phase.subject}
+                onclick={() => (openOutcomes[key] = !open)}
+              >
+                <ChevronRight size={16} aria-hidden="true" />
+              </button>
               <PhaseLink effort={effort.effort} {phase} />
             </div>
             {#if open && landed}
@@ -75,10 +91,8 @@
             {/if}
           {/each}
         </div>
-      {:else}
-        <p class="empty-note">No phases yet.</p>
-      {/if}
-    </section>
+      </section>
+    {/if}
 
     {#if criteria}
       <section data-exit-criteria>
@@ -161,6 +175,18 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .milestone-branch {
+    padding-top: 14px;
+  }
+
+  .milestone-branch.open {
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--stage-now) 10%, var(--card)),
+      var(--card) 80%
+    );
+  }
+
   .milestone-list {
     overflow: hidden;
     padding-block: 8px;
@@ -178,8 +204,10 @@
     padding-left: 6px;
   }
 
-  .milestone-entry :global(.phase-row:first-child) {
-    padding-left: 34px;
+  @media (max-width: 37.5rem) {
+    .milestone-entry :global(.phase-row .bar) {
+      display: none;
+    }
   }
 
   .milestone-note {

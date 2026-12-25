@@ -1,6 +1,7 @@
 import type {
 	HubItem,
 	NeedsYouItem,
+	PhaseSummary,
 	PreviewTask,
 	Progress,
 } from "../api-types";
@@ -99,6 +100,42 @@ export const phases: { state: string; item: HubItem }[] = [
 			progress({ available: false, weight: "full" }),
 		),
 	},
+];
+
+function branchPhase(
+	title: string,
+	ordinal: number,
+	state: string,
+): PhaseSummary {
+	return {
+		awaiting_signoff: false,
+		done: state === "done" ? 3 : 0,
+		elapsed_minutes: null,
+		id: title,
+		in_progress: [],
+		milestone: "saved-filters",
+		milestone_title: "Saved filters",
+		ordinal,
+		pull_request: null,
+		release_ready: state === "done",
+		requirements: null,
+		sitting: "",
+		stage: "",
+		state,
+		subject: title.toLowerCase().replaceAll(" ", "-"),
+		suite: "",
+		title,
+		total: 3,
+		unset_estimates: 0,
+		verified: null,
+	};
+}
+
+export const branchPhases: PhaseSummary[] = [
+	branchPhase("Read the saved filters", 1, "done"),
+	branchPhase("Show the filter menu", 2, "done"),
+	branchPhase("Share a filter", 3, "in_progress"),
+	branchPhase("Rename a filter", 4, "planned"),
 ];
 
 export const needs: NeedsYouItem[] = [

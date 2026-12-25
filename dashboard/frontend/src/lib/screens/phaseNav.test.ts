@@ -150,14 +150,20 @@ function crumbText(): string {
 	);
 }
 
-function railItems(): HTMLElement[] {
-	return [
-		...document.querySelectorAll<HTMLElement>("nav.rail [data-rail-item]"),
-	];
+async function openMenu(): Promise<void> {
+	const trigger = document.querySelector<HTMLButtonElement>("[data-siblings]")!;
+	trigger.focus();
+	trigger.dispatchEvent(
+		new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+	);
+	await settle();
 }
 
-function railKeys(): string[] {
-	return railItems().map((el) => el.getAttribute("data-rail-item") ?? "");
+function menuGroups(): [string | null, (string | null)[]][] {
+	return [...document.querySelectorAll("[data-sibling-group]")].map((group) => [
+		group.getAttribute("data-sibling-group"),
+		[...group.querySelectorAll("a")].map((link) => link.getAttribute("href")),
+	]);
 }
 
 describe("phase page navigation", () => {
@@ -171,61 +177,29 @@ describe("phase page navigation", () => {
 		expect(crumbText()).toBe("Areas › web › Launch");
 	});
 
-	it("R18 the left rail lists the phases of the effort", async () => {
-		await mountApp("#/phase/invoicing/send");
-		expect(railKeys()).toEqual(["draft", "send", "remind"]);
+	it("the phase page has a menu of its phases in place of the left rail", async () => {
+		await mountApp("#/phase/ledger/l4");
+		expect(document.querySelector("nav.rail")).toBeNull();
+		expect(document.querySelector("[data-siblings]")?.textContent).toMatch(
+			/ledger\s*Phase 4 of 5/,
+		);
+		await openMenu();
+		expect(menuGroups()).toEqual([
+			["Now", ["#/phase/ledger/l4"]],
+			["Next", ["#/phase/ledger/l5"]],
+			["Done", ["#/phase/ledger/l3", "#/phase/ledger/l2", "#/phase/ledger/l1"]],
+		]);
 		expect(
-			railItems().map((el) => el.querySelector(".name")?.textContent?.trim()),
-		).toEqual(["Draft invoices", "Send invoices", "Remind payers"]);
-		expect(railItems().map((el) => el.getAttribute("href"))).toEqual([
-			"#/phase/invoicing/draft",
-			"#/phase/invoicing/send",
-			"#/phase/invoicing/remind",
-		]);
+			document
+				.querySelector('[data-sibling-group] [aria-current="page"]')
+				?.getAttribute("href"),
+		).toBe("#/phase/ledger/l4");
 	});
 
-	it("R19 the left rail marks the current phase", async () => {
-		await mountApp("#/phase/invoicing/send");
-		const current = railItems().filter(
-			(el) => el.getAttribute("aria-current") === "page",
-		);
-		expect(current.map((el) => el.getAttribute("data-rail-item"))).toEqual([
-			"send",
-		]);
-	});
-
-	it("the left rail marks only done phases with a check", async () => {
-		await mountApp("#/phase/ledger/l4");
-		document
-			.querySelector<HTMLButtonElement>(
-				'nav.rail [data-act="show-done-phases"]',
-			)!
-			.click();
-		await settle();
-		const done = railItems().filter((el) =>
-			el.querySelector("[data-rail-done]"),
-		);
-		expect(done.map((el) => el.getAttribute("data-rail-item"))).toEqual([
-			"l1",
-			"l2",
-			"l3",
-		]);
-	});
-
-	it("R20 the left rail folds older done phases behind a button that shows them", async () => {
-		await mountApp("#/phase/ledger/l4");
-		const button = document.querySelector<HTMLButtonElement>(
-			'nav.rail [data-act="show-done-phases"]',
-		);
-		expect(button).not.toBeNull();
-		const folded = railKeys();
-		expect(folded).toContain("l4");
-		expect(folded).toContain("l5");
-		expect(folded).not.toContain("l1");
-		expect(folded.length).toBeLessThan(5);
-		button!.click();
-		await settle();
-		expect(railKeys()).toEqual(["l1", "l2", "l3", "l4", "l5"]);
+	it("an effort with one phase and no milestone has no menu", async () => {
+		await mountApp("#/phase/web/launch");
+		expect(document.querySelector("main [data-phase-page]")).not.toBeNull();
+		expect(document.querySelector("[data-siblings]")).toBeNull();
 	});
 
 	it("R28 Esc on the phase page opens the effort page", async () => {
