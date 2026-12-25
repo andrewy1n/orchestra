@@ -264,3 +264,21 @@ checks that the installed server answers `GET /` with the built
 `index.html`. The default smoke run also checks that the checkout's Git status
 stays the same. Pass `--dist PATH` to use another build directory. The
 `wheel` job builds the frontend, then runs the same command.
+
+## Dependency audit
+
+`.github/workflows/dependency-audit.yml` audits the locked Python packages and
+the locked frontend packages each day and on request. It reports findings and
+does not block a merge. Run the same commands locally:
+
+```bash
+uv audit --locked --preview-features audit
+```
+
+```bash
+cd dashboard/frontend
+npm audit --package-lock-only
+```
+
+The `semgrep` job is a required status check for `main`. Shared check commands
+follow the [parity rule](verification.md#verification-checks).

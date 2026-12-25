@@ -557,6 +557,146 @@ def test_zizmor_audit_is_a_separate_advisory_job() -> None:
         assert "zizmor" not in needs, name
 
 
+AUDIT = WORKFLOWS / "dependency-audit.yml"
+PINNED_ACTION = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
+PYTHON_AUDIT = "uv audit --locked --preview-features audit"
+FRONTEND_AUDIT = "npm audit --package-lock-only"
+IGNORE_MARKERS = ("--ignore", "continue-on-error", "|| true")
+
+
+def load_dependency_audit() -> dict[object, object]:
+    assert AUDIT.is_file(), "missing .github/workflows/dependency-audit.yml"
+    yaml = pytest.importorskip("yaml")
+    loaded = yaml.safe_load(AUDIT.read_text())
+    assert isinstance(loaded, dict), "dependency-audit.yml is not a mapping"
+    return loaded
+
+
+def dependency_audit_jobs() -> dict[object, object]:
+    jobs = load_dependency_audit()["jobs"]
+    assert isinstance(jobs, dict), "dependency-audit.yml jobs is not a mapping"
+    return jobs
+
+
+def dependency_audit_job(name: str) -> dict[object, object]:
+    found = dependency_audit_jobs()
+    assert name in found, f"missing job {name}"
+    spec = found[name]
+    assert isinstance(spec, dict), f"job {name} is not a mapping"
+    return spec
+
+
+def dependency_audit_steps(name: str) -> list[object]:
+    steps = dependency_audit_job(name).get("steps")
+    assert isinstance(steps, list), f"job {name} steps are not a list"
+    return steps
+
+
+def dependency_audit_run_lines(name: str) -> list[str]:
+    lines: list[str] = []
+    for step in dependency_audit_steps(name):
+        if not isinstance(step, dict) or "run" not in step:
+            continue
+        run = step["run"]
+        assert isinstance(run, str), f"job {name} has a non-string run"
+        lines.extend(line.strip() for line in run.splitlines() if line.strip())
+    return lines
+
+
+def test_dependency_audit_runs_daily_and_on_request() -> None:
+    loaded = load_dependency_audit()
+    triggers = loaded[True]
+    assert isinstance(triggers, dict), "dependency-audit.yml triggers are not a mapping"
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    schedule = triggers["schedule"]
+    assert isinstance(schedule, list) and len(schedule) == 1, schedule
+    entry = schedule[0]
+    assert isinstance(entry, dict), entry
+    cron = str(entry["cron"]).split()
+    assert len(cron) == 5 and cron[0].isdigit() and cron[1].isdigit(), cron
+    assert cron[2:] == ["*", "*", "*"]
+
+
+def test_dependency_audit_jobs_are_independent() -> None:
+    found = dependency_audit_jobs()
+    assert set(found) == {"python", "frontend"}
+    for name in ("python", "frontend"):
+        spec = dependency_audit_job(name)
+        assert "needs" not in spec, f"{name} depends on another job"
+        assert not spec.get("continue-on-error"), name
+        for step in dependency_audit_steps(name):
+            assert isinstance(step, dict), step
+            assert not step.get("continue-on-error"), name
+
+
+def test_dependency_audit_permissions_and_pins() -> None:
+    loaded = load_dependency_audit()
+    assert loaded["permissions"] == {}
+    for name in ("python", "frontend"):
+        spec = dependency_audit_job(name)
+        assert spec["permissions"] == {"contents": "read"}
+        used = [
+            step
+            for step in dependency_audit_steps(name)
+            if isinstance(step, dict) and "uses" in step
+        ]
+        assert used, f"{name} uses no actions"
+        for step in used:
+            uses = str(step["uses"])
+            assert PINNED_ACTION.fullmatch(uses), uses
+            if uses.startswith("actions/checkout@"):
+                options = step.get("with")
+                assert isinstance(options, dict), step
+                assert options.get("persist-credentials") is False
+
+
+def test_python_job_audits_locked_packages() -> None:
+    lines = dependency_audit_run_lines("python")
+    assert PYTHON_AUDIT in lines
+    text = AUDIT.read_text()
+    for marker in IGNORE_MARKERS:
+        assert marker not in text
+    for line in lines:
+        assert "--ignore" not in line, line
+
+
+def test_frontend_job_audits_package_lock() -> None:
+    spec = dependency_audit_job("frontend")
+    default_dir = None
+    defaults = spec.get("defaults")
+    if isinstance(defaults, dict):
+        run_defaults = defaults.get("run")
+        if isinstance(run_defaults, dict):
+            default_dir = run_defaults.get("working-directory")
+    matched = False
+    for step in dependency_audit_steps("frontend"):
+        if not isinstance(step, dict) or "run" not in step:
+            continue
+        run = step["run"]
+        assert isinstance(run, str), run
+        lines = [line.strip() for line in run.splitlines() if line.strip()]
+        if FRONTEND_AUDIT not in lines:
+            continue
+        workdir = step.get("working-directory", default_dir)
+        assert workdir == WEB_DIR, f"{FRONTEND_AUDIT} runs in {workdir}"
+        matched = True
+        for line in lines:
+            assert "--ignore" not in line, line
+            assert "--audit-level" not in line, line
+    assert matched, f"frontend job does not run {FRONTEND_AUDIT}"
+    text = AUDIT.read_text()
+    for marker in IGNORE_MARKERS:
+        assert marker not in text
+
+
+def test_dependency_audit_is_absent_from_ci() -> None:
+    ci_text = CI.read_text()
+    assert PYTHON_AUDIT not in ci_text
+    assert FRONTEND_AUDIT not in ci_text
+    assert "python" not in jobs()
+    assert "frontend" not in jobs()
+
+
 def test_r2_web_job_has_no_path_filter():
     spec = job("web")
     assert "if" not in spec, "web job has a job-level if"
