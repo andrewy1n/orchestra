@@ -33,6 +33,7 @@ from orchestra.canon.incremental import SqlIndex, ValidationChanges, validate_af
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.modules import InstalledModule
+from orchestra.canon.payload_view import payload_changed, payload_repaired
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
@@ -945,7 +946,7 @@ def _update_record(store: Backend, schemas: SchemaSet, op: JsonObject) -> Record
     if op.get("payload") is not None:
         record["payload"] = _successor_payload(op, old)
     if type_def.supersede_only and (
-        record["payload"] != old["payload"]
+        payload_changed(old, record)
         or normalize_body(record.get("body") or "") != normalize_body(old.get("body") or "")
     ):
         raise ValidationError(f"{old['record_type']} contents are versioned; use supersede")
@@ -962,10 +963,6 @@ def _carried_body(op: JsonObject, old: Record) -> str:
     if op.get("body") is None:
         return old.get("body") or ""
     return _body_text(op.get("body"))
-
-
-def _is_payload_object(payload: object) -> bool:
-    return isinstance(payload, dict)
 
 
 def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
@@ -1010,12 +1007,7 @@ def _supersede_record(
     unchanged_body = normalize_body(successor.get("body") or "") == normalize_body(
         old.get("body") or ""
     )
-    if (
-        not upgrading
-        and _is_payload_object(old.get("payload"))
-        and successor["payload"] == record_payload(old)
-        and unchanged_body
-    ):
+    if not upgrading and not payload_changed(old, successor) and unchanged_body:
         raise ValidationError(
             f"supersede of {old['id']} ({old['subject']}) changes nothing; "
             "the payload and body equal the active revision"
@@ -1026,9 +1018,7 @@ def _supersede_record(
     validate_phase_effort(successor, schemas, index)
     _verify_record_content(store, type_def, successor, content)
     _verify_record_content(store, type_def, old)
-    old_updated = Record(**old)
-    if not _is_payload_object(old.get("payload")):
-        old_updated["payload"] = successor["payload"]
+    old_updated = payload_repaired(old, successor)
     old_updated["lifecycle_state"] = SUPERSEDED
     old_updated["recorded_at"] = stamp
     predecessor = store.write_record(

@@ -19,3 +19,22 @@ def payload_field(record: Record, field: str) -> JsonValue | None:
 
 def payload_items(record: Record) -> list[tuple[str, JsonValue]]:
     return list(record_payload(record).items())
+
+
+def payload_changed(old: Record, new: Record) -> bool:
+    return _stored_payload(old.get("payload")) != _stored_payload(new.get("payload"))
+
+
+def payload_repaired(old: Record, successor: Record) -> Record:
+    repaired = Record(**old)
+    if not _is_object(old.get("payload")):
+        repaired["payload"] = successor["payload"]
+    return repaired
+
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
+def _stored_payload(payload: object) -> object:
+    return {} if payload is None else payload
