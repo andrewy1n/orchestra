@@ -331,6 +331,8 @@ def review(
     git = Git(root)
     revision = git.head()
     directory = review_directory(repo, slug)
+    report = directory / REPORT_NAME
+    report.unlink(missing_ok=True)
     progress = ReviewProgress(directory, stream, repo=repo, phase=slug)
     agents = load_agent_settings(root, repo)
     settings = load_project_config(root).deliver
@@ -375,7 +377,6 @@ def review(
         answer = parse(result.final_text)
     except ReviewFailed as error:
         raise ReviewFailed(f"{error}; transcript: {where}") from error
-    report = directory / REPORT_NAME
     outcome: JsonObject = {
         "phase": slug,
         "blueprint": inputs.blueprint.record["id"],
