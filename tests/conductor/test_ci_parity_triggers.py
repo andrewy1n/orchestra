@@ -36,7 +36,7 @@ NIGHTLY_LEVEL = (
     '[levels.nightly]\ntrigger = "schedule"\narea = "ci"\nbudget = 600\nchecks = ["scan"]\n'
 )
 
-CI = f'[ci]\nworkflow = "{LAND_FILE}"\npython = "3.10"\n'
+CI = f'[ci]\nworkflow = "{LAND_FILE}"\npython = "3.11"\n'
 
 RUN_MERGED = "uv run orchestra levels run --level merged"
 RUN_NIGHTLY = "uv run orchestra levels run --level nightly"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import itertools
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -95,14 +95,14 @@ def test_r12_review_fix_the_clock_treats_a_naive_timestamp_as_utc(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("ORCHESTRA_NOW", "2026-11-20T12:00:00")
-    assert views.clock() == datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    assert views.clock() == datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 
 
 def test_r12_review_fix_snapshot_dormancy_matches_the_handoff_rule(tmp_path: Path) -> None:
     project = make_project(tmp_path)
     for effort in ("busy", "quiet"):
         create(project, "score:effort", effort, {"goal": "g", "kind": "deliver"})
-    later = datetime.now(timezone.utc) + timedelta(days=10)
+    later = datetime.now(UTC) + timedelta(days=10)
     statuses = views.effort_statuses(project.records(), later)
     expected = {name for name, status in statuses.items() if status == "dormant"}
     snapshot = load_snapshot(project, now=later)

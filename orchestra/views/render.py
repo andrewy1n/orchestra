@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from orchestra.canon.check_run import read_check_run, readable_records
@@ -775,8 +775,8 @@ def clock() -> datetime:
     override = os.environ.get("ORCHESTRA_NOW")
     if override:
         moment = datetime.fromisoformat(override.replace("Z", "+00:00"))
-        return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-    return datetime.now(timezone.utc)
+        return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    return datetime.now(UTC)
 
 
 def effort_statuses(records: list[Record], now: datetime | None = None) -> dict[str, EffortStatus]:

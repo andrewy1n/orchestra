@@ -8,7 +8,7 @@ import sqlite3
 import uuid
 from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -379,7 +379,7 @@ def _reference_rows(
 
 
 def _applied_at() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")
 
 
 def _decode_op(text: str, seq: int) -> StoredOp:
@@ -1517,7 +1517,7 @@ class SqliteBackend:
         if not backups:
             return True
         newest = max(path.stat().st_mtime for path in backups)
-        return datetime.now(timezone.utc).timestamp() - newest > max_age.total_seconds()
+        return datetime.now(UTC).timestamp() - newest > max_age.total_seconds()
 
 
 def _backup_sequence(path: Path) -> int:
@@ -1533,7 +1533,7 @@ def _backup_rank(path: Path) -> tuple[int, str]:
 
 
 def _claim_backup_path(directory: Path) -> Path:
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
     sequence = 1 + max(
         (_backup_sequence(path) for path in directory.glob("*.db")),
         default=0,

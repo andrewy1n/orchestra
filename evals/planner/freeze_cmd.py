@@ -7,7 +7,7 @@ import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TypeAlias
 
@@ -188,7 +188,7 @@ def _instant(value: str) -> datetime:
         raise FreezeError(f"invalid timestamp {value!r}") from error
     if parsed.tzinfo is None:
         raise FreezeError(f"timestamp has no timezone: {value!r}")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _require(index: RecordIndex, record_type: str, subject: str, plan_time: str) -> Record:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -185,7 +185,7 @@ def test_gate_rows_leave_out_a_settled_question(project: Project) -> None:
 def test_a_settled_question_does_not_keep_an_effort_from_going_dormant(project: Project) -> None:
     _phase(project, "old", 1, "withdrawn")
     _question(project, phase="old")
-    later = datetime(2100, 1, 1, tzinfo=timezone.utc)
+    later = datetime(2100, 1, 1, tzinfo=UTC)
 
     assert effort_statuses(_records(project), later)[EFFORT] == "dormant"
 
@@ -193,7 +193,7 @@ def test_a_settled_question_does_not_keep_an_effort_from_going_dormant(project: 
 def test_an_open_phase_question_keeps_an_effort_live(project: Project) -> None:
     _phase(project, "live", 1, "in_progress")
     _question(project, phase="live")
-    later = datetime(2100, 1, 1, tzinfo=timezone.utc)
+    later = datetime(2100, 1, 1, tzinfo=UTC)
 
     assert effort_statuses(_records(project), later)[EFFORT] == "live"
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.canon.check_run import readable_records
 from orchestra.canon.errors import RecordShapeError, StoreError
@@ -40,8 +40,8 @@ class RecordReadError(RuntimeError):
 def _utc(ts: str) -> datetime:
     parsed = datetime.fromisoformat(ts.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def _metadata(raw: Record, store: str, siblings: list[Record]) -> RecordMetadata:

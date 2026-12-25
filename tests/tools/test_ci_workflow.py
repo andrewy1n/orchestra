@@ -223,7 +223,7 @@ def test_r7_every_job_sets_timeout_minutes():
         assert "timeout-minutes" in spec, f"{name} has no timeout-minutes"
 
 
-def test_r8_every_job_runs_python_3_10():
+def test_r8_every_job_runs_python_3_11():
     found = jobs()
     assert found
     for name in found:
@@ -233,7 +233,7 @@ def test_r8_every_job_runs_python_3_10():
             str(step.get("with", {}).get("python-version")) for step in setup_uv_steps(name)
         ]
         assert versions, f"{name} has no setup-uv step"
-        assert all(v == "3.10" for v in versions), f"{name} python-version {versions}"
+        assert all(v == "3.11" for v in versions), f"{name} python-version {versions}"
 
 
 def test_r9_checks_runs_reviewer_generation_check():

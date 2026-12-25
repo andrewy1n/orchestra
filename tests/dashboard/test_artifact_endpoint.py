@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 
@@ -234,7 +234,7 @@ def test_a_phase_with_a_merged_pull_request_reads_from_main(project: Project) ->
         "https://github.com/o/r/pull/7",
         "MERGED",
         False,
-        datetime(2026, 1, 1, tzinfo=timezone.utc),
+        datetime(2026, 1, 1, tzinfo=UTC),
         f"phase/{PHASE}",
         "abc",
         "feat: add filters",
@@ -276,7 +276,7 @@ def _merged_listing() -> PullRequestListing:
             "https://github.com/o/r/pull/7",
             "MERGED",
             False,
-            datetime(2026, 1, 1, tzinfo=timezone.utc),
+            datetime(2026, 1, 1, tzinfo=UTC),
             f"phase/{PHASE}",
             "abc",
             "feat: add filters",

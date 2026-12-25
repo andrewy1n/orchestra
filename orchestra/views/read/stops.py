@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject
@@ -116,7 +116,7 @@ def _parse_time(path: Path, value: str) -> datetime:
     except ValueError as exc:
         raise StopsViewError(f"unreadable event file {path}: {exc}") from exc
     if moment.tzinfo is None:
-        return moment.replace(tzinfo=timezone.utc)
+        return moment.replace(tzinfo=UTC)
     return moment
 
 

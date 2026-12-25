@@ -1,17 +1,12 @@
 import ast
 import re
-import sys
+import tomllib
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from tests.guard_scan import DEFAULT_ROOTS, GuardScanError, load_entries, scan_python
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 MODULE_SCOPE = "<module>"
 BARE = "<bare>"

@@ -8,7 +8,7 @@ import sys
 import threading
 from collections.abc import Callable, Generator
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, TypeVar
@@ -448,7 +448,7 @@ class Reader:
             return self.cache.remember(
                 ("runs", listing_version(pull_requests)),
                 lambda: schemas.RunsResponse.model_validate(
-                    runs_view(self.read_target, datetime.now(timezone.utc), pull_requests)
+                    runs_view(self.read_target, datetime.now(UTC), pull_requests)
                 ),
                 schemas.RunsResponse,
             )
@@ -569,7 +569,7 @@ class Reader:
             )
 
     def hub(self) -> schemas.HubResponse:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         with self.cache.request():
             snapshot = self.cache.work_current(now)
         view = hub.build_hub(snapshot, now)

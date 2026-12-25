@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 
 import pytest
@@ -26,7 +26,7 @@ from orchestra.views.read.phase import PhaseEvidence
 from orchestra.views.read.pull_requests import PullRequestListing
 from orchestra.views.read.task import TaskRow
 
-NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 11, 12, tzinfo=UTC)
 
 
 class Clock:

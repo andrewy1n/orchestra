@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from itertools import permutations
 from pathlib import Path
 
@@ -97,7 +97,7 @@ def test_dashboard_task_owns_acceptance_of_superseded_nested_sibling() -> None:
         recorded_at=LATER,
     )
     rows = task_rows([foo, bar], [assignment], checks=[check])
-    assert rows[0].last_record_at == datetime(2026, 1, 2, tzinfo=timezone.utc)
+    assert rows[0].last_record_at == datetime(2026, 1, 2, tzinfo=UTC)
 
 
 def test_dashboard_task_leaves_acceptance_of_live_nested_item_to_it() -> None:
@@ -112,7 +112,7 @@ def test_dashboard_task_leaves_acceptance_of_live_nested_item_to_it() -> None:
         recorded_at=LATER,
     )
     rows = {row.subject: row for row in task_rows([foo, bar], [assignment], checks=[check])}
-    assert rows["foo"].last_record_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert rows["foo"].last_record_at == datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _work_item(project: Project, subject: str) -> Record:

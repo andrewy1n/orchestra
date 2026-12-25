@@ -20,7 +20,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run python -m installer.agents --check
@@ -50,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - name: Test blocking rules
         run: uvx semgrep@1.186.0 scan --metrics=off --disable-version-check --strict --test --config .semgrep/blocking .semgrep/tests/blocking
@@ -69,7 +69,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/tuner tests/tuner
@@ -95,7 +95,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/guards
@@ -109,7 +109,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/conductor
@@ -123,7 +123,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/deliver
@@ -137,7 +137,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/skills
@@ -151,7 +151,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/stage
@@ -165,7 +165,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/score
@@ -179,7 +179,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/composer
@@ -193,7 +193,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -212,7 +212,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/tools
@@ -226,7 +226,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -243,7 +243,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/evals
@@ -257,7 +257,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/interfaces tests/boundary_failures tests/record_readers
@@ -271,7 +271,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - uses: actions/setup-node@v5
@@ -294,7 +294,7 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -315,7 +315,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - run: uv sync --locked --group dev
       - run: uv run basedpyright
@@ -348,7 +348,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - uses: actions/setup-node@v5
         with:
@@ -368,7 +368,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          python-version: "3.10"
+          python-version: "3.11"
           enable-cache: true
       - uses: actions/setup-node@v5
         with:

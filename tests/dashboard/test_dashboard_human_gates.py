@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -18,7 +18,7 @@ from orchestra.views.read import (
     store,
 )
 
-NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 11, 12, tzinfo=UTC)
 EFFORT = "alpha"
 
 At = Callable[[int], None]

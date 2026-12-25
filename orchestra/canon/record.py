@@ -5,7 +5,7 @@ Command code and Project both import this module. It does not import the CLI.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.canon.schema import TypeDef
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -29,7 +29,7 @@ def prepare_record(record: Record) -> Record:
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
 def base_record(

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -22,7 +22,7 @@ PHASE_BODY = (
     "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n\n"
     "## Requirements\n\nR1: First behavior.\nR2: Second behavior.\n\n## Landing\n"
 )
-MERGED_AT = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
+MERGED_AT = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
 
 
 @pytest.fixture

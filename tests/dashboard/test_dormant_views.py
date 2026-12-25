@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from canon_support import REPO, create, make_project
@@ -26,7 +26,7 @@ def _world(tmp_path: Path) -> tuple[Project, datetime]:
         {"title": "Next up", "ordinal": 1, "effort": "busy"},
         PHASE_BODY,
     )
-    return project, datetime.now(timezone.utc) + timedelta(days=10)
+    return project, datetime.now(UTC) + timedelta(days=10)
 
 
 def _run(

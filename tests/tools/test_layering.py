@@ -5,13 +5,8 @@ Its place at the bottom of the import graph is the layers contract in pyproject.
 
 from __future__ import annotations
 
-import sys
+import tomllib
 from pathlib import Path
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 

@@ -12,7 +12,7 @@ import sys
 import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager, nullcontext
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from io import BytesIO
 from itertools import count
 from pathlib import Path
@@ -136,7 +136,7 @@ SPEC_BODY = "\n\n".join(
 )
 
 
-SEEDED_AT = datetime(2026, 1, 5, 12, tzinfo=timezone.utc)
+SEEDED_AT = datetime(2026, 1, 5, 12, tzinfo=UTC)
 SERVED_AT = SEEDED_AT + timedelta(minutes=30)
 
 
@@ -670,7 +670,7 @@ REVIEW_SCREENS = (
     ("ideas", 0.9, "unchanged"),
 )
 REVIEW_WIDTHS = {"1280": (1280, 860), "390": (390, 760)}
-REVIEW_OPENED = datetime(2026, 1, 5, 11, 2, tzinfo=timezone.utc)
+REVIEW_OPENED = datetime(2026, 1, 5, 11, 2, tzinfo=UTC)
 REVIEW_PUSHED = REVIEW_OPENED + timedelta(minutes=18)
 REVIEW_MERGED = REVIEW_OPENED + timedelta(minutes=28)
 REVIEW_STATE: dict[str, str] = {}
@@ -1324,7 +1324,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    now = SERVED_AT if args.fixed_clock else datetime.now(timezone.utc)
+    now = SERVED_AT if args.fixed_clock else datetime.now(UTC)
     try:
         with seed_clock() if args.fixed_clock else nullcontext():
             if args.work_walkthrough or args.blueprints:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,7 +18,7 @@ from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.types import JsonObject, Record
 from orchestra.views.read.snapshot import load_snapshot, load_work_snapshot
 
-NOW = datetime(2026, 11, 11, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 11, 12, tzinfo=UTC)
 BODY = (
     "## Problem\n\nP\n\n## Approach\n\nA\n\n## Exit criteria\n\nE\n\n"
     "## Requirements\n\nR1: Behavior.\n\n## Run facts\n\nretry_max_fix_tasks: 7\n"

@@ -4,7 +4,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -41,7 +41,7 @@ def _world(tmp_path: Path) -> datetime:
     project.update(done, transition="done")
     goal = project.resolve("score:effort", "retired")
     project.supersede(goal["id"], payload={**goal["payload"], "status": "closed"})
-    return datetime.now(timezone.utc) + timedelta(days=10)
+    return datetime.now(UTC) + timedelta(days=10)
 
 
 def _handoff(repo: Path, now: datetime) -> str:

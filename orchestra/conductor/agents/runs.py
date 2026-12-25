@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -219,7 +219,7 @@ def event_time(value: str) -> datetime:
         moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as exc:
         raise TelemetryError(f"invalid time {value!r}") from exc
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=timezone.utc)
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def _started_at(directory: Path) -> datetime:
@@ -227,7 +227,7 @@ def _started_at(directory: Path) -> datetime:
     started = _read_object(path).get("started_at")
     if isinstance(started, bool) or not isinstance(started, int | float):
         raise TelemetryError(f"{path}: started_at must be a number")
-    return datetime.fromtimestamp(started, timezone.utc)
+    return datetime.fromtimestamp(started, UTC)
 
 
 def _worker_alive(directory: Path) -> bool:
@@ -239,7 +239,7 @@ def _worker_alive(directory: Path) -> bool:
 
 
 def _modified_at(path: Path) -> datetime:
-    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+    return datetime.fromtimestamp(path.stat().st_mtime, UTC)
 
 
 def _read_object(path: Path) -> JsonObject:

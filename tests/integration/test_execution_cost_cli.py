@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,7 @@ from orchestra.conductor.tasks import execution_cost, land_task
 
 PHASE = "cost-phase"
 EFFORT = "cost-effort"
-START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+START = datetime(2026, 1, 1, tzinfo=UTC)
 EVIDENCE = {
     "subject": "cost-task",
     "kind": "deliver",

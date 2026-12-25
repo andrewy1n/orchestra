@@ -7,7 +7,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -84,7 +84,7 @@ class Clock:
         if self.frozen is not None:
             return self.frozen
         self.tick += 1
-        stamp = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=self.tick)
+        stamp = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=self.tick)
         return stamp.isoformat()
 
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import read_check_runs
@@ -29,7 +29,7 @@ def _text(payload: JsonObject, key: str) -> str:
 
 def _recorded_at(record: Record) -> datetime:
     stamp = record.get("recorded_at")
-    return datetime.fromisoformat(stamp) if stamp else datetime.min.replace(tzinfo=timezone.utc)
+    return datetime.fromisoformat(stamp) if stamp else datetime.min.replace(tzinfo=UTC)
 
 
 def activity_entries(

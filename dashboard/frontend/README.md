@@ -50,7 +50,7 @@ a touch screen.
 
 ## Cursor Cloud
 
-From the repo root, run `UV_PYTHON=3.10 uv sync --locked --group dev`.
+From the repo root, run `UV_PYTHON=3.11 uv sync --locked --group dev`.
 Run `npm ci` here with Node 22 to match CI. The cloud boot starts
 `dashboard/bin/web --port 8765` and Vite on port 5173. Both listen on
 `127.0.0.1`. The API always uses loopback and ignores `--host`.

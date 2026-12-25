@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,7 @@ def world(tmp_path: Path) -> World:
 
 
 def test_session_start_handoff_lists_a_dormant_effort_on_one_line(world: World) -> None:
-    later = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    later = (datetime.now(UTC) + timedelta(days=10)).isoformat()
     result = world.run(
         "orchestra",
         "hook-start",
@@ -86,7 +86,7 @@ def test_session_start_handoff_lists_a_dormant_effort_on_one_line(world: World) 
 
 
 def test_handoff_shows_the_dormant_effort_in_full(world: World) -> None:
-    later = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    later = (datetime.now(UTC) + timedelta(days=10)).isoformat()
     result = world.run("orchestra", "handoff", extra_env={"ORCHESTRA_NOW": later})
     assert result.returncode == 0, result.stdout + result.stderr
     assert "goal quiet-one" in result.stdout

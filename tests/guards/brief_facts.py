@@ -5,7 +5,7 @@ import contextlib
 import io
 import json
 import re
-import sys
+import tomllib
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
@@ -31,11 +31,6 @@ from orchestra.conductor.briefs.render import (
 )
 from tests.helpers import schema_defs
 from tests.skill_extraction import check_invocation
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SECTIONS_DIR = REPO_ROOT / "orchestra" / "conductor" / "briefs" / "sections"

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import itertools
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.effort_status import effort_statuses
 
-NOW = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
 _IDS = itertools.count()
 
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import subprocess
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -13,7 +13,7 @@ from orchestra.conductor.tasks import execution_cost, wave
 PHASE = "cost-phase"
 EFFORT = "cost-effort"
 LANDING = "\n\n## Landing\n\nbranch: phase/cost-phase\nbase: main\n"
-START = datetime(2026, 1, 1, tzinfo=timezone.utc)
+START = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _git(root: Path, *args: str) -> str:

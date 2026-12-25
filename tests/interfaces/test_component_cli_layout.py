@@ -6,7 +6,7 @@ import argparse
 import ast
 import importlib
 import importlib.util
-import sys
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,11 +16,6 @@ import pytest
 
 import orchestra.cli as root_cli
 from orchestra.tools import command_kit
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 
 @dataclass(frozen=True)

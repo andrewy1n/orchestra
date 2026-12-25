@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -33,7 +33,7 @@ def _create(
 
 @pytest.fixture()
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
-    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    moment = datetime(2026, 11, 1, tzinfo=UTC)
 
     def now() -> str:
         nonlocal moment
