@@ -378,13 +378,13 @@ describe("Work data loading", () => {
 			document.querySelector("[data-product-index]")?.textContent,
 		).toContain("Billing");
 		expect(
-			document.querySelector("[data-area-preview]")?.textContent,
-		).not.toContain("effort");
+			document.querySelector("[data-product-index]")?.textContent,
+		).toContain("All areas");
 		pending.resolve(json(snapshot));
 		await settle();
 		expect(
 			document.querySelector("[data-product-index]")?.textContent,
-		).toContain("1 effort");
+		).not.toContain("All areas");
 	});
 
 	it("R9 loads the effort snapshot when navigating from Work", async () => {

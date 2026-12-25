@@ -55,16 +55,13 @@
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const onArtifacts = $derived(navigation.route.name === "artifacts");
   const railLevel = $derived(
-    railItems(navigation.route, polling.snapshot, areas.items, areas.loaded, polling.selectedEffort).level,
+    railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
   );
   const onArtifactSubject = $derived(
     onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
   );
-  const onAreasOverview = $derived(
-    navigation.route.name === "areas" && navigation.route.parts[1] !== "unassigned",
-  );
   const hasRail = $derived(
-    onArtifactSubject || (!onArtifacts && !onAreasOverview && railLevel !== "product"),
+    onArtifactSubject || (!onArtifacts && railLevel !== "product"),
   );
 
   $effect(() => {
@@ -103,7 +100,7 @@
     class:rail-open={railOpen}
   >
     {#if hasRail}
-      <ContextRail artifacts={onArtifacts} level={railLevel} open={railOpen}
+      <ContextRail artifacts={onArtifacts} open={railOpen}
         onToggle={() => (railOpen = !railOpen)} onNavigate={onRailNavigate} />
     {/if}
 

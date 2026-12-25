@@ -114,11 +114,11 @@ test("R29 the Efforts disclosure is above the effort content at 420px", async ({
 	await expectContextNavigation(page, EFFORT, "Efforts");
 });
 
-test("R30 the keyboard opens contextual navigation and follows an area link", async ({
+test("R30 the keyboard opens contextual navigation and follows an effort link", async ({
 	page,
 }) => {
-	await open(page, AREA);
-	const toggle = page.getByRole("button", { name: "Areas", exact: true });
+	await open(page, "/#/effort/e2e-bp");
+	const toggle = page.getByRole("button", { name: "Efforts", exact: true });
 	const rail = page.locator("#context-navigation");
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(rail).toBeHidden();
@@ -132,7 +132,7 @@ test("R30 the keyboard opens contextual navigation and follows an area link", as
 		.locator("[data-rail-item]:not([aria-current])")
 		.first()
 		.press("Enter");
-	await expect(page).not.toHaveURL(/\/e2e-area$/);
+	await expect(page).not.toHaveURL(/\/e2e-bp$/);
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(page.locator("main")).toBeFocused();
 });

@@ -1,9 +1,11 @@
+import type { AreaView } from "../../api-types";
+import { areaCards } from "../../areaCards";
 import { milestoneHref, phaseHref } from "../../detail";
 import { orderedPhases, stopState } from "../../milestoneBranch";
 import { groupPhasesByMilestone, isFinished } from "../../milestones";
-import type { Route } from "../../router";
+import { areaSubject, type Route } from "../../router";
 import type { EffortView } from "../../types";
-import { routeMilestone, routePhase } from "./areas";
+import { groupByArea, routeMilestone, routePhase } from "./areas";
 
 export interface SiblingItem {
 	key: string;
@@ -43,11 +45,46 @@ function siblings(
 	};
 }
 
-/** The phases of the same milestone, or the milestones of the same effort. */
+function areaSiblings(
+	current: string,
+	efforts: EffortView[],
+	areas: AreaView[],
+): Siblings | null {
+	const { groups, unplaced } = groupByArea(efforts, areas);
+	const cards = areaCards(groups, unplaced);
+	if (cards.length < 2) return null;
+	const pick = (open: boolean): SiblingItem[] =>
+		cards
+			.filter((card) => card.active.length + card.planned.length > 0 === open)
+			.map((card) => ({
+				key: card.key,
+				label: card.title,
+				href: card.href,
+				current: card.key === current,
+			}));
+	return {
+		label: "Areas",
+		position: String(cards.length),
+		groups: [
+			{ title: "Open work", items: pick(true) },
+			{ title: "No planned work", items: pick(false) },
+		].filter((group) => group.items.length > 0),
+		parent: { label: "Open the overview", href: "#/areas" },
+	};
+}
+
+/** The other areas, the phases of the same milestone, or the milestones of the same effort. */
 export function routeSiblings(
 	route: Route,
 	efforts: EffortView[],
+	areas: AreaView[],
 ): Siblings | null {
+	if (route.name === "area") {
+		return areaSiblings(areaSubject(route), efforts, areas);
+	}
+	if (route.name === "areas") {
+		return areaSiblings("unassigned", efforts, areas);
+	}
 	const onPhase = routePhase(route, efforts);
 	if (onPhase) {
 		const { effort, phase } = onPhase;

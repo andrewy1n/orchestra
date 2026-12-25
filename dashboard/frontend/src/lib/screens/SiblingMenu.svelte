@@ -1,11 +1,14 @@
 <script lang="ts">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { DropdownMenu } from "bits-ui";
+  import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import { routeSiblings } from "$lib/state/siblings";
 
-  const menu = $derived(routeSiblings(navigation.route, polling.snapshot?.efforts ?? []));
+  const menu = $derived(
+    routeSiblings(navigation.route, polling.snapshot?.efforts ?? [], areas.items),
+  );
 </script>
 
 {#snippet link(href: string, label: string, current: boolean)}

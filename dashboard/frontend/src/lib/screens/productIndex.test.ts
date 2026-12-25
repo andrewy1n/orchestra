@@ -106,19 +106,17 @@ async function mountApp(snapshot: Snapshot, hash = "#/areas") {
 }
 
 describe("Areas directory", () => {
-	it("shows Product overview and lists areas on #/areas", async () => {
+	it("lists areas on #/areas", async () => {
 		await mountApp(placed);
 		const index = document.querySelector("[data-product-index]");
-		expect(index?.querySelector("h1")?.textContent).toBe("Product overview");
+		expect(index?.querySelector("h1")?.textContent).toBe("Areas");
 		expect(
 			[...document.querySelectorAll("[data-area-choice]")].map((choice) =>
 				choice.querySelector("h3")?.textContent?.trim(),
 			),
-		).toEqual(["Billing", "Operations"]);
+		).toEqual(["Billing", "Operations", "Unassigned"]);
 		const preview = index?.querySelector('[data-area-preview="billing"]');
 		expect(preview?.textContent).toContain("Invoices and payment flows.");
-		expect(preview?.textContent).toContain("2 efforts");
-		expect(preview?.textContent).toContain("3 open ideas");
 		expect(
 			index
 				?.querySelector('[data-area-choice="billing"]')
@@ -127,21 +125,19 @@ describe("Areas directory", () => {
 		expect(document.querySelector("[data-effort-title]")).toBeNull();
 	});
 
-	it("opens the area detail screen and highlights the area in the rail", async () => {
+	it("opens the area detail screen without a rail", async () => {
 		await mountApp(placed);
 		window.location.hash = "#/area/ops";
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
-		expect(
-			document
-				.querySelector('[data-rail-item="ops"]')
-				?.getAttribute("aria-current"),
-		).toBe("page");
+		expect(document.querySelector("nav.rail")).toBeNull();
+		expect(document.querySelector("[data-siblings]")?.textContent).toContain(
+			"Areas",
+		);
 		expect(document.querySelector('[data-area-preview="billing"]')).toBeNull();
 		const screen = document.querySelector('[data-area-screen="ops"]');
 		expect(screen?.textContent).toContain("Deploys and on-call");
-		expect(screen?.textContent).toContain("0 efforts");
-		expect(screen?.textContent).toContain("1 open idea");
+		expect(screen?.textContent).toContain("No efforts in this area.");
 	});
 
 	it("R8 shows unassigned efforts when that group is selected", async () => {

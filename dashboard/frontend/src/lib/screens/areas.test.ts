@@ -279,7 +279,9 @@ describe("areas", () => {
 
 	it("lists the area choice as a deep link", async () => {
 		await mountApp([billing], "#/areas");
-		expect(document.querySelectorAll("[data-area-choice]")).toHaveLength(1);
+		expect(
+			document.querySelectorAll('[data-area-choice="billing"]'),
+		).toHaveLength(1);
 		expect(
 			document
 				.querySelector('[data-area-choice="billing"]')

@@ -8,6 +8,8 @@ const FILES = [
 	"App.svelte",
 	"lib/screens/Area.svelte",
 	"lib/screens/AreasExplorer.svelte",
+	"lib/screens/areas/AreaPage.svelte",
+	"lib/screens/areas/AreasOverview.svelte",
 	"lib/screens/Breadcrumb.svelte",
 	"lib/screens/CommandPalette.svelte",
 	"lib/screens/Rail.svelte",

@@ -15,7 +15,7 @@
     milestonePhaseEntries,
     NO_OUTCOME_NOTE,
   } from "../../milestones";
-  import MilestoneBranch from "./MilestoneBranch.svelte";
+  import BranchCard from "./BranchCard.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import SiblingMenu from "./SiblingMenu.svelte";
 
@@ -49,9 +49,7 @@
         Phases <span class="count">{milestone.done} of {milestone.total} done</span>
       </h2>
       {#if group.phases.length}
-        <div class="surface milestone-branch" class:open={!isFinished(group)}>
-          <MilestoneBranch effort={effort.effort} phases={group.phases} label="Phases of {group.title}" />
-        </div>
+        <BranchCard effort={effort.effort} phases={group.phases} label="Phases of {group.title}" open={!isFinished(group)} />
       {:else}
         <p class="empty-note">No phases yet.</p>
       {/if}
@@ -173,18 +171,6 @@
     font-size: var(--text-sm);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
-  }
-
-  .milestone-branch {
-    padding-top: 14px;
-  }
-
-  .milestone-branch.open {
-    background: linear-gradient(
-      180deg,
-      color-mix(in oklab, var(--stage-now) 10%, var(--card)),
-      var(--card) 80%
-    );
   }
 
   .milestone-list {

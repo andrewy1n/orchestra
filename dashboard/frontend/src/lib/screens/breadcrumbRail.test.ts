@@ -148,18 +148,29 @@ describe("breadcrumb and rail", () => {
 		expect(nav.querySelectorAll("a, [aria-current='page']")).toHaveLength(3);
 	});
 
-	it("R24 the area screen lists areas in the left rail", async () => {
+	it("R24 the area screen lists areas in a menu in place of the left rail", async () => {
 		await mountApp("#/area/billing");
-		expect(
-			document
-				.querySelector("[data-rail-level]")
-				?.getAttribute("data-rail-level"),
-		).toBe("area");
-		expect(
-			document
-				.querySelector('[data-rail-item="billing"]')
-				?.getAttribute("aria-current"),
-		).toBe("page");
+		expect(document.querySelector("nav.rail")).toBeNull();
+		const trigger =
+			document.querySelector<HTMLButtonElement>("[data-siblings]")!;
+		trigger.focus();
+		trigger.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		);
+		await settle();
+		const links = [
+			...document.querySelectorAll<HTMLAnchorElement>("[data-sibling-group] a"),
+		];
+		expect(links.map((link) => link.getAttribute("href"))).toEqual([
+			"#/area/billing",
+			"#/area/ops",
+			"#/areas/unassigned",
+		]);
+		expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([
+			"page",
+			null,
+			null,
+		]);
 	});
 
 	it("R25 the effort page rail lists the efforts of the same area", async () => {
