@@ -365,9 +365,9 @@ def _install(monkeypatch: pytest.MonkeyPatch, picks: Picks) -> None:
         picks.add("phase", found.id)
         return found
 
-    def place(phase: Phase, store: Path) -> LandingPlace:
+    def place(phase: Phase, store: Path, *, base: str | None = None) -> LandingPlace:
         picks.add("phase", phase.id)
-        return phase_place(phase, store)
+        return phase_place(phase, store, base=base)
 
     def latest(records: Sequence[Record], phase: str) -> Landing | None:
         found = latest_landing(records, phase)

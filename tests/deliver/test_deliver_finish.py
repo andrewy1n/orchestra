@@ -100,6 +100,7 @@ def _deliver(repo: Path, runner: FakeRunner, client_for: ClientFor = github_clie
         architecture_context=architecture_context,
         adapter_for=lambda spec: runner,
         client_for=client_for,
+        cwd=repo,
     )
 
 

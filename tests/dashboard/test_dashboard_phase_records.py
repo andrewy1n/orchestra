@@ -101,7 +101,9 @@ def test_r2_plan_view_and_snapshot_row_report_the_same_phase(project: Project) -
     row = _snapshot_row(project)
     line = next(
         line
-        for line in render_view(VIEWS["plan"], project.records()).splitlines()
+        for line in render_view(
+            VIEWS["plan"], project.records(), root=project.project_root
+        ).splitlines()
         if line.startswith(f"- **{PHASE}**")
     )
 

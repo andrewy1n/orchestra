@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
@@ -228,10 +228,7 @@ def landing_base(project: Project, slug: str) -> str:
     phase = project.find("score:phase", slug)
     if phase is None:
         raise ValueError(f"phase {slug!r} not found; cannot resolve its Landing base")
-    base = parse_landing(read_phase(phase).body).base
-    if not base:
-        raise ValueError(f"phase {slug!r} has no Base in its ## Landing section")
-    return base
+    return phase_place(read_phase(phase), project.project_root).base
 
 
 def _resolve_path(store: Path, value: str) -> Path:
@@ -268,12 +265,13 @@ class LandingPlaceError(ValueError):
         self.phase = phase
 
 
-def phase_place(phase: Phase, store: Path) -> LandingPlace:
-    """Return where a phase lands. Raises LandingPlaceError when the body has no Landing section."""
+def phase_place(phase: Phase, store: Path, *, base: str | None = None) -> LandingPlace:
+    """Return where a phase lands, allowing an explicit base for standalone landing."""
     spec = parse_landing(phase.body)
-    if not spec.present:
+    if not spec.present and base is None:
         raise LandingPlaceError(phase.subject)
-    return _place(phase.subject, spec, store)
+    place = _place(phase.subject, spec, store)
+    return replace(place, base=base) if base is not None else place
 
 
 def task_worktree(place: LandingPlace, phase: str, task: str) -> Path:

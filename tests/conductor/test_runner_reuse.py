@@ -88,12 +88,12 @@ class World:
         )
         monkeypatch.setenv("ORCHESTRA_SIGNING_KEY", str(self.key))
         self.configure(deterministic=True)
-        base = _git(self.repo, "rev-parse", "HEAD")
+        self.base = _git(self.repo, "rev-parse", "HEAD")
         self.project: Project = make_project(tmp_path / "store")
         create(self.project, "score:effort", EFFORT, {"goal": "g", "kind": "deliver"})
         sections = self.project.schemas().types["score:phase"].sections
         body = "\n\n".join(f"## {name}\n\nText." for name in sections)
-        body += f"\n\n## Landing\n\n- Base: {base}\n"
+        body += f"\n\n## Landing\n\n- Base: {self.base}\n"
         create(
             self.project,
             "score:phase",
@@ -150,7 +150,7 @@ class World:
 
     def land(self) -> list[Record]:
         head = _git(self.repo, "rev-parse", "HEAD")
-        failing = run_land_levels(self.project, self.repo, PHASE, head, EFFORT)
+        failing = run_land_levels(self.project, self.repo, PHASE, head, EFFORT, base=self.base)
         assert failing == ()
         return [
             r for r in self.project.list(CHECK_RUN_TYPE) if r["payload"].get("revision") == head
@@ -289,7 +289,7 @@ def test_land_reruns_a_sarif_check_after_its_baseline_loses_an_entry(
     seeded = world.candidate(revision=world.commit("seed"))
     baseline.write_text(render_baseline(baseline_of("lint", ())), encoding="utf-8")
     head = world.commit("baseline outside scope")
-    failing = run_land_levels(world.project, world.repo, PHASE, head, EFFORT)
+    failing = run_land_levels(world.project, world.repo, PHASE, head, EFFORT, base=world.base)
     assert failing == ("lint",)
     assert world.ran()
     (run,) = world.new_runs(seeded)
@@ -360,7 +360,7 @@ def test_a_failed_land_check_records_its_output(world: World) -> None:
     world.configure(deterministic=False, command="echo why-it-failed; exit 1")
     head = _git(world.repo, "rev-parse", "HEAD")
 
-    run_land_levels(world.project, world.repo, PHASE, head, EFFORT)
+    run_land_levels(world.project, world.repo, PHASE, head, EFFORT, base=world.base)
 
     (run,) = world.project.list(CHECK_RUN_TYPE)
     assert (run.get("body") or "").strip() == "why-it-failed"

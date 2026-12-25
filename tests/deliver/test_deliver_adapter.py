@@ -50,4 +50,5 @@ def test_a_run_sends_its_jobs_to_the_configured_adapter(
             stream=io.StringIO(),
             render_brief=render_brief,
             architecture_context=architecture_context,
+            cwd=repo,
         )

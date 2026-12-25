@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pytest
@@ -36,18 +35,14 @@ def work_item(project, subject, state_payload=None, **extra):
 
 
 def render(project, view, **kwargs):
-    previous = Path.cwd()
-    os.chdir(project.project_root)
-    try:
-        records = views.load_records(project)
-        return views.render_view(
-            views.VIEWS[view],
-            records,
-            progress=open_phase_progress(project, records),
-            **kwargs,
-        )
-    finally:
-        os.chdir(previous)
+    records = views.load_records(project)
+    return views.render_view(
+        views.VIEWS[view],
+        records,
+        progress=open_phase_progress(project, records),
+        root=project.project_root,
+        **kwargs,
+    )
 
 
 def test_handoff_has_goal_and_position_under_effort_heading(project):

@@ -150,7 +150,7 @@ def dispatch_land(
     root: Path | str,
     proof_packet: str,
     *,
-    base: str = "main",
+    base: str,
     remote: str = "origin",
     poll_interval_s: float = 10,
     timeout_s: float = 1800,
@@ -344,7 +344,7 @@ def land_phase(
         raise ValueError("blocker_summary requires draft=True")
     project = workspace.open()
     refuse_job_write(project.store_path)
-    missing = gate.missing_terms(gate.gate_terms(project, phase, head_worktree=work))
+    missing = gate.missing_terms(gate.gate_terms(project, phase, head_worktree=work, base=base))
     if missing and not draft:
         raise LandGateError(phase, gate.format_missing(missing))
     records = project.records()
@@ -419,7 +419,7 @@ def land_phase(
     body = packet.record.get("body")
     if not isinstance(body, str):
         raise ValueError("phase proof packet has no body")
-    failed = run_land_levels(project, work, phase, head, packet.effort or "")
+    failed = run_land_levels(project, work, phase, head, packet.effort or "", base=base)
     if failed:
         result = LandingResult(
             "fail",

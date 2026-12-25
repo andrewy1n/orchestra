@@ -96,6 +96,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             workspace,
             repo,
             phase,
+            cwd=repo,
             stream=sys.stderr,
             render_brief=render_brief,
             architecture_context=architecture_context,

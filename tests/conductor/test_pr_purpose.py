@@ -142,6 +142,7 @@ def test_open_pull_request_sends_the_title_and_the_description(tmp_path: Path) -
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert client.title == "Land through CI repair to close (land-to-close)"
@@ -181,6 +182,7 @@ def _rerun(tmp_path: Path) -> Recorder:
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
     return client
 

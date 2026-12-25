@@ -187,6 +187,7 @@ def _open(root: Path, client: GitHubClient) -> GitHubPRResult:
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
 
@@ -333,6 +334,7 @@ def test_github_pr_waits_through_open_pull_request(tmp_path: Path) -> None:
         timeout_s=10,
         sleep=sleeps.append,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert result.result == "success"
@@ -362,7 +364,9 @@ def test_github_pr_adapter_runs_through_dispatch_land(tmp_path: Path) -> None:
     )
     client = GitHubGh(root, "origin", {"repository": "owner/repo"}, run=run)
 
-    result = dispatch_land(root, "proof packet", poll_interval_s=1, timeout_s=10, client=client)
+    result = dispatch_land(
+        root, "proof packet", poll_interval_s=1, timeout_s=10, client=client, base="main"
+    )
 
     assert result.result == "fail"
     assert result.number == 42
@@ -387,7 +391,9 @@ def test_adapter_statuses_empty(tmp_path: Path) -> None:
     )
     client = GitHubGh(root, run=run)
 
-    result = dispatch_land(root, "proof packet", poll_interval_s=1, timeout_s=10, client=client)
+    result = dispatch_land(
+        root, "proof packet", poll_interval_s=1, timeout_s=10, client=client, base="main"
+    )
 
     assert result.result == "success"
     assert result.statuses == ()
@@ -541,6 +547,7 @@ def test_a_ready_pull_request_that_nothing_waited_for_is_pending(tmp_path: Path)
         poll_interval_s=1,
         timeout_s=10,
         wait_for_ci=False,
+        base="main",
     )
 
     assert (result.result, result.number, result.checks) == ("pending", 42, ())
@@ -561,6 +568,7 @@ def test_a_pending_pull_request_still_has_to_hold_the_published_head(tmp_path: P
             poll_interval_s=1,
             timeout_s=10,
             wait_for_ci=False,
+            base="main",
         )
 
 
@@ -581,6 +589,7 @@ def test_existing_draft_pull_request_is_marked_ready(tmp_path: Path) -> None:
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert github.draft_sets == [(42, False)]
@@ -609,6 +618,7 @@ def test_existing_ready_pull_request_is_marked_draft(tmp_path: Path) -> None:
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert github.draft_sets == [(42, True)]
@@ -636,6 +646,7 @@ def test_existing_pull_request_matching_draft_state_is_left_unchanged(tmp_path: 
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert ready.draft_sets == []
@@ -657,6 +668,7 @@ def test_existing_pull_request_matching_draft_state_is_left_unchanged(tmp_path: 
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
     assert draft.draft_sets == []

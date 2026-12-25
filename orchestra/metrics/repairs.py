@@ -6,6 +6,7 @@ from pathlib import Path
 from orchestra.canon import record_payload
 from orchestra.canon.workspace import Access, Workspace
 from orchestra.metrics.instants import parse_instant
+from orchestra.score.planning.phase import DEFAULT_LANDING_BASE
 from orchestra.tools.git import Git
 
 REPAIR_LINK = "conductor:repair-link"
@@ -29,7 +30,7 @@ def _text(value: object) -> str | None:
 def build_repair_rows(directory: Path, *, since: str) -> list[RepairRow]:
     log = Git(directory).text(
         "log",
-        "main",
+        DEFAULT_LANDING_BASE,
         f"--format=%H{FIELD_SEP}%cI{FIELD_SEP}%s{RECORD_SEP}",
     )
     start = parse_instant(since)

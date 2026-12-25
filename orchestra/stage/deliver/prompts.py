@@ -40,6 +40,7 @@ _SLOW_COMMAND_RULE = (
     "project or make the results less reliable."
 )
 _OUTCOME_SHAPE = re.compile(r"^```markdown\n(## Outcome\n.*?)^```$", re.MULTILINE | re.DOTALL)
+_BASE_JOB_NAME = re.compile(r"[^\w.-]+")
 
 
 @dataclass(frozen=True)
@@ -110,31 +111,36 @@ def fix_prompt(task: TaskPrompt, reasons: Sequence[str]) -> str:
     )
 
 
+def base_job_name(base: str) -> str:
+    name = _BASE_JOB_NAME.sub("-", base).strip("-.")
+    return name or "base"
+
+
 def resolve_prompt(
     tree: Path,
     task: str,
     files: Sequence[str],
     briefs: Sequence[TaskPrompt],
     *,
-    from_main: bool = False,
+    from_base: bool = False,
 ) -> str:
     listed = "\n".join(f"- `{path}`" for path in files)
     sides = [f"# Task `{side.task}`\n\n{side.brief.strip()}" for side in briefs]
     heading = (
-        "Resolve the merge of `main` into the phase branch"
-        if from_main
+        f"Resolve the merge of `{task}` into the phase branch"
+        if from_base
         else f"Resolve the merge of task `{task}`"
     )
     behaviour = (
-        "Keep the agreed phase behavior and the changes from `main`."
-        if from_main
+        f"Keep the agreed phase behavior and the changes from `{task}`."
+        if from_base
         else "Keep the behaviour of every task."
     )
     return _join(
         f"# {heading}\n\nWork only in `{tree}`.",
         f"## Conflicted files\n\n{listed}",
         f"{behaviour} Remove every conflict marker. Do not run `git add`.",
-        _rules(task),
+        _rules(base_job_name(task) if from_base else task),
         *sides,
     )
 

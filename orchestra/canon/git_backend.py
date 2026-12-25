@@ -13,8 +13,7 @@ class GitContextError(Exception):
     pass
 
 
-def assert_git_context(start: Path | None = None, *, run: RunFn = run_subprocess) -> Path:
-    start = start or Path.cwd()
+def assert_git_context(start: Path, *, run: RunFn = run_subprocess) -> Path:
     try:
         return Git(start, run=run).root()
     except ToolNotFoundError as exc:

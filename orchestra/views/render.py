@@ -907,7 +907,9 @@ def render_view(
     if view.name == "roadmap":
         records = derive_roadmap_ideas(records, delivered=delivered, dismissed=dismissed)
     if view.name == "plan":
-        settings = executor_settings_at(root or Path.cwd())
+        if root is None:
+            raise ValueError("plan view requires a root")
+        settings = executor_settings_at(root)
     with prepare_records(records):
         requirement_index = None
         if view.show_phase_derived or view.phase_derived_section:

@@ -51,6 +51,7 @@ class Pull:
         self.squashes: list[str] = []
         self.conflicting = False
         self.conclusion = "success"
+        self.base_branch = "main"
 
     def push_branch(self, remote: str, branch: str) -> None:
         self.head = git(self.repo, "rev-parse", branch)
@@ -85,7 +86,7 @@ class Pull:
         raise AssertionError("use the required-check evidence adapter")
 
     def pull_request_details(self, number: int) -> GitHubPullRequestDetails:
-        base = git(self.repo, "rev-parse", "main")
+        base = git(self.repo, "rev-parse", self.base_branch)
         conflicts = self.conflicting and git(self.repo, "merge-base", self.head, base) != base
         return GitHubPullRequestDetails(
             number,
@@ -93,7 +94,7 @@ class Pull:
             "MERGED" if self.merged else "OPEN",
             self.draft,
             self.head,
-            "main",
+            self.base_branch,
             base,
             "CONFLICTING" if conflicts else "MERGEABLE",
         )
@@ -113,7 +114,7 @@ class Pull:
         self.merged = True
 
     def merge_commit_sha(self, number: int) -> str:
-        return git(self.repo, "rev-parse", "main")
+        return git(self.repo, "rev-parse", self.base_branch)
 
     def workflow_runs(self, workflow: str, commit: str) -> tuple[GitHubRun, ...]:
         assert workflow == "post-merge.yml"
@@ -196,6 +197,7 @@ def drive(
         client_for=lambda root: pull,
         clock=clock.time,
         sleep=clock.sleep,
+        cwd=repo,
     )
 
 

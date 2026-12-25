@@ -59,8 +59,8 @@ def _store_without_validation(
 def _spy(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> Spy:
     calls: Spy = []
 
-    def resolve(phase: Phase, store: Path) -> LandingPlace:
-        place = phase_place(phase, store)
+    def resolve(phase: Phase, store: Path, *, base: str | None = None) -> LandingPlace:
+        place = phase_place(phase, store, base=base)
         calls.append((phase, place))
         return place
 

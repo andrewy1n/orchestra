@@ -18,7 +18,7 @@ def _configure(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--phase", required=True, help="Phase slug")
     parser.add_argument("--cwd", default=None, help="Phase worktree (default: process cwd)")
-    parser.add_argument("--base", default="main", help="Pull request base branch")
+    parser.add_argument("--base", help="Pull request base branch (default: Landing base)")
     parser.add_argument("--remote", default="origin", help="Git remote to publish")
     parser.add_argument(
         "--poll-interval", type=float, default=10, help="CI polling interval in seconds"
@@ -76,6 +76,7 @@ def _handle(args: argparse.Namespace) -> int:
     from orchestra.canon.workspace import Access, resolve_for_command
     from orchestra.conductor.landing import land
     from orchestra.conductor.landing.github_pr import GitHubPRError, github_client
+    from orchestra.conductor.landing.landing import landing_base
 
     if not args.draft and (
         (isinstance(args.blocker_summary, str) and args.blocker_summary.strip())
@@ -87,12 +88,15 @@ def _handle(args: argparse.Namespace) -> int:
     try:
         client = github_client(work, args.remote)
         workspace = resolve_for_command(work, Access.WRITE, store=store_path(args))
+        base: str | None = args.base
+        if base is None:
+            base = landing_base(workspace.open(), args.phase)
         result = land.land_phase(
             workspace,
             args.phase,
             work,
             client,
-            base=args.base,
+            base=base,
             remote=args.remote,
             poll_interval_s=args.poll_interval,
             timeout_s=args.timeout,

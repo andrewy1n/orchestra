@@ -33,9 +33,8 @@ def _config(project: Project, budget: int = 15, lone: int | None = None) -> None
     )
 
 
-def _plan(project: Project, monkeypatch: pytest.MonkeyPatch) -> str:
-    monkeypatch.chdir(project.project_root)
-    return views.render_view(views.PLAN, views.load_records(project))
+def _plan(project: Project) -> str:
+    return views.render_view(views.PLAN, views.load_records(project), root=project.project_root)
 
 
 @pytest.fixture
@@ -46,36 +45,30 @@ def project(tmp_path: Path) -> Project:
     return result
 
 
-def test_plan_predicts_executor_for_tasks_in_same_wave(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_predicts_executor_for_tasks_in_same_wave(project: Project) -> None:
     _task(project, "small-a", size="XS", estimate_minutes=4)
     _task(project, "small-b", size="S", estimate_minutes=6)
     _task(project, "large", size="L", estimate_minutes=20, depends_on=["small-a"])
 
-    text = _plan(project, monkeypatch)
+    text = _plan(project)
 
     assert "**small-a**: small-a; p1; deliver; alpha; executor: predicted inline" in text
     assert "**small-b**: small-b; p1; deliver; alpha; executor: predicted inline" in text
     assert "**large**: large; p1; deliver; alpha; executor: predicted subagent" in text
 
 
-def test_plan_uses_configured_budget_and_missing_estimate_upper_bound(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_uses_configured_budget_and_missing_estimate_upper_bound(project: Project) -> None:
     _config(project, budget=8)
     _task(project, "small-a", size="XS", estimate_minutes=4)
     _task(project, "small-b", size="S")
 
-    text = _plan(project, monkeypatch)
+    text = _plan(project)
 
     assert "**small-a**: small-a; p1; deliver; alpha; executor: predicted subagent" in text
     assert "**small-b**: small-b; p1; deliver; alpha; executor: predicted subagent" in text
 
 
-def test_plan_uses_dispatched_assignee_before_override(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_uses_dispatched_assignee_before_override(project: Project) -> None:
     task = _task(project, "dispatched", size="XS", executor="inline")
     project.supersede(
         task["id"],
@@ -90,58 +83,44 @@ def test_plan_uses_dispatched_assignee_before_override(
         },
     )
 
-    assert "executor: subagent" in _plan(project, monkeypatch)
-    assert "executor: predicted" not in _plan(project, monkeypatch)
+    assert "executor: subagent" in _plan(project)
+    assert "executor: predicted" not in _plan(project)
 
 
-def test_plan_ignores_historical_assignee_and_honors_override(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_ignores_historical_assignee_and_honors_override(project: Project) -> None:
     _task(project, "historical", size="L", assignee="agent-7", executor="inline")
 
-    text = _plan(project, monkeypatch)
+    text = _plan(project)
 
     assert "executor: inline" in text
     assert "executor: predicted" not in text
 
 
-def test_plan_reloads_predictions_after_wave_membership_changes(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_reloads_predictions_after_wave_membership_changes(project: Project) -> None:
     _task(project, "first", size="XS", estimate_minutes=4)
     _task(project, "second", size="XS", estimate_minutes=4)
-    assert "executor: predicted inline" in _plan(project, monkeypatch)
+    assert "executor: predicted inline" in _plan(project)
 
     _task(project, "third", size="XS", estimate_minutes=10)
 
-    assert "executor: predicted subagent" in _plan(project, monkeypatch)
+    assert "executor: predicted subagent" in _plan(project)
 
 
-def test_plan_uses_default_settings_when_project_config_is_missing(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_plan_uses_default_settings_when_project_config_is_missing(project: Project) -> None:
     project.project_root.joinpath("orchestra.toml").unlink()
     _task(project, "small", size="XS", estimate_minutes=1)
 
-    assert "executor: predicted inline" in _plan(project, monkeypatch)
+    assert "executor: predicted inline" in _plan(project)
 
 
-def test_lone_task_estimate_within_default_threshold_is_inline(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_lone_task_estimate_within_default_threshold_is_inline(project: Project) -> None:
     _task(project, "lone", size="M", estimate_minutes=8)
 
-    assert "**lone**: lone; p1; deliver; alpha; executor: predicted inline" in _plan(
-        project, monkeypatch
-    )
+    assert "**lone**: lone; p1; deliver; alpha; executor: predicted inline" in _plan(project)
 
 
-def test_lone_task_estimate_above_configured_threshold_is_subagent(
-    project: Project, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_lone_task_estimate_above_configured_threshold_is_subagent(project: Project) -> None:
     _config(project, lone=5)
     _task(project, "lone", size="M", estimate_minutes=8)
 
-    assert "**lone**: lone; p1; deliver; alpha; executor: predicted subagent" in _plan(
-        project, monkeypatch
-    )
+    assert "**lone**: lone; p1; deliver; alpha; executor: predicted subagent" in _plan(project)

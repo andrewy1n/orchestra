@@ -10,7 +10,7 @@ from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.sessions.record_reader import read_project_records
-from orchestra.views.render import STATUS, VERIFICATION, render_view
+from orchestra.views.render import PLAN, STATUS, VERIFICATION, render_view
 
 _CLOCK = itertools.count()
 
@@ -181,6 +181,11 @@ def test_views_show_written_assessment_status_name():
         assert "- **R1**: failed" in out
         assert "- **R2**: blocked" in out
         assert "- **R3**: insufficient" in out
+
+
+def test_plan_requires_a_root() -> None:
+    with pytest.raises(ValueError, match="root"):
+        render_view(PLAN, [])
 
 
 def test_views_derivation_scoped_to_effort():

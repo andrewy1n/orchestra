@@ -115,6 +115,7 @@ def test_each_job_role_takes_its_route(tmp_path: Path) -> None:
         render_brief=render_brief,
         architecture_context=architecture_context,
         adapter_for=lambda spec: runner,
+        cwd=repo,
     )
 
     assert {(str(job["role"]), str(job["runner"])) for job in _jobs(repo)} == {

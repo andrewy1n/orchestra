@@ -114,6 +114,7 @@ def deliver(
     repo: Path,
     phase: str,
     *,
+    cwd: Path,
     stream: TextIO,
     render_brief: BriefRenderer,
     architecture_context: ArchitectureContext,
@@ -137,7 +138,9 @@ def deliver(
     preflight.check_flags(place, flags)
     lock_ctx = job.driver_lock(place.repo, phase) if acquire_lock else nullcontext()
     with lock_ctx:
-        if resumed := _resume_merged(project, repo, phase, stream, client_for, clock, sleep):
+        if resumed := _resume_merged(
+            project, repo, phase, stream, client_for, clock, sleep, cwd=cwd
+        ):
             return resumed
         run = prepare_run(
             workspace,
@@ -170,7 +173,7 @@ def deliver(
                 blocker = build(run) or verify(run)
                 delivered = finish(run, workspace, client_for, blocker)
             delivered = run_merge_loop(
-                run, workspace, client_for, delivered, clock=clock, sleep=sleep
+                run, workspace, client_for, delivered, cwd=cwd, clock=clock, sleep=sleep
             )
             if delivered.blocked:
                 run.progress.finish_run("blocked", delivered.blocker)
@@ -192,6 +195,8 @@ def _resume_merged(
     client_for: ClientFor,
     clock: Clock,
     sleep: Sleep,
+    *,
+    cwd: Path,
 ) -> Delivered | None:
     records = project.records()
     current = current_phase_model(phase, records)
@@ -226,6 +231,7 @@ def _resume_merged(
                 progress,
                 client,
                 pull,
+                cwd=cwd,
                 clock=clock,
                 sleep=sleep,
             )
