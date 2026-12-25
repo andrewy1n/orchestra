@@ -19,7 +19,7 @@ from evals.planner.calls import (
     planner_call,
     planner_prompt,
 )
-from evals.planner.cases import Case, Deviation
+from evals.planner.cases import Case, Deviation, Edit
 from evals.planner.fixture import call_fixture
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.briefs.render import render_skill_brief
@@ -267,7 +267,7 @@ def test_dangling_frozen_record_stops_production_planner_before_model_call(
         (Deviation("d1", "A missing effort", "A"),),
         records,
         tmp_path / "blueprint.md",
-        {"d1": "Require the effort."},
+        {"d1": (Edit("effort", "required effort"),)},
     )
     run = ScriptedRun(Claude, {}, Claude.min_version)
 

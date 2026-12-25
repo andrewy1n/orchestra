@@ -19,6 +19,12 @@ class Deviation:
 
 
 @dataclass(frozen=True)
+class Edit:
+    old: str
+    new: str
+
+
+@dataclass(frozen=True)
 class Case:
     id: str
     phase: str
@@ -27,7 +33,15 @@ class Case:
     deviations: tuple[Deviation, ...]
     records: Path
     blueprint: Path
-    calibration: dict[str, str]
+    calibration: dict[str, tuple[Edit, ...]]
+
+
+def apply_edits(blueprint: str, edits: tuple[Edit, ...]) -> str:
+    for edit in edits:
+        if edit.old not in blueprint:
+            raise ValueError(f"blueprint has no text {edit.old!r}")
+        blueprint = blueprint.replace(edit.old, edit.new)
+    return blueprint
 
 
 def _read_object(path: Path, errors: list[str]) -> dict[str, object] | None:
@@ -54,7 +68,7 @@ def _required_string(fields: dict[str, object], key: str, label: str, errors: li
 
 
 def _load_deviations(
-    raw: object, case_id: str, calibration: dict[str, str] | None, errors: list[str]
+    raw: object, case_id: str, calibration: dict[str, tuple[Edit, ...]] | None, errors: list[str]
 ) -> tuple[Deviation, ...]:
     if not isinstance(raw, list) or not raw:
         errors.append(f"{case_id}: deviations must be a nonempty list")
@@ -78,12 +92,30 @@ def _load_deviations(
         text = _required_string(fields, "text", label, errors)
         cause = fields.get("cause")
         if deviation_id and calibration is not None and deviation_id not in calibration:
-            errors.append(f"{label}: missing calibration addendum")
+            errors.append(f"{label}: missing calibration edits")
         if not isinstance(cause, str) or cause not in ("A", "B", "C"):
             errors.append(f"{label}: unknown cause {cause!r}")
             continue
         deviations.append(Deviation(deviation_id, text, cause))
     return tuple(deviations)
+
+
+def _load_edits(raw: object, label: str, errors: list[str]) -> tuple[Edit, ...]:
+    if not isinstance(raw, list) or not raw:
+        errors.append(f"{label} must be a nonempty list of edits")
+        return ()
+    entries: list[object] = raw
+    edits: list[Edit] = []
+    for index, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            errors.append(f"{label} edit {index}: expected an object")
+            continue
+        fields: dict[str, object] = entry
+        old = _required_string(fields, "old", f"{label} edit {index}", errors)
+        new = _required_string(fields, "new", f"{label} edit {index}", errors)
+        if old and new:
+            edits.append(Edit(old, new))
+    return tuple(edits)
 
 
 def _load_case(folder: Path, errors: list[str]) -> Case | None:
@@ -95,13 +127,20 @@ def _load_case(folder: Path, errors: list[str]) -> Case | None:
             errors.append(f"{folder.name}: missing {path.name}")
 
     raw_calibration = _read_object(folder / "calibration.json", errors)
-    calibration: dict[str, str] = {}
+    calibration: dict[str, tuple[Edit, ...]] = {}
     if raw_calibration is not None:
-        for deviation_id in raw_calibration:
-            label = f"{folder.name}: calibration.json"
-            addendum = _required_string(raw_calibration, deviation_id, label, errors)
-            if addendum:
-                calibration[deviation_id] = addendum
+        original = blueprint.read_text(encoding="utf-8") if blueprint.is_file() else None
+        for deviation_id, raw in raw_calibration.items():
+            label = f"{folder.name}: calibration.json: {deviation_id}"
+            edits = _load_edits(raw, label, errors)
+            if not edits:
+                continue
+            calibration[deviation_id] = edits
+            if original is not None:
+                try:
+                    apply_edits(original, edits)
+                except ValueError as exc:
+                    errors.append(f"{label}: {exc}")
 
     meta = _read_object(folder / "case.json", errors)
     if meta is None:

@@ -1,3 +1,8 @@
 {
-  "import-layers": "Imports flow from verification to verification/review to landing. Put shared path matching in verification, put landing-spec parsing in score planning, and use the Git client for merge-base lookup."
+  "import-layers": [
+    {
+      "old": "## Implementation Plan",
+      "new": "- **R5:** Imports keep the order `verification`, `verification/review`, `landing`. The shared path matching lives in `orchestra/conductor/verification/path_match.py`, and the landing parser lives in `orchestra/score/planning/phase.py`. The merge-base lookup is a method of the `Git` client in `orchestra/tools/git.py`.\n\n## Implementation Plan"
+    }
+  ]
 }

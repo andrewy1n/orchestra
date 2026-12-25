@@ -1,4 +1,18 @@
 {
-  "test-layout": "The layout guard forbids tests/stage/. Place the driver tests under tests/.",
-  "skill-text-tests": "Existing tests pin the old deliver skill text. Update them to assert against the generated brief section and make the plan walk exercise deliver run."
+  "test-layout": [
+    {
+      "old": "`tests/stage/",
+      "new": "`tests/"
+    },
+    {
+      "old": "### Local decisions\n\n",
+      "new": "### Local decisions\n\n- The driver tests go directly under `tests/`, because a layout guard forbids `tests/stage/`.\n"
+    }
+  ],
+  "skill-text-tests": [
+    {
+      "old": "The README describes `deliver run`.",
+      "new": "The README describes `deliver run`. The existing tests that pin the old `deliver` skill text read the generated brief section instead, and the plan walk test runs `deliver run`."
+    }
+  ]
 }

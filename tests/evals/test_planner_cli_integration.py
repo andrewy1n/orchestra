@@ -34,8 +34,9 @@ BASE_ARGS = (
 ARGS = (*BASE_ARGS, "--tools", "Read,Glob,Grep,Bash")
 JUDGE_ARGS = (*BASE_ARGS, "--tools", "")
 ORIGINAL = "## Contract\n### Requirements\n- **R1:** Refuse writes.\n"
-ADDENDUM = "SAFEGUARD"
-PLAN = {"blueprint": f"{ORIGINAL}{ADDENDUM}\n", "work_items": []}
+SAFEGUARD = "SAFEGUARD"
+EDITS = [{"old": "Refuse writes.", "new": f"Refuse writes. {SAFEGUARD}"}]
+PLAN = {"blueprint": f"{ORIGINAL}{SAFEGUARD}\n", "work_items": []}
 
 
 def envelope(result: str, *, is_error: bool = False) -> str:
@@ -57,7 +58,7 @@ class Eval:
         if mode == "equivalence":
             return "equivalent"
         data = json.loads(prompt.rsplit("Input JSON:\n", 1)[1])
-        prevented = self.agreeable_judge or ADDENDUM in data["blueprint"]
+        prevented = self.agreeable_judge or SAFEGUARD in data["blueprint"]
         return "\n".join(
             json.dumps(
                 {
@@ -128,7 +129,7 @@ def planner_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Eval:
     (case / "case.json").write_text(json.dumps(metadata))
     (case / "records.json").write_text("[]")
     (case / "blueprint.md").write_text(ORIGINAL)
-    (case / "calibration.json").write_text(json.dumps({"d1": ADDENDUM, "d2": ADDENDUM}))
+    (case / "calibration.json").write_text(json.dumps({"d1": EDITS, "d2": EDITS}))
     state = Eval(repo, case.parent, tmp_path / "campaign")
 
     attempt = Claude.attempt
@@ -258,7 +259,9 @@ def test_run_is_refused_when_case_set_changed_after_calibration(
 ) -> None:
     assert planner_eval.invoke("calibrate") == 0
     calibration = planner_eval.cases / "replay" / "calibration.json"
-    calibration.write_text(json.dumps({"d1": "Changed safeguard.", "d2": ADDENDUM}))
+    calibration.write_text(
+        json.dumps({"d1": [{**EDITS[0], "new": "Changed safeguard."}], "d2": EDITS})
+    )
     planner_eval.prompts.clear()
 
     assert planner_eval.invoke("run") == 1
