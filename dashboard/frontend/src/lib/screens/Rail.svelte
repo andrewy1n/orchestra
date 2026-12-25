@@ -2,7 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
-  import { groupByArea, type RailItem, railItems, routePhase } from "$lib/state/areas";
+  import { groupByArea, type RailItem, railItems } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
@@ -30,19 +30,13 @@
       (view) => view.effort === rail.items.find((item) => item.current)?.key,
     ),
   );
-  const phaseEffort = $derived(
-    routePhase(navigation.route, polling.snapshot?.efforts ?? [])?.effort.effort,
-  );
-  let showDonePhases = $state(false);
   const onProductOverview = $derived(
     navigation.route.name === "areas" && navigation.route.parts[1] !== "unassigned",
   );
   const heading = $derived(
     rail.level === "area"
       ? "Areas"
-      : rail.level === "phase"
-        ? (phaseEffort ?? "Phases")
-        : (areas.items.find((area) => area.subject === currentView?.area)?.title ??
+      : (areas.items.find((area) => area.subject === currentView?.area)?.title ??
           "Efforts"),
   );
   const kinds = $derived(
@@ -54,11 +48,7 @@
         ? rail.items
             .filter((item) => item.finished && item.needs === 0 && !item.current)
             .map((item) => item.key)
-        : rail.level === "phase" && !showDonePhases
-          ? rail.items
-              .filter((item) => item.finished && !item.current)
-              .map((item) => item.key)
-          : [],
+        : [],
     ),
   );
   const needs = $derived.by(() => {
@@ -110,9 +100,6 @@
         data-rail-needs
       >{item.needs}<span class="sr-only">{" needs you"}</span></span>
     {/if}
-    {#if rail.level === "phase" && item.finished}
-      <span class="shrink-0 text-xs text-muted-foreground" data-rail-done>Done</span>
-    {/if}
   </a>
 {/snippet}
 
@@ -162,19 +149,6 @@
           onclick={() => (polling.showFinished = !polling.showFinished)}
         >
           {polling.showFinished ? "Hide finished" : `${hiddenKeys.size} finished`}
-        </Button>
-      {/if}
-      {#if rail.level === "phase" && (hiddenKeys.size > 0 || showDonePhases)}
-        <Button
-          variant="ghost"
-          size="xs"
-          class="mt-2.5 w-full justify-start aria-pressed:bg-muted pointer-coarse:min-h-11"
-          data-act="show-done-phases"
-          aria-pressed={showDonePhases}
-          title="Show done phases"
-          onclick={() => (showDonePhases = !showDonePhases)}
-        >
-          {showDonePhases ? "Hide done" : `Show ${hiddenKeys.size} done`}
         </Button>
       {/if}
     {/if}

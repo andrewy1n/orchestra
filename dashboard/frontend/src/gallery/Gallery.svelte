@@ -8,11 +8,12 @@
   import Peek from "$lib/parts/Peek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
+  import MilestoneBranch from "$lib/screens/MilestoneBranch.svelte";
   import NeedTile from "$lib/screens/NeedTile.svelte";
   import PhaseCard from "$lib/screens/PhaseCard.svelte";
   import { applyTheme, currentTheme, saveTheme, toggle } from "../theme";
   import Sample from "./Sample.svelte";
-  import { colours, corners, kinds, needs, phases, textSizes } from "./samples";
+  import { branchPhases, colours, corners, kinds, needs, phases, textSizes } from "./samples";
 
   let theme = $state(currentTheme());
 
@@ -40,6 +41,12 @@
           <PhaseCard {item} />
         </div>
       {/each}
+    </div>
+  </Sample>
+
+  <Sample title="MilestoneBranch" use="The phases of a milestone, as a branch that leaves main and returns to it.">
+    <div class="surface pt-3">
+      <MilestoneBranch effort="saved-filters" phases={branchPhases} label="Phases of Saved filters" />
     </div>
   </Sample>
 

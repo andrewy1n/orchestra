@@ -108,23 +108,17 @@ async function expectContextNavigation(page: Page, url: string, label: string) {
 	expect(bounds.y + bounds.height).toBeLessThanOrEqual(main.y);
 }
 
-test("R28 the Phases disclosure is above the phase content at 420px", async ({
-	page,
-}) => {
-	await expectContextNavigation(page, PHASES[0], "Phases");
-});
-
 test("R29 the Efforts disclosure is above the effort content at 420px", async ({
 	page,
 }) => {
 	await expectContextNavigation(page, EFFORT, "Efforts");
 });
 
-test("R30 the keyboard opens contextual navigation and follows a phase link", async ({
+test("R30 the keyboard opens contextual navigation and follows an area link", async ({
 	page,
 }) => {
-	await open(page, PHASES[0]);
-	const toggle = page.getByRole("button", { name: "Phases", exact: true });
+	await open(page, AREA);
+	const toggle = page.getByRole("button", { name: "Areas", exact: true });
 	const rail = page.locator("#context-navigation");
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(rail).toBeHidden();
@@ -134,8 +128,11 @@ test("R30 the keyboard opens contextual navigation and follows a phase link", as
 	await expect(rail).toBeVisible();
 	await page.keyboard.press("Tab");
 	await expect(rail.locator("a").first()).toBeFocused();
-	await rail.locator("a:not([aria-current])").first().press("Enter");
-	await expect(page).not.toHaveURL(/\/e2e-phase$/);
+	await rail
+		.locator("[data-rail-item]:not([aria-current])")
+		.first()
+		.press("Enter");
+	await expect(page).not.toHaveURL(/\/e2e-area$/);
 	await expect(toggle).toHaveAttribute("aria-expanded", "false");
 	await expect(page.locator("main")).toBeFocused();
 });

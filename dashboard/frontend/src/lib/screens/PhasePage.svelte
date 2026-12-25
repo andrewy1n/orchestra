@@ -15,9 +15,11 @@
   import PullRequestCard from "./review/PullRequestCard.svelte";
   import ReviewTab from "./review/ReviewTab.svelte";
   import { cardModel } from "./review/reviewModel";
+  import SiblingMenu from "./SiblingMenu.svelte";
 </script>
 
 <div class="page phase-page" data-phase-page data-detail="phase">
+  <SiblingMenu />
   {#if phase.loading}
     <LoadingSkeleton screen="phase" />
   {:else if phase.error}
