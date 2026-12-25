@@ -105,7 +105,7 @@ export async function recordWalkthrough(
 			await waitForLoaded(page);
 			chapters.push({ screen, start: (performance.now() - started) / 1000 });
 			// Hold the settled screen so it can be read in the recording.
-			await page.waitForTimeout(1750);
+			await page.waitForTimeout(1500);
 		};
 
 		await page.goto("/#/", { timeout: 4_000 });
