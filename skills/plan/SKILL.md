@@ -50,6 +50,9 @@ canon supersede --type score:phase --id <phase-id> \
    Each proof names a test file under `tests/` (optionally with `::node`) or a
    backticked command. The `On-violation` proof is optional when the requirement
    says `On-violation: none`.
+   Decide the work items before you create the blueprint. Start with one for the
+   whole phase. Split it only for a reason that the template allows, and write
+   that reason in `### Local decisions`.
    The parent session publishes each planning artifact, including images.
    Link a revision after the effort or phase exists. Revise with
    `--supersede`. Pin the approved revision IDs in `artifact_pins` and pass
@@ -109,8 +112,8 @@ orchestra blueprint check --phase <phase-slug>
 ```
 
 6. Print a review summary and stop: requirements, non-goals, work items in
-   dependency order, local decisions, risks and open questions. Tell the
-   user that running `deliver` approves the plan.
+   dependency order, the reason for each split, local decisions, risks and open
+   questions. Tell the user that running `deliver` approves the plan.
 
 ## Do not
 

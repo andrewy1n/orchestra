@@ -149,7 +149,7 @@ _BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2}
 WORK_ITEM = Template(
     (
         Heading("Description", placeholder="<what to build>", schema_required=True),
-        Heading(WORK_ITEM_APPROACH, placeholder="<how to build it>"),
+        Heading(WORK_ITEM_APPROACH, placeholder="<decisions and constraints, not a list of edits>"),
     )
 )
 
@@ -276,6 +276,16 @@ def blueprint_brief() -> str:
         "or `general`.\n\n"
         "Work-item body:\n\n"
         f"```markdown\n{work_item}\n```\n\n"
+        "Start with one work item for the whole phase. Each extra item adds an agent "
+        "without the earlier context and another landing. Split only when:\n\n"
+        "- one agent cannot finish the work in one run;\n"
+        "- the parts share no files or undecided design, and each build takes longer "
+        "than a landing;\n"
+        "- the parts need different profiles or capabilities; or\n"
+        "- later work depends on a risky part that must be proven first.\n\n"
+        "Do not split by requirement, layer, tests or docs. Keep parts that share a "
+        "design decision together. Split where the interface is already settled. For each "
+        "split, write the reason in `### Local decisions`.\n\n"
         "Each work item carries `requirements` and `depends_on`. `depends_on` is "
         "`[]` when the item waits for nothing. Every requirement needs at least "
         "one work item.\n\n"

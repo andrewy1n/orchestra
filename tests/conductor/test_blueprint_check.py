@@ -114,6 +114,7 @@ def _item(
     touches: tuple[str, ...] = ("module.py",),
     depends_on: tuple[str, ...] = (),
     size: str | None = None,
+    estimate_minutes: int | None = None,
 ) -> None:
     payload: JsonObject = {
         "title": "Build",
@@ -126,6 +127,8 @@ def _item(
     }
     if size is not None:
         payload["size"] = size
+    if estimate_minutes is not None:
+        payload["estimate_minutes"] = estimate_minutes
     if drop is not None:
         del payload[drop]
     create(project, "score:work-item", subject, payload, body)
@@ -528,11 +531,11 @@ def test_the_command_reports_non_blocking_notices(repo: Project, version: int) -
     body = BODY.replace("- module.py", "- `module.py` (edit)") if version == 1 else V2_BODY
     requirements = ("R1", "R2") if version == 1 else ("R1",)
     _blueprint(repo, body, version=version, requirements=requirements)
-    _item(repo, requirements=requirements, size="XL")
+    _item(repo, requirements=requirements, size="XL", estimate_minutes=90)
 
     notices = [
         "trust-surface touchpoint: module.py",
-        "task-split-candidate: build: size XL; split the task",
+        "estimate-outside-size-band: build: estimate_minutes 90 is outside the XL band 20-40",
     ]
     passed = _check(repo)
     assert passed.code == 0, passed.err
