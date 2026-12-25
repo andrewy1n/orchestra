@@ -35,6 +35,22 @@ test("the sidebar shows icons and a count until the pointer is there", async ({
 	await expect.poll(() => panelWidth(page)).toBe(closed);
 });
 
+test("a pointer event with no movement does not open the sidebar", async ({
+	page,
+}) => {
+	await openWork(page);
+	const closed = await panelWidth(page);
+	const move = (movementX: number) =>
+		page
+			.locator(".side-panel")
+			.dispatchEvent("pointermove", { bubbles: true, movementX });
+	await move(0);
+	await expect(page.locator(".side-panel")).not.toHaveClass(/pointed/);
+	expect(await panelWidth(page)).toBe(closed);
+	await move(1);
+	await expect.poll(() => panelWidth(page)).toBeGreaterThan(200);
+});
+
 test("keyboard focus opens the sidebar and leaving closes it", async ({
 	page,
 }) => {
