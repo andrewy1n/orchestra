@@ -1,7 +1,7 @@
 <h1 align="center">Orchestra</h1>
 
 <p align="center">
-  <strong>A structured way to build software with coding agents.</strong>
+  <strong>Conduct your coding agents, from first idea to finished software.</strong>
 </p>
 
 <p align="center">
@@ -16,8 +16,8 @@
 </p>
 
 Coding agents can plan, write and review code. Orchestra is the layer above them that turns those
-skills into a repeatable process. Each phase of work follows the same path: agree on a plan, build
-it in parallel, prove that it works, then open a pull request. You keep using the agents you like,
+skills into a repeatable process. Each phase of work follows the same path: agree on the plan,
+build it in parallel, and prove that it works before it ships. You keep using the agents you like,
 such as Claude Code, Codex and Cursor.
 
 Think of it as a software factory that runs like an orchestra. You choose the music. The plan is
@@ -78,8 +78,8 @@ For the Claude Code marketplace, Cursor and other hosts, see the [install guide]
 flowchart LR
     align["align<br/>Agree on the approach"] --> plan["plan<br/>Write the contract"]
     plan --> deliver["deliver<br/>Build, review, check"]
-    deliver --> pr["Pull request<br/>with proof"]
-    pr --> close["close<br/>Record the outcome"]
+    deliver --> ship["You approve<br/>Merge the proven work"]
+    ship --> close["close<br/>Record the outcome"]
     deliver -- "repair" --> deliver
 ```
 
@@ -88,13 +88,12 @@ flowchart LR
 | `init` | Sets up a repo and its first goal |
 | `align` | Talks through the approach, then outlines the phases. Optional |
 | `plan` | Writes the contract and tasks for one phase, then stops for your review |
-| `deliver` | Builds, reviews, checks and repairs the phase, then opens a pull request |
-| `close` | Closes the phase after the pull request merges |
+| `deliver` | Builds, reviews, checks and repairs the phase until it is ready for you |
+| `close` | Records the outcome after the work merges |
 | `triage-ideas` | Sorts the ideas you parked for later |
 | `analyze-sessions` | Suggests workflow fixes from past sessions |
 
-If `deliver` cannot finish, it stops and reports the blocker. It can open a draft pull request
-that lists what is missing. [Concepts](CONCEPTS.md) explains the terms.
+If `deliver` cannot finish, it stops and tells you what is missing. [Concepts](CONCEPTS.md) explains the terms.
 
 ## Web dashboard
 

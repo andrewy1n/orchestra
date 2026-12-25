@@ -1,7 +1,7 @@
 {
   "name": "orchestra",
   "displayName": "orchestra",
-  "description": "Software-engineering skills: classify work (deliver/repair/evaluate/incidental), plan a focused effort as records, execute with parallel subagents, verify with checks or findings.",
+  "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships.",
   "version": "0.2.0",
   "author": {
     "name": "andrewy1n",

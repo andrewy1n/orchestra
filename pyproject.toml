@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "orchestra"
 version = "0.1.0"
-description = "Product planning through verified code, run by agents"
+description = "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
