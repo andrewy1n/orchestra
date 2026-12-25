@@ -63,6 +63,20 @@ for (const width of [360, 700, 1000, 1440]) {
 	});
 }
 
+test("the branch leaves no empty space above short names", async ({ page }) => {
+	await page.setViewportSize({ width: 1360, height: 900 });
+	await page.goto(MILESTONE);
+	const branch = page.locator("[data-milestone-branch]");
+	await expect(branch.locator("li").first()).toBeVisible();
+	const gap = await branch.evaluate((element) => {
+		const tops = [...element.querySelectorAll(".stop-name")].map(
+			(name) => name.getBoundingClientRect().top,
+		);
+		return Math.min(...tops) - element.getBoundingClientRect().top;
+	});
+	expect(gap).toBeLessThan(12);
+});
+
 test("the menu moves between the phases of a milestone with the keyboard", async ({
 	page,
 }) => {

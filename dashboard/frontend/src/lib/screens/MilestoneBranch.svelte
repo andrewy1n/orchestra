@@ -53,15 +53,17 @@
 
 <style>
   .branch {
-    --name-height: 84px;
-    --line-y: 104px;
+    --line-y: 20px;
     --drop: 58px;
     padding: 4px 10px 22px;
   }
 
   ol {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-template-rows: auto 44px 38px;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -70,6 +72,7 @@
   ol::after {
     content: "";
     position: absolute;
+    grid-row: 2 / 4;
     top: calc(var(--line-y) + var(--drop));
     right: 10px;
     left: 10px;
@@ -81,9 +84,10 @@
   li {
     --stroke: solid var(--stage-done);
     position: relative;
-    flex: 1 1 0;
+    display: grid;
+    grid-row: 1 / 4;
+    grid-template-rows: subgrid;
     min-width: 0;
-    height: calc(var(--line-y) + var(--drop) + 4px);
   }
 
   li[data-state="planned"] {
@@ -93,6 +97,7 @@
   li:not(:first-child)::before {
     content: "";
     position: absolute;
+    grid-row: 2 / 4;
     top: var(--line-y);
     right: 50%;
     width: 100%;
@@ -102,6 +107,7 @@
   li:first-child::before {
     content: "";
     position: absolute;
+    grid-row: 2 / 4;
     top: var(--line-y);
     right: 50%;
     left: 24%;
@@ -114,6 +120,7 @@
   li:last-child::after {
     content: "";
     position: absolute;
+    grid-row: 2 / 4;
     top: var(--line-y);
     right: 24%;
     left: 50%;
@@ -132,7 +139,8 @@
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-rows: var(--name-height) 44px auto;
+    grid-row: 1 / 4;
+    grid-template-rows: subgrid;
     justify-items: center;
     padding: 0 6px;
     border-radius: var(--corner);
@@ -212,7 +220,8 @@
   }
 
   .narrow ol {
-    display: grid;
+    grid-template-rows: none;
+    grid-auto-flow: row;
   }
 
   .narrow ol::after,
@@ -221,7 +230,8 @@
   }
 
   .narrow li {
-    height: auto;
+    display: block;
+    grid-row: auto;
   }
 
   .narrow li:first-child::before {

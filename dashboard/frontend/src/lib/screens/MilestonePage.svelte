@@ -44,13 +44,6 @@
       </Status>
     </header>
 
-    {#if goal.intro}
-      <section data-milestone-goal>
-        <h2 class="milestone-section">Goal</h2>
-        <div class="md">{@html md(goal.intro, linkCtx)}</div>
-      </section>
-    {/if}
-
     <section data-milestone-phases>
       <h2 class="milestone-section">
         Phases <span class="count">{milestone.done} of {milestone.total} done</span>
@@ -63,6 +56,13 @@
         <p class="empty-note">No phases yet.</p>
       {/if}
     </section>
+
+    {#if goal.intro}
+      <section data-milestone-goal>
+        <h2 class="milestone-section">Goal</h2>
+        <div class="md">{@html md(goal.intro, linkCtx)}</div>
+      </section>
+    {/if}
 
     {#if entries.length}
       <section data-milestone-outcomes>
