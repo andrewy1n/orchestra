@@ -149,3 +149,7 @@ uv run pytest -n auto tests/score
 
 Read [Architecture](ARCHITECTURE.md) for the code map, [Design](DESIGN.md) for the reasoning and
 [Testing](docs/testing.md) for the checks to run before you open a pull request.
+
+## License
+
+Orchestra is available under the [MIT License](LICENSE).
