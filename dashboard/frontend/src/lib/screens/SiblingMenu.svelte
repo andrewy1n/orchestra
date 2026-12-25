@@ -9,6 +9,7 @@
   const menu = $derived(
     routeSiblings(navigation.route, polling.snapshot?.efforts ?? [], areas.items),
   );
+  const label = $derived(menu?.label);
 </script>
 
 {#snippet link(href: string, label: string, current: boolean)}
@@ -23,12 +24,12 @@
   <div class="sibling-menu">
     <DropdownMenu.Root>
       <DropdownMenu.Trigger class="sibling-trigger" data-siblings>
-        <span class="sibling-label">{menu.label}</span>
+        <span class="sibling-label">{label}</span>
         <span class="sibling-position">{menu.position}</span>
         <ChevronDown size={16} aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="sibling-panel" align="start" sideOffset={8} collisionPadding={12} aria-label={menu.label}>
+        <DropdownMenu.Content class="sibling-panel" align="start" sideOffset={8} collisionPadding={12} aria-label={label}>
           {#each menu.groups as group (group.title)}
             <DropdownMenu.Group data-sibling-group={group.title}>
               <DropdownMenu.GroupHeading class="sibling-heading">{group.title}</DropdownMenu.GroupHeading>
