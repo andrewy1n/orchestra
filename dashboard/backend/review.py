@@ -60,6 +60,14 @@ class GitHubReview:
     files: tuple[DiffFile, ...]
     evidence: EvidenceSnapshot
 
+    @property
+    def ci_pending(self) -> bool:
+        states = {item.check: item.state for item in self.evidence.results}
+        return self.details.state == "OPEN" and any(
+            states.get(check, "missing") in ("missing", "pending")
+            for check in self.evidence.required_checks
+        )
+
 
 def _object(value: JsonValue) -> JsonObject:
     if not isinstance(value, dict):
