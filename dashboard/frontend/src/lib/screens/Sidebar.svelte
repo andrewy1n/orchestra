@@ -49,7 +49,9 @@
     class="side-panel"
     class:pointed
     role="presentation"
-    onpointermove={() => (pointed = true)}
+    onpointermove={({ movementX, movementY }) => {
+      if (movementX || movementY) pointed = true;
+    }}
     onpointerleave={() => (pointed = false)}
   >
     <a class="brand side-item" href="#/" aria-label="Orchestra home">
