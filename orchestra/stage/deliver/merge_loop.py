@@ -156,25 +156,26 @@ def _decision_at(
 
 
 def _main_update(run: Run, git: Git, pull: GitHubPullRequestDetails) -> str | None:
+    base = pull.base_branch
     if git.status_porcelain():
-        return "the phase worktree must be clean before merging main"
+        return f"the phase worktree must be clean before merging {base}"
     if git.is_ancestor(pull.base_sha, "HEAD"):
-        return "GitHub reports a conflict with main already contained in the phase head"
+        return f"GitHub reports a conflict with {base} already contained in the phase head"
     result = git.merge(pull.base_sha)
     if result.clean:
         return None
     if not result.unmerged:
-        raise JobFailed(f"merging main failed: {result.output}")
+        raise JobFailed(f"merging {base} failed: {result.output}")
     tree = run.ready.place.worktree
-    prompt = prompts.resolve_prompt(tree, "main", result.unmerged, (), from_main=True)
+    prompt = prompts.resolve_prompt(tree, base, result.unmerged, (), from_base=True)
     try:
-        stop = resolve_files(run, "main", result.unmerged, prompt, run.role_route("repair"))
+        stop = resolve_files(run, base, result.unmerged, prompt, run.role_route("repair"))
         if stop:
             return stop.text
         checked = git.run("diff", "--cached", "--check", "--", *result.unmerged)
         if checked.returncode:
             return (
-                "merge of main still has invalid changes: "
+                f"merge of {base} still has invalid changes: "
                 + (checked.stdout or checked.stderr).strip()
             )
         git.text("commit", "--no-edit")
@@ -274,6 +275,7 @@ def complete_merge(
     client: MergeClient,
     pull: GitHubPullRequestDetails,
     *,
+    cwd: Path,
     clock: Clock,
     sleep: Sleep,
 ) -> Delivered:
@@ -283,7 +285,7 @@ def complete_merge(
     progress.event(f"{pull.url} merged as {sha}")
     progress.update_run(stage="close")
     if pending_close(project, repo, phase):
-        result = close_phase(project, repo, phase, client, cwd=Path.cwd())
+        result = close_phase(project, repo, phase, client, cwd=cwd)
         if not result.ready:
             return Delivered(pull.url, False, "; ".join((result.message, *result.refusals)), sha)
         progress.event(result.message)
@@ -318,13 +320,15 @@ def complete_merge(
             and latest.conclusion
             and latest.conclusion not in ("success", "neutral", "skipped")
         ):
-            _workflow_finding(project, phase, sha, latest)
+            _workflow_finding(project, phase, sha, latest, pull.base_branch)
     write_json(marker, {"findings": [finding["id"] for finding in findings]})
     progress.event(f"ingested post-merge evidence for {sha}")
     return Delivered(pull.url, False, merge_commit=sha)
 
 
-def _workflow_finding(project: Project, phase: str, sha: str, workflow: GitHubRun) -> None:
+def _workflow_finding(
+    project: Project, phase: str, sha: str, workflow: GitHubRun, base: str
+) -> None:
     basis = f"{POST_MERGE_BASIS}{workflow.number} at {sha}"
     if any(
         record_optional_text(record, "basis") == basis for record in project.list("tuner:finding")
@@ -347,7 +351,7 @@ def _workflow_finding(project: Project, phase: str, sha: str, workflow: GitHubRu
         },
         body=f"## Evidence\n\n{claim}. See {basis}.\n\n"
         "## Consequence\n\nThe merged commit failed post-merge verification.\n\n"
-        "## Follow-up\n\nRepair the failure and verify the repair on main.",
+        f"## Follow-up\n\nRepair the failure and verify the repair on {base}.",
     )
 
 
@@ -357,6 +361,7 @@ def merge_loop(
     client_for: ClientFor,
     delivered: Delivered,
     *,
+    cwd: Path,
     clock: Clock,
     sleep: Sleep,
 ) -> Delivered:
@@ -378,6 +383,7 @@ def merge_loop(
             run.progress,
             merge_client(client_for, place.repo),
             pull,
+            cwd=cwd,
             clock=clock,
             sleep=sleep,
         )

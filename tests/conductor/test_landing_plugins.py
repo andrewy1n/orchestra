@@ -18,7 +18,7 @@ def test_landing_requires_explicit_land_table(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match=r"land\.adapter must be configured"):
-        dispatch_land(tmp_path, "proof packet")
+        dispatch_land(tmp_path, "proof packet", base="main")
 
 
 def test_selected_third_party_landing_adapter_runs_without_core_allowlist(

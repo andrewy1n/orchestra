@@ -55,6 +55,13 @@ EDIT_PROMPTS = (
             ("/w/ph", "`x.py`", "Build a.", "Build b.", "Do not run `git add`"),
         ),
         (
+            prompts.resolve_prompt(Path("/w/ph"), "stable", ("x.py",), (), from_base=True),
+            (
+                "Resolve the merge of `stable` into the phase branch",
+                "Keep the agreed phase behavior and the changes from `stable`.",
+            ),
+        ),
+        (
             prompts.repair_prompt("lane-1", "Fix it.", Path("/w/l")),
             ("/w/l", "Fix it.", "orchestra artifact export"),
         ),

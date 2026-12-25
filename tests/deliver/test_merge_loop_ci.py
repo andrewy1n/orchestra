@@ -196,6 +196,7 @@ def drive(
         client_for=lambda root: pull,
         clock=clock.time,
         sleep=clock.sleep,
+        cwd=repo,
     )
 
 

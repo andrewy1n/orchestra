@@ -78,6 +78,7 @@ def _run(
         architecture_context=architecture_context,
         adapter_for=lambda spec: runner,
         flags=flags,
+        cwd=repo,
     )
 
 

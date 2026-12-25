@@ -191,6 +191,7 @@ def test_reviewer_brief_can_filter_records_to_one_phase():
         records=records,
         phase_diff="phase diff",
         phase="package-plugins",
+        base="main",
     )
 
     assert "PLUGIN_PHASE_MARKER" in brief

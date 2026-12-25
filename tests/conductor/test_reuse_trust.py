@@ -154,7 +154,7 @@ class World:
         return _git(self.repo, "rev-parse", "HEAD")
 
     def land(self) -> tuple[str, ...]:
-        return run_land_levels(self.project, self.repo, PHASE, self.head(), EFFORT)
+        return run_land_levels(self.project, self.repo, PHASE, self.head(), EFFORT, base=self.base)
 
     def runs_at_head(self, seeded: Record | None = None) -> list[Record]:
         return [

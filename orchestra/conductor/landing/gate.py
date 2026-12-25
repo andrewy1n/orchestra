@@ -215,6 +215,7 @@ def gate_terms(
     phase_slug: str,
     *,
     head_worktree: Path | None = None,
+    base: str | None = None,
 ) -> list[Term]:
     """Every phase gate term for the phase, held or not.
 
@@ -225,7 +226,7 @@ def gate_terms(
     phase = current_phase_model(phase_slug, records)
     if phase is None:
         raise LookupError(f"phase {phase_slug!r} not found")
-    place = phase_place(phase, store)
+    place = phase_place(phase, store, base=base)
     config = load_project_config(head_worktree if head_worktree is not None else store)
     return gate_terms_for(
         records, phase, place, store=store, config=config, head_worktree=head_worktree

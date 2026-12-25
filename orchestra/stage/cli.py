@@ -326,6 +326,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
                 workspace,
                 repo,
                 args.phase,
+                cwd=Path.cwd(),
                 stream=sys.stderr,
                 render_brief=render_brief,
                 architecture_context=architecture_context,

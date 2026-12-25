@@ -215,6 +215,7 @@ def test_github_lifecycle_uses_packet_waits_and_reports_without_merge(tmp_path: 
         title="Project config (project-config)",
         description=description,
         client=github,
+        base="main",
     )
 
     assert result.result == "success"

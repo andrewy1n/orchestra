@@ -91,6 +91,7 @@ def _land(root: Path, client: RecordingGitHub) -> GitHubPRResult:
         timeout_s=10,
         sleep=lambda _seconds: None,
         monotonic=lambda: 0,
+        base="main",
     )
 
 

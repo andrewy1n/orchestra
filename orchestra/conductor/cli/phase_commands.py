@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
 from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.score.planning.phase import DEFAULT_LANDING_BASE
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
 if TYPE_CHECKING:
@@ -29,8 +30,7 @@ def _configure_review_brief(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--base",
-        default="main",
-        help="Diff base revision (default: main)",
+        help=f"Diff base revision (default: Landing base with --phase, otherwise {DEFAULT_LANDING_BASE})",
     )
     parser.add_argument(
         "--phase-head",
@@ -116,16 +116,20 @@ def _review_brief(
 ) -> int:
     from orchestra.canon.errors import RecordShapeError, StoreError
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import landing_base
     from orchestra.conductor.verification.review.review_brief import build_review_brief
     from orchestra.score.planning.artifacts import ArtifactError
 
     work = work_dir(args)
     project = open_project(args, work, Access.READ)
     try:
+        base: str | None = args.base
+        if base is None:
+            base = DEFAULT_LANDING_BASE if args.phase is None else landing_base(project, args.phase)
         brief = build_review_brief(
             project,
             work,
-            base=args.base,
+            base=base,
             phase_head=args.phase_head,
             phase=args.phase,
             architecture_context=architecture_context,

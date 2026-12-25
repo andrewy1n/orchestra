@@ -116,18 +116,18 @@ def resolve_prompt(
     files: Sequence[str],
     briefs: Sequence[TaskPrompt],
     *,
-    from_main: bool = False,
+    from_base: bool = False,
 ) -> str:
     listed = "\n".join(f"- `{path}`" for path in files)
     sides = [f"# Task `{side.task}`\n\n{side.brief.strip()}" for side in briefs]
     heading = (
-        "Resolve the merge of `main` into the phase branch"
-        if from_main
+        f"Resolve the merge of `{task}` into the phase branch"
+        if from_base
         else f"Resolve the merge of task `{task}`"
     )
     behaviour = (
-        "Keep the agreed phase behavior and the changes from `main`."
-        if from_main
+        f"Keep the agreed phase behavior and the changes from `{task}`."
+        if from_base
         else "Keep the behaviour of every task."
     )
     return _join(

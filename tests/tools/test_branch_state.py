@@ -30,7 +30,7 @@ def test_branch_state_merged_when_branch_has_no_unique_commits(repo: Path) -> No
     git = Git(repo)
     git.create_branch("phase/x", "main")
 
-    assert branch_state(repo, "phase/x") == Merged(head=git.head())
+    assert branch_state(repo, "phase/x", base="main") == Merged(head=git.head())
 
 
 def test_branch_state_merged_when_tip_is_patch_equivalent_to_main(repo: Path) -> None:
@@ -42,7 +42,7 @@ def test_branch_state_merged_when_tip_is_patch_equivalent_to_main(repo: Path) ->
     git.text("checkout", "main")
     git.text("cherry-pick", tip)
 
-    assert branch_state(repo, "phase/x") == Merged(head=tip)
+    assert branch_state(repo, "phase/x", base="main") == Merged(head=tip)
 
 
 def test_branch_state_unmerged_counts_unique_commits(repo: Path) -> None:
@@ -55,15 +55,15 @@ def test_branch_state_unmerged_counts_unique_commits(repo: Path) -> None:
     tip = _commit(git, "two")
     git.text("checkout", "main")
 
-    assert branch_state(repo, "phase/x") == Unmerged(head=tip, ahead=2)
+    assert branch_state(repo, "phase/x", base="main") == Unmerged(head=tip, ahead=2)
 
 
 def test_branch_state_absent_when_branch_does_not_exist(repo: Path) -> None:
-    assert branch_state(repo, "phase/missing") == Absent()
+    assert branch_state(repo, "phase/missing", base="main") == Absent()
 
 
 def test_branch_state_read_failed_outside_a_repository(tmp_path: Path) -> None:
-    result = branch_state(tmp_path, "phase/x")
+    result = branch_state(tmp_path, "phase/x", base="main")
 
     assert isinstance(result, ReadFailed)
     assert "not a git repository" in result.reason
@@ -72,7 +72,7 @@ def test_branch_state_read_failed_outside_a_repository(tmp_path: Path) -> None:
 def test_branch_state_read_failed_for_broken_ref(repo: Path) -> None:
     (repo / ".git" / "refs" / "heads" / "phase-broken").write_text("garbage\n")
 
-    result = branch_state(repo, "phase-broken")
+    result = branch_state(repo, "phase-broken", base="main")
 
     assert isinstance(result, ReadFailed)
     assert "broken ref" in result.reason
@@ -81,7 +81,7 @@ def test_branch_state_read_failed_for_broken_ref(repo: Path) -> None:
 def test_branch_state_read_failed_when_ref_points_at_missing_object(repo: Path) -> None:
     (repo / ".git" / "refs" / "heads" / "phase-dangling").write_text("1" * 40 + "\n")
 
-    assert isinstance(branch_state(repo, "phase-dangling"), ReadFailed)
+    assert isinstance(branch_state(repo, "phase-dangling", base="main"), ReadFailed)
 
 
 def test_branch_state_read_failed_when_base_is_missing(repo: Path) -> None:
@@ -100,4 +100,4 @@ def test_branch_state_read_failed_when_git_is_not_runnable(
     empty.mkdir()
     monkeypatch.setenv("PATH", str(empty))
 
-    assert isinstance(branch_state(repo, "phase/x"), ReadFailed)
+    assert isinstance(branch_state(repo, "phase/x", base="main"), ReadFailed)

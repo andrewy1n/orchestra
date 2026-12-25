@@ -85,7 +85,7 @@ class World:
 
     def land(self) -> tuple[str, ...]:
         head = _git(self.repo, "rev-parse", "HEAD")
-        return run_land_levels(self.project, self.repo, PHASE, head, EFFORT)
+        return run_land_levels(self.project, self.repo, PHASE, head, EFFORT, base="main")
 
     def runs(self) -> list[dict]:
         return [r["payload"] for r in self.project.list(CHECK_RUN_TYPE)]

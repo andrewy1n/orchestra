@@ -408,7 +408,7 @@ def _read_failure(args: Sequence[str], result: GitResult, base_missing: bool) ->
 
 
 def branch_state(
-    root: Path, branch: str, base: str = "main", *, timeout: float | None = None
+    root: Path, branch: str, base: str, *, timeout: float | None = None
 ) -> BranchState:
     git = Git(root, timeout=timeout)
     ref = f"refs/heads/{branch}"

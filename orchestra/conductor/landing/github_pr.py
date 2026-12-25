@@ -67,7 +67,7 @@ def open_pull_request(
     root: Path | str,
     proof_packet: str,
     *,
-    base: str = "main",
+    base: str,
     remote: str = "origin",
     title: str | None = None,
     description: Mapping[str, str] | None = None,

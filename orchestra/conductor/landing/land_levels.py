@@ -8,7 +8,6 @@ from orchestra.canon.project import NewEvent, Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
-from orchestra.conductor.landing.landing import landing_base
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
 from orchestra.conductor.verification.levels.calibration import known_calibration
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
@@ -25,7 +24,7 @@ SIGNERS_PATH = ".tuner/allowed_signers"
 
 
 def run_land_levels(
-    project: Project, root: Path, phase: str, head: str, effort: str
+    project: Project, root: Path, phase: str, head: str, effort: str, *, base: str
 ) -> tuple[str, ...]:
     config = load_project_config(root)
     if any(level.trigger == LAND_TRIGGER and level.checks for level in config.levels.values()):
@@ -34,7 +33,6 @@ def run_land_levels(
         except DirtyTreeError as error:
             print(error, file=sys.stderr)
             return ("clean work tree",)
-    base = landing_base(project, phase)
     git = Git(root)
     signers = None if git.resolve(base) is None else git.show_bytes(base, SIGNERS_PATH)
     if signers is None:

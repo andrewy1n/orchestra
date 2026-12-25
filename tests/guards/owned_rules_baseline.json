@@ -20,8 +20,15 @@
     ]
   },
   "landing-place": {
+    "orchestra/conductor/cli/phase_commands.py": [
+      "help=f\"Diff base revision (default: Landing base with --phase, otherwise {DEFAULT_LANDING_BASE})\",",
+      "base = DEFAULT_LANDING_BASE if args.phase is None else landing_base(project, args.phase)"
+    ],
     "orchestra/conductor/phases/progress/phase_progress.py": [
       "has_landing = parse_landing(phase.body).present"
+    ],
+    "orchestra/metrics/repairs.py": [
+      "DEFAULT_LANDING_BASE,"
     ],
     "orchestra/score/planning/phase.py": [
       "DEFAULT_LANDING_BASE = \"main\"",

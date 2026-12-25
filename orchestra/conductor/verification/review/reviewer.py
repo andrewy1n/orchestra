@@ -184,7 +184,7 @@ def phase_diff_range(base: str, phase_head: str) -> str:
 def git_phase_diff(
     cwd: Path,
     *,
-    base: str = "main",
+    base: str,
     phase_head: str = "HEAD",
 ) -> str:
     """Return `git diff <base>..<phase-head>` text (empty string on failure)."""
@@ -222,7 +222,7 @@ def build_reviewer_brief(
     *,
     records: Sequence[ReviewerRecord],
     phase_diff: str | None,
-    base: str = "main",
+    base: str,
     phase_head: str = "HEAD",
     phase: str | None = None,
 ) -> str:
