@@ -28,13 +28,13 @@ afterEach(() => {
 function need(id: string, text: string) {
 	return {
 		id,
-		kind: "milestone-unmet" as const,
+		kind: "blueprint-review" as const,
 		effort: "invoices",
 		phase: "",
-		title: "Unmet exit criteria",
+		title: "Review the blueprint",
 		text,
-		prompt: "Run `align`.",
-		href: "#/milestone/invoices/m1",
+		prompt: "Run `plan p1`.",
+		href: "#/phase/invoices/p1",
 		updated_at: null,
 	};
 }
@@ -94,7 +94,6 @@ function stubFetch() {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(served ?? snapshot);
 		}),
 	);
@@ -115,11 +114,7 @@ async function mountAt(hash: string) {
 	await settle();
 }
 
-const SIDE_PANELS = [
-	"[data-side-needs]",
-	"[data-side-backlog]",
-	"[data-side-journal-teaser]",
-];
+const SIDE_PANELS = ["[data-side-needs]", "[data-side-backlog]"];
 
 describe("side panels by level", () => {
 	it("R15 the product index has no side panels", async () => {
@@ -131,16 +126,15 @@ describe("side panels by level", () => {
 		expect(document.querySelector("aside.side")).toBeNull();
 	});
 
-	it("R15 the area page shows one Needs-you list and no Backlog or Journal", async () => {
+	it("R15 the area page shows one Needs-you list and no Backlog", async () => {
 		await mountAt(areaHref("billing"));
 		expect(document.querySelector("[data-area-screen]")).toBeTruthy();
 		expect(document.querySelectorAll("[data-side-needs]")).toHaveLength(1);
 		expect(document.querySelector("[data-side-backlog]")).toBeNull();
-		expect(document.querySelector("[data-side-journal-teaser]")).toBeNull();
 		expect(document.querySelector("aside.side")).toBeNull();
 	});
 
-	it("R15 the effort page renders Needs you, Backlog, and Journal inline when present and omits empty panels", async () => {
+	it("R15 the effort page renders Needs you and Backlog inline when present and omits empty panels", async () => {
 		await mountAt(effortHref("invoices"));
 		expect(document.querySelector("aside.side")).toBeNull();
 		expect(document.querySelector("[data-side-needs]")).toBeTruthy();
@@ -150,7 +144,6 @@ describe("side panels by level", () => {
 		mounted = undefined;
 		document.body.innerHTML = "";
 		await mountAt(effortHref("refunds"));
-		expect(document.querySelector("[data-side-journal-teaser]")).toBeTruthy();
 		expect(document.querySelector("[data-side-needs]")).toBeNull();
 		expect(document.querySelector("[data-side-backlog]")).toBeNull();
 	});

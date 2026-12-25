@@ -39,7 +39,7 @@ LIST_ARGV = (
     "--limit",
     "200",
     "--json",
-    "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository",
+    "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository,title,additions,deletions",
 )
 
 
@@ -61,6 +61,9 @@ def _row(
         "headRefName": branch,
         "headRefOid": "abc",
         "isCrossRepository": fork,
+        "title": "feat: add filters",
+        "additions": 120,
+        "deletions": 14,
     }
 
 
@@ -279,7 +282,9 @@ def test_a_dashboard_root_in_a_linked_worktree_still_matches_the_phase_repositor
     git(project.project_root, "worktree", "add", "-q", "-b", "linked", str(linked))
     records = project.records()
     [record] = [row for row in records if row["subject"] == "p2"]
-    listed = GitHubPullRequest(6, f"{URL}6", "OPEN", False, None, "phase/p2", "abc")
+    listed = GitHubPullRequest(
+        6, f"{URL}6", "OPEN", False, None, "phase/p2", "abc", "feat: add filters", 120, 14
+    )
 
     found = phase_pull_request(records, record, linked, (listed,))
 
@@ -349,9 +354,11 @@ def test_a_missing_or_hung_gh_gives_unknown_and_fails_no_request(
     _landing(project, 7)
     dashboard = Dashboard(project, fail)
     before = dashboard.token()
+    assert dashboard.cache.state() == "loading"
 
     dashboard.background.run()
 
+    assert dashboard.cache.state() == "unavailable"
     assert dashboard.pull_request() == (7, f"{URL}7", "unknown")
     assert dashboard.hub().pull_request == dashboard.phase().pull_request
     assert dashboard.token() == before
@@ -368,11 +375,13 @@ def test_a_failed_refresh_drops_the_earlier_answer_and_a_later_one_restores_it(
     unanswered = dashboard.token()
     dashboard.background.run()
     answered = dashboard.token()
+    assert dashboard.cache.state() == "available"
 
     gh.break_output()
     dashboard.clock.now += 60
     dashboard.refresh()
 
+    assert dashboard.cache.state() == "unavailable"
     assert dashboard.pull_request() == (7, f"{URL}7", "unknown")
     assert dashboard.token() == unanswered != answered
 
@@ -380,6 +389,7 @@ def test_a_failed_refresh_drops_the_earlier_answer_and_a_later_one_restores_it(
     dashboard.clock.now += 60
     dashboard.refresh()
 
+    assert dashboard.cache.state() == "available"
     assert dashboard.pull_request() == (7, f"{URL}7", "open")
     assert dashboard.token() == answered
 
@@ -400,6 +410,7 @@ def test_gh_is_not_called_when_the_land_adapter_is_not_github_pr(
     dashboard.refresh()
 
     assert gh.calls == []
+    assert dashboard.cache.state() == "off"
     assert dashboard.pull_request() == (7, f"{URL}7", "unknown")
 
 
@@ -435,6 +446,19 @@ def test_a_push_to_a_listed_pull_request_keeps_the_token(project: Project) -> No
 
     assert gh.lists == 2
     assert dashboard.token() == before
+
+
+def test_a_new_title_changes_the_token(project: Project) -> None:
+    gh = FakeGh(_row(7))
+    dashboard = Dashboard(project, gh)
+    dashboard.refresh()
+    before = dashboard.token()
+
+    gh.answer(_row(7) | {"title": "fix: repair filters"})
+    dashboard.clock.now += 60
+    dashboard.refresh()
+
+    assert dashboard.token() != before
 
 
 def test_an_answer_is_reused_for_sixty_seconds(project: Project) -> None:

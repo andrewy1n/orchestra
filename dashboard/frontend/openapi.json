@@ -1795,95 +1795,6 @@
         "title": "IntegrationView",
         "type": "object"
       },
-      "JournalItem": {
-        "properties": {
-          "assignee": {
-            "title": "Assignee",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "open": {
-            "title": "Open",
-            "type": "boolean"
-          },
-          "phase": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase"
-          },
-          "record_type": {
-            "title": "Record Type",
-            "type": "string"
-          },
-          "recorded_at": {
-            "title": "Recorded At",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "task_id": {
-            "title": "Task Id",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          },
-          "write_root": {
-            "title": "Write Root",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "record_type",
-          "subject",
-          "phase",
-          "recorded_at",
-          "text",
-          "open",
-          "task_id",
-          "assignee",
-          "write_root"
-        ],
-        "title": "JournalItem",
-        "type": "object"
-      },
-      "JournalResponse": {
-        "properties": {
-          "open": {
-            "items": {
-              "$ref": "#/components/schemas/JournalItem"
-            },
-            "title": "Open",
-            "type": "array"
-          },
-          "rest": {
-            "items": {
-              "$ref": "#/components/schemas/JournalItem"
-            },
-            "title": "Rest",
-            "type": "array"
-          }
-        },
-        "required": [
-          "open",
-          "rest"
-        ],
-        "title": "JournalResponse",
-        "type": "object"
-      },
       "LinkedTask": {
         "properties": {
           "id": {
@@ -2045,12 +1956,12 @@
           },
           "kind": {
             "enum": [
+              "run-stopped",
               "pr-awaiting-merge",
               "merged-awaiting-close",
               "draft-pr-blockers",
               "blueprint-review",
-              "ideas-to-triage",
-              "milestone-unmet"
+              "ideas-to-triage"
             ],
             "title": "Kind",
             "type": "string"
@@ -3997,6 +3908,240 @@
         "title": "RunFlags",
         "type": "object"
       },
+      "RunJob": {
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "error_kind": {
+            "enum": [
+              "none",
+              "rate_limit",
+              "auth",
+              "crash",
+              "output"
+            ],
+            "title": "Error Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runner": {
+            "title": "Runner",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          }
+        },
+        "required": [
+          "role",
+          "name",
+          "runner",
+          "started_at",
+          "duration_s",
+          "tokens_total",
+          "error_kind"
+        ],
+        "title": "RunJob",
+        "type": "object"
+      },
+      "RunPhase": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "ended_runs_s": {
+            "title": "Ended Runs S",
+            "type": "number"
+          },
+          "merged_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Merged At"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "runs": {
+            "title": "Runs",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "stopped",
+              "ready",
+              "merged",
+              "idle"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stops_in_a_row": {
+            "title": "Stops In A Row",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "tasks_done": {
+            "title": "Tasks Done",
+            "type": "integer"
+          },
+          "tasks_total": {
+            "title": "Tasks Total",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens_total": {
+            "title": "Tokens Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "effort",
+          "state",
+          "stage",
+          "prompt",
+          "merged_at",
+          "runs",
+          "stops_in_a_row",
+          "ended_runs_s",
+          "tokens_total",
+          "tasks_done",
+          "tasks_total"
+        ],
+        "title": "RunPhase",
+        "type": "object"
+      },
+      "RunRow": {
+        "properties": {
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/RunJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "outcome": {
+            "enum": [
+              "running",
+              "ready",
+              "merged",
+              "stopped",
+              "cancelled",
+              "no-result"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "tasks_merged": {
+            "title": "Tasks Merged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phase",
+          "run_id",
+          "started_at",
+          "ended_at",
+          "outcome",
+          "cause",
+          "detail",
+          "tasks_merged",
+          "jobs",
+          "next_run_at"
+        ],
+        "title": "RunRow",
+        "type": "object"
+      },
       "RunState": {
         "properties": {
           "blocker": {
@@ -4197,6 +4342,171 @@
           "runners"
         ],
         "title": "RunnersResponse",
+        "type": "object"
+      },
+      "RunsResponse": {
+        "properties": {
+          "older": {
+            "title": "Older",
+            "type": "integer"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/RunPhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RunRow"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "older",
+          "phases",
+          "runs"
+        ],
+        "title": "RunsResponse",
+        "type": "object"
+      },
+      "ShippedChange": {
+        "properties": {
+          "additions": {
+            "title": "Additions",
+            "type": "integer"
+          },
+          "deletions": {
+            "title": "Deletions",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "phase",
+              "feature",
+              "fix",
+              "internal",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "merged_at": {
+            "title": "Merged At",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShippedPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "url",
+          "title",
+          "kind",
+          "scope",
+          "merged_at",
+          "additions",
+          "deletions",
+          "phase"
+        ],
+        "title": "ShippedChange",
+        "type": "object"
+      },
+      "ShippedPhase": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "requirements_proven": {
+            "title": "Requirements Proven",
+            "type": "integer"
+          },
+          "requirements_total": {
+            "title": "Requirements Total",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "tasks_done": {
+            "title": "Tasks Done",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "effort",
+          "tasks_done",
+          "requirements_proven",
+          "requirements_total"
+        ],
+        "title": "ShippedPhase",
+        "type": "object"
+      },
+      "ShippedResponse": {
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ShippedChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "loading",
+              "available",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "changes"
+        ],
+        "title": "ShippedResponse",
         "type": "object"
       },
       "SnapshotResponse": {
@@ -6068,75 +6378,6 @@
         "summary": "Ideas"
       }
     },
-    "/api/journal": {
-      "get": {
-        "operationId": "journal_api_journal_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "effort",
-            "required": true,
-            "schema": {
-              "title": "Effort",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JournalResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Journal"
-      }
-    },
     "/api/phase": {
       "get": {
         "operationId": "phase_api_phase_get",
@@ -6717,6 +6958,122 @@
           }
         },
         "summary": "Runners"
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "operationId": "runs_api_runs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Runs"
+      }
+    },
+    "/api/shipped": {
+      "get": {
+        "operationId": "shipped_api_shipped_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShippedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Shipped"
       }
     },
     "/api/snapshot": {

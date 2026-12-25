@@ -102,7 +102,7 @@ test("R19 the footer is absent while the event stream is healthy", async ({
 }) => {
 	await page.goto(EFFORT_URL);
 	await expect(page.locator("main")).toBeVisible();
-	await expect(page.locator("footer")).toHaveCount(0);
+	await expect(page.locator(".app > footer")).toHaveCount(0);
 });
 
 test("R20 the footer shows the error text in the failure colour without a dot when the event stream fails", async ({
@@ -113,7 +113,7 @@ test("R20 the footer shows the error text in the failure colour without a dot wh
 		await route.abort();
 	});
 	await page.goto(EFFORT_URL);
-	const footer = page.locator("footer");
+	const footer = page.locator(".app > footer");
 	await expect(footer).toContainText("GET /api/events failed");
 	await expect(footer).not.toContainText("Live");
 	await expect(footer.locator("[data-status-text]")).toHaveCSS(

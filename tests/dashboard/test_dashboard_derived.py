@@ -15,7 +15,6 @@ from conftest import REPO_ROOT, SCHEMA_FILES, build_store, run_cli
 sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend import phase as phase_mod
 from orchestra.canon.project import open_store
-from orchestra.views.read import journal as journal_mod
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read import task as task_mod
 
@@ -165,27 +164,6 @@ def test_task_shows_assignee_and_write_root_from_work_item(store, cli, defs):
     detail = task_mod.load_task_detail(open_store(store), item["id"])
     assert (detail.assignee, detail.write_root) == ("agent-a", "/w/a")
     assert detail.running_since is not None
-
-
-def test_journal_shows_assignee_from_work_item(store, cli, defs):
-    _seed_phase(cli, defs)
-    _work_item(cli, defs, "w-run", "in_progress", assignee="agent-a", write_root="/w/a")
-    _record(
-        cli,
-        defs,
-        "tuner:finding",
-        "w-run",
-        {
-            "claim": "try it",
-            "basis": "observed",
-            "needs": "human",
-            "effort": EFFORT,
-            "invalidated_when": "later",
-        },
-    )
-    items = journal_mod.load_journal(open_store(store), EFFORT)
-    item = next(i for i in items if i.subject == "w-run")
-    assert (item.assignee, item.write_root) == ("agent-a", "/w/a")
 
 
 def test_phase_shows_derived_verified_status(store, cli, defs):

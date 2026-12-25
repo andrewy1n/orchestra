@@ -66,10 +66,12 @@ def main(argv: list[str] | None = None) -> int:
     import uvicorn
 
     def build(project: Project) -> FastAPI:
+        pull_requests = PullRequestCache(project.project_root)
         return create_app(
             project,
-            PullRequestCache(project.project_root).current,
+            pull_requests.current,
             partial(list_projects, target),
+            pull_requests.state,
         )
 
     app = ProjectApps(target, build(target), build)

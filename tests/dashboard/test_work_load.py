@@ -231,7 +231,6 @@ def test_work_request_avoids_full_snapshot_and_finished_phase_work(
     monkeypatch.setattr(Project, "records", records)
     monkeypatch.setattr(service, "load_snapshot", forbidden)
     monkeypatch.setattr(snapshot_mod, "_activity", forbidden)
-    monkeypatch.setattr(snapshot_mod, "load_journal", forbidden)
     monkeypatch.setattr(snapshot_mod, "task_rows", active_task_rows)
     monkeypatch.setattr(phase_mod, "task_rows", forbidden)
     monkeypatch.setattr(snapshot_mod, "phase_evidence", evidence)

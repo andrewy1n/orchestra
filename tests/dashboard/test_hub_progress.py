@@ -103,12 +103,12 @@ def _effort(
         tasks=tasks,
         needs_you=[
             NeedsYouItem(
-                kind="milestone-unmet",
+                kind="blueprint-review",
                 id=f"{name}-n{i}",
                 effort=name,
                 title=f"Criteria {i}",
                 text=f"Q{i}",
-                prompt="Run `align`.",
+                prompt="Run `plan p1`.",
                 href="#/ideas",
                 updated_at=NOW - timedelta(days=1, minutes=i),
             )
@@ -227,7 +227,7 @@ def test_r13_work_next_excludes_every_phase_with_a_card() -> None:
     hub = _hub(snap)
     card_slugs = set(_subjects(hub.active_phases))
     assert card_slugs == {"a1", "a2", "b1"}
-    assert {item.kind for item in hub.work_next} == {"milestone-unmet"}
+    assert {item.kind for item in hub.work_next} == {"blueprint-review"}
 
 
 def test_r13_work_next_still_fills_its_limit_after_filtering() -> None:
@@ -235,7 +235,7 @@ def test_r13_work_next_still_fills_its_limit_after_filtering() -> None:
     snap = _snapshot(_effort("alpha", phases, needs=6, ideas=4))
     hub = _hub(snap)
     assert len(hub.work_next) == WORK_NEXT_LIMIT
-    assert {item.kind for item in hub.work_next} == {"milestone-unmet"}
+    assert {item.kind for item in hub.work_next} == {"blueprint-review"}
 
 
 def test_r2_hub_endpoint_serialises_the_progress_object(store, cli) -> None:

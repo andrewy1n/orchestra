@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from canon_support import create, make_project
+from deliver_runs_support import crashed, finished, write_run
 from fastapi.testclient import TestClient
 
 from dashboard.backend.server.app import create_app
@@ -259,3 +261,40 @@ def test_deliver_version_is_empty_outside_a_repository(
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(root))
 
     assert deliver_version(root) == ""
+
+
+def test_a_stopped_run_needs_you_until_the_next_run_finishes(
+    project: Project, client: TestClient
+) -> None:
+    phase = project.find("score:phase", PHASE)
+    assert phase is not None
+    project.update(phase["id"], transition="in_progress")
+    started = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
+    write_run(_root(project), PHASE, "r1", started, result=crashed(PHASE, "the database is locked"))
+
+    hub = client.get("/api/hub").json()
+
+    [need] = hub["needs_you"]
+    assert (need["kind"], need["phase"]) == ("run-stopped", PHASE)
+    assert need["title"] == "Store locked: Phase one"
+    [card] = hub["active_phases"]
+    assert card["progress"]["blockers"]["items"] == ["the database is locked"]
+    detail = client.get("/api/phase", params={"effort": EFFORT, "phase": PHASE}).json()
+    assert detail["progress"] == card["progress"]
+
+    write_run(_root(project), PHASE, "r2", started + timedelta(hours=1), result=finished())
+
+    assert client.get("/api/hub").json()["needs_you"] == []
+
+
+def test_a_corrupt_run_result_fails_the_hub_with_its_path(
+    project: Project, client: TestClient
+) -> None:
+    started = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
+    directory = write_run(_root(project), PHASE, "r1", started, result=finished())
+    (directory / "result.json").write_text("{", encoding="utf-8")
+
+    response = client.get("/api/hub")
+
+    assert response.status_code == 500
+    assert "result.json" in response.json()["error"]

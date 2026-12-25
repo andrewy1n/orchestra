@@ -101,12 +101,13 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 		try {
 			for (const [screen, route, ready] of [
 				["home", "/#/", "main [data-hub]"],
+				["runs", "/#/runs", "[data-run-card]"],
+				["shipped", "/#/shipped", '[data-shipped-phase="bp-merged"]'],
 				["areas", "/#/areas", "main [data-product-index]"],
 				["area", "/#/area/e2e-area", "[data-area-screen]"],
 				["effort", "/#/effort/e2e-bp", "[data-effort-title]"],
 				["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
 				["ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
-				["journal", "/#/journal/e2e-alpha", "[data-journal-screen]"],
 				[
 					"artifact-gallery",
 					"/#/artifacts",

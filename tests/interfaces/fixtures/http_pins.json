@@ -135,26 +135,6 @@
    "sync_error": ""
   }
  },
- "journal": {
-  "status": 200,
-  "body": {
-   "open": [
-    {
-     "id": "<tuner:finding:human-finding>",
-     "record_type": "tuner:finding",
-     "subject": "human-finding",
-     "phase": null,
-     "recorded_at": "<timestamp>",
-     "text": "a human must decide; needs human",
-     "open": true,
-     "task_id": "",
-     "assignee": "",
-     "write_root": ""
-    }
-   ],
-   "rest": []
-  }
- },
  "phase": {
   "status": 200,
   "body": {

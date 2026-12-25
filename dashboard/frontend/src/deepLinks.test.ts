@@ -111,7 +111,7 @@ const demo = effort({
 	tasks: [task({ id: "t-wire", phase: "deep-links", title: "Wire links" })],
 	needs_you: [
 		{
-			kind: "milestone-unmet",
+			kind: "blueprint-review",
 			id: "n1",
 			text: `See task t-wire and record rec-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee`,
 		},

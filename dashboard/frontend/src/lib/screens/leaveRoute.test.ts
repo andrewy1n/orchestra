@@ -72,9 +72,9 @@ const snapshot = {
 			],
 			needs_you: [
 				{
-					kind: "milestone-unmet",
+					kind: "blueprint-review",
 					id: "q1",
-					title: "Unmet exit criteria: Caps",
+					title: "Review the blueprint: Caps",
 					text: "which cap",
 				},
 			],
@@ -108,7 +108,6 @@ function stubFetch() {
 				return json({ ok: true });
 			}
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			if (url.includes("/api/task?")) {
 				return json({

@@ -140,7 +140,11 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
             if phase.state != "in_progress":
                 continue
             progress = build_progress(phase, effort.tasks, effort.needs_you)
-            running = progress.tasks.running > 0
+            stopped = any(
+                need.kind == "run-stopped" and need.phase == phase.subject
+                for need in effort.needs_you
+            )
+            running = progress.tasks.running > 0 and not stopped
             phases.append(
                 HubItem(
                     kind="phase",

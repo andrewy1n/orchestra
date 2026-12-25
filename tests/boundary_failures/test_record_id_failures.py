@@ -56,7 +56,6 @@ ROUTES = {
     "architecture": "/api/architecture",
     "phase": "/api/phase?effort=alpha&phase=p1",
     "task": "/api/task?id={work_item}",
-    "journal": "/api/journal?effort=alpha",
     "record": "/api/record?id={damaged}",
     "backlog": "/api/backlog?effort=alpha&id={idea}",
 }
@@ -189,7 +188,7 @@ def test_a_relationships_value_of_the_wrong_type_is_named(
         ("score:work-item", "task"),
         ("score:standing-constraint", "record"),
         ("composer:area", "areas"),
-        ("tuner:finding", "journal"),
+        ("tuner:finding", "hub"),
         ("conductor:landing", "snapshot"),
     ],
 )

@@ -212,7 +212,6 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "hub": ("/api/hub", lambda _l: {}),
     "phase": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "p-one"}),
     "task": ("/api/task", lambda labels: {"id": _id_of(labels, "score:work-item:t-one")}),
-    "journal": ("/api/journal", lambda _l: {"effort": "alpha"}),
     "record": ("/api/record", lambda labels: {"id": _id_of(labels, "tuner:finding:human-finding")}),
     "backlog": (
         "/api/backlog",
@@ -238,7 +237,6 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "error-task-unknown": ("/api/task", lambda _l: {"id": "rec-missing"}),
     "error-phase-unknown": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "no-such-phase"}),
     "error-record-unknown": ("/api/record", lambda _l: {"id": "rec-missing"}),
-    "journal-unknown-effort": ("/api/journal", lambda _l: {"effort": "no-such-effort"}),
     "error-backlog-unknown": ("/api/backlog", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
     "deliver": ("/api/deliver", lambda _l: {"effort": "alpha", "phase": "p-one"}),
@@ -292,6 +290,10 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
     covered = {path for path, _params in CASES.values()}
     # The bounded stream in tests/dashboard/test_events_endpoint.py exercises this route.
     covered.add("/api/events")
+    # tests/dashboard/test_runs_endpoint.py exercises this route.
+    covered.add("/api/runs")
+    # tests/dashboard/test_shipped_endpoint.py exercises this route.
+    covered.add("/api/shipped")
     # tests/dashboard/test_phase_review_endpoint.py exercises the review and media routes.
     covered.update({"/api/phase/review", "/api/phase/review/media"})
     assert routes <= covered

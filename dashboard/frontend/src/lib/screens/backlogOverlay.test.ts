@@ -72,7 +72,6 @@ async function openOverlay() {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/backlog")) return json({ item });
 			return json(snapshot);
 		}),

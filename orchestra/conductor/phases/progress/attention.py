@@ -11,47 +11,42 @@ from datetime import datetime
 from typing import Literal
 
 from orchestra.canon.check_run import read_check_run
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
-from orchestra.canon.payload_view import payload_field_equals
+from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.types import Record
+from orchestra.conductor.agents.runs import NO_REASON, STOP_LABELS, StoppedRun, resume_prompt
 from orchestra.conductor.landing.landing import Landing, latest_pull_request
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, is_draft
-from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
 from orchestra.score.lookups import (
     current_phases,
-    current_version,
-    latest_record,
     live_work_items,
     prepare_records,
     records_by_id,
-    records_of_type,
 )
 from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.effort import record_effort
-from orchestra.score.planning.milestone import exit_criteria, milestone_facts, phase_outcome
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import HumanGate, HumanGateKind, human_gates
 from orchestra.tools.hash_route import hash_route
 from orchestra.tuner.evidence.record_facts import finding_facts
 
 NeedKind = Literal[
+    "run-stopped",
     "pr-awaiting-merge",
     "merged-awaiting-close",
     "draft-pr-blockers",
     "blueprint-review",
     "ideas-to-triage",
-    "milestone-unmet",
 ]
 
 NEEDS_ORDER: tuple[NeedKind, ...] = (
+    "run-stopped",
     "pr-awaiting-merge",
     "merged-awaiting-close",
     "draft-pr-blockers",
     "blueprint-review",
     "ideas-to-triage",
-    "milestone-unmet",
 )
 
 
@@ -196,41 +191,27 @@ def _blueprint_item(records: Sequence[Record], phase: Phase) -> NeedsYouItem | N
     )
 
 
-def _milestone_item(
-    records: Sequence[Record], effort: str, subject: str, phases: Mapping[str, Record]
+def _stopped_item(
+    phase: Phase,
+    stopped: StoppedRun | None,
+    pull_request: PhasePullRequest | None,
+    draft: NeedsYouItem | None,
 ) -> NeedsYouItem | None:
-    milestone = current_version(MILESTONE_TYPE, subject, records)
-    if milestone is None or milestone["lifecycle_state"] not in OPEN_STAGED_STATES:
+    if stopped is None or (pull_request is not None and pull_request.state == "merged"):
         return None
-    members = [
-        record
-        for record in phases.values()
-        if payload_field_equals(record, "milestone", subject)
-        and record["lifecycle_state"] in LIVE_STAGED_STATES
-    ]
-    bodies = [record.get("body") or "" for record in members]
-    if any(record["lifecycle_state"] != "done" for record in members) or not any(
-        phase_outcome(body) for body in bodies
-    ):
-        return None
-    unmet = [
-        criterion.text
-        for criterion in exit_criteria(milestone.get("body") or "", bodies)
-        if not criterion.met
-    ]
-    if not unmet:
-        return None
-    latest = latest_record([milestone, *members])
-    return NeedsYouItem(
-        kind="milestone-unmet",
-        id=f"milestone-unmet:{subject}",
-        effort=effort,
-        title=f"Unmet exit criteria: {milestone_facts(milestone).title}",
-        text="; ".join(unmet),
-        prompt=f"Run `align` to plan the unmet exit criteria of milestone {subject} "
-        f"(effort {effort}).",
-        href=hash_route("milestone", effort, subject),
-        updated_at=_recorded_at(latest or milestone),
+    label = STOP_LABELS.get(stopped.run.cause, stopped.run.cause)
+    detail = stopped.run.detail or NO_REASON
+    text = detail
+    if stopped.in_a_row > 1:
+        text = f"{detail.rstrip('.')}. The last {stopped.in_a_row} runs stopped."
+    return _phase_item(
+        "run-stopped",
+        phase,
+        label,
+        text,
+        resume_prompt(stopped.run),
+        stopped.run.ended_at or stopped.run.started_at,
+        details=(detail, *((draft.details or ()) if draft else ())),
     )
 
 
@@ -241,8 +222,12 @@ def needs_you_items(
     pull_requests: Mapping[str, PhasePullRequest],
     gate_missing: Mapping[str, tuple[str, ...]],
     branch_merged: Collection[str],
+    stopped_runs: Mapping[str, StoppedRun],
 ) -> list[NeedsYouItem]:
-    """Return the items of one effort. A phase with no PR state falls back to its landing."""
+    """Return the items of one effort. A phase with no PR state falls back to its landing.
+
+    The item of a stopped run replaces the draft item of the same phase and keeps its gate terms.
+    """
     with prepare_records(records):
         phases = current_phases(records)
         owned = sorted(
@@ -254,30 +239,23 @@ def needs_you_items(
             ),
             key=lambda phase: (phase.ordinal, phase.subject),
         )
-        found = [
-            item
-            for phase in owned
-            for item in (
-                _pull_request_item(
-                    records,
-                    phase,
-                    pull_requests.get(phase.subject),
-                    gate_missing.get(phase.subject),
-                    phase.subject in branch_merged,
-                ),
-                _blueprint_item(records, phase),
+        found: list[NeedsYouItem | None] = []
+        for phase in owned:
+            pull_request = pull_requests.get(phase.subject)
+            landed = _pull_request_item(
+                records,
+                phase,
+                pull_request,
+                gate_missing.get(phase.subject),
+                phase.subject in branch_merged,
             )
-        ]
-        found.extend(
-            _milestone_item(records, effort, subject, phases)
-            for subject in sorted(
-                {
-                    record["subject"]
-                    for record in records_of_type(records, MILESTONE_TYPE)
-                    if record_effort(record) == effort
-                }
-            )
-        )
+            draft = landed if landed and landed.kind == "draft-pr-blockers" else None
+            stopped = _stopped_item(phase, stopped_runs.get(phase.subject), pull_request, draft)
+            found.append(stopped)
+            if stopped is None or draft is None:
+                found.append(landed)
+            if stopped is None:
+                found.append(_blueprint_item(records, phase))
     return sorted(
         (item for item in found if item is not None),
         key=lambda item: NEEDS_ORDER.index(item.kind),

@@ -150,7 +150,6 @@ async function mountApp(
 		async (input: RequestInfo | URL, _init?: RequestInit) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase/merge"))
 				return new Response(JSON.stringify(mergeReply.body), {
 					status: mergeReply.status,

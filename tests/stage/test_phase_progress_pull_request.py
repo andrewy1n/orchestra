@@ -174,7 +174,16 @@ def test_open_phase_progress_applies_each_pull_request_state_to_its_phase(
 
 def test_assess_phases_applies_each_pull_request_state_to_its_phase(project: Project) -> None:
     listed = GitHubPullRequest(
-        7, "https://github.com/o/r/pull/7", "MERGED", False, None, "phase/p2", "abc"
+        7,
+        "https://github.com/o/r/pull/7",
+        "MERGED",
+        False,
+        None,
+        "phase/p2",
+        "abc",
+        "feat: add filters",
+        120,
+        14,
     )
     create(
         project,

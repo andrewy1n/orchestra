@@ -29,11 +29,11 @@ function isHub(data: unknown): data is HubResponse {
 
 export function bindHub() {
 	hub.reset();
-	const active = $derived(navigation.route.name === "home");
+	const onWork = $derived(navigation.route.name === "home");
 
 	$effect(() => {
 		polling.generation;
-		if (!active) return;
+		void onWork;
 		let cancelled = false;
 		void getJson<HubResponse>("hub")
 			.then((data) => {

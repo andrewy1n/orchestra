@@ -554,8 +554,6 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "deliver-transcript-invalid": _get(
         "/api/deliver/transcript", effort="alpha", phase="p-work", file="../run.json"
     ),
-    "journal-rich": _get("/api/journal", effort="alpha"),
-    "journal-minimal": _get("/api/journal", effort="beta"),
     "record-finding": _get("/api/record", id=_id("tuner:finding", "human-finding")),
     "artifact-unlisted": lambda _seed: (
         "GET",
@@ -625,6 +623,10 @@ def test_every_route_is_covered(seeded):
     covered.add(("GET", "/api/events"))
     # test_projects.py checks this response against registered projects.
     covered.add(("GET", "/api/projects"))
+    # test_runs_endpoint.py checks this response against deliver telemetry.
+    covered.add(("GET", "/api/runs"))
+    # test_shipped_endpoint.py checks this response against listed pull requests.
+    covered.add(("GET", "/api/shipped"))
     # test_artifact_library_endpoint.py checks these responses against published revisions.
     covered.update(
         {

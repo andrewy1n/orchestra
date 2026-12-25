@@ -107,7 +107,6 @@ async function mountApp(hash: string) {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/artifacts")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
 	);
@@ -209,7 +208,6 @@ describe("effort page phase rows", () => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
 				if (url.includes("/api/artifacts")) return json([]);
-				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				return json(mixed);
 			}),
 		);
@@ -260,7 +258,6 @@ describe("effort page phase rows", () => {
 				const url = String(input);
 				if (url.includes("/api/areas")) return json([]);
 				if (url.includes("/api/artifacts")) return json([]);
-				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 				return json(twoEfforts);
 			}),
 		);
@@ -302,7 +299,7 @@ describe("effort page phase rows", () => {
 				if (url.includes("/api/areas")) return json([]);
 				if (url.includes("/api/projects")) return json([]);
 				if (url.includes("/api/artifacts")) return json([]);
-				if (url.includes("/api/journal")) return json({ open: [], rest: [] });
+				if (url.includes("/api/hub")) return json({});
 				snapshotFetches += 1;
 				return json({
 					token: currentToken,

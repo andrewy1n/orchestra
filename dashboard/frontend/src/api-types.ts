@@ -226,23 +226,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/journal": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Journal */
-        get: operations["journal_api_journal_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/phase": {
         parameters: {
             query?: never;
@@ -371,6 +354,40 @@ export interface paths {
         };
         /** Runners */
         get: operations["runners_api_runners_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Runs */
+        get: operations["runs_api_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shipped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shipped */
+        get: operations["shipped_api_shipped_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1051,36 +1068,6 @@ export interface components {
             /** Result */
             result: string;
         };
-        /** JournalItem */
-        JournalItem: {
-            /** Assignee */
-            assignee: string;
-            /** Id */
-            id: string;
-            /** Open */
-            open: boolean;
-            /** Phase */
-            phase: string | null;
-            /** Record Type */
-            record_type: string;
-            /** Recorded At */
-            recorded_at: string;
-            /** Subject */
-            subject: string;
-            /** Task Id */
-            task_id: string;
-            /** Text */
-            text: string;
-            /** Write Root */
-            write_root: string;
-        };
-        /** JournalResponse */
-        JournalResponse: {
-            /** Open */
-            open: components["schemas"]["JournalItem"][];
-            /** Rest */
-            rest: components["schemas"]["JournalItem"][];
-        };
         /** LinkedTask */
         LinkedTask: {
             /** Id */
@@ -1141,7 +1128,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "milestone-unmet";
+            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage";
             /** Phase */
             phase: string;
             /** Prompt */
@@ -1782,6 +1769,84 @@ export interface components {
             /** Runner */
             runner: string | null;
         };
+        /** RunJob */
+        RunJob: {
+            /** Duration S */
+            duration_s: number | null;
+            /**
+             * Error Kind
+             * @enum {string}
+             */
+            error_kind: "none" | "rate_limit" | "auth" | "crash" | "output";
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** Runner */
+            runner: string;
+            /** Started At */
+            started_at: string;
+            /** Tokens Total */
+            tokens_total: number | null;
+        };
+        /** RunPhase */
+        RunPhase: {
+            /** Effort */
+            effort: string;
+            /** Ended Runs S */
+            ended_runs_s: number;
+            /** Merged At */
+            merged_at: string | null;
+            /** Prompt */
+            prompt: string;
+            /** Runs */
+            runs: number;
+            /** Stage */
+            stage: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "stopped" | "ready" | "merged" | "idle";
+            /** Stops In A Row */
+            stops_in_a_row: number;
+            /** Subject */
+            subject: string;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Tasks Total */
+            tasks_total: number;
+            /** Title */
+            title: string;
+            /** Tokens Total */
+            tokens_total: number;
+        };
+        /** RunRow */
+        RunRow: {
+            /** Cause */
+            cause: string;
+            /** Detail */
+            detail: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Jobs */
+            jobs: components["schemas"]["RunJob"][];
+            /** Next Run At */
+            next_run_at: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "running" | "ready" | "merged" | "stopped" | "cancelled" | "no-result";
+            /** Phase */
+            phase: string;
+            /** Run Id */
+            run_id: string;
+            /** Started At */
+            started_at: string;
+            /** Tasks Merged */
+            tasks_merged: number;
+        };
         /** RunState */
         RunState: {
             /** Blocker */
@@ -1833,6 +1898,65 @@ export interface components {
             runners: components["schemas"]["RunnerStatus"][];
             /** Tiers */
             tiers: components["schemas"]["TierPool"][];
+        };
+        /** RunsResponse */
+        RunsResponse: {
+            /** Older */
+            older: number;
+            /** Phases */
+            phases: components["schemas"]["RunPhase"][];
+            /** Runs */
+            runs: components["schemas"]["RunRow"][];
+            /** Since */
+            since: string;
+        };
+        /** ShippedChange */
+        ShippedChange: {
+            /** Additions */
+            additions: number;
+            /** Deletions */
+            deletions: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "phase" | "feature" | "fix" | "internal" | "other";
+            /** Merged At */
+            merged_at: string;
+            /** Number */
+            number: number;
+            phase: components["schemas"]["ShippedPhase"] | null;
+            /** Scope */
+            scope: string;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** ShippedPhase */
+        ShippedPhase: {
+            /** Effort */
+            effort: string;
+            /** Requirements Proven */
+            requirements_proven: number;
+            /** Requirements Total */
+            requirements_total: number;
+            /** Subject */
+            subject: string;
+            /** Tasks Done */
+            tasks_done: number;
+            /** Title */
+            title: string;
+        };
+        /** ShippedResponse */
+        ShippedResponse: {
+            /** Changes */
+            changes: components["schemas"]["ShippedChange"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "loading" | "available" | "unavailable";
         };
         /** SnapshotResponse */
         SnapshotResponse: {
@@ -2188,8 +2312,6 @@ export type IdeaArea = components['schemas']['IdeaArea'];
 export type IdeaOrigin = components['schemas']['IdeaOrigin'];
 export type IdeasResponse = components['schemas']['IdeasResponse'];
 export type IntegrationView = components['schemas']['IntegrationView'];
-export type JournalItem = components['schemas']['JournalItem'];
-export type JournalResponse = components['schemas']['JournalResponse'];
 export type LinkedTask = components['schemas']['LinkedTask'];
 export type MilestonePhase = components['schemas']['MilestonePhase'];
 export type MilestoneRow = components['schemas']['MilestoneRow'];
@@ -2235,9 +2357,16 @@ export type ReviewScreen = components['schemas']['ReviewScreen'];
 export type ReviewVerdict = components['schemas']['ReviewVerdict'];
 export type RoleCost = components['schemas']['RoleCost'];
 export type RunFlags = components['schemas']['RunFlags'];
+export type RunJob = components['schemas']['RunJob'];
+export type RunPhase = components['schemas']['RunPhase'];
+export type RunRow = components['schemas']['RunRow'];
 export type RunState = components['schemas']['RunState'];
 export type RunnerStatus = components['schemas']['RunnerStatus'];
 export type RunnersResponse = components['schemas']['RunnersResponse'];
+export type RunsResponse = components['schemas']['RunsResponse'];
+export type ShippedChange = components['schemas']['ShippedChange'];
+export type ShippedPhase = components['schemas']['ShippedPhase'];
+export type ShippedResponse = components['schemas']['ShippedResponse'];
 export type SnapshotResponse = components['schemas']['SnapshotResponse'];
 export type Stage = components['schemas']['Stage'];
 export type StoredRecord = components['schemas']['StoredRecord'];
@@ -2947,64 +3076,6 @@ export interface operations {
             };
         };
     };
-    journal_api_journal_get: {
-        parameters: {
-            query: {
-                effort: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["JournalResponse"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     phase_api_phase_get: {
         parameters: {
             query: {
@@ -3473,6 +3544,118 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    runs_api_runs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    shipped_api_shipped_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShippedResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

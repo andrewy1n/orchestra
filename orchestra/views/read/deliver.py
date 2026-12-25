@@ -19,6 +19,7 @@ from orchestra.conductor.agents.ledger import (
     LedgerLine,
     ledger_path,
 )
+from orchestra.conductor.agents.runs import runs_fingerprint
 from orchestra.conductor.agents.selection import (
     runner_fault_streak,
     runner_paused_until,
@@ -206,7 +207,7 @@ def read_deliver_transcript(
 
 
 def deliver_fingerprint(repo: Path) -> str:
-    """Stat the runner ledger and each phase's run, event, job, and transcript files."""
+    """Cover the runner ledger, the state of each run, and each phase's log and transcript files."""
     root = deliver_root(repo)
     lines = [_stat_token(ledger_path(repo))]
     if root.is_dir():
@@ -229,6 +230,7 @@ def deliver_fingerprint(repo: Path) -> str:
                 key=lambda path: path.name,
             )
             lines.extend(_stat_token(path) for path in transcripts)
+        lines.append(runs_fingerprint(repo))
     return "\n".join(lines)
 
 

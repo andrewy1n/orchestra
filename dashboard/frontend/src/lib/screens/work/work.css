@@ -91,6 +91,16 @@
 	gap: 2px 16px;
 }
 
+.need-why {
+	display: -webkit-box;
+	overflow: hidden;
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+}
+
 .need-tile footer {
 	display: flex;
 	flex-wrap: wrap;

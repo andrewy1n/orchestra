@@ -170,8 +170,7 @@
     ],
     "orchestra/conductor/phases/progress/attention.py": [
       "if phase.record[\"lifecycle_state\"] != \"planned\":",
-      "if blueprint is None or any(item[\"lifecycle_state\"] != \"planned\" for item in items):",
-      "if any(record[\"lifecycle_state\"] != \"done\" for record in members) or not any("
+      "if blueprint is None or any(item[\"lifecycle_state\"] != \"planned\" for item in items):"
     ],
     "orchestra/conductor/phases/progress/close.py": [
       "if current.record[\"lifecycle_state\"] != \"done\":",

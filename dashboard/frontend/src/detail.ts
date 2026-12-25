@@ -125,14 +125,9 @@ export function effortHref(name: string): string {
 	return `#/effort/${enc(name)}`;
 }
 
-/** Hash href that opens a journal record overlay. */
+/** Hash href that opens a record overlay. */
 export function recordHref(id: string): string {
 	return `#/record/${enc(id)}`;
-}
-
-/** Hash href that opens the journal screen for an effort. */
-export function journalHref(effort: string): string {
-	return `#/journal/${enc(effort)}`;
 }
 
 /** Hash href that opens a backlog overlay. */

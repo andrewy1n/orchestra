@@ -98,7 +98,6 @@ function stubFetch(areas: AreasResponse) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
 	);

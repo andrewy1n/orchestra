@@ -93,6 +93,13 @@ export async function recordWalkthrough(
 		await page.clock.setFixedTime("2026-01-05T12:30:00Z");
 		const click = (selector: string) =>
 			page.locator(selector).first().click({ timeout: 4_000 });
+		const openSection = async (tab: string): Promise<void> => {
+			await click(`[data-tab="${tab}"]`);
+			await page.mouse.move(
+				walkthroughViewport.width / 2,
+				walkthroughViewport.height / 2,
+			);
+		};
 		const chapter = async (screen: string, ready: string): Promise<void> => {
 			await expect(page.locator(ready).first()).toBeVisible({ timeout: 4_000 });
 			await waitForLoaded(page);
@@ -101,15 +108,17 @@ export async function recordWalkthrough(
 			await page.waitForTimeout(1750);
 		};
 
-		await page.goto("/#/journal/e2e-alpha", { timeout: 4_000 });
-		await chapter("journal", "[data-journal-screen]");
-		await click('[data-tab="work"]');
+		await page.goto("/#/", { timeout: 4_000 });
 		await chapter("home", "main [data-hub]");
-		await click('[data-tab="product"]');
+		await openSection("runs");
+		await chapter("runs", "[data-run-card]");
+		await openSection("shipped");
+		await chapter("shipped", "[data-shipped-phase]");
+		await openSection("product");
 		await chapter("areas", "main [data-product-index]");
 		await click('main [data-area-choice="e2e-area"]');
 		await chapter("area", "[data-area-screen]");
-		await click('[data-tab="product"]');
+		await openSection("product");
 		await click('main a[href="#/areas/unassigned"]');
 		await click('[data-effort-row="e2e-bp"]');
 		await chapter("effort", "[data-effort-title]");
@@ -145,19 +154,19 @@ export async function recordWalkthrough(
 		await click('[data-phase-row="bp-done"]');
 		await chapter("phase-done", "[data-phase-outcome]");
 
-		await click('[data-tab="ideas"]');
+		await openSection("ideas");
 		await chapter("ideas", '[data-open-idea="work-walkthrough"]');
 		await click("a.idea-title");
 		await chapter("idea-detail", '[data-detail="backlog"]');
 		await click('[data-act="close-detail"]');
-		await click('[data-tab="artifacts"]');
+		await openSection("artifacts");
 		await chapter("artifact-gallery", 'main a:has-text("gallery-live draft")');
 		await click('main a[href="#/artifacts/history-live"]');
 		await chapter(
 			"artifact-revision",
 			'main h1:has-text("history-live draft")',
 		);
-		await click('[data-tab="artifacts"]');
+		await openSection("artifacts");
 		await click('main a[href="#/artifacts/fixture-md"]');
 		await click('main a[title="Compare r1 with r2"]');
 		await chapter("artifact-compare", 'main h1:has-text("Compare r1 with r2")');

@@ -1,12 +1,6 @@
 import type { AreaView } from "../../api-types";
 import { areaCards } from "../../areaCards";
-import {
-	areaHref,
-	effortHref,
-	journalHref,
-	milestoneHref,
-	phaseHref,
-} from "../../detail";
+import { areaHref, effortHref, milestoneHref, phaseHref } from "../../detail";
 import { orderedPhases, stopState } from "../../milestoneBranch";
 import { groupPhasesByMilestone, isFinished } from "../../milestones";
 import { areaSubject, type Route } from "../../router";
@@ -81,7 +75,6 @@ function areaSiblings(
 
 const EFFORT_MENU_ROUTES: ReadonlySet<Route["name"]> = new Set([
 	"effort",
-	"journal",
 	"record",
 	"task",
 ]);
@@ -98,14 +91,13 @@ function effortSiblings(
 	const { groups, unplaced } = groupByArea(efforts, areas);
 	const owner = groups.find((group) => group.area.subject === current.area);
 	const rows = owner?.efforts ?? unplaced;
-	const href = route.name === "journal" ? journalHref : effortHref;
 	const pick = (finished: boolean): SiblingItem[] =>
 		rows
 			.filter((view) => view.finished === finished)
 			.map((view) => ({
 				key: view.effort,
 				label: view.effort,
-				href: href(view.effort),
+				href: effortHref(view.effort),
 				current: view.effort === current.effort,
 			}));
 	const open = pick(false);

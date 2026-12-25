@@ -140,7 +140,7 @@ def build_progress(
     blockers = [
         detail
         for need in needs
-        if need.kind == "draft-pr-blockers" and need.phase == phase.subject
+        if need.kind in ("draft-pr-blockers", "run-stopped") and need.phase == phase.subject
         for detail in (need.details if need.details is not None else (need.text,))
     ]
     if surface.blocked_by:

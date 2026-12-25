@@ -83,7 +83,6 @@ async function mountApp(hash: string) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
 	);
@@ -198,12 +197,6 @@ describe("breadcrumb and sibling menu", () => {
 		expect(
 			document.querySelector(".sibling-parent a")?.getAttribute("href"),
 		).toBe("#/areas/unassigned");
-	});
-
-	it("the journal menu opens the journal of another effort", async () => {
-		await mountApp("#/journal/invoicing");
-		const links = await openMenu();
-		expect(links[1]?.getAttribute("href")).toBe("#/journal/refunds");
 	});
 
 	it("names an effort that does not exist", async () => {

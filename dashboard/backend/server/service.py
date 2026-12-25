@@ -13,7 +13,7 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING, TypeVar
 
-import orchestra.views.read.journal as journal
+import orchestra.views.read.records as records
 import orchestra.views.read.store as store
 from dashboard.backend import (
     architecture,
@@ -27,6 +27,7 @@ from dashboard.backend.artifact import ServedArtifact, load_artifact, load_artif
 from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from dashboard.backend.server.pull_requests import PhaseReviewCache
+from dashboard.backend.shipped import ListingState, shipped_view
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
@@ -55,6 +56,7 @@ from orchestra.views.read.deliver import (
 from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.pull_requests import PullRequestListing, listing_version
 from orchestra.views.read.records import list_records, records_by_effort
+from orchestra.views.read.runs import runs_view
 from orchestra.views.read.snapshot import (
     BacklogItem,
     EffortView,
@@ -74,10 +76,14 @@ CachedResponse = (
     | schemas.ProductResponse
     | schemas.PhaseResponse
     | schemas.TaskResponse
-    | schemas.JournalResponse
     | schemas.RecordResponse
+    | schemas.RunsResponse
 )
 T = TypeVar("T", bound=CachedResponse)
+
+
+def pull_requests_off() -> ListingState:
+    return "off"
 
 
 def no_pull_requests() -> PullRequestListing:
@@ -391,9 +397,11 @@ class Reader:
         self,
         target: Project,
         read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
+        pull_request_state: Callable[[], ListingState] = pull_requests_off,
     ) -> None:
         self.target = target
         self.cache = Cache(target, read_pull_requests)
+        self.pull_request_state = pull_request_state
         self.read_target = self.cache.target
 
     def token(self) -> schemas.TokenResponse:
@@ -434,6 +442,26 @@ class Reader:
         except TelemetryError as exc:
             raise WriteError(str(exc), 500) from exc
         return schemas.TranscriptResponse.model_validate(tail)
+
+    def runs(self) -> schemas.RunsResponse:
+        with self.cache.request():
+            pull_requests = self.cache.sync_pull_requests()
+            return self.cache.remember(
+                ("runs", listing_version(pull_requests)),
+                lambda: schemas.RunsResponse.model_validate(
+                    runs_view(self.read_target, datetime.now(timezone.utc), pull_requests)
+                ),
+                schemas.RunsResponse,
+            )
+
+    def shipped(self) -> schemas.ShippedResponse:
+        with self.cache.request():
+            state = self.pull_request_state()
+            self.cache.sync_pull_requests()
+            snapshot = self.cache.current()
+            return schemas.ShippedResponse.model_validate(
+                shipped_view(snapshot.efforts, snapshot.pull_requests, state)
+            )
 
     def runners(self) -> schemas.RunnersResponse:
         try:
@@ -578,24 +606,13 @@ class Reader:
                 schemas.TaskResponse,
             )
 
-    def journal(self, effort: str) -> schemas.JournalResponse:
-        def load() -> schemas.JournalResponse:
-            opened, rest = journal.ordered(journal.load_journal(self.read_target, effort))
-            return schemas.JournalResponse(
-                open=[schemas.JournalItem.model_validate(item) for item in opened],
-                rest=[schemas.JournalItem.model_validate(item) for item in rest],
-            )
-
-        with self.cache.request():
-            return self.cache.remember(("journal", effort), load, schemas.JournalResponse)
-
     def record(self, record_id: str) -> schemas.RecordResponse:
         with self.cache.request():
             return self.cache.remember(
                 ("record", record_id),
                 lambda: schemas.RecordResponse(
                     record=schemas.StoredRecord.model_validate(
-                        journal.load_record(self.read_target, record_id)
+                        records.load_record(self.read_target, record_id)
                     )
                 ),
                 schemas.RecordResponse,

@@ -3,15 +3,14 @@
  * Side-column acceptance cases for the web dashboard UI.
  *
  * R11: Needs you items for the selected effort.
- * R12: orderedJournal flattens open then rest (no home side entry list).
  * R13: open backlog items for the selected effort.
  */
 
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JournalResponse, NeedsYouItem } from "./api-types";
+import type { NeedsYouItem } from "./api-types";
 import { appSource } from "./appSource";
-import { openBacklog, orderedJournal } from "./side";
+import { openBacklog } from "./side";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
 
@@ -57,24 +56,12 @@ function makeSnapshot(efforts: EffortView[], token = "tok-1"): Snapshot {
 	return { token, efforts, generated_at: "2026-01-01T00:00:00Z" } as Snapshot;
 }
 
-function stubFetch(
-	snap: Snapshot,
-	journalByEffort: Record<string, JournalResponse>,
-) {
+function stubFetch(snap: Snapshot) {
 	vi.stubGlobal(
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/artifacts")) return Response.json([]);
-			if (url.includes("/api/journal")) {
-				const match = /[?&]effort=([^&]+)/.exec(url);
-				const name = match ? decodeURIComponent(match[1]!) : "";
-				const data = journalByEffort[name] ?? { open: [], rest: [] };
-				return new Response(JSON.stringify(data), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			return new Response(JSON.stringify(snap), {
 				status: 200,
 				headers: { "content-type": "application/json" },
@@ -92,7 +79,7 @@ describe("web-dashboard side", () => {
 	it("R11: The side column lists the selected effort's Needs you items.", async () => {
 		expect(appSource).toContain("data-side-needs");
 		expect(appSource).toContain("data-needs=");
-		expect(appSource).toMatch(/effort\.needs_you/);
+		expect(appSource).toMatch(/effort\?\.needs_you/);
 
 		const needs = [
 			{
@@ -113,9 +100,9 @@ describe("web-dashboard side", () => {
 			effort: "beta",
 			needs_you: [
 				{
-					kind: "milestone-unmet",
+					kind: "blueprint-review",
 					id: "nh1",
-					title: "Unmet exit criteria: Beta",
+					title: "Review the blueprint: Beta",
 					text: "decide",
 				},
 			],
@@ -124,10 +111,7 @@ describe("web-dashboard side", () => {
 		expect(alpha.needs_you.map((n) => n.id)).toEqual(["q1", "c1"]);
 		expect(beta.needs_you.map((n) => n.id)).toEqual(["nh1"]);
 
-		stubFetch(makeSnapshot([alpha, beta]), {
-			alpha: { open: [], rest: [] },
-			beta: { open: [], rest: [] },
-		});
+		stubFetch(makeSnapshot([alpha, beta]));
 		window.location.hash = "#/effort/alpha";
 		await mountDashboard();
 		const side = document.querySelector("[data-side-needs]");
@@ -145,63 +129,6 @@ describe("web-dashboard side", () => {
 
 		expect(document.querySelector('[data-needs="nh1"]')).toBeTruthy();
 		expect(document.querySelector('[data-needs="q1"]')).toBeNull();
-	});
-
-	it("R12: orderedJournal returns open then rest; home side rail has no journal entry rows.", async () => {
-		expect(appSource).not.toMatch(/data-journal=\{/);
-		expect(appSource).toMatch(/\/api\/journal|journal\?effort/);
-
-		const journal = {
-			open: [
-				{
-					id: "j-open-new",
-					record_type: "tuner:finding",
-					subject: "open-new",
-					open: true,
-					recorded_at: "2026-02-02T00:00:00Z",
-				},
-				{
-					id: "j-open-old",
-					record_type: "score:continuity-question",
-					subject: "open-old",
-					open: true,
-					recorded_at: "2026-01-01T00:00:00Z",
-				},
-			],
-			rest: [
-				{
-					id: "j-rest",
-					record_type: "conductor:failed-attempt",
-					subject: "closed-attempt",
-					open: false,
-					recorded_at: "2026-03-01T00:00:00Z",
-				},
-			],
-		} as JournalResponse;
-
-		const rows = orderedJournal(journal);
-		expect(rows.map((r) => r.id)).toEqual([
-			"j-open-new",
-			"j-open-old",
-			"j-rest",
-		]);
-		expect(rows.map((r) => r.record_type)).toEqual([
-			"tuner:finding",
-			"score:continuity-question",
-			"conductor:failed-attempt",
-		]);
-		expect(rows.map((r) => r.subject)).toEqual([
-			"open-new",
-			"open-old",
-			"closed-attempt",
-		]);
-
-		const alpha = effort({ effort: "alpha" });
-		stubFetch(makeSnapshot([alpha]), { alpha: journal });
-		await mountDashboard();
-		await vi.advanceTimersByTimeAsync(0);
-		flushSync();
-		expect(document.querySelectorAll("[data-journal]").length).toBe(0);
 	});
 
 	it("R13: The side column lists the selected effort's open backlog items.", async () => {
@@ -254,10 +181,7 @@ describe("web-dashboard side", () => {
 		expect(openBacklog(alpha).map((b) => b.id)).toEqual(["b1"]);
 		expect(openBacklog(beta).map((b) => b.id)).toEqual(["b3"]);
 
-		stubFetch(makeSnapshot([alpha, beta]), {
-			alpha: { open: [], rest: [] },
-			beta: { open: [], rest: [] },
-		});
+		stubFetch(makeSnapshot([alpha, beta]));
 		window.location.hash = "#/effort/alpha";
 		await mountDashboard();
 		expect(document.querySelector('[data-backlog="b1"]')).toBeTruthy();

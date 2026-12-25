@@ -138,10 +138,11 @@ test.describe("connected Areas explorer", () => {
 		await page.route("**/api/snapshot", async (route) => {
 			const upstream = await route.fetch();
 			const snapshot: SnapshotResponse = await upstream.json();
-			const alpha = snapshot.efforts.find(
+			const seeded = snapshot.efforts.find(
 				(effort) => effort.effort === "e2e-alpha",
 			);
-			if (!alpha) throw new Error("E2E snapshot is missing e2e-alpha");
+			if (!seeded) throw new Error("E2E snapshot is missing e2e-alpha");
+			const alpha = { ...seeded, needs_you: [] };
 			const origins = [
 				{
 					subject: "first-idea",

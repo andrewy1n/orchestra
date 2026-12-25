@@ -3,7 +3,6 @@ import { currentRoute } from "../../router";
 import { inspector } from "./inspector.svelte";
 import { openScreen } from "./openScreen.svelte";
 import { overlay } from "./overlay.svelte";
-import { leaveHref } from "./polling.svelte";
 
 export function handleKey(
 	event: KeyboardEvent,
@@ -52,10 +51,6 @@ export function handleKey(
 	if (overlay.pendingWrite) return;
 	const current = currentRoute();
 	if (leafTarget(current)) return;
-	if (current.name === "journal") {
-		openHash(leaveHref());
-		return;
-	}
 	if (
 		(current.name === "phase" || current.name === "milestone") &&
 		current.parts[1]

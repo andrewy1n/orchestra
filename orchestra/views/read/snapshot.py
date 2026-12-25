@@ -24,6 +24,7 @@ from orchestra.composer.records import (
     promoted_ideas,
     read_area,
 )
+from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, stopped_runs
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
@@ -66,8 +67,6 @@ from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.blueprint import blueprint_requirement_texts
-from orchestra.views.read.journal import JournalItem, load_journal
-from orchestra.views.read.journal import ordered as journal_ordered
 from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
     MilestoneRow,
@@ -162,7 +161,6 @@ class EffortView:
     release_ready: bool = False
     position: str = ""
     kind: str = ""
-    journal_open: list[JournalItem] = field(default_factory=list)
     backlog: list[BacklogItem] = field(default_factory=list)
     origin_ideas: list[IdeaOrigin] = field(default_factory=list)
     area: str = ""
@@ -441,7 +439,10 @@ def _phase_updated_at(
 
 
 def progress_needs(
-    records: Sequence[Record], effort: str, progress: Mapping[str, PhaseProgress]
+    records: Sequence[Record],
+    effort: str,
+    progress: Mapping[str, PhaseProgress],
+    stopped: Mapping[str, StoppedRun],
 ) -> list[NeedsYouItem]:
     return needs_you_items(
         records,
@@ -457,6 +458,7 @@ def progress_needs(
             if found.gate_missing is not None
         },
         branch_merged={phase for phase, found in progress.items() if found.current == "close"},
+        stopped_runs=stopped,
     )
 
 
@@ -533,6 +535,7 @@ def _load_snapshot(
 ) -> Snapshot:
     catalog = store.catalog_at_token(target, token)
     progress = load_phase_progress(target, token, read_ref, pull_requests, strict_refs)
+    stopped = stopped_runs(deliver_runs(target.project_root))
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [
@@ -649,10 +652,6 @@ def _load_snapshot(
             phase.subject: phase.record["lifecycle_state"]
             for phase in current_phase_models(phases.get(effort, []))
         }
-        journal_open = []
-        if kind in ("repair", "evaluate"):
-            open_items, _ = journal_ordered(load_journal(target, effort))
-            journal_open = open_items
         efforts.append(
             EffortView(
                 effort=effort,
@@ -669,14 +668,13 @@ def _load_snapshot(
                     settings=settings,
                     catalog=catalog,
                 ),
-                needs_you=progress_needs(every_record, effort, progress),
+                needs_you=progress_needs(every_record, effort, progress, stopped),
                 activity=activity.get(effort, []),
                 release_ready=any(
                     row.evidence is not None and row.evidence.release_ready for row in phase_rows
                 ),
                 position=positions.get(effort, ""),
                 kind=kind,
-                journal_open=journal_open,
                 backlog=_backlog_items(ideas, areas),
                 origin_ideas=_promoted_origins(ideas, phase_states),
                 area=area,
@@ -747,6 +745,7 @@ def _load_work_snapshot(
     target: Project, now: datetime, token: str, pull_requests: PullRequestListing
 ) -> Snapshot:
     progress = load_phase_progress(target, token, pull_requests=pull_requests)
+    stopped = stopped_runs(deliver_runs(target.project_root))
     catalog = store.catalog_at_token(target, token)
     every_record = catalog.records
     listed: dict[str, list[Record]] = {record_type: [] for record_type in _WORK_TYPES}
@@ -776,7 +775,7 @@ def _load_work_snapshot(
         ]
         phases = [phase.record for phase in phase_models]
         tasks = grouped[WORK_ITEM_TYPE].get(effort, [])
-        needs = progress_needs(every_record, effort, progress)
+        needs = progress_needs(every_record, effort, progress, stopped)
         summary = effort_summary(goal)
         area = areas.get(effort, "")
         view = EffortView(

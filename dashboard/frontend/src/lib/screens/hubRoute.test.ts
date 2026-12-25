@@ -97,7 +97,6 @@ async function mountApp(hash: string) {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json(areas);
 			if (url.includes("/api/hub")) return json({ items: [] });
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/phase")) return json(phasePayload);
 			return json(snapshot);
 		}),

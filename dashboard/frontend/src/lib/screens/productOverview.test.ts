@@ -73,7 +73,6 @@ async function mountApp(body: ProductResponse, productStatus = 200) {
 					: new Response("record failed", { status: productStatus });
 			}
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			return json(snapshot);
 		}),
 	);

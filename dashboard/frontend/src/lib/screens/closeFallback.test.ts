@@ -2,7 +2,7 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { journalHref, taskHref } from "../../detail";
+import { taskHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -63,7 +63,6 @@ function stubFetch() {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/journal")) return json({ open: [], rest: [] });
 			if (url.includes("/api/task?")) {
 				return json({ detail: { id: "t1", subject: "t1", title: "T1" } });
 			}
@@ -104,29 +103,5 @@ describe("close fallback", () => {
 
 		expect(document.querySelector('[data-detail="task"]')).toBeNull();
 		expect(window.location.hash).toBe("#/effort/invoices");
-	});
-
-	it("R18 the journal Back button ends on the effort page", async () => {
-		await mountAt(journalHref("refunds"));
-		const back = document.querySelector<HTMLButtonElement>(
-			'[data-act="close-journal"]',
-		);
-		expect(back).toBeTruthy();
-
-		back!.click();
-		await settle();
-
-		expect(window.location.hash).toBe("#/effort/refunds");
-	});
-
-	it("R18 Esc on the journal screen ends on the effort page", async () => {
-		await mountAt(journalHref("refunds"));
-
-		window.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-		);
-		await settle();
-
-		expect(window.location.hash).toBe("#/effort/refunds");
 	});
 });

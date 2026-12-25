@@ -4,22 +4,22 @@
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
   import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
-  import ContextRail from "$lib/screens/ContextRail.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
   import Ideas from "$lib/screens/Ideas.svelte";
-  import Journal from "$lib/screens/Journal.svelte";
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
+  import Runs from "$lib/screens/runs/Runs.svelte";
+  import Sidebar from "$lib/screens/Sidebar.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
+  import Shipped from "$lib/screens/shipped/Shipped.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
   import { routePhase } from "$lib/state/areas";
   import { bindAreas } from "$lib/state/areas.svelte";
   import { bindBuild } from "$lib/state/build.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
   import { bindIdeas } from "$lib/state/ideas.svelte";
-  import { bindJournal } from "$lib/state/journal.svelte";
   import { handleKey } from "$lib/state/keys";
   import { bindOverlay, overlay } from "$lib/state/overlay.svelte";
   import { bindPhase } from "$lib/state/phase.svelte";
@@ -27,20 +27,22 @@
   import { bindProduct } from "$lib/state/product.svelte";
   import { bindReview } from "$lib/state/review.svelte";
   import { navigation } from "$lib/state/route.svelte";
-  import { artifactRoute, effortName } from "./router";
+  import { bindRuns } from "$lib/state/runs.svelte";
+  import { bindShipped } from "$lib/state/shipped.svelte";
+  import { effortName } from "./router";
   import { applyTheme, loadTheme, saveTheme, type Theme, toggle } from "./theme";
 
   let theme: Theme = $state(loadTheme());
   let paletteOpen = $state(false);
-  let railOpen = $state(false);
   let main: HTMLElement;
 
   bindPolling();
-  bindJournal();
   bindAreas();
   bindProduct();
   bindHub();
   bindIdeas();
+  bindRuns();
+  bindShipped();
   bindOverlay();
   bindPhase();
   bindBuild();
@@ -54,9 +56,6 @@
   );
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const onArtifacts = $derived(navigation.route.name === "artifacts");
-  const hasRail = $derived(
-    onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
-  );
 
   $effect(() => {
     applyTheme(theme);
@@ -74,11 +73,6 @@
     main.focus();
   }
 
-  function onRailNavigate(): void {
-    if (railOpen) main.focus({ preventScroll: true });
-    railOpen = false;
-  }
-
   onMount(() => navigation.listen());
 </script>
 
@@ -86,47 +80,38 @@
 
 <div class="app" inert={target || overlay.pendingWrite || paletteOpen ? true : undefined}>
   <a class="skip-link" href="#main-content" onclick={focusMain}>Skip to content</a>
-  <TopBar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
+  <Sidebar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
+  <TopBar />
 
-  <div
-    class="layout"
-    class:no-rail={!hasRail}
-    class:rail-open={railOpen}
-  >
-    {#if hasRail}
-      <ContextRail open={railOpen}
-        onToggle={() => (railOpen = !railOpen)} onNavigate={onRailNavigate} />
+  <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>
+    {#if navigation.route.name === "home"}
+      <Hub />
+    {:else if navigation.route.name === "runs"}
+      <Runs />
+    {:else if navigation.route.name === "shipped"}
+      <Shipped />
+    {:else if navigation.route.name === "ideas"}
+      <Ideas />
+    {:else if onArtifacts}
+      <Artifacts />
+    {:else if onAreas}
+      <AreasExplorer />
+    {:else if onPhasePage}
+      <PhasePage />
+    {:else if navigation.route.name === "milestone"}
+      <MilestonePage />
+    {:else if polling.error}
+      <p class="error-note" role="alert">{polling.error}</p>
+    {:else if polling.loading}
+      <p class="empty-note" role="status">Loading…</p>
+    {:else if effort}
+      <Home {effort} />
+    {:else if navigation.route.name === "effort"}
+      <p class="empty-note">No effort named {effortName(navigation.route)}.</p>
+    {:else}
+      <p class="empty-note">No efforts in this store.</p>
     {/if}
-
-    <main class="main" id="main-content" tabindex="-1" bind:this={main} data-route={navigation.route.name}>
-      {#if navigation.route.name === "journal"}
-        <Journal />
-      {:else if navigation.route.name === "home"}
-        <Hub />
-      {:else if navigation.route.name === "ideas"}
-        <Ideas />
-      {:else if onArtifacts}
-        <Artifacts />
-      {:else if onAreas}
-        <AreasExplorer />
-      {:else if onPhasePage}
-        <PhasePage />
-      {:else if navigation.route.name === "milestone"}
-        <MilestonePage />
-      {:else if polling.error}
-        <p class="error-note" role="alert">{polling.error}</p>
-      {:else if polling.loading}
-        <p class="empty-note" role="status">Loading…</p>
-      {:else if effort}
-        <Home {effort} />
-      {:else if navigation.route.name === "effort"}
-        <p class="empty-note">No effort named {effortName(navigation.route)}.</p>
-      {:else}
-        <p class="empty-note">No efforts in this store.</p>
-      {/if}
-    </main>
-
-  </div>
+  </main>
 
   <StatusBar />
 </div>

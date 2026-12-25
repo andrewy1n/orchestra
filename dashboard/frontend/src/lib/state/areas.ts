@@ -31,7 +31,6 @@ const EFFORT_ROUTES: ReadonlySet<string> = new Set([
 	"phase",
 	"record",
 	"milestone",
-	"journal",
 ]);
 
 export function groupByArea(
@@ -69,7 +68,7 @@ export function routeEffort(
 		name =
 			efforts.find((view) => view.tasks.some((task) => task.id === id))
 				?.effort ?? selected;
-	} else if (route.name !== "journal" && route.name !== "record") {
+	} else if (route.name !== "record") {
 		name = route.parts[1] ?? selected;
 	}
 	return (
@@ -133,7 +132,7 @@ export function breadcrumbParts(
 		parts.map((part, index) =>
 			index === parts.length - 1 ? { label: part.label } : part,
 		);
-	if (route.name === "home" || route.name === "ideas") return [];
+	if (["home", "ideas", "runs", "shipped"].includes(route.name)) return [];
 	if (route.name === "artifacts") {
 		const artifact = artifactRoute(route);
 		const library: CrumbPart = { label: "Artifacts", href: artifactHref() };

@@ -4,7 +4,6 @@ import { EFFORT, waitForPullRequests } from "./blueprint-support.js";
 const LABELS: Record<string, string> = {
 	"draft-pr-blockers": "Fix blockers",
 	"blueprint-review": "Review plan",
-	"milestone-unmet": "Unmet criteria",
 	"merged-awaiting-close": "Run close",
 };
 
@@ -15,7 +14,7 @@ test("@r7 Needs you shows one tile per item with kind, link, and Copy prompt", a
 	await waitForPullRequests(request);
 	await page.goto(`/#/effort/${EFFORT}`);
 	const needs = page.locator("[data-side-needs]");
-	await expect(needs.locator("[data-needs]")).toHaveCount(4);
+	await expect(needs.locator("[data-needs]")).toHaveCount(3);
 	for (const [kind, label] of Object.entries(LABELS)) {
 		const row = needs.locator(`[data-needs^="${kind}:"]`);
 		await expect(row.locator("[data-need-kind]")).toHaveText(label);

@@ -107,12 +107,6 @@ function stubFetch(snap: Snapshot, details: Record<string, unknown> = {}) {
 		"fetch",
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
-			if (url.includes("/api/journal")) {
-				return new Response(JSON.stringify({ open: [], rest: [] }), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}
 			for (const [key, payload] of Object.entries(details)) {
 				if (url.includes(key)) {
 					return new Response(JSON.stringify(payload), {

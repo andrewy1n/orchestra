@@ -62,18 +62,26 @@ describe("Needs you tile", () => {
 		expect(text(panel)).toContain("The code review has not passed yet");
 	});
 
-	it("splits unmet exit criteria into one line each", () => {
+	it("says why a run stopped and lists the gate terms that are left", () => {
 		const tile = render({
-			kind: "milestone-unmet",
-			title: "Unmet exit criteria: Headless deliver",
-			text: "A run lands a phase.; Tokens drop by 85%.",
+			kind: "run-stopped",
+			title: "Repair stopped: Single review",
+			text: "max repair rounds (3) reached. The last 3 runs stopped.",
+			details: [
+				"max repair rounds (3) reached",
+				"missing reviewer-pass-at-head: no review check-run",
+			],
 		});
-		expect(tile.classList.contains("alert")).toBe(false);
+		expect(tile.classList.contains("alert")).toBe(true);
+		expect(text(tile.querySelector(".need-title"))).toBe(
+			"Repair stopped: Single review",
+		);
+		expect(text(tile.querySelector("[data-need-why]"))).toBe(
+			"max repair rounds (3) reached. The last 3 runs stopped.",
+		);
 		const panel = open(tile);
-		expect([...panel.querySelectorAll("li")].map(text)).toEqual([
-			"A run lands a phase",
-			"Tokens drop by 85%.",
-		]);
+		expect(text(panel)).toContain("Why it stopped");
+		expect(text(panel)).toContain("The code review has not passed yet");
 	});
 
 	it("labels every kind of need", () => {

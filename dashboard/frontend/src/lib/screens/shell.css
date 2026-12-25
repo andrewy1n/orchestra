@@ -1,13 +1,24 @@
 .app {
+	--side-width: 65px;
 	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: auto 1fr auto;
+	grid-template-areas:
+		"side top"
+		"side main"
+		"side status";
+	grid-template-columns: var(--side-width) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr) auto;
 	height: 100dvh;
+}
+
+@media (hover: none), (pointer: coarse) {
+	.app {
+		--side-width: 81px;
+	}
 }
 
 .skip-link {
 	position: fixed;
-	z-index: 1;
+	z-index: 30;
 	inset: 8px auto auto 8px;
 	padding: 8px 12px;
 	border-radius: var(--corner);
@@ -18,19 +29,6 @@
 
 .skip-link:not(:focus) {
 	clip-path: inset(50%);
-}
-
-.layout {
-	display: grid;
-	grid-template-columns: clamp(200px, 18vw, 248px) minmax(0, 1fr);
-	grid-template-areas: "rail main";
-	min-height: 0;
-	min-width: 0;
-}
-
-.layout.no-rail {
-	grid-template-columns: minmax(0, 1fr);
-	grid-template-areas: "main";
 }
 
 .main {
@@ -45,44 +43,28 @@
 	outline: none;
 }
 
-.main:has(.artifact-page) {
-	padding: 16px 20px;
+.main:has(.artifact-layout) {
+	padding: 0;
 }
 
-@media (max-width: 56.25rem) {
+@media (max-width: 37.5rem) {
 	.app {
+		grid-template-areas:
+			"brand project tools"
+			"crumbs crumbs crumbs"
+			"main main main"
+			"status status status";
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-rows: auto auto 1fr auto;
+		align-items: center;
 		height: auto;
 		min-height: 100dvh;
-	}
-
-	.layout {
-		display: flex;
-		flex-direction: column;
+		padding-bottom: calc(59px + env(safe-area-inset-bottom));
 	}
 
 	.main {
+		align-self: start;
 		overflow: visible;
 		padding: 22px 16px 36px;
-	}
-}
-
-.rail {
-	grid-area: rail;
-	overflow-y: auto;
-	padding: 28px 12px;
-	overflow-wrap: anywhere;
-}
-
-@media (max-width: 56.25rem) {
-	.rail {
-		display: none;
-		overflow: visible;
-		border-right: 0;
-		border-bottom: 1px solid var(--line);
-		padding: 10px 12px;
-	}
-
-	.rail-open .rail {
-		display: block;
 	}
 }

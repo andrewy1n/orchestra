@@ -110,7 +110,7 @@ LIST_ARGV = (
     "--limit",
     "200",
     "--json",
-    "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository",
+    "number,state,isDraft,mergedAt,url,headRefName,headRefOid,isCrossRepository,title,additions,deletions",
 )
 ROW: dict[str, JsonValue] = {
     "number": 7,
@@ -121,6 +121,9 @@ ROW: dict[str, JsonValue] = {
     "headRefName": "phase/p1",
     "headRefOid": "abc",
     "isCrossRepository": False,
+    "title": "feat: add filters",
+    "additions": 120,
+    "deletions": 14,
 }
 
 
@@ -138,8 +141,12 @@ def test_list_pull_requests_reads_one_call_and_drops_other_repositories(tmp_path
     merged_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
     url = "https://github.com/o/r/pull/7"
     assert found == (
-        GitHubPullRequest(7, url, "MERGED", False, merged_at, "phase/p1", "abc"),
-        GitHubPullRequest(8, url, "OPEN", True, None, "phase/p1", "abc"),
+        GitHubPullRequest(
+            7, url, "MERGED", False, merged_at, "phase/p1", "abc", "feat: add filters", 120, 14
+        ),
+        GitHubPullRequest(
+            8, url, "OPEN", True, None, "phase/p1", "abc", "feat: add filters", 120, 14
+        ),
     )
     assert [call[1:3] for call in run.calls] == [("--version",), ("pr", "list")]
 

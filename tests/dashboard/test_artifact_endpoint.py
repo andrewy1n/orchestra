@@ -237,6 +237,9 @@ def test_a_phase_with_a_merged_pull_request_reads_from_main(project: Project) ->
         datetime(2026, 1, 1, tzinfo=timezone.utc),
         f"phase/{PHASE}",
         "abc",
+        "feat: add filters",
+        120,
+        14,
     )
 
     assert _get(project, PAGE, (merged,)).content == b"from main"
@@ -276,6 +279,9 @@ def _merged_listing() -> PullRequestListing:
             datetime(2026, 1, 1, tzinfo=timezone.utc),
             f"phase/{PHASE}",
             "abc",
+            "feat: add filters",
+            120,
+            14,
         ),
     )
 

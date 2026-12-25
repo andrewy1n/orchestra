@@ -21,16 +21,16 @@
   const draft = $derived(item.kind === "draft-pr-blockers");
   const details = $derived(item.details ?? []);
   const checksPassed = $derived(draft && item.details != null && details.length === 0);
-  const alert = $derived(draft && !checksPassed);
+  const stopped = $derived(item.kind === "run-stopped");
+  const alert = $derived(stopped || (draft && !checksPassed));
   const pullRequest = $derived(/^Unblock draft PR (#\d+): /.exec(item.title)?.[1]);
   const title = $derived(needTitle(item.title));
   const heading = $derived(
-    alert ? "What blocks it" : item.kind === "milestone-unmet" ? "What is not met" : "Details",
+    stopped ? "Why it stopped" : alert ? "What blocks it" : "Details",
   );
   const reasons = $derived.by((): Reason[] => {
     if (details.length) return plainReasons(details, titles);
-    const lines = item.kind === "milestone-unmet" ? item.text.split(/\.;\s*/) : [item.text];
-    return lines.map((line) => ({ text: firstSentence(line.replaceAll("`", ""), 140), items: [] }));
+    return [{ text: firstSentence(item.text.replaceAll("`", ""), 140), items: [] }];
   });
 
   function hover(next: boolean, event: PointerEvent): void {
@@ -65,7 +65,7 @@
   <div class="need-where">
     {#if showEffort && item.effort}<span data-need-effort>{item.effort}</span>{/if}
     {#if pullRequest}<span>PR {pullRequest}</span>{/if}
-    {#if alert}
+    {#if alert && !stopped}
       <span>
         {details.length === 0
           ? "Review the draft’s gate checks."
@@ -75,6 +75,7 @@
       </span>
     {/if}
   </div>
+  {#if stopped}<p class="need-why" data-need-why>{item.text.replaceAll("`", "")}</p>{/if}
   <footer>
     <span class="need-peek" onclickcapture={keepOpen}>
       <Peek
