@@ -284,6 +284,25 @@ def test_phase_head_is_none_before_the_phase_branch_exists(tmp_path: Path) -> No
     assert phase_head_of([phase], tmp_path)(PHASE) is None
 
 
+def test_a_phase_with_an_absent_repository_does_not_stop_the_view(tmp_path: Path) -> None:
+    absent = tmp_path / "other-computer" / "repo"
+    phase = _record(
+        "score:phase",
+        PHASE,
+        {"title": PHASE, "ordinal": 1, "effort": "e"},
+        "in_progress",
+        f"## Problem\nx\n\n## Landing\n\n- Repo: `{absent}`\n",
+    )
+    records = [phase, *_requirement_records()]
+
+    text = render_view(VERIFICATION, records, head_of=phase_head_of(records, tmp_path))
+
+    assert (
+        "_Results are not compared with the phase branch: "
+        f"repository `{absent}` is not on this computer._\n\n### Requirements\n- **R1**"
+    ) in text
+
+
 def test_phase_head_is_none_when_the_body_has_no_landing_section(tmp_path: Path) -> None:
     _git(tmp_path, "init", "-b", "main")
     (tmp_path / "a.txt").write_text("a")
