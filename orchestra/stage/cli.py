@@ -419,6 +419,8 @@ def _deliver_start(args: argparse.Namespace) -> int:
         repo = Git(start).primary_checkout()
         flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
         started = deliver.job.start(workspace, start, repo, args.phase, flags=flags)
+    except deliver.job.AlreadyMerged as exc:
+        raise CommandError(f"{args.phase}: {exc}", 1) from exc
     except (
         ArtifactError,
         LookupError,

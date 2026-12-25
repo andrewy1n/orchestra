@@ -12,8 +12,18 @@ from orchestra.canon.agent_config import (
 )
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.landing.landing import LandingPlace, LandingPlaceError, phase_place
+from orchestra.canon.project_config import (
+    ProjectConfig,
+    load_project_config,
+    load_project_config_at_revision,
+)
+from orchestra.conductor.landing.landing import (
+    Landing,
+    LandingPlace,
+    LandingPlaceError,
+    latest_landing,
+    phase_place,
+)
 from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
@@ -50,6 +60,37 @@ class Ready:
     blueprint: Blueprint
     place: LandingPlace
     agents: AgentSettings
+
+
+@dataclass(frozen=True)
+class Merging:
+    """A phase whose published pull request can be merged and whose merge evidence is configured."""
+
+    place: LandingPlace
+    landing: Landing
+    config: ProjectConfig
+
+
+def merging(project: Project, repo: Path, phase: str) -> Merging | None:
+    records = project.records()
+    current = current_phase_model(phase, records)
+    landing = latest_landing(records, phase)
+    if (
+        current is None
+        or landing is None
+        or not landing.published
+        or not landing.number
+        or not landing.head_sha
+    ):
+        return None
+    try:
+        place = phase_place(current, repo)
+    except LandingPlaceError as error:
+        raise Refused(f"{error}; run `align` to add it") from error
+    config = load_project_config_at_revision(place.repo, landing.head_sha)
+    if config.merge_evidence_adapter is None:
+        return None
+    return Merging(place, landing, config)
 
 
 def _prepare_worktree(place: LandingPlace) -> None:

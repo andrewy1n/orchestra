@@ -46,7 +46,7 @@ from orchestra.stage.deliver.build_loop import resolve_files
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.evidence import POST_MERGE_BASIS, post_merge_blockers
 from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
-from orchestra.stage.deliver.job import merge_handoff, write_json
+from orchestra.stage.deliver.job import merge_handoff, post_merge_marker, write_json
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.verify_loop import OUTPUT_LIMIT, phase_verify_passed, repair, verify
 from orchestra.stage.ingest import Commit, ingest_results
@@ -290,7 +290,7 @@ def complete_merge(
         if not result.ready:
             return Delivered(pull.url, False, "; ".join((result.message, *result.refusals)), sha)
         progress.event(result.message)
-    marker = progress.directory / f"post-merge-{sha}"
+    marker = post_merge_marker(progress.directory, sha)
     if marker.exists():
         return Delivered(pull.url, False, merge_commit=sha)
     git = Git(repo)

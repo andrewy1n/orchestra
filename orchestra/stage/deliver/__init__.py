@@ -10,7 +10,7 @@ from typing import TextIO
 
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config, load_project_config_at_revision
+from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
@@ -198,21 +198,10 @@ def _resume_merged(
     *,
     cwd: Path,
 ) -> Delivered | None:
-    records = project.records()
-    current = current_phase_model(phase, records)
-    landing = latest_landing(records, phase)
-    if (
-        current is None
-        or landing is None
-        or not landing.published
-        or not landing.number
-        or not landing.head_sha
-    ):
+    found = preflight.merging(project, repo, phase)
+    if found is None:
         return None
-    place = phase_place(current, repo)
-    config = load_project_config_at_revision(place.repo, landing.head_sha)
-    if config.merge_evidence_adapter is None:
-        return None
+    place, landing, config = found.place, found.landing, found.config
     client = merge_client(client_for, place.repo)
     if client.pull_request_details(landing.number).state != "MERGED":
         return None
