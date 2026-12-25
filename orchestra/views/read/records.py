@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import orchestra.views.read.store as store
 from orchestra.canon.lifecycle import is_inactive
@@ -42,7 +42,7 @@ def derived_values(record: Record) -> DerivedValues:
 
 def recorded_at(record: Record) -> datetime:
     stamp = record.get("recorded_at")
-    return datetime.fromisoformat(stamp) if stamp else datetime.min.replace(tzinfo=timezone.utc)
+    return datetime.fromisoformat(stamp) if stamp else datetime.min.replace(tzinfo=UTC)
 
 
 def live_records(records: list[Record]) -> list[Record]:

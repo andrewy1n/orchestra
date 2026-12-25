@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
@@ -416,7 +416,7 @@ def load_snapshot(
     with store.pinned(store.catalog_at_token(target, token)):
         return _load_snapshot(
             target,
-            now or datetime.now(timezone.utc),
+            now or datetime.now(UTC),
             token,
             read_ref,
             pull_requests,
@@ -631,7 +631,7 @@ def load_work_snapshot(
     pull_requests: PullRequestListing = (),
 ) -> Snapshot:
     target = replace(target, read_only=True)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     token = token or change_token(target)
     with store.pinned(store.catalog_at_token(target, token)):
         return _load_work_snapshot(target, now, token, pull_requests)

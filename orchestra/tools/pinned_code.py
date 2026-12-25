@@ -27,7 +27,7 @@ _BOOTSTRAP = (
 
 def export(repo: Path, destination: Path) -> Path:
     if not hasattr(tarfile, "data_filter"):
-        raise PinError("this Python has no tarfile data filter; use Python 3.10.12 or later")
+        raise PinError("this Python has no tarfile data filter; use Python 3.11.4 or later")
     destination.mkdir(parents=True, exist_ok=True)
     archive = destination / f".{PACKAGE}.tar"
     Git(repo).text("archive", "--format=tar", f"--output={archive}", "HEAD", PACKAGE)

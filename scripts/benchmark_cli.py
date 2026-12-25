@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable, Sequence
 from contextlib import closing, suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
@@ -709,7 +709,7 @@ def run_benchmarks(
     report: JsonObject = {
         "format": FORMAT,
         "fixture_version": FIXTURE_VERSION,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "revision": Git(ROOT, env=clean_environment()).head(),
         "dirty": bool(Git(ROOT, env=clean_environment()).status_porcelain()),
         "environment": {

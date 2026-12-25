@@ -8,7 +8,7 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -43,7 +43,7 @@ EFFORT = "alpha"
 
 
 def _today() -> date:
-    return datetime.now(timezone.utc).date()
+    return datetime.now(UTC).date()
 
 
 def _seed(root: Path) -> Project:
@@ -498,7 +498,7 @@ def test_expired_quarantine_restores_the_levels_run_gate(
 
 @pytest.fixture()
 def skewed_local_date(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    ahead = datetime.now(timezone.utc).hour >= 12
+    ahead = datetime.now(UTC).hour >= 12
     monkeypatch.setenv("TZ", "Etc/GMT-14" if ahead else "Etc/GMT+12")
     time.tzset()
     assert date.today() != _today()

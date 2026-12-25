@@ -15,7 +15,7 @@ runner = ["true", "{tests}", "{report}"]
 
 [ci]
 workflow = "ci.yml"
-python = "3.10"
+python = "3.11"
 """
 
 

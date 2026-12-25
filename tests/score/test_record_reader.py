@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -32,7 +32,7 @@ def test_production_reader_returns_only_session_metadata(
             "record_type": "score:phase",
             "subject": "review-reader",
             "effort": "reader",
-            "recorded_at": datetime(2026, 9, 30, 12, 30, tzinfo=timezone.utc),
+            "recorded_at": datetime(2026, 9, 30, 12, 30, tzinfo=UTC),
             "lifecycle_state": "planned",
             "store": str(project.store_path),
         }

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from dashboard.backend.progress import Progress, build_progress, phase_members, requirement_states
 from orchestra.canon.sections import body_section
@@ -11,7 +11,7 @@ from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.snapshot import EffortView, Snapshot
 
 WORK_NEXT_LIMIT = 5
-_EPOCH = datetime.min.replace(tzinfo=timezone.utc)
+_EPOCH = datetime.min.replace(tzinfo=UTC)
 _UNITS = (
     ("day", timedelta(days=1)),
     ("hour", timedelta(hours=1)),

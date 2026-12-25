@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,7 +18,7 @@ from orchestra.views import render as views
 
 EFFORT = "alpha"
 PHASE = "p1"
-NOW = datetime(2030, 1, 2, tzinfo=timezone.utc)
+NOW = datetime(2030, 1, 2, tzinfo=UTC)
 SHARED_KINDS = ("needs-human", "unsigned-check")
 HANDOFF_ROLES = {
     "needs-human": "Needs Human",

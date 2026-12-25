@@ -1,11 +1,11 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.sessions.record_join import _parse, join
 from orchestra.sessions.session_types import RecordMetadata, SessionFields
 
 
 def at(h, m=0):
-    return datetime(2026, 1, 1, h, m, tzinfo=timezone.utc)
+    return datetime(2026, 1, 1, h, m, tzinfo=UTC)
 
 
 def session(sid: str, cwd: str, start: str | None, end: str | None) -> SessionFields:

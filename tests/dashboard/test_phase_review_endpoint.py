@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -203,9 +203,7 @@ def test_review_refreshes_pending_checks_and_drops_unavailable_answers(
     _media(planned, head)
     write_merge_request(phase_deliver_dir(base, PHASE), head)
     check = RequiredCheck("test")
-    pending = CheckEvidence(
-        check, "pending", head, PR_URL, datetime(2026, 12, 24, tzinfo=timezone.utc)
-    )
+    pending = CheckEvidence(check, "pending", head, PR_URL, datetime(2026, 12, 24, tzinfo=UTC))
     monkeypatch.setattr(
         review,
         "collect_evidence",

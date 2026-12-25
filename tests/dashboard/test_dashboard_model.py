@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from pathlib import Path
 
@@ -396,7 +396,7 @@ def test_activity_window_follows_the_supplied_clock(store, cli, defs):
             "phase": "a-one",
         },
     )
-    later = datetime.now(timezone.utc) + timedelta(hours=25)
+    later = datetime.now(UTC) + timedelta(hours=25)
     assert _effort(snapshot_mod.load_snapshot(_target(store), now=later), "alpha").activity == []
 
 

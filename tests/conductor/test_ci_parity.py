@@ -7,7 +7,7 @@ from orchestra.canon.project_config import ProjectConfigError
 from orchestra.cli import main
 from orchestra.conductor.landing import ci_parity
 
-PYTHON = "3.10"
+PYTHON = "3.11"
 
 WORKFLOW = """
 name: ci

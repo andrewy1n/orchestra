@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -269,7 +269,7 @@ def test_a_stopped_run_needs_you_until_the_next_run_finishes(
     phase = project.find("score:phase", PHASE)
     assert phase is not None
     project.update(phase["id"], transition="in_progress")
-    started = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
+    started = datetime(2026, 12, 20, 9, tzinfo=UTC)
     write_run(_root(project), PHASE, "r1", started, result=crashed(PHASE, "the database is locked"))
 
     hub = client.get("/api/hub").json()
@@ -290,7 +290,7 @@ def test_a_stopped_run_needs_you_until_the_next_run_finishes(
 def test_a_corrupt_run_result_fails_the_hub_with_its_path(
     project: Project, client: TestClient
 ) -> None:
-    started = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
+    started = datetime(2026, 12, 20, 9, tzinfo=UTC)
     directory = write_run(_root(project), PHASE, "r1", started, result=finished())
     (directory / "result.json").write_text("{", encoding="utf-8")
 

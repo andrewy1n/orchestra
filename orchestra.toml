@@ -747,7 +747,7 @@ checks = [
 
 [ci]
 workflow = ".github/workflows/ci.yml"
-python = "3.10"
+python = "3.11"
 checks = [
   "semgrep-assertion-baseline",
   "semgrep-scan",

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TypeGuard
@@ -67,10 +66,8 @@ def _is_table(value: object) -> TypeGuard[Mapping[str, object]]:
 
 
 def _workspace(repository: Repository, directory: str) -> Mapping[str, object] | None:
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
+    import tomllib
+
     try:
         data: object = tomllib.loads(repository.read(directory, "Cargo.toml"))
     except ValueError as error:

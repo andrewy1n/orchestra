@@ -7,19 +7,15 @@ from __future__ import annotations
 
 import io
 import re
-import sys
 import tokenize
+import tomllib
 from collections.abc import Callable, Collection
 from pathlib import PurePosixPath
 from typing import TypeGuard
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
-
 _MODES = {"off": 0, "basic": 1, "standard": 2, "strict": 3, "recommended": 4, "all": 5}
 _SEVERITIES = {"none": 0, "off": 0, "information": 1, "warning": 2, "error": 3}
+_MINIMUM_PYTHON = re.compile(r">=\s*(\d+\.\d+)")
 _SUPPRESSIONS = re.compile(
     r"#\s*(?:pyright:\s*(?:ignore(?!\[)|(?:basic|standard|off)\b|report[\w.]+\s*=\s*(?:false|off|none)\b)|(?:ruff:\s*)?noqa(?:\s*:\s*)?(?:\s+#.*)?$)",
     re.IGNORECASE,
@@ -94,14 +90,24 @@ def compare_sections(
         return ["pyproject.toml must define tool sections in both revisions"]
     failures: list[str] = []
     if require_policy or "basedpyright" in base_tools:
-        failures.extend(_compare_basedpyright(base_tools, candidate_tools))
+        failures.extend(
+            _compare_basedpyright(base_tools, candidate_tools, _minimum_python(candidate))
+        )
     if require_policy or "ruff" in base_tools:
         failures.extend(_compare_ruff(base_tools, candidate_tools))
     return failures
 
 
+def _minimum_python(config: dict[str, object]) -> str | None:
+    required = _nested(config, "project", "requires-python")
+    found = _MINIMUM_PYTHON.fullmatch(required) if isinstance(required, str) else None
+    return None if found is None else found[1]
+
+
 def _compare_basedpyright(
-    base_tools: dict[str, object], candidate_tools: dict[str, object]
+    base_tools: dict[str, object],
+    candidate_tools: dict[str, object],
+    minimum_python: str | None,
 ) -> list[str]:
     failures: list[str] = []
     base_pyright = base_tools.get("basedpyright")
@@ -149,7 +155,15 @@ def _compare_basedpyright(
         elif not after_exclude <= before_exclude:
             failures.append("[tool.basedpyright].exclude adds excluded paths")
 
-        known_pyright = {"typeCheckingMode", "strict", "include", "exclude"}
+        checked_python = candidate_pyright.get("pythonVersion")
+        if checked_python != base_pyright.get("pythonVersion") and (
+            checked_python is None or checked_python != minimum_python
+        ):
+            failures.append(
+                "[tool.basedpyright].pythonVersion must be the minimum of requires-python"
+            )
+
+        known_pyright = {"typeCheckingMode", "strict", "include", "exclude", "pythonVersion"}
         known_pyright.update(key for key in base_pyright if key.startswith("report"))
         known_pyright.update(key for key in candidate_pyright if key.startswith("report"))
         failures.extend(

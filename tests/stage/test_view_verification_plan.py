@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -192,7 +192,7 @@ def test_view_verification_respects_signed_quarantine_and_effort_kind(tmp_path: 
         payload={"goal": "Repair payments API", "kind": "repair"},
         body="",
     )
-    tomorrow = (datetime.now(timezone.utc).date() + timedelta(days=2)).isoformat()
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
     q_payload = sign_quarantine(
         quarantine_payload(
             load_project_config(root),
@@ -249,7 +249,7 @@ def test_view_verification_verifies_quarantine_under_external_store_and_drops_fo
     monkeypatch.setenv("CANON_STORE", str(external_store / ".canon"))
 
     project = open_store(external_store)
-    tomorrow = (datetime.now(timezone.utc).date() + timedelta(days=2)).isoformat()
+    tomorrow = (datetime.now(UTC).date() + timedelta(days=2)).isoformat()
     q_payload = sign_quarantine(
         quarantine_payload(
             load_project_config(root),

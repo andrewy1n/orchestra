@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
+import tomllib
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 
@@ -13,11 +13,6 @@ from evals.seeded_defects.cases import Case, CaseSetError, load_case_set
 from orchestra.tools import Version
 from orchestra.tools.github import GitHubGh
 from orchestra.tools.testing import ScriptedRun
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 

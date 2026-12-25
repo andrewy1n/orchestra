@@ -1,7 +1,7 @@
 import ast
 import importlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -138,7 +138,7 @@ def test_list_pull_requests_reads_one_call_and_drops_other_repositories(tmp_path
 
     found = GitHubGh(tmp_path, run=run).list_pull_requests()
 
-    merged_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    merged_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
     url = "https://github.com/o/r/pull/7"
     assert found == (
         GitHubPullRequest(

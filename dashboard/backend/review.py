@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 from dashboard.backend.server import schemas
@@ -201,7 +201,7 @@ def _checks(gh: GitHubReview) -> list[schemas.ReviewCheck]:
         start = item.started_at if item is not None else None
         end = item.completed_at if item is not None else None
         if end is None and state == "pending":
-            end = datetime.now(timezone.utc)
+            end = datetime.now(UTC)
         duration = (
             max(0.0, (end - start).total_seconds())
             if start is not None and end is not None

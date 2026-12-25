@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -13,11 +14,6 @@ from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.remote import TursoRemoteConfig, load_remote_config
 from orchestra.canon.sqlite_backend import SqliteBackend
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 
 def _write_remote(data_root: Path, payload: object) -> Path:

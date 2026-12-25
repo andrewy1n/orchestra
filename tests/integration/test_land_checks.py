@@ -39,7 +39,7 @@ esac
 
 
 def _catalog(*checks: tuple[str, str]) -> str:
-    parts = ['\n[ci]\nworkflow = ".github/workflows/ci.yml"\npython = "3.10"\n']
+    parts = ['\n[ci]\nworkflow = ".github/workflows/ci.yml"\npython = "3.11"\n']
     for name, command in checks:
         parts.append(f'\n[checks.{name}]\nkind = "static"\ncommand = "{command}"\n')
     names = ", ".join(f'"{name}"' for name, _ in checks)

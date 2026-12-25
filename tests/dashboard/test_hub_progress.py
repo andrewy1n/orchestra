@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,7 +22,7 @@ from orchestra.views.read.phase import PhaseEvidence, PhaseRow
 from orchestra.views.read.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
 from orchestra.views.read.task import TaskRow
 
-NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
 
 def _progress(current: StageId | None) -> PhaseProgress:

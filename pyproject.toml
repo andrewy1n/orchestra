@@ -7,12 +7,11 @@ name = "orchestra"
 version = "0.1.0"
 description = "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi",
     "uvicorn",
     "questionary>=2.0,<3",
-    "tomli>=2; python_version < '3.11'",
     "pillow>=11",
     "simplejpeg>=1.7",
 ]
@@ -103,11 +102,7 @@ dev = [
     "setuptools",
     "wheel",
     "basedpyright==1.40.2",
-    "tomli>=2",
     "coverage",
-    # 2.15 is the newest import-linter that still runs on Python 3.10.
-    # grimp 3.18 is the newest release that still runs on 3.10. Pin it so a
-    # 3.11 checkout does not resolve grimp 3.20 and build a different graph.
     "import-linter==2.15",
     "grimp==3.18",
 ]
@@ -191,7 +186,7 @@ allowed-confusables = ["–", "×"]
 
 [tool.basedpyright]
 typeCheckingMode = "standard"
-pythonVersion = "3.10"
+pythonVersion = "3.11"
 include = ["orchestra", "dashboard", "installer", "tests", "scripts", "evals"]
 strict = ["orchestra", "dashboard", "installer"]
 reportIgnoreCommentWithoutRule = "error"

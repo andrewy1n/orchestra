@@ -9,7 +9,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from types import CodeType
@@ -311,7 +311,7 @@ def test_status_matches_snapshot_counts(fixture: Fixture) -> None:
     )
     project.update(finished_phase["id"], transition="in_progress")
     project.update(finished_phase["id"], transition="done")
-    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 6, 1, tzinfo=UTC)
     viewed = snapshot.load_snapshot(project, now=now, strict_refs=True)
     expected = [
         (
@@ -342,7 +342,7 @@ def test_status_matches_snapshot_counts_when_a_landing_is_corrected(fixture: Fix
         },
     )
     project.correct(landing["id"], payload={"result": "success"})
-    now = datetime(2026, 6, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 6, 1, tzinfo=UTC)
     viewed = snapshot.load_snapshot(project, now=now, strict_refs=True)
     assert status_count(project, now) == len(viewed.project_needs) + sum(
         len(view.needs_you) for view in viewed.efforts

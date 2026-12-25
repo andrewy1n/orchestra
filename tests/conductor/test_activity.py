@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.activity import ActivityEntry, activity_entries
 
-SINCE = datetime(2026, 11, 1, 0, 0, 10, tzinfo=timezone.utc)
+SINCE = datetime(2026, 11, 1, 0, 0, 10, tzinfo=UTC)
 STAMP = "2026-11-01T00:00:{:02d}+00:00"
 
 
@@ -40,7 +40,7 @@ def _entry(
         kind,
         record["id"],
         record["subject"],
-        datetime(2026, 11, 1, 0, 0, second, tzinfo=timezone.utc),
+        datetime(2026, 11, 1, 0, 0, second, tzinfo=UTC),
         summary,
         failed,
     )

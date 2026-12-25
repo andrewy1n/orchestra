@@ -168,6 +168,45 @@ def test_unknown_policy_setting_change_fails(tmp_path: Path) -> None:
     assert "preview changed without a comparison rule" in result.stdout
 
 
+def _python_repo(tmp_path: Path) -> Path:
+    root = _repo(tmp_path)
+    versions = (
+        '[project]\nrequires-python = ">=3.10"\n\n[tool.basedpyright]\npythonVersion = "3.10"'
+    )
+    _replace(root, "[tool.basedpyright]", versions)
+    _git(root, "commit", "-qam", "versions")
+    return root
+
+
+def test_checked_python_moves_with_the_minimum_python(tmp_path: Path) -> None:
+    root = _python_repo(tmp_path)
+    _replace(root, "3.10", "3.11")
+
+    result = _check(root)
+
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('pythonVersion = "3.10"', 'pythonVersion = "3.13"'),
+        ('pythonVersion = "3.10"', 'pythonVersion = "3.9"'),
+        ('pythonVersion = "3.10"\n', ""),
+    ],
+)
+def test_checked_python_away_from_the_minimum_python_fails(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    root = _python_repo(tmp_path)
+    _replace(root, old, new)
+
+    result = _check(root)
+
+    assert result.returncode == 1
+    assert "pythonVersion must be the minimum of requires-python" in result.stdout
+
+
 def test_adding_exclude_when_base_has_none_fails(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     _replace(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import make_task
@@ -29,9 +29,9 @@ def _assert_utc_between(value: object, before: datetime, after: datetime) -> Non
 
 
 def test_r1_create_operation_records_utc_time(project: Project) -> None:
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     task = make_task(project, "t")
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     (op,) = _ops(project, task["id"])
     assert op["kind"] == "create"
     _assert_utc_between(op.get("applied_at"), before, after)
@@ -39,9 +39,9 @@ def test_r1_create_operation_records_utc_time(project: Project) -> None:
 
 def test_r2_update_operation_records_utc_time(project: Project) -> None:
     task = make_task(project, "t")
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     project.update(task["id"], transition="in_progress")
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     op = _ops(project, task["id"])[-1]
     assert op["kind"] == "write"
     _assert_utc_between(op.get("applied_at"), before, after)
@@ -49,9 +49,9 @@ def test_r2_update_operation_records_utc_time(project: Project) -> None:
 
 def test_r2_supersede_operations_record_utc_time(project: Project) -> None:
     task = make_task(project, "t")
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     result = project.supersede(task["id"], payload={"title": "again"})
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     for record_id in (task["id"], result["record"]["id"]):
         _assert_utc_between(_ops(project, record_id)[-1].get("applied_at"), before, after)
 
@@ -59,9 +59,9 @@ def test_r2_supersede_operations_record_utc_time(project: Project) -> None:
 def test_r3_delete_operation_records_utc_time(project: Project) -> None:
     task = make_task(project, "t")
     backend = open_backend(project.store_path)
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     backend.delete_record(task["record_type"], task["id"])
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     op = _ops(project, task["id"])[-1]
     assert op["kind"] == "delete"
     _assert_utc_between(op.get("applied_at"), before, after)
@@ -138,9 +138,9 @@ def test_r5_history_reports_no_time_for_an_untimed_operation(project: Project) -
 
 def test_r6_history_entry_for_a_new_state_carries_the_update_time(project: Project) -> None:
     task = make_task(project, "t")
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     project.update(task["id"], transition="in_progress")
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     entered = next(
         entry for entry in project.history(task["id"]) if entry["lifecycle_state"] == "in_progress"
     )

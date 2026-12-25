@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from canon_support import create, make_project
@@ -33,7 +33,7 @@ def _world(tmp_path: Path):
     )
     for state in ("in_progress", "done"):
         shipped = project.update(shipped["id"], transition=state)
-    return project, datetime.now(timezone.utc) + timedelta(days=10)
+    return project, datetime.now(UTC) + timedelta(days=10)
 
 
 def test_dashboard_status_matches_the_shared_operation_and_hides_finished(

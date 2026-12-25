@@ -9,7 +9,7 @@ from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from orchestra.canon.backend import open_backend
@@ -226,7 +226,7 @@ def _instant(value: str) -> datetime:
         raise StoreError(f"invalid timestamp {value!r}") from error
     if parsed.tzinfo is None:
         raise StoreError(f"timestamp has no timezone: {value!r}")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _item(raw: Mapping[str, JsonValue], plan_time: str, new_id: Callable[[], str]) -> _Item | None:

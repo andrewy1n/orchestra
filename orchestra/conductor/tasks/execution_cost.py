@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from orchestra.canon.types import JsonObject, Record
@@ -21,7 +21,7 @@ class DispatchMarkers:
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def new_dispatch_markers(now: datetime | None = None) -> DispatchMarkers:
@@ -30,7 +30,7 @@ def new_dispatch_markers(now: datetime | None = None) -> DispatchMarkers:
         raise ExecutionCostError("dispatch start must be timezone-aware")
     return DispatchMarkers(
         dispatch_id=str(uuid4()),
-        dispatch_started_at=instant.astimezone(timezone.utc).isoformat(timespec="microseconds"),
+        dispatch_started_at=instant.astimezone(UTC).isoformat(timespec="microseconds"),
     )
 
 
@@ -44,7 +44,7 @@ def _parse_dispatch_time(value: object) -> datetime:
         raise ExecutionCostError("dispatch start must be an ISO timestamp") from exc
     if parsed.tzinfo is None or parsed.utcoffset() != timedelta(0):
         raise ExecutionCostError("dispatch start must use UTC")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def landing_cost_fields(
@@ -62,7 +62,7 @@ def landing_cost_fields(
         start = _parse_dispatch_time(dispatch_started_at)
         if received_at.tzinfo is None or received_at.utcoffset() is None:
             raise ExecutionCostError("evidence receipt time must be timezone-aware")
-        elapsed = (received_at.astimezone(timezone.utc) - start).total_seconds()
+        elapsed = (received_at.astimezone(UTC) - start).total_seconds()
         if elapsed < 0:
             raise ExecutionCostError("dispatch start is later than evidence receipt")
         fields["dispatch_id"] = dispatch_id

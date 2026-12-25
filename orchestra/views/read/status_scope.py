@@ -11,7 +11,7 @@ records alone.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from orchestra.canon.derive import attach_derived_all, compute_derived
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES
@@ -68,7 +68,7 @@ def status_count(project: Project, now: datetime | None = None) -> int:
 
 
 def _clock(now: datetime | None) -> datetime:
-    return now if now is not None else datetime.now(timezone.utc)
+    return now if now is not None else datetime.now(UTC)
 
 
 def _require_refs(project: Project, records: list[Record]) -> None:

@@ -3,14 +3,10 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
 STRICT_ROOTS = (
@@ -44,7 +40,7 @@ def _probe_project(tmp_path: Path) -> Path:
     config = [
         "[tool.basedpyright]",
         'typeCheckingMode = "standard"',
-        'pythonVersion = "3.10"',
+        'pythonVersion = "3.11"',
         'include = ["orchestra"]',
         "strict = [" + ", ".join(json.dumps(root) for root in strict) + "]",
         f"reportExplicitAny = {json.dumps(report_explicit_any)}",

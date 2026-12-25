@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import configparser
-import sys
 from collections.abc import Mapping
 from typing import TypeGuard
 
@@ -84,10 +83,8 @@ def _is_table(value: object) -> TypeGuard[Mapping[str, object]]:
 def _tool_tables(repository: Repository, directory: str) -> Mapping[str, object]:
     if not repository.has(directory, "pyproject.toml"):
         return {}
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
+    import tomllib
+
     try:
         data: object = tomllib.loads(repository.read(directory, "pyproject.toml"))
     except ValueError as error:

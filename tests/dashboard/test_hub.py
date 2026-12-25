@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,7 +20,7 @@ from orchestra.views.read.phase import PhaseEvidence, PhaseRow
 from orchestra.views.read.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
 from orchestra.views.read.task import TaskRow
 
-NOW = datetime(2026, 1, 10, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
 
 
 def _ago(**delta: float) -> datetime:
@@ -280,9 +280,7 @@ def ticking_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         record_module,
         "now",
-        lambda: (
-            datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=next(ticks))
-        ).isoformat(),
+        lambda: (datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=next(ticks))).isoformat(),
     )
 
 

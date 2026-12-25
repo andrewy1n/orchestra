@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import REPO_ROOT
@@ -258,7 +258,7 @@ def test_the_ideas_item_is_absent_at_zero() -> None:
 
 
 def _stopped(cause: str = "repair-stalled", in_a_row: int = 1) -> dict[str, StoppedRun]:
-    started = datetime(2026, 11, 2, 10, tzinfo=timezone.utc)
+    started = datetime(2026, 11, 2, 10, tzinfo=UTC)
     run = DeliverRun(
         phase=PHASE,
         run_id="r1",
@@ -279,7 +279,7 @@ def test_a_stopped_run_needs_you_with_its_cause_and_reason() -> None:
     assert item.text == "max repair rounds (3) reached. The last 3 runs stopped."
     assert "max repair rounds (3) reached" in item.prompt
     assert "`deliver p1`" in item.prompt
-    assert item.updated_at == datetime(2026, 11, 2, 10, 30, tzinfo=timezone.utc)
+    assert item.updated_at == datetime(2026, 11, 2, 10, 30, tzinfo=UTC)
 
 
 def test_a_stopped_run_replaces_the_draft_item_and_keeps_its_gate_terms() -> None:

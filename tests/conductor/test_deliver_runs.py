@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -23,7 +23,7 @@ from orchestra.conductor.agents.telemetry import (
 from orchestra.tools.git import Git
 
 PHASE = "p1"
-START = datetime(2026, 12, 20, 9, tzinfo=timezone.utc)
+START = datetime(2026, 12, 20, 9, tzinfo=UTC)
 
 
 @pytest.fixture
