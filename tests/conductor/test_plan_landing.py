@@ -43,7 +43,7 @@ def test_shared_docs_name_the_same_landing():
     )
     for name, text in (
         ("kinds-and-focus.md", section_text("kinds-and-focus")),
-        ("README.md", (REPO_ROOT / "README.md").read_text()),
+        ("docs/workflow.md", (REPO_ROOT / "docs/workflow.md").read_text()),
     ):
         doc = _landing_paragraph(text)
         for phrase in phrases:

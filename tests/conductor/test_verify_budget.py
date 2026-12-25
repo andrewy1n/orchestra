@@ -7,28 +7,23 @@ import re
 from conftest import REPO_ROOT
 
 
-def _testing_section(name: str) -> str:
-    text = (REPO_ROOT / name).read_text()
-    start = text.index("## Testing")
-    rest = text[start + len("## Testing") :]
-    end = rest.find("\n## ")
-    section = rest if end < 0 else rest[:end]
-    return re.sub(r"\s+", " ", section)
+def _verification_guide() -> str:
+    return re.sub(r"\s+", " ", (REPO_ROOT / "docs/verification.md").read_text())
 
 
 def test_phase_suite_is_documented_while_task_close_checks_stay_static() -> None:
     reviewer = (REPO_ROOT / "agents" / "reviewer.md").read_text()
     assert "tier-2" not in reviewer and "tier2" not in reviewer
 
-    readme = _testing_section("README.md")
-    assert "`[checks.<id>]`" in readme
-    assert "`phase-verify`" in readme
+    guide = _verification_guide()
+    assert "`[checks.<id>]`" in guide
+    assert "`phase-verify`" in guide
     assert (
         "At `task-close`, the `task` level runs static checks, `test-impacted`, "
-        "and meta-verifiers on the task diff." in readme
+        "and meta-verifiers on the task diff." in guide
     )
     for kind in ("static", "dynamic", "review", "human"):
-        assert kind in readme
+        assert kind in guide
     for gate in ("block", "advise"):
-        assert gate in readme
-    assert "tier-2" not in readme and "tier2" not in readme
+        assert gate in guide
+    assert "tier-2" not in guide and "tier2" not in guide

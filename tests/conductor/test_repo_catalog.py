@@ -261,9 +261,11 @@ def test_installer_package_diff_selects_its_consumers() -> None:
 
 
 def test_live_repository_inputs_select_their_consuming_suites() -> None:
-    assert {"test-skills", "test-installer", "test-conductor"} <= _scoped_checks(
-        "phase-verify", "README.md"
-    )
+    assert {"test-dashboard", "test-installer"} <= _scoped_checks("phase-verify", "README.md")
+    assert {"test-skills", "test-conductor"} <= _scoped_checks("phase-verify", "docs/workflow.md")
+    assert "test-conductor" in _scoped_checks("phase-verify", "docs/verification.md")
+    for path in ("docs/cli.md", "docs/install.md"):
+        assert "test-installer" in _scoped_checks("phase-verify", path)
     assert "python-policy" in _scoped_checks("phase-verify", ".basedpyright/baseline.json")
     assert "python-policy" in _scoped_checks(
         "phase-verify", "orchestra/conductor/.basedpyright/baseline.json"

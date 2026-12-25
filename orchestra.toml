@@ -270,7 +270,7 @@ timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/conductor"
 scope = [
   "tests/conductor/**", "orchestra/**", "dashboard/backend/**", ".github/workflows/**",
-  ".canon/**", ".tuner/**", "README.md", "scripts/benchmark_cli.py", "tests/*.py", "tests/fixtures/**",
+  ".canon/**", ".tuner/**", "docs/verification.md", "docs/workflow.md", "scripts/benchmark_cli.py", "tests/*.py", "tests/fixtures/**",
   "pytest.ini", "tests/interfaces/interfaces_support.py",
   "tests/stage/test_workflow_phase_progress.py", "tests/score/test_analyze.py",
   "tests/canon/test_brief_quotes.py", "pyproject.toml", "uv.lock", "orchestra.toml",
@@ -301,7 +301,7 @@ command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --duration
 scope = [
   "tests/skills/**", "skills/**", "agents/**", "orchestra/sessions/**", "orchestra/tools/**",
   "orchestra/canon/**", "orchestra/conductor/**", "orchestra/composer/**", "orchestra/score/**",
-  "orchestra/tuner/**", "README.md", "tests/*.py", "tests/fixtures/**", "pytest.ini", "pyproject.toml",
+  "orchestra/tuner/**", "docs/workflow.md", "tests/*.py", "tests/fixtures/**", "pytest.ini", "pyproject.toml",
   "uv.lock", "orchestra.toml",
 ]
 cache = true
@@ -385,7 +385,7 @@ timeout = 3600
 command = "uv run pytest -q -p no:cacheprovider -n auto --durations=0 --durations-min=1 tests/installer"
 scope = [
   "tests/installer/**", "installer/**", "orchestra/**", "agents/**", "skills/**", "hosts/**",
-  "install.sh", "bin/**", "README.md", "docs/plugins.md",
+  "install.sh", "bin/**", "README.md", "docs/cli.md", "docs/install.md", "docs/plugins.md",
   "examples/third-party-plugins/pyproject.toml", ".claude-plugin/**", ".cursor-plugin/**", "tests/*.py",
   "tests/fixtures/**", "pytest.ini", "pyproject.toml", "uv.lock", "orchestra.toml",
 ]

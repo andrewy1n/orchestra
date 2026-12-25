@@ -101,11 +101,11 @@ def test_r13_agent_format() -> None:
     assert "ruff format" in agents and "before you close a task" in agents
 
 
-def test_r14_readme_lint() -> None:
-    readme = (REPO_ROOT / "README.md").read_text()
-    assert re.search(r"\buvx ruff@0\.13\.1 check\b", readme)
+def test_r14_testing_guide_lint() -> None:
+    guide = (REPO_ROOT / "docs/testing.md").read_text()
+    assert re.search(r"\buvx ruff@0\.13\.1 check\b", guide)
 
 
-def test_r15_readme_format() -> None:
-    readme = (REPO_ROOT / "README.md").read_text()
-    assert re.search(r"\buvx ruff@0\.13\.1 format --check\b", readme)
+def test_r15_testing_guide_format() -> None:
+    guide = (REPO_ROOT / "docs/testing.md").read_text()
+    assert re.search(r"\buvx ruff@0\.13\.1 format --check\b", guide)

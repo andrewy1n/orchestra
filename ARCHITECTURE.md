@@ -7,6 +7,22 @@ use those decisions through their own interfaces. See [Design](DESIGN.md) for th
 trade-offs. The import contracts in `pyproject.toml` are the allowed directions.
 `uv run lint-imports --no-cache` checks them.
 
+## Components
+
+| Package | Namespace | Role |
+|---|---|---|
+| `orchestra` | — | CLI entry point, views, sessions, and metrics |
+| `orchestra.canon` | — | Record store and the `canon` CLI |
+| `orchestra.composer` | `composer` | Product areas, ideas, and placements |
+| `orchestra.score` | `score` | Work planning record types |
+| `orchestra.conductor` | `conductor` | Dispatch: gate, land, repair, levels, reviewer |
+| `orchestra.tuner` | `tuner` | Evidence: verdict, claims, audit, binding (`orchestra verify`) |
+| `orchestra.stage` | — | Session hooks and the install bridge |
+| `orchestra.tools` | — | `CliTool` and Git client |
+
+The [registered schema modules](pyproject.toml) define record types and lifecycles.
+Canon validates each store against the snapshots in its `.canon/schemas/`.
+
 ## Main workflow components
 
 Each arrow points from a caller to the component it uses for the labeled action.
@@ -73,5 +89,5 @@ and lifecycles. Canon validates writes against the store's schema snapshots.
 - **Terminal and sessions.** [`views/render.py`](orchestra/views/render.py) formats record views. [`views/status.py`](orchestra/views/status.py) prints effort counts from the shared snapshot. [`stage/hooks.py`](orchestra/stage/hooks.py) assembles session context with [`stage/handoff.py`](orchestra/stage/handoff.py).
 - **Shared snapshot.** [`views/read/`](orchestra/views/read/) is the snapshot `orchestra status` and the dashboard both read. [`snapshot.py`](orchestra/views/read/snapshot.py) assembles it, [`stages.py`](orchestra/views/read/stages.py) caches phase progress, and [`phase.py`](orchestra/views/read/phase.py) builds the phase rows. [`pull_requests.py`](orchestra/views/read/pull_requests.py) matches listed pull requests to phases.
 - **Dashboard.** [`server/app.py`](dashboard/backend/server/app.py) defines the HTTP routes. [`server/service.py`](dashboard/backend/server/service.py) assembles responses from that snapshot and manages the cache. [`server/pull_requests.py`](dashboard/backend/server/pull_requests.py) reads pull requests with `gh` off the request path. [`phase.py`](dashboard/backend/phase.py) builds phase, decision, and requirement pages. [`attention.py`](orchestra/conductor/phases/progress/attention.py) builds the Needs you items and their prompts.
-- **Artifact library.** [`views/read/artifacts.py`](orchestra/views/read/artifacts.py) owns subject history, active blueprint pins, verified content reads, and comparison. The dashboard reads through the request's pinned catalog and serves the [artifact library endpoints](README.md#planning-artifacts). [`backend/artifact.py`](dashboard/backend/artifact.py) defines the media types and sandbox headers shared by the library content endpoint and the phase artifact endpoint.
+- **Artifact library.** [`views/read/artifacts.py`](orchestra/views/read/artifacts.py) owns subject history, active blueprint pins, verified content reads, and comparison. The dashboard reads through the request's pinned catalog and serves the [artifact library endpoints](docs/planning-artifacts.md). [`backend/artifact.py`](dashboard/backend/artifact.py) defines the media types and sandbox headers shared by the library content endpoint and the phase artifact endpoint.
 - **External commands.** [`tools/cli_tool.py`](orchestra/tools/cli_tool.py) provides the process runner. [`tools/git.py`](orchestra/tools/git.py) wraps Git and exposes branch state used by progress and close.

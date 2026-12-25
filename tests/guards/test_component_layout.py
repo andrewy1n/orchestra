@@ -248,19 +248,19 @@ def _pytest_commands(text: str) -> list[str]:
     return [_normalize(line) for line in text.splitlines() if "uv run pytest" in line]
 
 
-def _readme_testing_commands() -> list[str]:
-    text = (REPO / "README.md").read_text(encoding="utf-8")
+def _documented_testing_commands() -> list[str]:
+    text = (REPO / "docs/testing.md").read_text(encoding="utf-8")
     block = text.split("Run the full Python suite with these pytest commands.", 1)[1]
     block = block.split("```", 2)[1]
     return _pytest_commands(block)
 
 
-def test_ci_runs_readme_commands():
+def test_ci_runs_documented_commands():
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     ci_commands = [c.removeprefix("- ").strip() for c in _pytest_commands(ci)]
     ci_commands = [_normalize(c.removeprefix("run:").strip()) for c in ci_commands]
-    readme = _readme_testing_commands()
-    assert ci_commands == readme
+    documented = _documented_testing_commands()
+    assert ci_commands == documented
 
 
 def test_bypass_roots_missing_a_component_folder_on_disk_is_reported(tmp_path: Path):
