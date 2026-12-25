@@ -7,6 +7,7 @@ import {
 	isFinished,
 	type MilestoneGroup,
 } from "./milestones";
+import type { ShapeTask } from "./phaseShape";
 import type { EffortView, PhaseRow } from "./types";
 
 export interface EffortPhase {
@@ -17,6 +18,7 @@ export interface EffortPhase {
 export interface WorkGroup {
 	effort: string;
 	group: MilestoneGroup;
+	tasks: ShapeTask[];
 }
 
 export interface AreaCard {
@@ -30,11 +32,11 @@ export interface AreaCard {
 	planned: EffortPhase[];
 }
 
-export interface AreaWork {
+export interface EffortWork {
 	open: WorkGroup[];
 	finished: WorkGroup[];
-	/** Open phases that have no milestone. */
-	loose: EffortPhase[];
+	/** Phases that have no milestone. */
+	loose: PhaseRow[];
 }
 
 const hasCurrent = ({ group }: WorkGroup): boolean =>
@@ -45,20 +47,21 @@ function workGroups(efforts: EffortView[]): WorkGroup[] {
 		groupPhasesByMilestone(view).map((group) => ({
 			effort: view.effort,
 			group,
+			tasks: view.tasks,
 		})),
 	);
 }
 
-function openPhases(groups: WorkGroup[]): EffortPhase[] {
+function plannedPhases(groups: WorkGroup[]): EffortPhase[] {
 	return groups.flatMap(({ effort, group }) =>
 		orderedPhases(group.phases)
-			.filter((phase) => stopState(phase) !== "done")
+			.filter((phase) => stopState(phase) === "planned")
 			.map((phase) => ({ effort, phase })),
 	);
 }
 
-export function areaWork(efforts: EffortView[]): AreaWork {
-	const groups = workGroups(efforts);
+export function effortWork(effort: EffortView): EffortWork {
+	const groups = workGroups([effort]);
 	const milestones = groups.filter(({ group }) => group.milestone);
 	const open = milestones.filter(({ group }) => !isFinished(group));
 	return {
@@ -67,7 +70,9 @@ export function areaWork(efforts: EffortView[]): AreaWork {
 			...open.filter((item) => !hasCurrent(item)),
 		],
 		finished: milestones.filter(({ group }) => isFinished(group)).reverse(),
-		loose: openPhases(groups.filter(({ group }) => !group.milestone)),
+		loose: groups
+			.filter(({ group }) => !group.milestone)
+			.flatMap(({ group }) => group.phases),
 	};
 }
 
@@ -84,9 +89,7 @@ function areaCard(
 		...base,
 		needs: efforts.reduce((sum, view) => sum + view.needs_you.length, 0),
 		active: groups.filter(hasCurrent),
-		planned: openPhases(groups).filter(
-			({ phase }) => stopState(phase) === "planned",
-		),
+		planned: plannedPhases(groups),
 	};
 }
 

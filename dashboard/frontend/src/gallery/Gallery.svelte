@@ -8,12 +8,13 @@
   import Peek from "$lib/parts/Peek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
-  import MilestoneBranch from "$lib/screens/MilestoneBranch.svelte";
   import NeedTile from "$lib/screens/NeedTile.svelte";
+  import PhaseBranches from "$lib/screens/PhaseBranches.svelte";
   import PhaseCard from "$lib/screens/PhaseCard.svelte";
+  import PhaseStrip from "$lib/screens/PhaseStrip.svelte";
   import { applyTheme, currentTheme, saveTheme, toggle } from "../theme";
   import Sample from "./Sample.svelte";
-  import { branchPhases, colours, corners, kinds, needs, phases, textSizes } from "./samples";
+  import { branchPhases, branchTasks, colours, corners, kinds, needs, phases, textSizes } from "./samples";
 
   let theme = $state(currentTheme());
 
@@ -44,10 +45,14 @@
     </div>
   </Sample>
 
-  <Sample title="MilestoneBranch" use="The phases of a milestone, as a branch that leaves main and returns to it.">
-    <div class="surface pt-3">
-      <MilestoneBranch effort="saved-filters" phases={branchPhases} label="Phases of Saved filters" />
+  <Sample title="PhaseBranches" use="Phases on one line. Each phase is a branch, and it splits where tasks run at the same time.">
+    <div class="surface p-5">
+      <PhaseBranches effort="saved-filters" phases={branchPhases} tasks={branchTasks} label="Phases of Saved filters" />
     </div>
+  </Sample>
+
+  <Sample title="PhaseStrip" use="Finished phases in a list row, as a small drawing with no names.">
+    <PhaseStrip phases={branchPhases.filter((phase) => phase.state === "done")} tasks={branchTasks} width={440} />
   </Sample>
 
   <Sample title="NeedTile" use="An item that waits on a person. Only a blocked item is red.">

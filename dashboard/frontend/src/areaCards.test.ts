@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AreaView } from "./api-types";
-import { areaCards, areaWork } from "./areaCards";
+import { areaCards, effortWork } from "./areaCards";
 import type { EffortView, PhaseRow } from "./types";
 
 function phase(subject: string, state: string, milestone = ""): PhaseRow {
@@ -51,9 +51,9 @@ describe("areaCards", () => {
 	});
 });
 
-describe("areaWork", () => {
-	it("puts the milestone in progress first and keeps loose open phases", () => {
-		const work = areaWork([
+describe("effortWork", () => {
+	it("puts the milestone in progress first and keeps the phases with no milestone", () => {
+		const work = effortWork(
 			effort(
 				"loop",
 				[
@@ -65,9 +65,9 @@ describe("areaWork", () => {
 				],
 				["m1", "m2", "done-1"],
 			),
-		]);
+		);
 		expect(work.open.map((item) => item.group.key)).toEqual(["m2", "m1"]);
 		expect(work.finished.map((item) => item.group.key)).toEqual(["done-1"]);
-		expect(work.loose.map((item) => item.phase.subject)).toEqual(["d"]);
+		expect(work.loose.map((item) => item.subject)).toEqual(["d", "e"]);
 	});
 });

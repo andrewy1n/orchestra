@@ -412,7 +412,9 @@ for (const width of [390, 1280]) {
 			await expect(page.getByText("Package the dashboard")).toBeVisible();
 			await page.screenshot({ path: info.outputPath("ideas.png") });
 			await page.getByRole("link", { name: "E2E area", exact: true }).click();
-			await page.locator('[data-area-phase="e2e-alpha/e2e-phase"]').click();
+			await page
+				.locator('[data-explorer-effort="e2e-alpha"] [data-stop="e2e-phase"] a')
+				.click();
 			await expect(page).toHaveURL(/#\/phase\/e2e-alpha\/e2e-phase$/);
 			await expect(
 				page.locator("[data-phase-page] [data-phase-stepper]"),

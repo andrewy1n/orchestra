@@ -5,6 +5,7 @@ import type {
 	PreviewTask,
 	Progress,
 } from "../api-types";
+import type { ShapeTask } from "../phaseShape";
 import { need } from "../testing/need";
 import { progress, stagesAt } from "../testing/phaseFixture";
 import { preview } from "../testing/preview";
@@ -136,6 +137,21 @@ export const branchPhases: PhaseSummary[] = [
 	branchPhase("Show the filter menu", 2, "done"),
 	branchPhase("Share a filter", 3, "in_progress"),
 	branchPhase("Rename a filter", 4, "planned"),
+];
+
+export const branchTasks: ShapeTask[] = [
+	{ phase: "read-the-saved-filters", status: "done", wave: 1 },
+	{ phase: "read-the-saved-filters", status: "done", wave: 2 },
+	{ phase: "read-the-saved-filters", status: "done", wave: 2 },
+	{ phase: "read-the-saved-filters", status: "done", wave: 3 },
+	{ phase: "show-the-filter-menu", status: "done", wave: 1 },
+	{ phase: "show-the-filter-menu", status: "done", wave: 1 },
+	{ phase: "show-the-filter-menu", status: "done", wave: 1 },
+	{ phase: "show-the-filter-menu", status: "done", wave: 2 },
+	{ phase: "share-a-filter", status: "done", wave: 1 },
+	{ phase: "share-a-filter", status: "running", wave: 2 },
+	{ phase: "share-a-filter", status: "ready", wave: 2 },
+	{ phase: "share-a-filter", status: "ready", wave: 3 },
 ];
 
 export const needs: NeedsYouItem[] = [

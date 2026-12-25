@@ -1,11 +1,6 @@
 import { untrack } from "svelte";
 import { effortHref, phaseHref } from "../../detail";
 import { defaultEffort } from "../../efforts";
-import {
-	groupPhasesByMilestone,
-	isFinished,
-	type MilestoneGroup,
-} from "../../milestones";
 import { startTokenStream } from "../../poll";
 import { effortName } from "../../router";
 import { openBacklog } from "../../side";
@@ -25,9 +20,6 @@ class Polling {
 	pollError = $state("");
 
 	selectedEffort = $state("");
-	showFinishedMilestones = $state(false);
-	/** Folds the user changed, keyed by effort and milestone. */
-	private milestoneFolds: Record<string, boolean> = $state({});
 
 	effort: EffortView | null = $derived.by(() => {
 		const snapshot = this.snapshot;
@@ -45,14 +37,6 @@ class Polling {
 			this.effort.needs_you.length > 0,
 	);
 
-	hasMilestones = $derived((this.effort?.milestones?.length ?? 0) > 0);
-
-	milestoneGroups = $derived(
-		this.effort && this.hasMilestones
-			? groupPhasesByMilestone(this.effort)
-			: [],
-	);
-
 	backlogItems = $derived(openBacklog(this.effort));
 
 	showJournalTeaser = $derived(
@@ -68,8 +52,6 @@ class Polling {
 		this.error = "";
 		this.pollError = "";
 		this.selectedEffort = "";
-		this.showFinishedMilestones = false;
-		this.milestoneFolds = {};
 	}
 
 	applyToken = (token: string): void => {
@@ -91,17 +73,6 @@ class Polling {
 
 	selectEffort(name: string) {
 		this.selectedEffort = name;
-	}
-
-	milestoneOpen(effort: string, group: MilestoneGroup): boolean {
-		return this.milestoneFolds[`${effort}/${group.key}`] ?? !isFinished(group);
-	}
-
-	toggleMilestone(effort: string, group: MilestoneGroup) {
-		this.milestoneFolds[`${effort}/${group.key}`] = !this.milestoneOpen(
-			effort,
-			group,
-		);
 	}
 
 	start(fetchSnapshot = true): () => void {

@@ -42,8 +42,8 @@ for (const width of [360, 700, 1000, 1440]) {
 		await stretch(page, STATES);
 		await page.setViewportSize({ width, height: 900 });
 		await page.goto(MILESTONE);
-		const branch = page.locator("[data-milestone-branch]");
-		await expect(branch.locator('[data-state="now"]')).toHaveCount(1);
+		const branch = page.locator("[data-phase-branches]");
+		await expect(branch.locator('li[data-state="now"]')).toHaveCount(1);
 		await expect(branch.locator('[data-stop="earlier"]')).toBeVisible();
 		const spill = await branch.evaluate((element) => {
 			const bounds = element.getBoundingClientRect();
@@ -63,18 +63,34 @@ for (const width of [360, 700, 1000, 1440]) {
 	});
 }
 
-test("the branch leaves no empty space above short names", async ({ page }) => {
-	await page.setViewportSize({ width: 1360, height: 900 });
+test("reduced motion shows the branches with no animation", async ({
+	page,
+}) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
 	await page.goto(MILESTONE);
-	const branch = page.locator("[data-milestone-branch]");
+	const branch = page.locator("[data-phase-branches]");
 	await expect(branch.locator("li").first()).toBeVisible();
-	const gap = await branch.evaluate((element) => {
-		const tops = [...element.querySelectorAll(".stop-name")].map(
-			(name) => name.getBoundingClientRect().top,
-		);
-		return Math.min(...tops) - element.getBoundingClientRect().top;
-	});
-	expect(gap).toBeLessThan(12);
+	expect(
+		await branch.evaluate(
+			(element) =>
+				element
+					.getAnimations({ subtree: true })
+					.filter((animation) => animation.playState === "running").length,
+		),
+	).toBe(0);
+});
+
+test("the effort page switches between branches and the full list", async ({
+	page,
+}) => {
+	await page.goto("/#/effort/e2e-bp");
+	const row = page.locator('[data-phase-row="bp-done"]');
+	await expect(page.locator("[data-finished-milestones]")).toBeVisible();
+	await expect(row).toHaveCount(0);
+	await page.getByRole("button", { name: /^List all/ }).click();
+	await expect(row).toBeVisible();
+	await page.getByRole("button", { name: "Show branches" }).click();
+	await expect(row).toHaveCount(0);
 });
 
 test("the menu moves between the phases of a milestone with the keyboard", async ({

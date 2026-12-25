@@ -140,7 +140,6 @@ export async function recordWalkthrough(
 			});
 		}
 		await click('[data-breadcrumb] a[href="#/effort/e2e-bp"]');
-		await click('[data-act="show-finished-milestones"]');
 		await click('[data-milestone-link="bp-m1"]');
 		await chapter("milestone", "[data-milestone-title]");
 		await click('[data-phase-row="bp-done"]');

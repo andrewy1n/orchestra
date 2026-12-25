@@ -5,7 +5,6 @@ const EFFORT_URL = `/#/effort/${EFFORT}`;
 
 async function openMilestone(page: import("@playwright/test").Page) {
 	await page.goto(EFFORT_URL);
-	await page.locator('[data-act="show-finished-milestones"]').click();
 	await page.locator('[data-milestone-link="bp-m1"]').click();
 	await expect(page).toHaveURL(new RegExp(`#/milestone/${EFFORT}/bp-m1$`));
 	await expect(page.locator('[data-milestone-page="bp-m1"]')).toBeVisible();

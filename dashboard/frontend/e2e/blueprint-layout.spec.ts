@@ -28,7 +28,7 @@ const PAGES: [string, string, string][] = [
 		`/#/phase/${EFFORT}/bp-legacy`,
 		"[data-phase-legacy]",
 	],
-	["effort page", `/#/effort/${EFFORT}`, "[data-phases-block]"],
+	["effort page", `/#/effort/${EFFORT}`, "[data-effort-phases]"],
 	["Needs you", "/#/", '[data-panel="needs-you"] [data-needs]'],
 ];
 
@@ -69,10 +69,10 @@ for (const width of [1280, 390]) {
 				await expectNoHorizontalScroll(page);
 			}
 			await page.goto(`/#/effort/${EFFORT}`);
-			await page.locator('[data-act="show-finished-milestones"]').click();
-			await page.locator('[data-milestone-toggle="bp-m1"]').click();
+			await page.locator('[data-act="list-phases"]').click();
 			await expect(page.locator('[data-phase-row="bp-done"]')).toBeVisible();
 			await expectNoHorizontalScroll(page);
+			await page.locator('[data-act="list-phases"]').click();
 			await page.locator('[data-milestone-link="bp-m1"]').click();
 			for (const phase of ["bp-done", "bp-old"])
 				await page.locator(`[data-outcome-toggle="${phase}"]`).click();

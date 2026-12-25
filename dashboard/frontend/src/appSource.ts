@@ -15,7 +15,7 @@ const FILES = [
 	"lib/screens/StatusBar.svelte",
 	"lib/screens/TopBar.svelte",
 	"lib/screens/Home.svelte",
-	"lib/screens/MilestoneHead.svelte",
+	"lib/screens/EffortPhases.svelte",
 	"lib/screens/MilestonePage.svelte",
 	"lib/screens/PhaseLink.svelte",
 	"lib/screens/Journal.svelte",

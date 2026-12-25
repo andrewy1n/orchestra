@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { Button } from "$lib/components/ui/button";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
@@ -8,46 +6,15 @@
   import { polling } from "$lib/state/polling.svelte";
   import { backlogHref, journalHref, openHash } from "../../detail";
   import { ideaTitle } from "../../ideas";
-  import { finishedSummary, milestonePhaseEntries, unfinishedGroups } from "../../milestones";
-  import type { EffortView, PhaseRow } from "../../types";
+  import type { EffortView } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
+  import EffortPhases from "./EffortPhases.svelte";
   import IdeaMeta from "./IdeaMeta.svelte";
-  import MilestoneHead from "./MilestoneHead.svelte";
   import NeedsGrid from "./NeedsGrid.svelte";
-  import PhaseLink from "./PhaseLink.svelte";
   import IdeaPeek from "./peeks/IdeaPeek.svelte";
   import SiblingMenu from "./SiblingMenu.svelte";
 
   let { effort }: { effort: EffortView } = $props();
-  let phaseQuery = $state("");
-  let lastEffort = untrack(() => effort.effort);
-
-  $effect(() => {
-    const name = effort.effort;
-    if (name !== lastEffort) {
-      lastEffort = name;
-      phaseQuery = "";
-    }
-  });
-
-  const hasMilestones = $derived(polling.hasMilestones);
-  const query = $derived(phaseQuery.trim().toLowerCase());
-
-  const finishedLabel = $derived(finishedSummary(polling.milestoneGroups));
-  const groups = $derived(
-    (query || polling.showFinishedMilestones
-      ? polling.milestoneGroups
-      : unfinishedGroups(polling.milestoneGroups)
-    )
-      .map((group) => ({ group, matched: group.phases.filter(matchesPhase) }))
-      .filter(({ matched }) => !query || matched.length > 0),
-  );
-
-  function matchesPhase(phase: PhaseRow): boolean {
-    if (!query) return true;
-    const text = `${phase.title || ""} ${phase.subject} ${phase.state}`.toLowerCase();
-    return text.includes(query);
-  }
 </script>
 
 <div class="page effort-page">
@@ -79,82 +46,7 @@
     <NeedsGrid efforts={[effort]} />
   {/if}
 
-  {#if hasMilestones || effort.phases.length}
-    {#if hasMilestones}
-      <section class="phases-block" data-phases-block>
-        <div class="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-          <SectionHeading title="Milestones" />
-          {#if effort.phases.length > 8}
-            <input
-              type="search"
-              class="control"
-              aria-label="Filter phases"
-              placeholder="Filter phases…"
-              bind:value={phaseQuery}
-            />
-          {/if}
-        </div>
-        {#each groups as { group, matched } (group.key)}
-          {@const isOpen = query ? true : polling.milestoneOpen(effort.effort, group)}
-          <div class="surface milestone" class:open={isOpen} data-milestone={group.key || "ungrouped"}>
-            <MilestoneHead
-              effort={effort.effort}
-              {group}
-              open={isOpen}
-              onToggle={() => polling.toggleMilestone(effort.effort, group)}
-            />
-            {#if isOpen}
-              <div class="milestone-phases">
-                {#each milestonePhaseEntries(group, matched) as { phase } (phase.subject)}
-                  <PhaseLink effort={effort.effort} {phase} />
-                {:else}
-                  <p class="phase-outcome">No phases yet.</p>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {:else}
-          {#if query}<p class="empty-note">No matching phases.</p>{/if}
-        {/each}
-        {#if finishedLabel && !query}
-          <Button
-            variant="outline"
-            size="xs"
-            class="mt-3.5 aria-pressed:bg-muted pointer-coarse:min-h-11"
-            data-act="show-finished-milestones"
-            aria-pressed={polling.showFinishedMilestones}
-            onclick={() => (polling.showFinishedMilestones = !polling.showFinishedMilestones)}
-          >
-            {polling.showFinishedMilestones ? "Hide finished" : `Show ${finishedLabel}`}
-          </Button>
-        {/if}
-      </section>
-    {:else}
-      <section class="phases-block" data-phases-list>
-        {#if effort.phases.length > 8}
-          <div class="mb-2 flex justify-end">
-            <input
-              type="search"
-              class="control"
-              aria-label="Filter phases"
-              placeholder="Filter phases…"
-              bind:value={phaseQuery}
-            />
-          </div>
-        {/if}
-        <div class="surface phase-list">
-          {#each effort.phases
-            .slice()
-            .sort((a, b) => a.ordinal - b.ordinal)
-            .filter(matchesPhase) as phase (phase.subject)}
-            <PhaseLink effort={effort.effort} {phase} />
-          {:else}
-            <p class="empty-note phase-list-empty">No matching phases.</p>
-          {/each}
-        </div>
-      </section>
-    {/if}
-  {/if}
+  {#key effort.effort}<EffortPhases {effort} />{/key}
 
   <LinkedArtifacts kind="effort" name={effort.effort} />
 
@@ -204,13 +96,5 @@
   .goal {
     max-width: 80ch;
     color: var(--text-muted);
-  }
-
-  .phases-block {
-    min-width: 0;
-  }
-
-  .phases-block .milestone + .milestone {
-    margin-top: 14px;
   }
 </style>

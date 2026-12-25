@@ -26,6 +26,7 @@
 <BranchCard
   effort={item.effort}
   phases={group.phases}
+  tasks={item.tasks}
   label="Phases of {title}"
   open
   data-area-preview={area.key}
