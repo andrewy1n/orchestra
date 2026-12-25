@@ -536,11 +536,16 @@ def _assignment_bits(
     return bits
 
 
-HeadOf = Callable[[str], str | None]
+@dataclass(frozen=True)
+class AbsentRepository:
+    path: Path
+
+
+HeadOf = Callable[[str], str | AbsentRepository | None]
 
 
 def phase_head_of(records: list[Record], root: Path) -> HeadOf:
-    def head_of(phase: str) -> str | None:
+    def head_of(phase: str) -> str | AbsentRepository | None:
         model = current_phase_model(phase, records)
         if model is None:
             return None
@@ -548,6 +553,8 @@ def phase_head_of(records: list[Record], root: Path) -> HeadOf:
             place = phase_place(model, root)
         except LandingPlaceError:
             return None
+        if not place.repo.is_dir():
+            return AbsentRepository(place.repo)
         return Git(place.repo).resolve(place.branch)
 
     return head_of
@@ -574,7 +581,8 @@ def _phase_derived_lines(
     ]
     progress = count_phase_items(members)
     stage_text = _stage_text(stage)
-    head = head_of(phase) if head_of is not None else None
+    found = head_of(phase) if head_of is not None else None
+    head = None if isinstance(found, AbsentRepository) else found
     statuses = requirement_status(
         _effort_pool(records, effort) if requirement_index is None else records,
         phase,
@@ -591,6 +599,12 @@ def _phase_derived_lines(
         if progress.in_progress:
             lines.append(f"- in progress: {', '.join(progress.in_progress)}")
         lines.append("")
+    if isinstance(found, AbsentRepository) and (statuses or constraints):
+        lines += [
+            "_Results are not compared with the phase branch: "
+            f"repository `{found.path}` is not on this computer._",
+            "",
+        ]
     if statuses:
         lines.append("### Requirements")
         for requirement, status in statuses.items():
