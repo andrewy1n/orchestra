@@ -2045,12 +2045,12 @@
           },
           "kind": {
             "enum": [
+              "run-stopped",
               "pr-awaiting-merge",
               "merged-awaiting-close",
               "draft-pr-blockers",
               "blueprint-review",
-              "ideas-to-triage",
-              "milestone-unmet"
+              "ideas-to-triage"
             ],
             "title": "Kind",
             "type": "string"

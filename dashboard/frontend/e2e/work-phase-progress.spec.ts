@@ -299,19 +299,19 @@ test.describe("touch", () => {
 			...hub,
 			needs_you: [
 				{
-					kind: "milestone-unmet",
-					id: "milestone-unmet:walkthrough",
+					kind: "blueprint-review",
+					id: "blueprint-review:walkthrough",
 					effort: first.effort,
 					phase: "",
-					title: "Unmet exit criteria: Walkthrough",
+					title: "Review the blueprint: Walkthrough",
 					text: "A walkthrough lands without a manual step.",
-					prompt: "Run `align`.",
+					prompt: "Run `plan walkthrough`.",
 					href: first.href,
 					updated_at: null,
 				},
 			],
 		});
-		await page.getByRole("button", { name: "What is not met" }).tap();
+		await page.getByRole("button", { name: "Details" }).tap();
 		const box = await page.locator("[data-peek]").boundingBox();
 		expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
 		expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);

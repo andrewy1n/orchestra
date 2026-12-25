@@ -41,7 +41,7 @@ function snapshotOf(efforts: EffortView[]): Snapshot {
 	} as Snapshot;
 }
 
-const need = { kind: "milestone-unmet" as const, id: "n", text: "t" };
+const need = { kind: "blueprint-review" as const, id: "n", text: "t" };
 
 const billing = area("billing", "Billing", 3);
 const growth = area("growth", "Growth", 1);

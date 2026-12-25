@@ -628,6 +628,10 @@ def _check_transcript_name(name: str) -> None:
         raise TelemetryInputError(f"transcript {name!r} must end in .transcript or .md")
 
 
+def process_alive(pid: int) -> bool:
+    return _process_alive(pid)
+
+
 def _process_alive(pid: int) -> bool:
     if pid <= 0:
         return False

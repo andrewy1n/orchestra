@@ -951,6 +951,7 @@ def render_view(
                         pull_requests={},
                         gate_missing=missing,
                         branch_merged=merged,
+                        stopped_runs={},
                     )
                 ),
             ]

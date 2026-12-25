@@ -79,13 +79,13 @@ def _need(
     item_id: str, *, effort: str = "alpha", age: timedelta = timedelta(hours=2)
 ) -> NeedsYouItem:
     return NeedsYouItem(
-        kind="milestone-unmet",
+        kind="blueprint-review",
         id=item_id,
         effort=effort,
         title=f"Criteria {item_id}",
         text=f"Criterion {item_id}",
-        prompt="Run `align`.",
-        href=f"#/milestone/{effort}/{item_id}",
+        prompt="Run `plan p1`.",
+        href=f"#/phase/{effort}/{item_id}",
         updated_at=NOW - age,
     )
 

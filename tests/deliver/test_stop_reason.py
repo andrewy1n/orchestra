@@ -8,6 +8,7 @@ from deliver_run_support import FakeRunner, start_run
 from deliver_support import PHASE, make_world
 
 from orchestra.canon.project import Project
+from orchestra.conductor.agents.runs import STOP_LABELS
 from orchestra.conductor.agents.telemetry import EventOwner, read_events
 from orchestra.conductor.landing.repair_round import RepairFailure, RepairRoundEnd
 from orchestra.conductor.tasks import wave
@@ -126,3 +127,7 @@ def test_done_task_did_not_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         "done tasks did not merge: a (branch missing)"
     )
     _assert_stop(repo, "unmerged")
+
+
+def test_every_stop_reason_has_a_label_for_people() -> None:
+    assert set(STOP_REASON_PRIORITY) <= set(STOP_LABELS)

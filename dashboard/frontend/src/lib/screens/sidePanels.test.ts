@@ -28,13 +28,13 @@ afterEach(() => {
 function need(id: string, text: string) {
 	return {
 		id,
-		kind: "milestone-unmet" as const,
+		kind: "blueprint-review" as const,
 		effort: "invoices",
 		phase: "",
-		title: "Unmet exit criteria",
+		title: "Review the blueprint",
 		text,
-		prompt: "Run `align`.",
-		href: "#/milestone/invoices/m1",
+		prompt: "Run `plan p1`.",
+		href: "#/phase/invoices/p1",
 		updated_at: null,
 	};
 }

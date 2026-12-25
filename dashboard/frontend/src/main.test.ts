@@ -206,7 +206,7 @@ describe("web-dashboard main", () => {
 		const waiting = effort({
 			effort: "packaging",
 			finished: true,
-			needs_you: [{ kind: "milestone-unmet", id: "nh1", text: "unmet" }],
+			needs_you: [{ kind: "blueprint-review", id: "nh1", text: "review" }],
 		});
 		const quiet = effort({ effort: "done-quiet", finished: true });
 		expect(defaultEffort([quiet, waiting, open])?.effort).toBe("live");

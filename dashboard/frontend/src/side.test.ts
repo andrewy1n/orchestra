@@ -113,9 +113,9 @@ describe("web-dashboard side", () => {
 			effort: "beta",
 			needs_you: [
 				{
-					kind: "milestone-unmet",
+					kind: "blueprint-review",
 					id: "nh1",
-					title: "Unmet exit criteria: Beta",
+					title: "Review the blueprint: Beta",
 					text: "decide",
 				},
 			],

@@ -1141,7 +1141,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "milestone-unmet";
+            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage";
             /** Phase */
             phase: string;
             /** Prompt */

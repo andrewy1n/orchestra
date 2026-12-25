@@ -2,10 +2,10 @@
 
 The command prints one line per open effort. Each line's counts come from
 work items (running and ready) and from needs-you items. Needs-you items are
-open phases' landings and blueprints, plus milestones. `--count` also reads
-open ideas and their placements. Phase progress is not an input: status passes
-no pull-request listing, so those counts follow the landing, blueprint, and
-milestone records alone.
+open phases' landings and blueprints. `--count` also reads open ideas and their
+placements. Phase progress is not an input: status passes no pull-request
+listing and no stopped runs, so those counts follow the landing and blueprint
+records alone.
 """
 
 from __future__ import annotations
@@ -163,6 +163,7 @@ def _effort_rows(records: list[Record], now: datetime) -> list[_EffortRow]:
                             pull_requests={},
                             gate_missing={},
                             branch_merged=(),
+                            stopped_runs={},
                         )
                     ),
                     statuses[effort] == "finished",

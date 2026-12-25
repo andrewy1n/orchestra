@@ -26,6 +26,7 @@ from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.project import Project
 from orchestra.canon.registry import RegistryError
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
+from orchestra.conductor.agents.telemetry import TelemetryError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
 from orchestra.views.read import artifacts, store
 from orchestra.views.read.pull_requests import PullRequestListing
@@ -113,6 +114,10 @@ def create_app(
 
     @app.exception_handler(RegistryError)
     async def _registry_error(_request: Request, exc: RegistryError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    @app.exception_handler(TelemetryError)
+    async def _broken_run_log(_request: Request, exc: TelemetryError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=500)
 
     @app.exception_handler(WriteError)

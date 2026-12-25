@@ -26,13 +26,13 @@ afterEach(() => {
 function need(id: string, effort: string, text: string) {
 	return {
 		id,
-		kind: "milestone-unmet" as const,
+		kind: "blueprint-review" as const,
 		effort,
 		phase: "",
-		title: `Unmet exit criteria: ${id}`,
+		title: `Review the blueprint: ${id}`,
 		text,
-		prompt: "Run `align`.",
-		href: `#/milestone/${effort}/${id}`,
+		prompt: "Run `plan p1`.",
+		href: `#/phase/${effort}/${id}`,
 		updated_at: null,
 	};
 }
@@ -218,7 +218,7 @@ describe("area page", () => {
 			"refunds",
 		);
 		expect(rows[0]?.querySelector("[data-need-kind]")?.textContent).toBe(
-			"Unmet criteria",
+			"Review plan",
 		);
 	});
 
@@ -226,9 +226,9 @@ describe("area page", () => {
 		const screen = await mountArea();
 		const buttons = [...screen.querySelectorAll("[data-side-needs] button")];
 		expect(buttons.map((button) => button.textContent?.trim())).toEqual([
-			"What is not met",
+			"Details",
 			"Copy prompt",
-			"What is not met",
+			"Details",
 			"Copy prompt",
 		]);
 		expect(screen.querySelector("[data-act]")).toBeNull();
@@ -238,8 +238,8 @@ describe("area page", () => {
 		const screen = await mountArea();
 		const rows = [...screen.querySelectorAll("[data-side-needs] a")];
 		expect(rows.map((row) => row.getAttribute("href"))).toEqual([
-			"#/milestone/invoices/n1",
-			"#/milestone/refunds/n2",
+			"#/phase/invoices/n1",
+			"#/phase/refunds/n2",
 		]);
 	});
 

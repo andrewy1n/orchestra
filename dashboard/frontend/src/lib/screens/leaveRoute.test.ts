@@ -72,9 +72,9 @@ const snapshot = {
 			],
 			needs_you: [
 				{
-					kind: "milestone-unmet",
+					kind: "blueprint-review",
 					id: "q1",
-					title: "Unmet exit criteria: Caps",
+					title: "Review the blueprint: Caps",
 					text: "which cap",
 				},
 			],

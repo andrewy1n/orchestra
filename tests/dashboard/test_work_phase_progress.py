@@ -152,6 +152,7 @@ def test_draft_reports_unavailable_checks_without_blocking_on_passed_checks(
         pull_requests={},
         gate_missing={} if gate_missing is None else {"current": gate_missing},
         branch_merged=(),
+        stopped_runs={},
     )
     [need] = needs
     assert need.kind == "draft-pr-blockers"
@@ -175,7 +176,7 @@ def test_a_pull_request_that_awaits_merge_is_not_a_phase_blocker(tmp_path: Path)
     assert not {need.title, need.text} & set(blockers)
 
 
-def test_a_finished_effort_keeps_its_unmet_milestone_on_the_hub(store: Path) -> None:
+def test_an_unmet_milestone_needs_nothing_on_the_hub(store: Path) -> None:
     project = open_store(store)
     project.create(
         record_type="score:effort",
@@ -205,10 +206,4 @@ def test_a_finished_effort_keeps_its_unmet_milestone_on_the_hub(store: Path) -> 
         [effort] = client.get("/api/snapshot").json()["efforts"]
 
     assert effort["finished"] is True
-    assert hub["needs_you"] == effort["needs_you"]
-    [need] = hub["needs_you"]
-    assert (need["kind"], need["text"], need["href"]) == (
-        "milestone-unmet",
-        "It is fast.",
-        "#/milestone/alpha/cutover",
-    )
+    assert hub["needs_you"] == effort["needs_you"] == []

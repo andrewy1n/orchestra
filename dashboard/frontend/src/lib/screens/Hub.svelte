@@ -7,7 +7,7 @@
 
   const drafts = $derived(
     new Map((hub.data?.needs_you ?? [])
-      .filter((item) => item.kind === "draft-pr-blockers")
+      .filter((item) => item.kind === "draft-pr-blockers" || item.kind === "run-stopped")
       .map((item) => [item.href, item.details ?? [item.text]])),
   );
   const phases = $derived(hub.data?.active_phases ?? []);
