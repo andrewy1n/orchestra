@@ -8,12 +8,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubClient
 from orchestra.score.lookups import current_version
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.phase_contract import (
+    OUTCOME_SUBSECTIONS,
+    parse_deviations,
+    parse_provides,
+)
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, require
 from orchestra.stage.deliver.evidence import StopReason
@@ -21,7 +27,6 @@ from orchestra.tools.git import Git
 
 ClientFor = Callable[[Path], GitHubClient]
 
-_SUBSECTIONS = ("Landed", "Deviations", "Deferred", "Met exit criteria")
 _MARKER_START = "<!-- orchestra:outcome "
 _GLUED_HEADING = re.compile(r"(?<=[^\n#])(## Outcome[ \t]*)$", re.MULTILINE)
 _OUTCOME_BLOCK = re.compile(r"^## Outcome[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
@@ -67,17 +72,27 @@ def _exit_criteria(run: Run, phase: Phase) -> str:
     return body_section(milestone.get("body") or "", "Exit criteria")
 
 
-def outcome_section(text: str) -> str:
+def outcome_section(text: str, phase_body: str = "") -> str:
     """The `## Outcome` of a job reply, without anything around it."""
+    section, problems = _outcome_reply(text, phase_body)
+    if problems:
+        raise JobFailed("\n".join(problems))
+    return section
+
+
+def _outcome_reply(text: str, phase_body: str) -> tuple[str, list[str]]:
     section = body_section(_GLUED_HEADING.sub(r"\n\n\1", text), "Outcome")
     section = section.removesuffix("```").rstrip()
     found = body_subsections(section)
-    missing = [name for name in _SUBSECTIONS if name not in found]
+    missing = [name for name in OUTCOME_SUBSECTIONS if name not in found]
+    _, deviation_problems = parse_deviations(found.get("Deviations", ""))
+    _, provides_problems = parse_provides(phase_body, found.get("Provides", ""))
+    problems = [*deviation_problems, *provides_problems]
     if missing:
-        raise JobFailed(f"the outcome job left out: {', '.join(missing)}")
-    if not found["Met exit criteria"]:
+        problems.insert(0, f"the outcome job left out: {', '.join(missing)}")
+    if "Met exit criteria" in found and not found["Met exit criteria"]:
         section = f"{section}\n\nnone"
-    return f"## Outcome\n\n{section}\n"
+    return f"## Outcome\n\n{section}\n", problems
 
 
 def _marker(head: str, blocker: str) -> str:
@@ -86,13 +101,18 @@ def _marker(head: str, blocker: str) -> str:
 
 
 def _write_outcome(run: Run, blocker: str) -> None:
-    """Rewrite an Outcome of this driver for other code or another blocker; keep any other."""
+    """Keep a valid Outcome for the current delivery or one supplied by hand."""
     phase = _phase(run)
+    state = phase.record["lifecycle_state"]
+    if state in LIVE_STAGED_STATES and state not in OPEN_STAGED_STATES:
+        return
     place = run.ready.place
     marker = _marker(Git(place.worktree).head(), blocker)
     written = body_section(phase.body, "Outcome")
     if written and (marker in written or _MARKER_START not in written):
-        return
+        _, problems = _outcome_reply(phase.body, phase.body)
+        if not problems:
+            return
     body = _OUTCOME_BLOCK.sub("", phase.body).rstrip()
     prompt = prompts.outcome_prompt(
         body,
@@ -104,10 +124,16 @@ def _write_outcome(run: Run, blocker: str) -> None:
     with run.job_group(f"outcome {run.phase}", [place.worktree]):
         route = run.role_route("outcome")
         result = run.job("outcome", run.phase, prompt, place.worktree, route=route)
-    require("outcome", run.phase, result)
-    section = outcome_section(result.final_text).replace(
-        "## Outcome\n", f"## Outcome\n\n{marker}\n", 1
-    )
+        require("outcome", run.phase, result)
+        section, problems = _outcome_reply(result.final_text, body)
+        if problems:
+            correction = prompts.outcome_correction(prompt, result.final_text, "\n".join(problems))
+            result = run.job(
+                "outcome", f"{run.phase}-correction", correction, place.worktree, route=route
+            )
+            require("outcome", run.phase, result)
+            section = outcome_section(result.final_text, body)
+    section = section.replace("## Outcome\n", f"## Outcome\n\n{marker}\n", 1)
     run.project.supersede(
         phase.id,
         record_type="score:phase",

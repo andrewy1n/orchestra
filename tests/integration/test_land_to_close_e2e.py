@@ -121,7 +121,8 @@ def test_merged_phase_closes_end_to_end(phase: Phase) -> None:
     project = open_store(phase.store)
     landed_phase = project.resolve("score:phase", PHASE)
     project.update(
-        landed_phase["id"], body=f"{landed_phase.get('body') or ''}\n\n## Outcome\n\no\n"
+        landed_phase["id"],
+        body=f"{landed_phase.get('body') or ''}\n\n## Outcome\n\n### Deviations\n\nnone\n",
     )
 
     assert close.close_phase(project, phase.repo, PHASE, states).ready

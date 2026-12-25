@@ -286,7 +286,7 @@ def _merge_and_close(walk: Walk) -> None:
     walk.command(
         "canon", "supersede", "--type", "score:phase", "--id", str(phase["id"]),
         "--expected-revision", str(phase["revision"]),
-        "--body-file", walk.write_file("outcome.md", f"{phase['body']}\n\n## Outcome\n\no\n"),
+        "--body-file", walk.write_file("outcome.md", f"{phase['body']}\n\n## Outcome\n\n### Deviations\n\nnone\n"),
     )  # fmt: skip
     walk.command("orchestra", "close", "--phase", PHASE, "--store", str(walk.world.store))
 

@@ -10,9 +10,10 @@ from typing import Protocol
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import refuse_job_write
+from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
-from orchestra.canon.sections import body_section, body_sections
+from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing.landing import (
@@ -29,6 +30,7 @@ from orchestra.conductor.landing.landing import (
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.milestone import MilestoneReport, milestone_report
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.phase_contract import ProvidesMark, parse_deviations, parse_provides
 from orchestra.score.planning.templates import ARCHITECTURE_SECTION
 from orchestra.tools import Git, ToolError
 
@@ -53,6 +55,7 @@ class CloseResult:
     message: str
     actions: tuple[str, ...] = ()
     milestone: MilestoneReport | None = None
+    provides: tuple[ProvidesMark, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,7 +115,8 @@ def close_phase(
     if state != "MERGED":
         message = f"pull request {number} is {state}; close waits for the merge"
         return CloseResult(phase, number, url, state, head_sha, False, (), message)
-    refusals = (*_outcome_refusals(current), *_refusals(place, phase, head_sha, cwd))
+    provides, outcome_refusals = _outcome_contract(current)
+    refusals = (*outcome_refusals, *_refusals(place, phase, head_sha, cwd))
     if refusals:
         message = f"pull request {number} is MERGED; close refused"
         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
@@ -123,7 +127,9 @@ def close_phase(
         message = f"pull request {number} is MERGED; phase {phase} closed"
     else:
         message = f"pull request {number} is MERGED; phase {phase} has nothing left to do"
-    return CloseResult(phase, number, url, state, head_sha, True, (), message, actions, report)
+    return CloseResult(
+        phase, number, url, state, head_sha, True, (), message, actions, report, provides
+    )
 
 
 def landed_phases(project: Project) -> tuple[str, ...]:
@@ -190,13 +196,25 @@ def task_worktrees(place: LandingPlace, phase: str) -> tuple[Path, ...]:
     return tuple(sorted(path for path in pattern.parent.glob(pattern.name) if path.is_dir()))
 
 
-def _outcome_refusals(current: Phase) -> tuple[str, ...]:
-    if current.record["lifecycle_state"] == "done" or body_section(current.body, "Outcome"):
-        return ()
-    return (
-        f"phase {current.subject} has no ## Outcome; add the section to its body with "
+def _outcome_contract(current: Phase) -> tuple[tuple[ProvidesMark, ...], tuple[str, ...]]:
+    outcome = body_sections(current.body).get("Outcome")
+    sections = body_subsections(outcome or "")
+    provides, provides_problems = parse_provides(current.body, sections.get("Provides", ""))
+    state = current.record["lifecycle_state"]
+    if state in LIVE_STAGED_STATES and state not in OPEN_STAGED_STATES:
+        return provides, ()
+    problems: list[str] = []
+    if outcome is None:
+        problems.append(f"phase {current.subject} has no ## Outcome")
+    elif "Deviations" not in sections:
+        problems.append(f"phase {current.subject} has no ### Deviations")
+    _, deviation_problems = parse_deviations(sections.get("Deviations", ""))
+    problems.extend((*deviation_problems, *provides_problems))
+    return provides, tuple(
+        f"{problem}. Correct the phase body with "
         f"canon supersede --type score:phase --id {current.id} "
-        f"--expected-revision {current.record['revision']} --body-file <phase-body.md>",
+        f"--expected-revision {current.record['revision']} --body-file <phase-body.md>"
+        for problem in problems
     )
 
 

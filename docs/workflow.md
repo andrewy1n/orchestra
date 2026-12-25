@@ -31,9 +31,22 @@ writes the blueprint and the initial work-items for review. `deliver`
 builds from them with [`orchestra deliver run`](deliver.md#deliver-run), which adds
 the phase `## Outcome` and lands the phase branch. Running `deliver`
 approves the plan. `close` runs after the pull request merges. It
-refuses an open phase with no `## Outcome`, and it reports the
+refuses an open phase with a missing or invalid `## Outcome`, and it reports the
 milestone's later phases and, after the last one, each Exit criterion
 as met or unmet.
+
+A milestone phase has `## Requires` and `## Provides`. Use a backticked earlier
+phase slug, a colon, and the exact Provides entry for each dependency. Use
+`none` for an empty section and run `orchestra plan check-outline <phase-slug>`
+after writing it. Earlier phases are done or live in the same effort with a
+lower ordinal.
+
+Outcomes have Landed, Deviations, Provides, Deferred, and Met exit criteria.
+Tag deviations with `[plan]`, `[code]`, `[env]`, or `[scope]`. Repeat each
+Provides entry word for word with `- confirmed: <entry>` or
+`- broken: <entry>`. Close reports the marks, including broken ones. The plan
+view reports the share of tagged deviations attributed to the plan and how
+many entries it excluded.
 
 Task state is the work-item's lifecycle (`planned -> in_progress ->
 done`, plus `withdrawn`/`superseded`), not a payload flag. Dependencies

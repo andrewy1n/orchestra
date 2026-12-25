@@ -434,6 +434,16 @@
   "stderr": "",
   "stdout": "usage: orchestra place [-h] effort area\n\npositional arguments:\n  effort      score:effort subject slug\n  area        composer:area subject slug\n\noptions:\n  -h, --help  show this help message and exit\n"
  },
+ "help plan check-outline": {
+  "argv": [
+   "plan",
+   "check-outline",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra plan check-outline [-h] [--cwd CWD] [--store DIR] phase\n\npositional arguments:\n  phase        Phase slug\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD    Directory inside the repo (default: cwd)\n  --store DIR  Store repo root\n"
+ },
  "help plan migrate-artifacts": {
   "argv": [
    "plan",

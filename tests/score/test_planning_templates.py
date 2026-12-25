@@ -130,11 +130,21 @@ def test_blueprint_template_section_ignores_the_packaged_file(
     assert skill_briefs.read_section("blueprint-template") == blueprint_brief()
 
 
+def test_the_plan_brief_shows_the_requires_format() -> None:
+    brief = render_skill_brief("plan")
+
+    assert "# Phase outline" in brief
+    assert "## Requires\n\n- `<phase-slug>`: <exact Provides entry" in brief
+
+
 def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
     init = render_skill_brief("init")
     align = render_skill_brief("align")
     for brief in (init, align):
         assert f"## {MILESTONE_GOAL}" in brief
+        for heading in ("Settled decisions", "Non-goals", "Phases"):
+            assert f"## {heading}" in brief
+        assert f"- {chr(96)}<phase-slug>{chr(96)}: <exact Provides entry" in brief
         for heading in PHASE_OUTLINE.headings:
             assert f"## {heading.name}" in brief
     assert "Phase `## Outcome`" in init

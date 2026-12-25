@@ -30,6 +30,9 @@ MILESTONE = Template(
             placeholder="<what this milestone achieves>",
             schema_required=True,
         ),
+        Heading("Settled decisions", placeholder="- <decision that guides the phases>"),
+        Heading("Non-goals", placeholder="- <work outside this milestone>"),
+        Heading("Phases", placeholder="- `<phase-slug>`"),
         Heading(
             "Exit criteria",
             placeholder="- <criterion and how it is verified>",
@@ -46,7 +49,10 @@ PHASE_OUTLINE = Template(
             placeholder="<how this phase addresses it>",
             schema_required=True,
         ),
-        Heading("Requires", placeholder="<facts from earlier phases, or none>"),
+        Heading(
+            "Requires",
+            placeholder="- `<phase-slug>`: <exact Provides entry, or write none for the section>",
+        ),
         Heading("Provides", placeholder="<facts later phases may rely on, or none>"),
         Heading(
             "Exit criteria",
@@ -287,6 +293,7 @@ def skill_template_appendix(skill: str) -> str:
     writers = {
         "init": (milestone_brief, phase_outline_brief),
         "align": (milestone_brief, phase_outline_brief, phase_artifact_brief),
+        "plan": (phase_outline_brief,),
     }.get(skill)
     if writers is None:
         return ""

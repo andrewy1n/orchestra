@@ -175,7 +175,6 @@
     ],
     "orchestra/conductor/phases/progress/close.py": [
       "if current.record[\"lifecycle_state\"] != \"done\":",
-      "if current.record[\"lifecycle_state\"] == \"done\" or body_section(current.body, \"Outcome\"):",
       "_TRANSITIONS = {\"planned\": (\"in_progress\", \"done\"), \"in_progress\": (\"done\",)}"
     ],
     "orchestra/conductor/phases/progress/phase_progress.py": [

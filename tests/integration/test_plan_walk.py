@@ -202,7 +202,7 @@ print(json.dumps({{"type": "result", "is_error": False, "result": reply, "usage"
 def _deliver(walk: Walk) -> None:
     outcome = (
         "## Outcome\n\n### Landed\n\n- both modules\n\n### Deviations\n\n- none\n\n"
-        f"### Deferred\n\n- none\n\n### Met exit criteria\n\n- {MET}\n"
+        f"### Provides\n\nnone\n\n### Deferred\n\n- none\n\n### Met exit criteria\n\n- {MET}\n"
     )
     claude = walk.world.shim_dir / "claude"
     claude.write_text(

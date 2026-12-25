@@ -8,4 +8,6 @@ End with one message: settled decisions, artifacts, and assumptions. When the di
 
 On go, write `score:milestone` records and thin `score:phase` outlines for {effort}. Do not write specification, design, acceptance, step-review, decision, continuity-question, position, or run records.
 
+Each milestone phase includes `## Requires` and `## Provides`. Write `none` for an empty section. Each Requires entry uses a backticked phase slug, a colon, and the exact text of a Provides entry in a done phase or an earlier live phase of the same effort. Run `orchestra plan check-outline {phase}` after writing each milestone phase and fix every problem.
+
 Hand a settled phase to `deliver`, or to `plan` when the user wants to read the plan first. After the pull request merges, `close` runs from the primary checkout.

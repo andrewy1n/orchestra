@@ -70,24 +70,34 @@ class MilestoneReport:
         return tuple(item.text for item in self.exit_criteria if not item.met)
 
 
-def _criteria(text: str) -> tuple[str, ...]:
-    """Each list item is one criterion; a section with no list has one per paragraph."""
+def section_entries(text: str) -> tuple[str, ...]:
+    """Split top-level list items, or paragraphs when there is no list."""
     items: list[list[str]] = []
     paragraphs: list[list[str]] = []
     block: list[str] | None = None
+    list_item: list[str] | None = None
     for line in text.splitlines():
         found = _LIST_ITEM.match(line)
         if found is not None:
-            block = [found.group(1)]
-            items.append(block)
-        elif not line.strip() or line.startswith("#"):
+            block = list_item = [found.group(1)]
+            items.append(list_item)
+        elif line.startswith("#"):
+            block = list_item = None
+        elif not line.strip():
             block = None
         elif block is not None:
             block.append(line)
+        elif list_item is not None and line[0].isspace():
+            block = list_item
+            block.append(line)
         else:
+            list_item = None
             block = [line]
             paragraphs.append(block)
-    return tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
+    entries = tuple(" ".join(" ".join(parts).split()) for parts in items or paragraphs)
+    if len(entries) == 1 and entries[0].casefold() in {"none", "none."}:
+        return ()
+    return tuple(entry for entry in entries if entry)
 
 
 def milestone_goal(body: str) -> str:
@@ -124,11 +134,11 @@ def exit_criteria(milestone_body: str, phase_bodies: Iterable[str]) -> tuple[Cri
         text
         for outcome in map(phase_outcome, phase_bodies)
         if outcome is not None
-        for text in _criteria(outcome.met_exit_criteria)
+        for text in section_entries(outcome.met_exit_criteria)
     }
     return tuple(
         Criterion(text, text in met)
-        for text in _criteria(body_section(milestone_body, "Exit criteria"))
+        for text in section_entries(body_section(milestone_body, "Exit criteria"))
     )
 
 

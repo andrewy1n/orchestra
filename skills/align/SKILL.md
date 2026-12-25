@@ -59,7 +59,12 @@ canon create --type score:phase \
 
    Omit `milestone` when the phase is ungrouped. `<phase-body.md>` uses
    the phase outline in `orchestra workflow brief --skill align`. Keep
-   each section short. A later `plan` or `deliver` run fills the blueprint.
+   each section short. Include `## Requires` and `## Provides` in each
+   milestone phase and write `none` for an empty section. Name each
+   dependency as a backticked earlier phase slug, a colon, and its exact
+   Provides entry. Run `orchestra plan check-outline <phase-slug>` after
+   writing each milestone phase and fix every problem. A later `plan`
+   or `deliver` run fills the blueprint.
    The same brief shows the phase artifact headings. When the discussion
    is long, the parent session publishes that body:
 

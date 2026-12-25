@@ -25,9 +25,14 @@ If `orchestra` is not on PATH, stop and tell the user to install orchestra.
 orchestra close --phase <phase-slug>
 ```
 
-3. When close refuses because the phase has no `## Outcome`, write it from
-   the merged pull request. Add `### Landed`, `### Deviations`,
-   `### Deferred` and `### Met exit criteria`. Then run close again.
+3. When close refuses the `## Outcome`, write or correct it from the
+   merged pull request. Include `### Landed`, `### Deviations`, `### Provides`,
+   `### Deferred` and `### Met exit criteria`. Start each deviation with
+   `[plan]` for a plan error or gap, `[code]` for an implementation
+   difference, `[env]` for an environment constraint, or `[scope]` for an
+   agreed scope change. Repeat each phase Provides entry word for word as
+   `- confirmed: <entry>` or `- broken: <entry>`. Write `none` for no deviations
+   or no Provides entries. Then run close again.
 
 ```bash
 canon list --type score:phase --subject "<phase-slug>" --exact-subject --full
