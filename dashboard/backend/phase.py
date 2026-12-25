@@ -32,6 +32,7 @@ from orchestra.score.facts.workspace_facts import (
     decision_facts,
 )
 from orchestra.score.planning.milestone import milestone_facts
+from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.requirements import (
     SPECIFICATION,
 )
@@ -41,7 +42,6 @@ from orchestra.views.read.blueprint import PhaseBlueprint, phase_blueprint
 from orchestra.views.read.phase import (
     PhaseEvidence,
     phase_evidence,
-    phase_for_detail,
     phase_rows,
 )
 from orchestra.views.read.pull_requests import PullRequestListing
@@ -111,8 +111,9 @@ def load_phase_detail(
 
     phases = by_effort(PHASE_TYPE)
     snapshot_phases = phases.get(effort, [])
-    phase = phase_for_detail(phase_subject, snapshot_phases, phases.get(None, []))
+    phase = current_phase_model(phase_subject, snapshot_phases)
     if phase is None:
+        current_phase_model(phase_subject, phases.get(None, []))
         raise ModelError(f"phase {phase_subject} not found in {effort}")
     record = phase.record
     tasks = records_by_effort(list_records(target, WORK_ITEM_TYPE)).get(effort, [])

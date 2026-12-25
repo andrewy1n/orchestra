@@ -69,7 +69,7 @@ def load_review_records(project: Project) -> list[Record]:
         except StoreError as exc:
             failures.append(f"{record_type}: {exc}")
             continue
-        records.extend(row for row in rows if not is_inactive(row["lifecycle_state"]))
+        records.extend(row for row in rows if not is_inactive(row.get("lifecycle_state")))
     if failures:
         raise RuntimeError("; ".join(failures))
     return readable_acceptances(readable_work_items(records))

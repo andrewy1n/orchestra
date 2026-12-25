@@ -33,7 +33,6 @@ from orchestra.canon.incremental import SqlIndex, ValidationChanges, validate_af
 from orchestra.canon.index import SUPERSEDED, RecordIndex
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.modules import InstalledModule
-from orchestra.canon.payload_view import has_payload_object
 from orchestra.canon.query import RecordQuery
 from orchestra.canon.record import base_record, normalize_body, now
 from orchestra.canon.schema import SchemaError, SchemaSet, TypeDef
@@ -965,6 +964,10 @@ def _carried_body(op: JsonObject, old: Record) -> str:
     return _body_text(op.get("body"))
 
 
+def _is_payload_object(payload: object) -> bool:
+    return isinstance(payload, dict)
+
+
 def _successor_payload(op: JsonObject, old: Record) -> JsonObject:
     return {**record_payload(old), **_payload_object(op.get("payload"))}
 
@@ -1009,7 +1012,7 @@ def _supersede_record(
     )
     if (
         not upgrading
-        and has_payload_object(old)
+        and _is_payload_object(old.get("payload"))
         and successor["payload"] == record_payload(old)
         and unchanged_body
     ):
@@ -1024,7 +1027,7 @@ def _supersede_record(
     _verify_record_content(store, type_def, successor, content)
     _verify_record_content(store, type_def, old)
     old_updated = Record(**old)
-    if not has_payload_object(old):
+    if not _is_payload_object(old.get("payload")):
         old_updated["payload"] = successor["payload"]
     old_updated["lifecycle_state"] = SUPERSEDED
     old_updated["recorded_at"] = stamp

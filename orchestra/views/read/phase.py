@@ -113,13 +113,6 @@ def current_phase_models(records: list[Record]) -> list[Phase]:
     return [read_phase(record) for record in current_phases(records).values()]
 
 
-def phase_for_detail(slug: str, scoped: list[Record], unscoped: list[Record]) -> Phase | None:
-    phase = current_phase_model(slug, scoped)
-    if phase is None:
-        current_phase_model(slug, unscoped)
-    return phase
-
-
 def light_specification(phase: str, effort: str, phases: list[Record]) -> Record | None:
     current = current_phase_model(phase, phases)
     if current is None or current.weight != "light":
