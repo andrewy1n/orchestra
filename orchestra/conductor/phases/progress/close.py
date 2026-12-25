@@ -212,7 +212,7 @@ def _outcome_contract(current: Phase) -> tuple[tuple[ProvidesMark, ...], tuple[s
     problems.extend((*deviation_problems, *provides_problems))
     return provides, tuple(
         f"{problem}. Correct the phase body with "
-        f"canon supersede --type score:phase --id {current.id} "
+        f"canon update --type score:phase --id {current.id} "
         f"--expected-revision {current.record['revision']} --body-file <phase-body.md>"
         for problem in problems
     )

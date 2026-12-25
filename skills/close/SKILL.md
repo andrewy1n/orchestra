@@ -36,7 +36,7 @@ orchestra close --phase <phase-slug>
 
 ```bash
 canon list --type score:phase --subject "<phase-slug>" --exact-subject --full
-canon supersede --type score:phase --id <phase-id> \
+canon update --type score:phase --id <phase-id> \
   --expected-revision <revision> --body-file "<phase-body.md>"
 ```
 

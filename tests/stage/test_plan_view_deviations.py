@@ -11,9 +11,16 @@ from orchestra.cli import main
 @pytest.mark.parametrize(
     ("deviations", "summary"),
     [
-        ("- [plan] Error\n- [code] Changed\n- Legacy", "1/2 [plan] (50.0%), 1 untagged excluded."),
-        ("- Legacy", "no deviation is tagged, 1 untagged excluded."),
-        ("none", "no deviation is tagged, 0 untagged excluded."),
+        (
+            "- [plan] Error\n- [code] Changed\n- Legacy",
+            "1/2 [plan] (50.0%), 1 without a valid tag excluded.",
+        ),
+        ("- Legacy", "no deviation is tagged, 1 without a valid tag excluded."),
+        ("none", "no deviation is tagged, 0 without a valid tag excluded."),
+        (
+            "- [typo] Unknown\n- [plan] [code] Two",
+            "no deviation is tagged, 2 without a valid tag excluded.",
+        ),
     ],
 )
 def test_plan_only_reports_deviations_from_current_done_phases(
