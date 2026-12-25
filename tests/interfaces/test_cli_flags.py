@@ -45,7 +45,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "metrics": (),
     "metrics phases": ("--effort", "--json"),
     "metrics repairs": ("--since",),
-    "metrics compare": ("--json",),
+    "metrics compare": ("--first", "--json"),
     "plugins": (),
     "plugins list": ("--format", "--scope"),
     "workflow": (),

@@ -5,32 +5,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from canon_support import create
-from test_metrics_phases import _phase, _row, _world
+from test_metrics_phases import _phase, _row, _run, _world
 
-from orchestra.canon.project import Project, open_store
+from orchestra.canon.project import open_store
 from orchestra.metrics.ops import count_operations
 from orchestra.metrics.phases import build_phase_rows
-
-
-def _run(
-    project: Project, subject: str, result: str, method: str = "check", criterion: str = ""
-) -> None:
-    create(
-        project,
-        "tuner:check-run",
-        subject,
-        {
-            "phase": "p",
-            "criterion_id": criterion or subject,
-            "revision": "abc",
-            "result": result,
-            "effort": "ef",
-            "method": method,
-            "signed_by": "",
-        },
-        "ok",
-    )
 
 
 def test_review_rounds_count_review_check_runs_of_the_phase(tmp_path: Path) -> None:
