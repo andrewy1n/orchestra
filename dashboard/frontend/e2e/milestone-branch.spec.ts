@@ -88,6 +88,9 @@ test("the menu moves between the phases of a milestone with the keyboard", async
 	await page.keyboard.press("Enter");
 	const other = page.getByRole("menuitem", { name: "Phase before Outcomes" });
 	await expect(other).toBeVisible();
+	await expect(
+		page.getByRole("menuitem", { name: "Finished blueprint phase" }),
+	).toBeFocused();
 	await page.keyboard.press("End");
 	await page.keyboard.press("ArrowUp");
 	await expect(other).toBeFocused();

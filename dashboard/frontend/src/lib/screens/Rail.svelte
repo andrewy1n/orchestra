@@ -2,7 +2,7 @@
   import { Button } from "$lib/components/ui/button";
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
-  import { groupByArea, type RailItem, railItems } from "$lib/state/areas";
+  import { type RailItem, railItems } from "$lib/state/areas";
   import { areas } from "$lib/state/areas.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { navigation } from "$lib/state/route.svelte";
@@ -21,7 +21,6 @@
       navigation.route,
       polling.snapshot,
       areas.items,
-      areas.loaded,
       polling.selectedEffort,
     ),
   );
@@ -30,44 +29,29 @@
       (view) => view.effort === rail.items.find((item) => item.current)?.key,
     ),
   );
-  const onProductOverview = $derived(
-    navigation.route.name === "areas" && navigation.route.parts[1] !== "unassigned",
-  );
   const heading = $derived(
-    rail.level === "area"
-      ? "Areas"
-      : (areas.items.find((area) => area.subject === currentView?.area)?.title ??
-          "Efforts"),
+    areas.items.find((area) => area.subject === currentView?.area)?.title ?? "Efforts",
   );
   const kinds = $derived(
     new Map((polling.snapshot?.efforts ?? []).map((view) => [view.effort, view.kind])),
   );
   const hiddenKeys = $derived(
     new Set(
-      rail.level === "effort" && !polling.showFinished
+      !polling.showFinished
         ? rail.items
             .filter((item) => item.finished && item.needs === 0 && !item.current)
             .map((item) => item.key)
         : [],
     ),
   );
-  const needs = $derived.by(() => {
-    const efforts = polling.snapshot?.efforts ?? [];
-    const { groups, unplaced } = groupByArea(efforts, areas.items);
-    return new Map([
-      ...efforts.map((view) => [view.effort, view.needs_you] as const),
-      ...(rail.level === "area"
-        ? [
-            ...groups.map(({ area, efforts }) => [area.subject, efforts.flatMap((view) => view.needs_you)] as const),
-            ["__unassigned__", unplaced.flatMap((view) => view.needs_you)] as const,
-          ]
-        : []),
-    ]);
-  });
+  const needs = $derived(
+    new Map((polling.snapshot?.efforts ?? []).map((view) => [view.effort, view.needs_you])),
+  );
   const shown = $derived(rail.items.filter((item) => !hiddenKeys.has(item.key)));
 </script>
 
 {#snippet row(item: RailItem, props: Record<string, unknown>)}
+  {@const kind = kinds.get(item.key)}
   <a
     {...props}
     class={[
@@ -85,14 +69,11 @@
       <span class={["name block text-sm", item.current ? "font-semibold" : "font-medium"]}>
         {item.label}
       </span>
-      {#if rail.level === "effort"}
-        {@const kind = kinds.get(item.key)}
-        <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
-          {#if kind}<KindBadge {kind} />{/if}
-          {#if item.finished}<span>finished</span>{/if}
-          {#if item.dormant}<span>dormant</span>{/if}
-        </span>
-      {/if}
+      <span class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-muted-foreground">
+        {#if kind}<KindBadge {kind} />{/if}
+        {#if item.finished}<span>finished</span>{/if}
+        {#if item.dormant}<span>dormant</span>{/if}
+      </span>
     </span>
     {#if item.needs > 0}
       <span
@@ -105,23 +86,6 @@
 
 {#if rail.level !== "product"}
   <nav class="rail" id="context-navigation" data-rail-level={rail.level} aria-label={heading}>
-    {#if rail.level === "area"}
-      <a
-        class={[
-          "mb-3 flex w-full items-baseline rounded-lg border border-transparent px-3 py-2 text-sm no-underline hover:bg-muted pointer-coarse:min-h-11",
-          onProductOverview &&
-            "bg-accent text-[var(--brand)]",
-        ]}
-        data-rail-overview
-        href="#/areas"
-        onclick={followLink}
-        aria-current={onProductOverview ? "page" : undefined}
-      >
-        <span class={["name block text-sm", onProductOverview ? "font-semibold" : "font-medium"]}>
-          Product overview
-        </span>
-      </a>
-    {/if}
     <h2 class="rail-heading">{heading}</h2>
     {#if polling.loading}
       <p class="empty-note">Loading…</p>
@@ -138,7 +102,7 @@
           {@render row(item, {})}
         {/if}
       {/each}
-      {#if rail.level === "effort" && (hiddenKeys.size > 0 || polling.showFinished)}
+      {#if hiddenKeys.size > 0 || polling.showFinished}
         <Button
           variant="ghost"
           size="xs"

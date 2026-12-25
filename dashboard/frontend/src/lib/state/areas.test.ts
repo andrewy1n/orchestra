@@ -87,40 +87,14 @@ describe("areaRollup", () => {
 
 describe("railItems", () => {
 	it("has no items at the product level", () => {
-		expect(railItems(parseRoute(""), snapshot, areas, true)).toEqual({
+		expect(railItems(parseRoute(""), snapshot, areas)).toEqual({
 			level: "product",
 			items: [],
 		});
 	});
 
-	it("lists the areas and unassigned on an area route and marks the current one", () => {
-		const rail = railItems(
-			parseRoute(areaHref("growth")),
-			snapshot,
-			areas,
-			true,
-		);
-		expect(rail.level).toBe("area");
-		expect(rail.items.map((i) => [i.key, i.label, i.href, i.current])).toEqual([
-			["billing", "Billing", "#/area/billing", false],
-			["growth", "Growth", "#/area/growth", true],
-			["__unassigned__", "Unassigned", "#/areas/unassigned", false],
-		]);
-	});
-
-	it("skips Unassigned in the rail until areas have loaded", () => {
-		const rail = railItems(parseRoute("#/areas"), snapshot, [], false);
-		expect(rail.level).toBe("area");
-		expect(rail.items).toEqual([]);
-	});
-
 	it("lists the efforts of the area of the current effort", () => {
-		const rail = railItems(
-			parseRoute(effortHref("refunds")),
-			snapshot,
-			areas,
-			true,
-		);
+		const rail = railItems(parseRoute(effortHref("refunds")), snapshot, areas);
 		expect(rail.level).toBe("effort");
 		expect(rail.items.map((i) => [i.key, i.href, i.current, i.needs])).toEqual([
 			["invoices", "#/effort/invoices", false, 2],
@@ -133,12 +107,7 @@ describe("railItems", () => {
 			effort({ effort: "invoices", area: "billing" }),
 			effort({ effort: "refunds", area: "billing", dormant: true }),
 		]);
-		const rail = railItems(
-			parseRoute(effortHref("invoices")),
-			quiet,
-			areas,
-			true,
-		);
+		const rail = railItems(parseRoute(effortHref("invoices")), quiet, areas);
 		expect(rail.items.map((i) => [i.key, i.dormant])).toEqual([
 			["invoices", false],
 			["refunds", true],
@@ -146,28 +115,23 @@ describe("railItems", () => {
 	});
 
 	it("lists the efforts with no area when the current effort has none", () => {
-		const rail = railItems(
-			parseRoute(effortHref("loose")),
-			snapshot,
-			areas,
-			true,
-		);
+		const rail = railItems(parseRoute(effortHref("loose")), snapshot, areas);
 		expect(rail.items.map((i) => i.key)).toEqual(["loose", "ghost"]);
 	});
 
 	it("marks finished efforts", () => {
-		const rail = railItems(
-			parseRoute(effortHref("signup")),
-			snapshot,
-			areas,
-			true,
-		);
+		const rail = railItems(parseRoute(effortHref("signup")), snapshot, areas);
 		expect(rail.items.map((i) => i.finished)).toEqual([true]);
 	});
 
-	it("has no rail on a phase or a milestone", () => {
-		for (const hash of ["#/phase/invoices/p1", "#/milestone/invoices/m1"]) {
-			expect(railItems(parseRoute(hash), snapshot, areas, true)).toEqual({
+	it("has no rail on an area, a phase or a milestone", () => {
+		for (const hash of [
+			"#/areas",
+			areaHref("growth"),
+			"#/phase/invoices/p1",
+			"#/milestone/invoices/m1",
+		]) {
+			expect(railItems(parseRoute(hash), snapshot, areas)).toEqual({
 				level: "product",
 				items: [],
 			});

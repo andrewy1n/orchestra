@@ -32,7 +32,7 @@ test("@r7 replaces legacy architecture bookmarks and omits the tab", async ({
 		}, `/architecture${path}`);
 		await expect(page).toHaveURL(/#\/areas$/);
 		await expect(
-			page.getByRole("heading", { name: "Product overview", exact: true }),
+			page.getByRole("heading", { name: "Areas", exact: true }),
 		).toBeVisible();
 		await expect(
 			page.getByRole("link", { name: "Architecture", exact: true }),
@@ -180,45 +180,28 @@ test.describe("connected Areas explorer", () => {
 	}) => {
 		await page.locator('[data-area-choice="empty"]').click();
 		await expect(page.getByText("No efforts in this area.")).toBeVisible();
-		await page.locator('[data-rail-item="e2e-area"]').click();
-		await expect(
-			page.getByRole("link", { name: "e2e-alpha", exact: true }),
-		).toBeVisible();
+		await page.locator("[data-siblings]").click();
+		await page.getByRole("menuitem", { name: "E2E area" }).click();
+		await expect(page.locator('[data-effort-row="e2e-alpha"]')).toBeVisible();
 	});
 
-	test("@r2 each effort card shows its phases and collapses done phases by default", async ({
+	test("@r2 an area lists its open phases and counts the done ones", async ({
 		page,
 	}) => {
 		await page.locator('[data-area-choice="e2e-area"]').click();
-		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
+		const open = page.getByRole("region", { name: "Open phases" });
 		await expect(
-			alphaCard.getByRole("link", { name: /E2E chain phase/ }),
+			open.getByRole("link", { name: /E2E chain phase/ }),
 		).toBeVisible();
 		await expect(
-			alphaCard.getByRole("link", { name: /E2E done phase/ }),
+			open.getByRole("link", { name: /E2E done phase/ }),
 		).toHaveCount(0);
-		await alphaCard.getByRole("button", { name: /Show 1 done phase/ }).click();
 		await expect(
-			alphaCard.getByRole("link", { name: /E2E done phase/ }),
-		).toBeVisible();
-		const otherCard = page.locator('[data-explorer-effort="other-effort"]');
+			page.locator('[data-explorer-effort="e2e-alpha"]'),
+		).toContainText(/1 of \d phases done/);
 		await expect(
-			otherCard.getByText("No phases in this effort."),
-		).toBeVisible();
-	});
-
-	test("@r3 filtering phases narrows visible phase links across efforts", async ({
-		page,
-	}) => {
-		await page.locator('[data-area-choice="e2e-area"]').click();
-		await page.getByRole("searchbox", { name: "Filter phases" }).fill("wide");
-		const alphaCard = page.locator('[data-explorer-effort="e2e-alpha"]');
-		await expect(
-			alphaCard.getByRole("link", { name: /E2E wide phase/ }),
-		).toBeVisible();
-		await expect(
-			alphaCard.getByRole("link", { name: /E2E chain phase/ }),
-		).toHaveCount(0);
+			page.locator('[data-explorer-effort="other-effort"]'),
+		).toContainText("No phases");
 	});
 
 	test("@r4 shows only the promoted idea on its owning effort card", async ({

@@ -15,7 +15,7 @@ test("the directory selection opens the area detail view", async ({ page }) => {
 	await page.locator('[data-area-choice="e2e-area"]').click();
 	await expect(page).toHaveURL(/#\/area\/e2e-area$/);
 	await expect(
-		page.getByRole("region", { name: "Efforts and phases" }),
+		page.getByRole("region", { name: "Efforts", exact: true }),
 	).toBeVisible();
 });
 

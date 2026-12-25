@@ -88,7 +88,7 @@ function text(selector: string): string | undefined {
 }
 
 describe("product overview", () => {
-	it("shows the product statement, capabilities and goals directly on #/areas", async () => {
+	it("shows the product statement, capabilities and goals on #/areas", async () => {
 		await mountApp(overview);
 		expect(text("[data-statement-purpose]")).toBe("Keep work verifiable.");
 		expect(text("[data-statement-audience]")).toBe("Agent teams.");

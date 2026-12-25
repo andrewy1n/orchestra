@@ -1,20 +1,18 @@
 <script lang="ts">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
-  import type { railItems } from "$lib/state/areas";
   import ArtifactRail from "./artifacts/ArtifactRail.svelte";
   import Rail from "./Rail.svelte";
 
-  let { artifacts, level, open, onToggle, onNavigate }: {
+  let { artifacts, open, onToggle, onNavigate }: {
     artifacts: boolean;
-    level: ReturnType<typeof railItems>["level"];
     open: boolean;
     onToggle: () => void;
     onNavigate: () => void;
   } = $props();
 
   const label = $derived(
-    artifacts ? "Artifacts" : level === "area" ? "Areas" : "Efforts",
+    artifacts ? "Artifacts" : "Efforts",
   );
 </script>
 

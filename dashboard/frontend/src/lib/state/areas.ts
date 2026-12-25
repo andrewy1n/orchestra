@@ -31,7 +31,7 @@ export interface RailItem {
 }
 
 export interface Rail {
-	level: "product" | "area" | "effort";
+	level: "product" | "effort";
 	items: RailItem[];
 }
 
@@ -141,38 +141,9 @@ export function railItems(
 	route: Route,
 	snapshot: Snapshot | null,
 	areas: AreaView[],
-	areasLoaded: boolean,
 	selected = "",
 ): Rail {
 	const efforts = snapshot?.efforts ?? [];
-	if (route.name === "areas" || route.name === "area") {
-		const subject = route.name === "area" ? areaSubject(route) : "";
-		const { unplaced } = groupByArea(efforts, areas);
-		const items: RailItem[] = areas.map((area) => ({
-			key: area.subject,
-			label: area.title,
-			href: areaHref(area.subject),
-			current: route.name === "area" && area.subject === subject,
-			finished: false,
-			dormant: false,
-			needs: areaRollup(efforts, area).needs,
-		}));
-		if (areasLoaded && unplaced.length > 0) {
-			items.push({
-				key: "__unassigned__",
-				label: "Unassigned",
-				href: "#/areas/unassigned",
-				current: route.name === "areas" && route.parts[1] === "unassigned",
-				finished: false,
-				dormant: false,
-				needs: unplaced.reduce((sum, view) => sum + view.needs_you.length, 0),
-			});
-		}
-		return {
-			level: "area",
-			items,
-		};
-	}
 	if (
 		route.name === "phase" ||
 		route.name === "milestone" ||

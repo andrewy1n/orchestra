@@ -242,12 +242,13 @@ describe("area page", () => {
 		]);
 	});
 
-	it("marks area phase rows done only from canon state and matches Active only", async () => {
+	it("lists open phases that have no milestone and leaves out done phases", async () => {
 		const screen = await mountArea();
-		const verifying = screen.querySelector(
-			'[data-area-phase="invoices/verifying"]',
-		);
-		expect(verifying).not.toBeNull();
-		expect(verifying?.classList.contains("done")).toBe(false);
+		expect(
+			[...screen.querySelectorAll("[data-area-phase]")].map((row) =>
+				row.getAttribute("data-area-phase"),
+			),
+		).toEqual(["invoices/verifying"]);
+		expect(screen.querySelector(".phase-row.done")).toBeNull();
 	});
 });

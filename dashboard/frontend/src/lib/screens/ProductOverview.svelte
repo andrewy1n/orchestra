@@ -33,13 +33,22 @@
     {#if product.overview.statement}
       <div data-product-statement>
         <p data-statement-purpose>{product.overview.statement.purpose}</p>
-        <p data-statement-audience>{product.overview.statement.audience}</p>
       </div>
     {:else}
       <p class="empty-note" data-product-no-statement>No product statement recorded.</p>
     {/if}
-    {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
-    {@render entries("Goals", "goals", product.overview.goals)}
+    {#if product.overview.capabilities.length || product.overview.goals.length}
+      <details>
+        <summary>About the product</summary>
+        <div class="about">
+          {#if product.overview.statement}
+            <p data-statement-audience>{product.overview.statement.audience}</p>
+          {/if}
+          {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
+          {@render entries("Goals", "goals", product.overview.goals)}
+        </div>
+      </details>
+    {/if}
   </section>
 {:else}
   <p class="empty-note" role="status">Loading product overview…</p>
@@ -48,19 +57,30 @@
 <style>
   .product-overview {
     display: grid;
+    gap: 8px;
+    margin-top: -12px;
+    font-size: var(--text-sm);
+  }
+
+  .about {
+    display: grid;
     gap: 20px;
+    padding-block: 14px 8px;
+  }
+
+  summary {
+    width: max-content;
+    cursor: pointer;
+    font-weight: 550;
   }
 
   .product-overview [data-statement-purpose] {
-    font-size: var(--text-xl);
-    line-height: 1.5;
-    font-weight: 500;
+    max-width: 80ch;
+    color: var(--text-muted);
     white-space: pre-line;
-    max-width: 68ch;
   }
 
   .product-overview [data-statement-audience] {
-    margin-top: 8px;
     color: var(--text-muted);
     white-space: pre-line;
     max-width: 68ch;
@@ -69,5 +89,11 @@
   .product-overview [data-item-description] {
     margin-top: 2px;
     white-space: pre-line;
+  }
+
+  @media (pointer: coarse) {
+    summary {
+      padding-block: 12px;
+    }
   }
 </style>
