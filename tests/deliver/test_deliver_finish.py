@@ -381,6 +381,23 @@ def test_outcome_job_corrects_an_invalid_first_reply(tmp_path: Path) -> None:
     assert "Untagged" not in _phase_body(project)
 
 
+def test_a_tagged_deviation_is_recorded_from_the_first_reply(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=CONFIG)
+    tagged = "### Deviations\n\n- [code] The driver keeps the old name.\n"
+
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role == "outcome":
+            return OUTCOME.replace("### Deviations\n\n- none\n", tagged)
+        return _behave(call)
+
+    runner = FakeRunner(behave)
+
+    assert _deliver(repo, runner) == Delivered("", False)
+
+    assert runner.roles().count("outcome") == 1
+    assert tagged in _phase_body(project)
+
+
 def test_invalid_outcomes_leave_the_phase_body_untouched_and_can_resume(tmp_path: Path) -> None:
     project, repo = make_world(tmp_path, config=CONFIG)
     before = _phase_body(project)

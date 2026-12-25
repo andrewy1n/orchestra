@@ -293,6 +293,7 @@ def skill_template_appendix(skill: str) -> str:
     writers = {
         "init": (milestone_brief, phase_outline_brief),
         "align": (milestone_brief, phase_outline_brief, phase_artifact_brief),
+        "plan": (phase_outline_brief,),
     }.get(skill)
     if writers is None:
         return ""
