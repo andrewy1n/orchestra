@@ -25,6 +25,7 @@ export interface AreaCard {
 	key: string;
 	title: string;
 	scope: string;
+	icon: string;
 	href: string;
 	needs: number;
 	/** Groups with a phase in progress. */
@@ -81,7 +82,7 @@ function plain(scope: string): string {
 }
 
 function areaCard(
-	base: Pick<AreaCard, "key" | "title" | "scope" | "href">,
+	base: Pick<AreaCard, "key" | "title" | "scope" | "icon" | "href">,
 	efforts: EffortView[],
 ): AreaCard {
 	const groups = workGroups(efforts);
@@ -103,6 +104,7 @@ export function areaCards(
 				key: area.subject,
 				title: area.title || area.subject,
 				scope: plain(area.scope),
+				icon: area.icon,
 				href: areaHref(area.subject),
 			},
 			efforts,
@@ -115,6 +117,7 @@ export function areaCards(
 					key: "unassigned",
 					title: "Unassigned",
 					scope: "Efforts without an area.",
+					icon: "",
 					href: "#/areas/unassigned",
 				},
 				unplaced,

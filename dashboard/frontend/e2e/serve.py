@@ -211,7 +211,7 @@ def seed(
             body = "\n\n".join(f"## {name}\n\nE2E {name}." for name in sections)
         project.create(record_type=record_type, subject=subject, payload=payload, body=body or None)
 
-    create("composer:area", AREA, {"title": "E2E area"}, AREA_SECTIONS)
+    create("composer:area", AREA, {"title": "E2E area", "icon": "compass"}, AREA_SECTIONS)
     create("score:effort", EFFORT, {"goal": "Exercise the packaged dashboard", "kind": "deliver"})
     create("composer:placement", EFFORT, {"area": AREA})
     if work_walkthrough:

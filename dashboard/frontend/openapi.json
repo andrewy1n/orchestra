@@ -508,6 +508,10 @@
       },
       "AreaView": {
         "properties": {
+          "icon": {
+            "title": "Icon",
+            "type": "string"
+          },
           "ideas": {
             "items": {
               "$ref": "#/components/schemas/AreaIdea"
@@ -536,6 +540,7 @@
           "subject",
           "title",
           "scope",
+          "icon",
           "open_count",
           "ideas"
         ],

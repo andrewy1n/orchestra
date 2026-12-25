@@ -13,7 +13,7 @@
 
 <a class="surface planned" href={area.href} data-area-choice={area.key} data-area-preview={area.key}>
   <span class="head">
-    <AreaIcon />
+    <AreaIcon name={area.icon} />
     <h2 class="min-w-0 flex-1 text-base font-semibold">{area.title}</h2>
     {#if area.needs}<Label data-area-needs>{area.needs} {area.needs === 1 ? "needs" : "need"} you</Label>{/if}
   </span>

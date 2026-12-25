@@ -76,6 +76,7 @@ const billing = {
 	subject: "billing",
 	title: "Billing",
 	scope: "Invoices.",
+	icon: "",
 	open_count: 1,
 	ideas: [
 		idea("open-idea", "Open idea", "open", ""),

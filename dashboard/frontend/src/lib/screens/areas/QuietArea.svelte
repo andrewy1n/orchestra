@@ -7,7 +7,7 @@
 </script>
 
 <a class="quiet" href={area.href} data-area-choice={area.key} data-area-preview={area.key}>
-  <AreaIcon />
+  <AreaIcon name={area.icon} />
   <span class="min-w-0 flex-1">
     <h3 class="text-sm font-semibold">{area.title}</h3>
     {#if area.scope}<span class="block text-sm text-muted-foreground">{area.scope}</span>{/if}

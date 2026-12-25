@@ -1,11 +1,17 @@
 <script lang="ts">
-  import Layers from "@lucide/svelte/icons/layers";
+  import { areaIcon } from "../../../areaIcons";
 
-  let { tone = "", large = false }: { tone?: "" | "now"; large?: boolean } = $props();
+  let {
+    name,
+    tone = "",
+    large = false,
+  }: { name: string; tone?: "" | "now"; large?: boolean } = $props();
+
+  const Icon = $derived(areaIcon(name));
 </script>
 
 <span class="area-icon" class:large class:now={tone === "now"} aria-hidden="true">
-  <Layers size={large ? 26 : 20} />
+  <Icon size={large ? 26 : 20} />
 </span>
 
 <style>

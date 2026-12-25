@@ -59,6 +59,7 @@ const billing = {
 	subject: "billing",
 	title: "Billing",
 	scope: "Invoices and **payment** flows.",
+	icon: "",
 	open_count: 2,
 	ideas: [
 		{
@@ -120,6 +121,7 @@ const tagged = {
 	subject: "tagged",
 	title: "Tagged",
 	scope: "Kinds and labels.",
+	icon: "",
 	open_count: 3,
 	ideas: [
 		{
@@ -168,6 +170,7 @@ const stateful = {
 	subject: "stateful",
 	title: "Stateful",
 	scope: "States and reasons.",
+	icon: "",
 	open_count: 1,
 	ideas: [
 		{
