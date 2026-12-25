@@ -6,11 +6,9 @@ from datetime import datetime, timedelta, timezone
 from conftest import REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT))
-from orchestra.canon import record_payload
 from orchestra.canon.types import JsonObject, Record
 from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.snapshot import _max_check_stamp_by_phase, _phase_updated_at
-from orchestra.views.read.task import belongs
 
 PHASE = "build"
 
@@ -76,30 +74,6 @@ def _row() -> PhaseRow:
     return PhaseRow("build", "Build", 1, "done", 1, 1, id="phase-1")
 
 
-def _naive(
-    tasks: list[Record],
-    checks: list[Record],
-    assignments: list[Record] | None = None,
-    reports: list[Record] | None = None,
-) -> datetime | None:
-    row = _row()
-    phase_records = [_record("phase-1", "score:phase", PHASE, 1, {}, state="done")]
-    members = [task for task in tasks if record_payload(task).get("phase") == row.subject]
-    names = {task["id"] for task in members} | {task["subject"] for task in members}
-    stamps = [datetime.fromisoformat(str(record["recorded_at"])) for record in phase_records]
-    stamps.extend(datetime.fromisoformat(str(task["recorded_at"])) for task in members)
-    for record in (*(assignments or []), *(reports or [])):
-        if record_payload(record).get("work_item") in names:
-            stamps.append(datetime.fromisoformat(str(record["recorded_at"])))
-    for task in members:
-        stamps.extend(
-            datetime.fromisoformat(str(check["recorded_at"]))
-            for check in checks
-            if belongs(check, task, tasks)
-        )
-    return max(stamps, default=None)
-
-
 def _updated(
     tasks: list[Record],
     checks: list[Record],
@@ -107,25 +81,14 @@ def _updated(
     reports: list[Record] | None = None,
 ) -> datetime | None:
     phase_records = [_record("phase-1", "score:phase", PHASE, 1, {}, state="done")]
-    direct = _phase_updated_at(
+    return _phase_updated_at(
         _row(),
         phase_records,
         tasks,
         assignments or [],
         reports or [],
-        checks,
-    )
-    batched = _phase_updated_at(
-        _row(),
-        phase_records,
-        tasks,
-        assignments or [],
-        reports or [],
-        checks,
         _max_check_stamp_by_phase(tasks, checks),
     )
-    assert batched == direct
-    return direct
 
 
 def test_phase_updated_at_matches_check_ownership() -> None:
@@ -158,7 +121,8 @@ def test_phase_updated_at_matches_check_ownership() -> None:
             state="recorded",
         )
     ]
-    assert _updated(tasks, checks, reports=reports) == _naive(tasks, checks, reports=reports)
+    assert _updated(tasks, checks) == datetime.fromisoformat(_at(70))
+    assert _updated(tasks, checks[:6]) == datetime.fromisoformat(_at(50))
     assert _updated(tasks, checks, reports=reports) == datetime.fromisoformat(_at(90))
 
 
@@ -168,7 +132,6 @@ def test_phase_updated_at_uses_earlier_equal_subject() -> None:
         _task("t-later", "ship", "done", 3),
     ]
     checks = [_check("c1", "ship-run", 12, effort="gamma")]
-    assert _updated(tasks, checks) == _naive(tasks, checks)
     assert _updated(tasks, checks) == datetime.fromisoformat(_at(12))
 
 
@@ -195,3 +158,25 @@ def test_phase_updated_at_scales_with_one_owner_lookup() -> None:
         for copy in range(5)
     ]
     assert _updated(tasks, checks) == datetime.fromisoformat(_at(3))
+
+
+def test_check_stamps_use_only_eligible_phase_members() -> None:
+    tasks = [
+        _task("short", "ship", "done", 2),
+        _task("early", "ship-ui", "superseded", 3, effort="beta"),
+        _task("live", "ship-ui", "done", 4, effort="gamma"),
+        _task("late-live", "ship-ui", "done", 5),
+        _task("late", "ship-ui", "withdrawn", 6),
+        _task("long", "ship-ui-copy", "superseded", 7, effort="delta"),
+        _task("other", "ship-ui", "done", 8, phase="other", effort="beta"),
+        _task("no-live", "ship-ui", "withdrawn", 9, phase="no-live", effort="beta"),
+    ]
+
+    def stamps(subject: str, effort: str) -> dict[str, datetime]:
+        return _max_check_stamp_by_phase(tasks, [_check("c", subject, 12, effort=effort)])
+
+    stamp = datetime.fromisoformat(_at(12))
+    assert stamps("ship-ui-check", "gamma") == {"build": stamp}
+    assert stamps("ship-ui-check", "alpha") == {}
+    assert stamps("ship-ui-check", "beta") == {"build": stamp, "other": stamp, "no-live": stamp}
+    assert stamps("ship-ui-copy-check", "delta") == {"build": stamp}

@@ -5,6 +5,7 @@ from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Se
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import RLock
+from typing import TypeVar
 
 from orchestra.canon import record_payload
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
@@ -359,21 +360,42 @@ def closing_work_item(slug: str | None, records: Sequence[Record]) -> Record | N
     return latest_record(closing_work_items(slug, records))
 
 
-def _matches(subject: str, item: Record) -> bool:
-    name = item["subject"]
-    return subject == name or subject.startswith(f"{name}-")
-
-
-def owning_work_item(subject: str, work_items: Sequence[Record]) -> Record | None:
-    matching = [item for item in work_items if _matches(subject, item)]
-    return max(matching, key=lambda item: len(item["subject"]), default=None)
-
-
 def subject_prefixes(subject: str) -> Iterator[str]:
     yield subject
     for index in range(len(subject) - 1, -1, -1):
         if subject[index] == "-":
             yield subject[:index]
+
+
+_Group = TypeVar("_Group")
+_Candidate = TypeVar("_Candidate")
+
+
+def subject_owners(
+    subject: str,
+    candidates: Callable[[str], Iterable[tuple[_Group, int, _Candidate]]],
+) -> dict[_Group, _Candidate]:
+    """Pick an owner per group from candidates indexed by exact subject."""
+    best: dict[_Group, tuple[tuple[int, int], _Candidate]] = {}
+    for depth, prefix in enumerate(subject_prefixes(subject)):
+        for group, index, candidate in candidates(prefix):
+            rank = (depth, index)
+            current = best.get(group)
+            if current is None or rank < current[0]:
+                best[group] = (rank, candidate)
+    return {group: candidate for group, (_, candidate) in best.items()}
+
+
+def owning_work_item(subject: str, work_items: Sequence[Record]) -> Record | None:
+    indexed: dict[str, tuple[None, int, Record]] = {}
+    for index, item in enumerate(work_items):
+        indexed.setdefault(item["subject"], (None, index, item))
+
+    def candidates(prefix: str) -> Iterator[tuple[None, int, Record]]:
+        if (candidate := indexed.get(prefix)) is not None:
+            yield candidate
+
+    return subject_owners(subject, candidates).get(None)
 
 
 def records_by_prefix(records: Sequence[Record]) -> dict[str, list[Record]]:
@@ -397,13 +419,15 @@ class WorkItemOwners:
     def owns(self, subject: str, task: Record) -> bool:
         phase = read_work_item(task).phase
         position = self.positions.get(task["id"])
-        for prefix in subject_prefixes(subject):
-            candidate = self.live.get((phase, prefix))
+
+        def candidates(prefix: str) -> Iterator[tuple[None, int, Record]]:
             if prefix == task["subject"] and position is not None:
-                return candidate is None or position <= candidate[0]
-            if candidate is not None:
-                return candidate[1]["id"] == task["id"]
-        return False
+                yield None, position, task
+            if (live := self.live.get((phase, prefix))) is not None:
+                yield None, *live
+
+        owner = subject_owners(subject, candidates).get(None)
+        return owner is not None and owner["id"] == task["id"]
 
 
 def work_item_owners(items: Sequence[Record]) -> WorkItemOwners:

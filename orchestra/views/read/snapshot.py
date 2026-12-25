@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -61,6 +61,7 @@ from orchestra.score.facts.workspace_facts import (
     effort_summary,
     work_item_efforts,
 )
+from orchestra.score.lookups import subject_owners
 from orchestra.score.planning.effort import EFFORT, current_efforts
 from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.requirements import SPECIFICATION
@@ -255,131 +256,37 @@ def _promoted_origins(records: list[Record], phase_states: Mapping[str, str]) ->
     ]
 
 
-def _earliest_by_subject(items: list[tuple[int, Record]]) -> dict[str, tuple[int, Record]]:
-    found: dict[str, tuple[int, Record]] = {}
-    for index, record in items:
-        current = found.get(record["subject"])
-        if current is None or index < current[0]:
-            found[record["subject"]] = (index, record)
-    return found
-
-
-def _prefixed_owner(
-    subject: str, owners: dict[str, tuple[int, Record]]
-) -> tuple[int, Record] | None:
-    parts = subject.split("-")
-    for count in range(len(parts), 0, -1):
-        found = owners.get("-".join(parts[:count]))
-        if found is not None:
-            return found
-    return None
-
-
-def _effort_matches(check: Record, task: Record) -> bool:
-    return read_check_run(check).effort == read_work_item(task).effort
-
-
-def _owns_against_live(
-    index: int, task: Record, subject: str, live: tuple[int, Record] | None
-) -> bool:
-    name = task["subject"]
-    if subject != name and not subject.startswith(f"{name}-"):
-        return False
-    if live is None:
-        return True
-    live_index, live_task = live
-    length = len(name)
-    live_length = len(live_task["subject"])
-    return length > live_length or (length == live_length and index < live_index)
-
-
-def _check_stamps(
-    phase: str, members: list[Record], tasks: list[Record], checks: list[Record]
-) -> list[datetime]:
-    member_ids = {task["id"] for task in members}
-    live: list[tuple[int, Record]] = []
-    other: list[tuple[int, Record]] = []
-    for index, task in enumerate(tasks):
-        if task["lifecycle_state"] in LIVE_STAGED_STATES and read_work_item(task).phase == phase:
-            live.append((index, task))
-        elif task["id"] in member_ids:
-            other.append((index, task))
-    owners = _earliest_by_subject(live)
-    stamps: list[datetime] = []
-    for check in checks:
-        subject = check["subject"]
-        winner = _prefixed_owner(subject, owners)
-        if winner is not None and _effort_matches(check, winner[1]):
-            stamps.append(recorded_at(check))
-            continue
-        for index, task in other:
-            if _owns_against_live(index, task, subject, winner) and _effort_matches(check, task):
-                stamps.append(recorded_at(check))
-                break
-    return stamps
-
-
 def _max_check_stamp_by_phase(tasks: list[Record], checks: list[Record]) -> dict[str, datetime]:
-    live_by_phase: dict[str, list[tuple[int, Record]]] = {}
-    other_by_subject: dict[str, list[tuple[str, int, Record]]] = {}
+    live: dict[str, dict[str, tuple[int, str]]] = {}
+    other: dict[str, dict[str, dict[str, int]]] = {}
     for index, task in enumerate(tasks):
-        phase_name = read_work_item(task).phase
-        if phase_name is None:
+        item = read_work_item(task)
+        if item.phase is None:
             continue
+        subject = task["subject"]
         if task["lifecycle_state"] in LIVE_STAGED_STATES:
-            live_by_phase.setdefault(phase_name, []).append((index, task))
+            live.setdefault(subject, {}).setdefault(item.phase, (index, item.effort))
         else:
-            other_by_subject.setdefault(task["subject"], []).append((phase_name, index, task))
-    by_subject: dict[str, list[tuple[str, int, Record]]] = {}
-    for phase_name, items in live_by_phase.items():
-        for subject, (index, record) in _earliest_by_subject(items).items():
-            by_subject.setdefault(subject, []).append((phase_name, index, record))
+            by_effort = other.setdefault(subject, {}).setdefault(item.effort, {})
+            by_effort.setdefault(item.phase, index)
+
     stamps: dict[str, datetime] = {}
-
-    def consider(phase_name: str, stamp: datetime) -> None:
-        current = stamps.get(phase_name)
-        if current is None or stamp > current:
-            stamps[phase_name] = stamp
-
     for check in checks:
-        subject = check["subject"]
-        parts = subject.split("-")
-        live_best: dict[str, tuple[int, int, Record]] = {}
-        for count in range(len(parts), 0, -1):
-            name = "-".join(parts[:count])
-            hits = by_subject.get(name)
-            if not hits:
-                continue
-            length = len(name)
-            for phase_name, index, record in hits:
-                current = live_best.get(phase_name)
-                if (
-                    current is None
-                    or length > current[0]
-                    or (length == current[0] and index < current[1])
-                ):
-                    live_best[phase_name] = (length, index, record)
         stamp = recorded_at(check)
-        matched: set[str] = set()
-        for phase_name, (_length, _index, record) in live_best.items():
-            if _effort_matches(check, record):
-                consider(phase_name, stamp)
-                matched.add(phase_name)
-        for count in range(len(parts), 0, -1):
-            name = "-".join(parts[:count])
-            hits = other_by_subject.get(name)
-            if not hits:
-                continue
-            for phase_name, index, record in hits:
-                if phase_name in matched:
-                    continue
-                live = live_best.get(phase_name)
-                live_pair = None if live is None else (live[1], live[2])
-                if _owns_against_live(index, record, subject, live_pair) and _effort_matches(
-                    check, record
-                ):
-                    consider(phase_name, stamp)
-                    matched.add(phase_name)
+
+        def candidates(prefix: str, check: Record = check) -> Iterator[tuple[str, int, str]]:
+            for phase, (index, effort) in live.get(prefix, {}).items():
+                yield phase, index, effort
+            if (by_effort := other.get(prefix)) is not None:
+                effort = read_check_run(check).effort
+                for phase, index in by_effort.get(effort, {}).items():
+                    yield phase, index, effort
+
+        for phase, effort in subject_owners(check["subject"], candidates).items():
+            if effort == read_check_run(check).effort:
+                current = stamps.get(phase)
+                if current is None or stamp > current:
+                    stamps[phase] = stamp
     return stamps
 
 
@@ -409,8 +316,7 @@ def _phase_updated_at(
     tasks: list[Record],
     assignments: list[Record],
     reports: list[Record],
-    checks: list[Record],
-    check_stamps: dict[str, datetime] | None = None,
+    check_stamps: Mapping[str, datetime],
     work_stamps: dict[str, datetime] | None = None,
     tasks_by_phase: dict[str | None, list[Record]] | None = None,
 ) -> datetime | None:
@@ -429,12 +335,9 @@ def _phase_updated_at(
             stamp = work_stamps.get(name)
             if stamp is not None:
                 stamps.append(stamp)
-    if check_stamps is None:
-        stamps.extend(_check_stamps(row.subject, members, tasks, checks))
-    else:
-        stamp = check_stamps.get(row.subject)
-        if stamp is not None:
-            stamps.append(stamp)
+    stamp = check_stamps.get(row.subject)
+    if stamp is not None:
+        stamps.append(stamp)
     return max(stamps, default=None)
 
 
@@ -634,7 +537,6 @@ def _load_snapshot(
                     effort_tasks,
                     listed[ASSIGNMENT],
                     listed[EXECUTION_REPORT_TYPE],
-                    effort_checks,
                     check_stamps,
                     work_stamps,
                     tasks_by_phase,
@@ -840,7 +742,6 @@ def _load_work_snapshot(
                         tasks,
                         listed[ASSIGNMENT],
                         listed[EXECUTION_REPORT_TYPE],
-                        checks,
                         check_stamps,
                         work_stamps,
                         tasks_by_phase,

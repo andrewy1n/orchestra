@@ -420,12 +420,8 @@ DASHBOARD_SNAPSHOT_DECIDERS: dict[str, tuple[str, ...]] = {
         "progress_needs",
         "_backlog_items",
         "_activity",
-        "_check_stamps",
         "_max_check_stamp_by_phase",
         "_phase_updated_at",
-        "_owns_against_live",
-        "_prefixed_owner",
-        "_effort_matches",
         "_work_item_stamps",
     ),
 }
@@ -437,6 +433,11 @@ DASHBOARD_SNAPSHOT_MERGED: dict[str, tuple[str, ...]] = {
         "_assessment_summary",
         "_live",
         "_task_for",
+        "_check_stamps",
+        "_owns_against_live",
+        "_prefixed_owner",
+        "_effort_matches",
+        "_earliest_by_subject",
     ),
 }
 
@@ -485,6 +486,28 @@ def test_dashboard_snapshot_allowlist_only_names_current_raw_readers() -> None:
         if not raw_payload_readers(READ_MODEL / key[0], (key[1],)).get(key[1])
     ]
     assert stale == []
+
+
+def test_snapshot_delegates_check_owner_matching() -> None:
+    tree = ast.parse((READ_MODEL / "snapshot.py").read_text(encoding="utf-8"))
+    batch = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_max_check_stamp_by_phase"
+    )
+    calls = [node for node in ast.walk(batch) if isinstance(node, ast.Call)]
+    assert any(
+        isinstance(call.func, ast.Name) and call.func.id == "subject_owners" for call in calls
+    )
+    assert not [
+        call.lineno
+        for call in calls
+        if (isinstance(call.func, ast.Name) and call.func.id == "len")
+        or (
+            isinstance(call.func, ast.Attribute)
+            and call.func.attr in {"split", "rsplit", "partition", "rpartition", "startswith"}
+        )
+    ]
 
 
 INTERFACE_GLOBS = (
