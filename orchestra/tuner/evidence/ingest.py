@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import suppress
 from pathlib import Path
+from typing import TypeVar
 
 from orchestra.canon.check_run import read_check_runs
+from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
@@ -13,6 +16,18 @@ from orchestra.tuner.evidence.check_signing import signed_bytes, verify_result
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.quarantine_signing import default_branch_signers
 from orchestra.tuner.evidence.record_facts import check_run_level_subject, check_run_revision
+
+_T = TypeVar("_T")
+
+STORE_ATTEMPTS = 5
+
+
+def retry_on_stale_store(attempt: Callable[[], _T]) -> _T:
+    """Run `attempt` again from a new read of the store while another process keeps writing."""
+    for _ in range(STORE_ATTEMPTS - 1):
+        with suppress(StaleWriteError):
+            return attempt()
+    return attempt()
 
 
 def _read_entries(path: Path) -> list[JsonValue]:
@@ -64,6 +79,10 @@ def ingest_bundles(
 ) -> list[Record]:
     signers = default_branch_signers(root)
     results = [result for bundle in bundles for result in _read_results(bundle, signers, revision)]
+    return retry_on_stale_store(lambda: _store_results(project, results))
+
+
+def _store_results(project: Project, results: Sequence[tuple[str, JsonObject]]) -> list[Record]:
     token = project.change_token()
     existing = project.list(CHECK_RUN_TYPE)
     known = {

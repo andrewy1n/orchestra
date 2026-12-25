@@ -29,6 +29,7 @@ from orchestra.conductor.landing.merge_request import (
     remove_merge_request,
     write_merge_request,
 )
+from orchestra.conductor.phases.progress.close import pending_close
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.evidence import post_merge_blockers
@@ -50,6 +51,10 @@ class StartedDeliver:
     pid: int
     log_path: Path
     worker_log: Path
+
+
+class AlreadyMerged(RuntimeError):
+    """The pull request of the phase is merged and nothing after the merge is open."""
 
 
 class ActiveDeliver(RuntimeError):
@@ -238,6 +243,26 @@ def _resolve_run_id(log_dir: Path, phase: str, run_id: str | None) -> str:
     return found
 
 
+def post_merge_marker(directory: Path, sha: str) -> Path:
+    return directory / f"post-merge-{sha}"
+
+
+def _merged_phase(
+    project: Project, repo: Path, phase: str, log_dir: Path
+) -> preflight.Merging | None:
+    """Return the phase when its pull request is merged and a step after the merge is open."""
+    found = preflight.merging(project, repo, phase)
+    if found is None:
+        return None
+    client = github_client(found.place.repo)
+    if client.pull_request_details(found.landing.number).state != "MERGED":
+        return None
+    sha = client.merge_commit_sha(found.landing.number)
+    if pending_close(project, repo, phase) or not post_merge_marker(log_dir, sha).exists():
+        return found
+    raise AlreadyMerged(f"{found.landing.url} is merged as {sha}; no step after the merge is open")
+
+
 def start(
     workspace: Workspace,
     start_dir: Path,
@@ -252,8 +277,13 @@ def start(
     log_dir = log_directory(repo, phase)
     if _lock_held(log_dir / _DRIVER_LOCK):
         raise ActiveDeliver(f"a deliver run is already active for phase {phase!r}")
-    ready = preflight.prepare(project, repo, phase, flags)
-    _ = load_project_config(ready.place.worktree).deliver
+    merged = _merged_phase(project, repo, phase, log_dir)
+    if merged is None:
+        ready = preflight.prepare(project, repo, phase, flags)
+        _ = load_project_config(ready.place.worktree).deliver
+        place_repo = ready.place.repo
+    else:
+        place_repo = merged.place.repo
     driver_fd = _open_nonblocking_lock(
         log_dir / _DRIVER_LOCK,
         f"a deliver run is already active for phase {phase!r}",
@@ -270,7 +300,7 @@ def start(
                 "run_id": run_id,
                 "phase": phase,
                 "start": str(start_dir.resolve()),
-                "repo": str(ready.place.repo),
+                "repo": str(place_repo),
                 "prefer": list(flags.prefer),
                 "exclude": list(flags.exclude),
                 "runner": flags.runner,
@@ -288,7 +318,7 @@ def start(
                     "orchestra.stage.deliver.worker",
                     [str(run_dir), str(driver_fd), str(worker_fd)],
                 ),
-                cwd=ready.place.repo,
+                cwd=place_repo,
                 env=pinned_code.with_pin(code),
                 stdout=log,
                 pass_fds=(driver_fd, worker_fd),

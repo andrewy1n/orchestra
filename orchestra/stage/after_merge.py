@@ -27,6 +27,7 @@ from orchestra.tools.git import Git
 from orchestra.tools.github import GitHubGh
 from orchestra.tuner.evidence.escapes import ESCAPE_TYPE, earlier_levels
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, finding_basis
+from orchestra.tuner.evidence.ingest import retry_on_stale_store
 from orchestra.tuner.evidence.records import read_finding
 
 POST_MERGE = "post-merge"
@@ -205,11 +206,30 @@ def _basis(run: Record) -> str:
     return f"{CHECK_RUN_TYPE} {run['id']}"
 
 
+@dataclass(frozen=True)
+class _Written:
+    existing: list[Record]
+    blocking: list[Record]
+    problems: list[str]
+
+
 def failure_findings(project: Project, root: Path, check_runs: Sequence[Record]) -> list[Record]:
     """Write the missing findings for blocking after-merge failures and return the new ones.
 
     Raises after the write when a failure has no area record to carry its finding.
     """
+    written = retry_on_stale_store(lambda: _write_findings(project, root, check_runs))
+    try:
+        open_repair_ideas(project, written.blocking)
+    except IdeaError as error:
+        raise AfterMergeError(str(error)) from error
+    if written.problems:
+        raise AfterMergeError("; ".join(written.problems))
+    seen = {record["id"] for record in written.existing}
+    return [record for record in project.list(FINDING_TYPE) if record["id"] not in seen]
+
+
+def _write_findings(project: Project, root: Path, check_runs: Sequence[Record]) -> _Written:
     token = project.change_token()
     records = project.records()
     existing = [record for record in records if record["record_type"] == FINDING_TYPE]
@@ -254,11 +274,4 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
     except ToolError as error:
         raise AfterMergeError(error.stderr.strip() or str(error)) from error
     project.apply_at_snapshot(operations, token)
-    try:
-        open_repair_ideas(project, blocking)
-    except IdeaError as error:
-        raise AfterMergeError(str(error)) from error
-    if problems:
-        raise AfterMergeError("; ".join(problems))
-    seen = {record["id"] for record in existing}
-    return [record for record in project.list(FINDING_TYPE) if record["id"] not in seen]
+    return _Written(existing, blocking, problems)

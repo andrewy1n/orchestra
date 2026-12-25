@@ -135,6 +135,28 @@ class ProcessHandle:
 
 RunTimeout = subprocess.TimeoutExpired
 
+_TREE_READS = 8
+_TABLE_TIMEOUT_S = 10.0
+
+
+def _descendants(parents: Mapping[int, int], root: int) -> set[int]:
+    children: dict[int, list[int]] = {}
+    for pid, parent in parents.items():
+        children.setdefault(parent, []).append(pid)
+    found: set[int] = set()
+    pending = [root]
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in found:
+                found.add(child)
+                pending.append(child)
+    return found
+
+
+def _send(pid: int, signum: int) -> None:
+    with suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signum)
+
 
 @overload
 def run_subprocess(
@@ -334,6 +356,52 @@ class CliTool:
             return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
         return Attempt(done.returncode, done.stdout, done.stderr)
 
+    def attempt_tree(self, args: Sequence[str], input: str | None) -> Attempt:
+        """Run once in a new session; at the time limit, stop the program and all its descendants."""
+        argv = [self.executable, *args]
+        try:
+            process = subprocess.Popen(
+                argv,
+                cwd=self._cwd,
+                env=self._env,
+                stdin=subprocess.PIPE if input is not None else None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                start_new_session=True,
+            )
+        except OSError as error:
+            return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
+        with process:
+            try:
+                stdout, stderr = process.communicate(input, timeout=self._timeout)
+            except subprocess.TimeoutExpired as error:
+                self._stop_tree(process.pid)
+                return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
+            except BaseException:
+                self._stop_tree(process.pid)
+                raise
+        return Attempt(process.returncode, stdout, stderr)
+
+    def _stop_tree(self, root: int) -> None:
+        table = _ProcessTable(self._cwd, timeout=_TABLE_TIMEOUT_S)
+        frozen: set[int] = set()
+        try:
+            with suppress(ToolError):
+                for _ in range(_TREE_READS):
+                    found = ({root} | _descendants(table.parents(), root)) - frozen
+                    if not found:
+                        break
+                    for pid in found:
+                        _send(pid, signal.SIGSTOP)
+                    frozen |= found
+        finally:
+            for pid in frozen:
+                _send(pid, signal.SIGKILL)
+            with suppress(ProcessLookupError, PermissionError):
+                os.killpg(root, signal.SIGKILL)
+
     def _execute_bytes(
         self, args: Sequence[str], input: bytes | None
     ) -> subprocess.CompletedProcess[bytes]:
@@ -428,3 +496,23 @@ class CliTool:
                 result.returncode,
                 result.stderr,
             ) from error
+
+
+class _ProcessTable(CliTool):
+    executable: ClassVar[str] = "ps"
+
+    def parents(self) -> dict[int, int]:
+        """Map each process id to its parent id; the flags work on Linux and macOS."""
+        argv = [self.executable, "-A", "-o", "pid=,ppid="]
+        output = self._execute(argv[1:], None).stdout
+        table: dict[int, int] = {}
+        for line in output.splitlines():
+            fields = line.split()
+            if not fields:
+                continue
+            try:
+                pid, parent = (int(field) for field in fields)
+            except ValueError as error:
+                raise ToolError(f"cannot parse ps output: {line!r}", argv, 0, "") from error
+            table[pid] = parent
+        return table

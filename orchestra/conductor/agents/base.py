@@ -82,14 +82,16 @@ class CliAdapter(ABC):
     ) -> Attempt:
         if not job.sandbox:
             cli = self.cli(job.cwd, timeout=job.timeout_s, env=env)
-            return cli.attempt(args, stdin_text)
+            return cli.attempt_tree(args, stdin_text)
         executable = shutil.which(self.cli.executable, path=env.get("PATH"))
         if executable is None:
             return Attempt(
                 None,
                 stderr=f"cannot run {self.cli.executable}: No such file or directory",
             )
-        with tempfile.TemporaryDirectory(prefix="orchestra-sandbox-") as scratch_dir:
+        with tempfile.TemporaryDirectory(
+            prefix="orchestra-sandbox-", ignore_cleanup_errors=True
+        ) as scratch_dir:
             scratch = Path(scratch_dir)
             job_tmp = scratch / "tmp"
             job_tmp.mkdir()

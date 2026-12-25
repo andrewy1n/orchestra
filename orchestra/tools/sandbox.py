@@ -187,6 +187,6 @@ def attempt_sandboxed(
     merged_env = {**env, **policy.env}
     if chosen == "landlock":
         tool: CliTool = _LandlockTool(cwd, timeout=timeout, env=merged_env)
-        return tool.attempt(_landlock_args(argv, policy), input)
+        return tool.attempt_tree(_landlock_args(argv, policy), input)
     tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
-    return tool.attempt(_seatbelt_args(argv, policy), input)
+    return tool.attempt_tree(_seatbelt_args(argv, policy), input)
