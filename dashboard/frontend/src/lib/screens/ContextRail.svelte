@@ -2,30 +2,20 @@
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import PanelLeft from "@lucide/svelte/icons/panel-left";
   import ArtifactRail from "./artifacts/ArtifactRail.svelte";
-  import Rail from "./Rail.svelte";
 
-  let { artifacts, open, onToggle, onNavigate }: {
-    artifacts: boolean;
+  let { open, onToggle, onNavigate }: {
     open: boolean;
     onToggle: () => void;
     onNavigate: () => void;
   } = $props();
-
-  const label = $derived(
-    artifacts ? "Artifacts" : "Efforts",
-  );
 </script>
 
 <button class="rail-disclosure" type="button" aria-controls="context-navigation" aria-expanded={open} onclick={onToggle}>
   <PanelLeft size={16} aria-hidden="true" />
-  <span>{label}</span>
+  <span>Artifacts</span>
   <ChevronDown size={16} aria-hidden="true" />
 </button>
-{#if artifacts}
-  <ArtifactRail {onNavigate} />
-{:else}
-  <Rail {onNavigate} />
-{/if}
+<ArtifactRail {onNavigate} />
 
 <style>
   .rail-disclosure {

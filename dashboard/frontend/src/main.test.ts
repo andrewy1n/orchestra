@@ -3,11 +3,9 @@
  * Main-pane acceptance cases for the web dashboard UI.
  *
  * R4: refetch /api/snapshot when an events token changes.
- * R6: effort rail shows name, kind, and needs-you count.
- * R7: finished effort with no Needs you is hidden until asked.
  * R8: main pane shows the selected effort's goal.
  * R9: selecting one phase limits task rows to that phase.
- * R32: finished effort with Needs you stays on the rail.
+ * R32: finished effort with Needs you opens when no effort is open.
  * R33: selecting all phases shows every task in the effort.
  *
  * Cases exercise the effort helpers, App source wiring, and mounted dashboard.
@@ -16,7 +14,7 @@
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appSource } from "./appSource";
-import { resolvedPhase, scopedTasks, visibleEfforts } from "./efforts";
+import { defaultEffort, resolvedPhase, scopedTasks } from "./efforts";
 import { FakeEventSource } from "./testing/fakeEventSource";
 import { mountApp } from "./testing/mountApp";
 import type { DeepPartial, EffortView, Snapshot } from "./types";
@@ -114,93 +112,6 @@ describe("web-dashboard main", () => {
 		expect(FakeEventSource.instances[0]?.closed).toBe(true);
 	});
 
-	it("R6: The effort rail shows each effort's name, kind, and needs-you count.", async () => {
-		expect(appSource).toContain("data-rail-item=");
-		expect(appSource).toMatch(/view\.kind/);
-		expect(appSource).toMatch(/needs you/);
-
-		const views = [
-			effort({
-				effort: "dashboard",
-				kind: "deliver",
-				needs_you: [
-					{
-						kind: "pr-awaiting-merge",
-						id: "c1",
-						title: "Merge PR #1",
-						text: "merge",
-					},
-					{
-						kind: "blueprint-review",
-						id: "c2",
-						title: "Review plan",
-						text: "review",
-					},
-				],
-			}),
-			effort({
-				effort: "flaky-suite",
-				kind: "repair",
-				needs_you: [],
-			}),
-		];
-		const { shown } = visibleEfforts(views, false);
-		expect(shown.map((v) => v.effort)).toEqual(["dashboard", "flaky-suite"]);
-		expect(shown[0]!.kind).toBe("deliver");
-		expect(shown[0]!.needs_you.length).toBe(2);
-		expect(shown[1]!.kind).toBe("repair");
-
-		// When the Svelte plugin is present, assert the rail markup too.
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input?: RequestInfo | URL) => {
-				if (String(input) === "/api/artifacts") return Response.json([]);
-				return new Response(JSON.stringify(makeSnapshot(views)), {
-					status: 200,
-					headers: { "content-type": "application/json" },
-				});
-			}),
-		);
-		window.location.hash = "#/effort/dashboard";
-		await mountDashboard();
-		const dash = document.querySelector('[data-rail-item="dashboard"]');
-		expect(dash?.textContent).toContain("dashboard");
-		expect(
-			dash?.querySelector('[data-kind="deliver"]')?.textContent?.trim(),
-		).toBe("Deliver");
-		expect(dash?.querySelector("[data-rail-needs]")?.textContent).toBe(
-			"2 needs you",
-		);
-		const repair = document.querySelector('[data-rail-item="flaky-suite"]');
-		expect(
-			repair?.querySelector('[data-kind="repair"]')?.textContent?.trim(),
-		).toBe("Repair");
-		expect(repair?.querySelector("[data-rail-needs]")).toBeNull();
-	});
-
-	it("R7: A finished effort with no Needs you items is hidden until the user asks to show finished efforts.", async () => {
-		expect(appSource).toContain('data-act="show-finished"');
-		expect(appSource).toMatch(/showFinished/);
-
-		const views = [
-			effort({ effort: "live", finished: false }),
-			effort({
-				effort: "done-quiet",
-				kind: "incidental",
-				finished: true,
-				needs_you: [],
-			}),
-		];
-		expect(visibleEfforts(views, false).shown.map((v) => v.effort)).toEqual([
-			"live",
-		]);
-		expect(visibleEfforts(views, false).hidden).toBe(1);
-		expect(visibleEfforts(views, true).shown.map((v) => v.effort)).toEqual([
-			"live",
-			"done-quiet",
-		]);
-	});
-
 	it("R8: The main pane shows the selected effort's goal.", async () => {
 		expect(appSource).toContain("data-goal");
 		expect(appSource).toMatch(/effort\.goal/);
@@ -228,9 +139,7 @@ describe("web-dashboard main", () => {
 		expect(document.querySelector("[data-goal]")?.textContent).toBe(
 			"Alpha goal text",
 		);
-		document
-			.querySelector<HTMLAnchorElement>('[data-rail-item="beta"]')!
-			.click();
+		window.location.hash = "#/effort/beta";
 		await vi.advanceTimersByTimeAsync(0);
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
@@ -292,31 +201,16 @@ describe("web-dashboard main", () => {
 		expect(scoped.map((t) => t.id)).toEqual(["ta"]);
 	});
 
-	it("R32: A finished effort that has Needs you items stays visible on the rail.", async () => {
-		const views = [
-			effort({ effort: "live", finished: false }),
-			effort({
-				effort: "packaging",
-				finished: true,
-				needs_you: [
-					{
-						kind: "milestone-unmet",
-						id: "nh1",
-						text: "unmet criterion",
-					},
-				],
-			}),
-			effort({
-				effort: "done-quiet",
-				finished: true,
-				needs_you: [],
-			}),
-		];
-		const { shown, hidden } = visibleEfforts(views, false);
-		expect(shown.map((v) => v.effort)).toEqual(["live", "packaging"]);
-		expect(hidden).toBe(1);
-		expect(shown.find((v) => v.effort === "packaging")!.needs_you.length).toBe(
-			1,
-		);
+	it("R32: The default effort is the first open effort, then a finished effort that needs you.", () => {
+		const open = effort({ effort: "live" });
+		const waiting = effort({
+			effort: "packaging",
+			finished: true,
+			needs_you: [{ kind: "milestone-unmet", id: "nh1", text: "unmet" }],
+		});
+		const quiet = effort({ effort: "done-quiet", finished: true });
+		expect(defaultEffort([quiet, waiting, open])?.effort).toBe("live");
+		expect(defaultEffort([quiet, waiting])?.effort).toBe("packaging");
+		expect(defaultEffort([quiet])).toBeNull();
 	});
 });

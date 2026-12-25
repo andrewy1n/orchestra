@@ -7,7 +7,12 @@
   import { routeSiblings } from "$lib/state/siblings";
 
   const menu = $derived(
-    routeSiblings(navigation.route, polling.snapshot?.efforts ?? [], areas.items),
+    routeSiblings(
+      navigation.route,
+      polling.snapshot?.efforts ?? [],
+      areas.items,
+      polling.selectedEffort || polling.effort?.effort,
+    ),
   );
   const label = $derived(menu?.label);
 </script>

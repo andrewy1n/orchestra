@@ -101,18 +101,23 @@ function crumbText(): string {
 	);
 }
 
-function railLabels(): string[] {
-	return [...document.querySelectorAll("[data-rail-item]")].map(
-		(el) => el.querySelector(".name")?.textContent?.trim() ?? "",
+async function openMenu(): Promise<HTMLAnchorElement[]> {
+	const trigger = document.querySelector<HTMLButtonElement>("[data-siblings]")!;
+	trigger.focus();
+	trigger.dispatchEvent(
+		new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 	);
+	await settle();
+	return [
+		...document.querySelectorAll<HTMLAnchorElement>("[data-sibling-group] a"),
+	];
 }
 
-describe("breadcrumb and rail", () => {
+describe("breadcrumb and sibling menu", () => {
 	it("R9 the product index has no left rail", async () => {
 		await mountApp("");
 		expect(document.querySelector("main")).not.toBeNull();
 		expect(document.querySelector("nav.rail")).toBeNull();
-		expect(document.querySelector("[data-rail-item]")).toBeNull();
 	});
 
 	it("R20 the area page breadcrumb reads Areas then the area title", async () => {
@@ -151,16 +156,7 @@ describe("breadcrumb and rail", () => {
 	it("R24 the area screen lists areas in a menu in place of the left rail", async () => {
 		await mountApp("#/area/billing");
 		expect(document.querySelector("nav.rail")).toBeNull();
-		const trigger =
-			document.querySelector<HTMLButtonElement>("[data-siblings]")!;
-		trigger.focus();
-		trigger.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-		);
-		await settle();
-		const links = [
-			...document.querySelectorAll<HTMLAnchorElement>("[data-sibling-group] a"),
-		];
+		const links = await openMenu();
 		expect(links.map((link) => link.getAttribute("href"))).toEqual([
 			"#/area/billing",
 			"#/area/ops",
@@ -173,38 +169,46 @@ describe("breadcrumb and rail", () => {
 		]);
 	});
 
-	it("R25 the effort page rail lists the efforts of the same area", async () => {
+	it("R25 the effort page lists the efforts of the same area in a menu", async () => {
 		await mountApp("#/effort/invoicing");
-		expect(
-			document.querySelector("nav.rail")?.getAttribute("data-rail-level"),
-		).toBe("effort");
-		expect(railLabels()).toEqual(["invoicing", "refunds"]);
-		unmount(mounted!);
-		mounted = undefined;
-		document.body.innerHTML = "";
-		await mountApp("#/effort/web");
-		expect(railLabels()).toEqual(["web", "tooling"]);
-	});
-
-	it("shows the shared kind icon and label beside an effort in the rail", async () => {
-		await mountApp("#/effort/invoicing");
-		const badge = document.querySelector(
-			'[data-rail-item="invoicing"] [data-kind="deliver"]',
+		expect(document.querySelector("nav.rail")).toBeNull();
+		expect(document.querySelector("[data-siblings]")?.textContent).toMatch(
+			/Billing\s*Effort 1 of 3/,
 		);
-		expect(badge?.textContent?.trim()).toBe("Deliver");
-		expect(badge?.querySelector("svg[aria-hidden=true]")).not.toBeNull();
+		const links = await openMenu();
+		expect(links.map((link) => link.getAttribute("href"))).toEqual([
+			"#/effort/invoicing",
+			"#/effort/refunds",
+			"#/effort/old-billing",
+		]);
+		expect(links[0]?.getAttribute("aria-current")).toBe("page");
+		expect(
+			document.querySelector('[data-sibling-group="Done"]')?.textContent,
+		).toContain("old-billing");
+		expect(
+			document.querySelector(".sibling-parent a")?.getAttribute("href"),
+		).toBe("#/area/billing");
 	});
 
-	it("R26 the effort rail show-finished toggle reveals hidden finished efforts", async () => {
-		await mountApp("#/effort/invoicing");
-		const toggle = document.querySelector<HTMLButtonElement>(
-			'[data-act="show-finished"]',
-		)!;
-		expect(toggle.textContent?.trim()).toBe("1 finished");
-		expect(railLabels()).not.toContain("old-billing");
-		toggle.click();
-		await settle();
-		expect(railLabels()).toEqual(["invoicing", "refunds", "old-billing"]);
-		expect(toggle.textContent?.trim()).toBe("Hide finished");
+	it("an effort with no area has a menu of the unassigned efforts", async () => {
+		await mountApp("#/effort/web");
+		const links = await openMenu();
+		expect(links.map((link) => link.textContent)).toEqual(["web", "tooling"]);
+		expect(
+			document.querySelector(".sibling-parent a")?.getAttribute("href"),
+		).toBe("#/areas/unassigned");
+	});
+
+	it("the journal menu opens the journal of another effort", async () => {
+		await mountApp("#/journal/invoicing");
+		const links = await openMenu();
+		expect(links[1]?.getAttribute("href")).toBe("#/journal/refunds");
+	});
+
+	it("names an effort that does not exist", async () => {
+		await mountApp("#/effort/nope");
+		expect(document.querySelector("main")?.textContent).toContain(
+			"No effort named nope.",
+		);
 	});
 });

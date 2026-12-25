@@ -1,11 +1,17 @@
 import type { AreaView } from "../../api-types";
 import { areaCards } from "../../areaCards";
-import { milestoneHref, phaseHref } from "../../detail";
+import {
+	areaHref,
+	effortHref,
+	journalHref,
+	milestoneHref,
+	phaseHref,
+} from "../../detail";
 import { orderedPhases, stopState } from "../../milestoneBranch";
 import { groupPhasesByMilestone, isFinished } from "../../milestones";
 import { areaSubject, type Route } from "../../router";
 import type { EffortView } from "../../types";
-import { groupByArea, routeMilestone, routePhase } from "./areas";
+import { groupByArea, routeEffort, routeMilestone, routePhase } from "./areas";
 
 export interface SiblingItem {
 	key: string;
@@ -73,11 +79,58 @@ function areaSiblings(
 	};
 }
 
-/** The other areas, the phases of the same milestone, or the milestones of the same effort. */
+const EFFORT_MENU_ROUTES: ReadonlySet<Route["name"]> = new Set([
+	"effort",
+	"journal",
+	"record",
+	"task",
+]);
+
+function effortSiblings(
+	route: Route,
+	efforts: EffortView[],
+	areas: AreaView[],
+	selected: string,
+): Siblings | null {
+	if (!EFFORT_MENU_ROUTES.has(route.name)) return null;
+	const current = routeEffort(route, efforts, selected);
+	if (!current || (current.area && areas.length === 0)) return null;
+	const { groups, unplaced } = groupByArea(efforts, areas);
+	const owner = groups.find((group) => group.area.subject === current.area);
+	const rows = owner?.efforts ?? unplaced;
+	const href = route.name === "journal" ? journalHref : effortHref;
+	const pick = (finished: boolean): SiblingItem[] =>
+		rows
+			.filter((view) => view.finished === finished)
+			.map((view) => ({
+				key: view.effort,
+				label: view.effort,
+				href: href(view.effort),
+				current: view.effort === current.effort,
+			}));
+	const open = pick(false);
+	const done = pick(true);
+	return siblings(
+		owner ? owner.area.title || owner.area.subject : "Unassigned",
+		"Effort",
+		[...open, ...done].map((item) => item.key),
+		[
+			{ title: "Open", items: open },
+			{ title: "Done", items: done },
+		],
+		{
+			label: "Open the area",
+			href: owner ? areaHref(owner.area.subject) : "#/areas/unassigned",
+		},
+	);
+}
+
+/** The other areas, the efforts of the same area, the phases of the same milestone, or the milestones of the same effort. */
 export function routeSiblings(
 	route: Route,
 	efforts: EffortView[],
 	areas: AreaView[],
+	selected = "",
 ): Siblings | null {
 	if (route.name === "area") {
 		return areaSiblings(areaSubject(route), efforts, areas);
@@ -123,7 +176,7 @@ export function routeSiblings(
 		);
 	}
 	const onMilestone = routeMilestone(route, efforts);
-	if (!onMilestone) return null;
+	if (!onMilestone) return effortSiblings(route, efforts, areas, selected);
 	const { effort, group: current } = onMilestone;
 	const groups = groupPhasesByMilestone(effort).filter(
 		(group) => group.milestone,

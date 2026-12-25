@@ -118,7 +118,7 @@ async function mountAt(hash: string, areas: AreasResponse = [billing]) {
 	await settle();
 }
 
-describe("started as efforts and area chip", () => {
+describe("started as efforts", () => {
 	it("shows the origin next to its matching effort", async () => {
 		await mountAt(areaHref("billing"));
 		const row = document.querySelector('[data-explorer-effort="invoices"]');
@@ -144,22 +144,5 @@ describe("started as efforts and area chip", () => {
 		expect(
 			document.querySelector("[data-effort-origin]")?.textContent,
 		).toContain("Moved idea");
-	});
-
-	it("R19 the effort page shows an area chip linking to the area", async () => {
-		await mountAt(effortHref("invoices"));
-		const chip = document.querySelector(
-			"a[data-area-chip]",
-		) as HTMLAnchorElement | null;
-		expect(chip).not.toBeNull();
-		expect(chip?.classList.contains("area-chip")).toBe(true);
-		expect(chip?.getAttribute("href")).toBe(areaHref("billing"));
-		expect(chip?.textContent).toContain("Billing");
-		unmount(mounted!);
-		mounted = undefined;
-		document.body.innerHTML = "";
-		await mountAt(effortHref("loose"));
-		expect(document.querySelector("[data-effort-title]")).not.toBeNull();
-		expect(document.querySelector("[data-area-chip]")).toBeNull();
 	});
 });

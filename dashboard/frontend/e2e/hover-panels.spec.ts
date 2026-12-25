@@ -36,20 +36,6 @@ test("keyboard focus opens the panel and Enter follows the link", async ({
 	await expect(page).toHaveURL(new RegExp(`#/phase/${EFFORT}/bp-build$`));
 });
 
-test("a sidebar count lists the items that need you", async ({ page }) => {
-	await page.goto(`/#/effort/${EFFORT}`);
-	const row = page
-		.locator("[data-rail-item]")
-		.filter({ has: page.locator("[data-rail-needs]") })
-		.first();
-	const count = Number.parseInt(
-		(await row.locator("[data-rail-needs]").textContent()) ?? "",
-		10,
-	);
-	const panel = await hover(page, row);
-	await expect(panel.locator("li")).toHaveCount(count);
-});
-
 test("an idea title shows the detail of the idea", async ({ page }) => {
 	await page.goto("/#/ideas");
 	const panel = await hover(page, page.locator("a.idea-title").first());

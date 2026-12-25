@@ -4,10 +4,9 @@
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
-  import { areas } from "$lib/state/areas.svelte";
   import { journal } from "$lib/state/journal.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { areaHref, backlogHref, journalHref, openHash } from "../../detail";
+  import { backlogHref, journalHref, openHash } from "../../detail";
   import { ideaTitle } from "../../ideas";
   import { finishedSummary, milestonePhaseEntries, unfinishedGroups } from "../../milestones";
   import type { EffortView, PhaseRow } from "../../types";
@@ -17,6 +16,7 @@
   import NeedsGrid from "./NeedsGrid.svelte";
   import PhaseLink from "./PhaseLink.svelte";
   import IdeaPeek from "./peeks/IdeaPeek.svelte";
+  import SiblingMenu from "./SiblingMenu.svelte";
 
   let { effort }: { effort: EffortView } = $props();
   let phaseQuery = $state("");
@@ -31,9 +31,6 @@
   });
 
   const hasMilestones = $derived(polling.hasMilestones);
-  const owner = $derived(
-    effort.area ? areas.items.find((item) => item.subject === effort.area) : undefined,
-  );
   const query = $derived(phaseQuery.trim().toLowerCase());
 
   const finishedLabel = $derived(finishedSummary(polling.milestoneGroups));
@@ -54,6 +51,7 @@
 </script>
 
 <div class="page effort-page">
+  <SiblingMenu />
   <header class="effort-head">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
       <h1 class="effort-title" data-effort-title>{effort.effort}</h1>
@@ -74,9 +72,6 @@
         </Status>
       {/if}
     </div>
-    {#if owner}
-      <a class="area-chip" data-area-chip href={areaHref(owner.subject)}>{owner.title}</a>
-    {/if}
     <p class="goal" data-goal>{effort.goal}</p>
   </header>
 
@@ -204,18 +199,6 @@
   .effort-head {
     display: grid;
     gap: 8px;
-  }
-
-  .area-chip {
-    justify-self: start;
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .area-chip:hover {
-    color: var(--ink);
   }
 
   .goal {

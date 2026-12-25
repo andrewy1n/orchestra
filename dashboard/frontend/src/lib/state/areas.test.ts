@@ -3,7 +3,7 @@ import type { AreaView } from "../../api-types";
 import { areaHref, effortHref } from "../../detail";
 import { parseRoute } from "../../router";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
-import { areaRollup, breadcrumbParts, groupByArea, railItems } from "./areas";
+import { areaRollup, breadcrumbParts, groupByArea } from "./areas";
 
 function effort(
 	partial: DeepPartial<EffortView> & Pick<EffortView, "effort">,
@@ -82,60 +82,6 @@ describe("areaRollup", () => {
 			openIdeas: 1,
 			needs: 0,
 		});
-	});
-});
-
-describe("railItems", () => {
-	it("has no items at the product level", () => {
-		expect(railItems(parseRoute(""), snapshot, areas)).toEqual({
-			level: "product",
-			items: [],
-		});
-	});
-
-	it("lists the efforts of the area of the current effort", () => {
-		const rail = railItems(parseRoute(effortHref("refunds")), snapshot, areas);
-		expect(rail.level).toBe("effort");
-		expect(rail.items.map((i) => [i.key, i.href, i.current, i.needs])).toEqual([
-			["invoices", "#/effort/invoices", false, 2],
-			["refunds", "#/effort/refunds", true, 0],
-		]);
-	});
-
-	it("marks a dormant effort in the rail", () => {
-		const quiet = snapshotOf([
-			effort({ effort: "invoices", area: "billing" }),
-			effort({ effort: "refunds", area: "billing", dormant: true }),
-		]);
-		const rail = railItems(parseRoute(effortHref("invoices")), quiet, areas);
-		expect(rail.items.map((i) => [i.key, i.dormant])).toEqual([
-			["invoices", false],
-			["refunds", true],
-		]);
-	});
-
-	it("lists the efforts with no area when the current effort has none", () => {
-		const rail = railItems(parseRoute(effortHref("loose")), snapshot, areas);
-		expect(rail.items.map((i) => i.key)).toEqual(["loose", "ghost"]);
-	});
-
-	it("marks finished efforts", () => {
-		const rail = railItems(parseRoute(effortHref("signup")), snapshot, areas);
-		expect(rail.items.map((i) => i.finished)).toEqual([true]);
-	});
-
-	it("has no rail on an area, a phase or a milestone", () => {
-		for (const hash of [
-			"#/areas",
-			areaHref("growth"),
-			"#/phase/invoices/p1",
-			"#/milestone/invoices/m1",
-		]) {
-			expect(railItems(parseRoute(hash), snapshot, areas)).toEqual({
-				level: "product",
-				items: [],
-			});
-		}
 	});
 });
 

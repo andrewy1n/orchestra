@@ -20,21 +20,6 @@ export interface AreaRollup {
 	needs: number;
 }
 
-export interface RailItem {
-	key: string;
-	label: string;
-	href: string;
-	current: boolean;
-	finished: boolean;
-	dormant: boolean;
-	needs: number;
-}
-
-export interface Rail {
-	level: "product" | "effort";
-	items: RailItem[];
-}
-
 export interface CrumbPart {
 	label: string;
 	href?: string;
@@ -135,47 +120,6 @@ export function routeMilestone(
 		(item) => item.milestone && item.key === route.parts[2],
 	);
 	return group ? { effort, group } : null;
-}
-
-export function railItems(
-	route: Route,
-	snapshot: Snapshot | null,
-	areas: AreaView[],
-	selected = "",
-): Rail {
-	const efforts = snapshot?.efforts ?? [];
-	if (
-		route.name === "phase" ||
-		route.name === "milestone" ||
-		routePhase(route, efforts)
-	) {
-		return { level: "product", items: [] };
-	}
-	const current = routeEffort(route, efforts, selected);
-	if (!current) {
-		return {
-			level: EFFORT_ROUTES.has(route.name) ? "effort" : "product",
-			items: [],
-		};
-	}
-	const known = new Set(areas.map((area) => area.subject));
-	const siblings = efforts.filter((view) =>
-		known.has(current.area)
-			? view.area === current.area
-			: !known.has(view.area),
-	);
-	return {
-		level: "effort",
-		items: siblings.map((view) => ({
-			key: view.effort,
-			label: view.effort,
-			href: effortHref(view.effort),
-			current: view.effort === current.effort,
-			finished: view.finished,
-			dormant: view.dormant,
-			needs: view.needs_you.length,
-		})),
-	};
 }
 
 export function breadcrumbParts(

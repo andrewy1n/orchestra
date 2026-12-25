@@ -7,6 +7,7 @@
   import { openHash, recordHref } from "../../detail";
   import { recordTypeLabel } from "../../detailView";
   import { recordedDate } from "./artifacts/libraryModel";
+  import SiblingMenu from "./SiblingMenu.svelte";
 
   const open = $derived(journal.items.filter((item) => item.open));
   const rest = $derived(journal.items.filter((item) => !item.open));
@@ -34,6 +35,7 @@
 {/snippet}
 
 <section class="page journal-screen" data-journal-screen>
+  <SiblingMenu />
   <header class="phase-head">
     <h1>Journal</h1>
     <Button

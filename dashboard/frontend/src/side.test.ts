@@ -136,9 +136,7 @@ describe("web-dashboard side", () => {
 		expect(document.querySelector('[data-needs="c1"]')).toBeTruthy();
 		expect(document.querySelector('[data-needs="nh1"]')).toBeNull();
 
-		document
-			.querySelector<HTMLAnchorElement>('[data-rail-item="beta"]')!
-			.click();
+		window.location.hash = "#/effort/beta";
 		await vi.advanceTimersByTimeAsync(0);
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();
@@ -269,9 +267,7 @@ describe("web-dashboard side", () => {
 		expect(document.querySelector('[data-backlog="b2"]')).toBeNull();
 		expect(document.querySelector('[data-backlog="b3"]')).toBeNull();
 
-		document
-			.querySelector<HTMLAnchorElement>('[data-rail-item="beta"]')!
-			.click();
+		window.location.hash = "#/effort/beta";
 		await vi.advanceTimersByTimeAsync(0);
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		flushSync();

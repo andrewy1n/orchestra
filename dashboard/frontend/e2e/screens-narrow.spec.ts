@@ -108,33 +108,30 @@ async function expectContextNavigation(page: Page, url: string, label: string) {
 	expect(bounds.y + bounds.height).toBeLessThanOrEqual(main.y);
 }
 
-test("R29 the Efforts disclosure is above the effort content at 420px", async ({
+test("R29 the Artifacts disclosure is above the artifact content at 420px", async ({
 	page,
 }) => {
-	await expectContextNavigation(page, EFFORT, "Efforts");
+	await expectContextNavigation(page, "/#/artifacts/history-live", "Artifacts");
 });
 
-test("R30 the keyboard opens contextual navigation and follows an effort link", async ({
+test("R30 the keyboard opens the effort menu and follows an effort link", async ({
 	page,
 }) => {
 	await open(page, "/#/effort/e2e-bp");
-	const toggle = page.getByRole("button", { name: "Efforts", exact: true });
-	const rail = page.locator("#context-navigation");
-	await expect(toggle).toHaveAttribute("aria-expanded", "false");
-	await expect(rail).toBeHidden();
-	await toggle.focus();
+	const trigger = page.locator("[data-siblings]");
+	await expect(trigger).toBeInViewport();
+	await trigger.focus();
 	await page.keyboard.press("Enter");
-	await expect(toggle).toHaveAttribute("aria-expanded", "true");
-	await expect(rail).toBeVisible();
-	await page.keyboard.press("Tab");
-	await expect(rail.locator("a").first()).toBeFocused();
-	await rail
-		.locator("[data-rail-item]:not([aria-current])")
+	const current = page.locator('[role="menuitem"][aria-current="page"]');
+	await expect(current).toHaveText("e2e-bp");
+	await expect(page.getByRole("menuitem").first()).toBeFocused();
+	await page
+		.locator('[data-sibling-group] [role="menuitem"]:not([aria-current])')
 		.first()
 		.press("Enter");
+	await expect(page).toHaveURL(/#\/effort\//);
 	await expect(page).not.toHaveURL(/\/e2e-bp$/);
-	await expect(toggle).toHaveAttribute("aria-expanded", "false");
-	await expect(page.locator("main")).toBeFocused();
+	await expect(page.getByRole("menuitem")).toHaveCount(0);
 });
 
 test("R31 the phase tab list encloses every phase tab at 420px", async ({
@@ -210,7 +207,7 @@ test.describe("coarse pointer", () => {
 		);
 		expect(coarse).toBe(true);
 		for (const control of await page
-			.locator(".top-tab, .search-trigger, .theme-switch, .rail-disclosure")
+			.locator(".top-tab, .search-trigger, .theme-switch, [data-siblings]")
 			.all()) {
 			const size = (await control.boundingBox())!;
 			expect(size.height).toBeGreaterThanOrEqual(44);

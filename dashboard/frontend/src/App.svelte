@@ -14,8 +14,8 @@
   import PhasePage from "$lib/screens/PhasePage.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
   import TopBar from "$lib/screens/TopBar.svelte";
-  import { railItems, routePhase } from "$lib/state/areas";
-  import { areas, bindAreas } from "$lib/state/areas.svelte";
+  import { routePhase } from "$lib/state/areas";
+  import { bindAreas } from "$lib/state/areas.svelte";
   import { bindBuild } from "$lib/state/build.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
   import { bindIdeas } from "$lib/state/ideas.svelte";
@@ -54,14 +54,8 @@
   );
   const onAreas = $derived(navigation.route.name === "areas" || navigation.route.name === "area");
   const onArtifacts = $derived(navigation.route.name === "artifacts");
-  const railLevel = $derived(
-    railItems(navigation.route, polling.snapshot, areas.items, polling.selectedEffort).level,
-  );
-  const onArtifactSubject = $derived(
-    onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
-  );
   const hasRail = $derived(
-    onArtifactSubject || (!onArtifacts && railLevel !== "product"),
+    onArtifacts && ["revision", "compare"].includes(artifactRoute(navigation.route).kind),
   );
 
   $effect(() => {
@@ -100,7 +94,7 @@
     class:rail-open={railOpen}
   >
     {#if hasRail}
-      <ContextRail artifacts={onArtifacts} open={railOpen}
+      <ContextRail open={railOpen}
         onToggle={() => (railOpen = !railOpen)} onNavigate={onRailNavigate} />
     {/if}
 
@@ -119,13 +113,15 @@
         <PhasePage />
       {:else if navigation.route.name === "milestone"}
         <MilestonePage />
-      {:else if navigation.route.name === "effort" && !effort}
-        {#if polling.snapshot}
-          <p class="empty-note">No effort named {effortName(navigation.route)}.</p>
-        {/if}
+      {:else if polling.error}
+        <p class="error-note" role="alert">{polling.error}</p>
+      {:else if polling.loading}
+        <p class="empty-note" role="status">Loading…</p>
       {:else if effort}
         <Home {effort} />
-      {:else if !polling.loading && !polling.error}
+      {:else if navigation.route.name === "effort"}
+        <p class="empty-note">No effort named {effortName(navigation.route)}.</p>
+      {:else}
         <p class="empty-note">No efforts in this store.</p>
       {/if}
     </main>
