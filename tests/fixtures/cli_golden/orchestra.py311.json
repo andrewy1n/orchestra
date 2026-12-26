@@ -134,6 +134,16 @@
   "stderr": "",
   "stdout": "usage: orchestra deliver merge [-h] [--cwd CWD] --head HEAD [--cancel] phase\n\npositional arguments:\n  phase\n\noptions:\n  -h, --help   show this help message and exit\n  --cwd CWD\n  --head HEAD  Full SHA of the open pull request head\n  --cancel     Remove the pending merge request\n"
  },
+ "help deliver milestone": {
+  "argv": [
+   "deliver",
+   "milestone",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver milestone [-h] [--cwd CWD] [--prefer RUNNER]\n                                   [--exclude RUNNER] [--runner RUNNER]\n                                   [--poll | --cancel | --foreground]\n                                   [--wait SECONDS]\n                                   slug\n\npositional arguments:\n  slug              Milestone slug\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n  --poll            Report the latest run\n  --cancel          Stop the latest worker\n  --foreground      Run in this process\n  --wait SECONDS    Wait for the worker when polling\n"
+ },
  "help deliver poll": {
   "argv": [
    "deliver",
