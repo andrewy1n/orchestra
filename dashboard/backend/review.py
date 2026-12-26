@@ -350,10 +350,10 @@ def _decision(
         changed_paths=changed,
         open_human_findings=post_merge_blockers(records),
         config=config,
+        base_config=base_config,
         base_changed_paths=git.changed_paths(fork, base),
         contract_deviations=deviations,
         visual_report_head=head if find_visual_report(project, phase.subject, head) else None,
-        trust_surface_paths=base_config.trust_surface_paths,
     )
 
 

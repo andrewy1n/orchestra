@@ -52,9 +52,15 @@ class Pull:
         self.conflicting = False
         self.conclusion = "success"
         self.base_branch = "main"
+        self.remote: Path | None = None
+
+    def base_tip(self) -> str:
+        return git(self.remote or self.repo, "rev-parse", self.base_branch)
 
     def push_branch(self, remote: str, branch: str) -> None:
         self.head = git(self.repo, "rev-parse", branch)
+        if self.remote is not None:
+            git(self.repo, "push", "-q", "--force", "origin", branch)
 
     def find_pull_request(self, head: str) -> tuple[int, str] | None:
         return (7, URL) if self.opened else None
@@ -86,7 +92,7 @@ class Pull:
         raise AssertionError("use the required-check evidence adapter")
 
     def pull_request_details(self, number: int) -> GitHubPullRequestDetails:
-        base = git(self.repo, "rev-parse", self.base_branch)
+        base = self.base_tip()
         conflicts = self.conflicting and git(self.repo, "merge-base", self.head, base) != base
         return GitHubPullRequestDetails(
             number,
@@ -112,9 +118,25 @@ class Pull:
         assert expected_head == self.head
         self.squashes.append(expected_head)
         self.merged = True
+        if self.remote is not None:
+            tree = git(self.remote, "rev-parse", f"{expected_head}^{{tree}}")
+            squash = git(
+                self.remote,
+                "-c",
+                "user.name=GitHub",
+                "-c",
+                "user.email=noreply@example.com",
+                "commit-tree",
+                tree,
+                "-p",
+                self.base_tip(),
+                "-m",
+                f"squash {expected_head}",
+            )
+            git(self.remote, "update-ref", f"refs/heads/{self.base_branch}", squash)
 
     def merge_commit_sha(self, number: int) -> str:
-        return git(self.repo, "rev-parse", self.base_branch)
+        return self.base_tip()
 
     def workflow_runs(self, workflow: str, commit: str) -> tuple[GitHubRun, ...]:
         assert workflow == "post-merge.yml"
@@ -160,6 +182,30 @@ def repository(tmp_path: Path, config: str = CONFIG) -> tuple[Project, Path, Pul
     project, repo = make_world(tmp_path, config=config)
     git(repo, "remote", "add", "origin", ".")
     return project, repo, Pull(repo)
+
+
+MILESTONE = "milestone/launch"
+MILESTONE_CONFIG = CONFIG.replace('merge = "human"', 'merge = "human"\nmilestone = "auto"')
+
+
+def milestone_repository(
+    tmp_path: Path, config: str = MILESTONE_CONFIG, *, local: bool = False
+) -> tuple[Project, Path, Pull]:
+    project, repo = make_world(tmp_path, config=config)
+    origin = tmp_path / "origin.git"
+    git(tmp_path, "init", "-q", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main", f"main:refs/heads/{MILESTONE}")
+    if local:
+        git(repo, "branch", MILESTONE, "main")
+    phase = project.resolve("score:phase", PHASE)
+    project.update(
+        phase["id"], body=(phase.get("body") or "").replace("base: main", f"base: {MILESTONE}")
+    )
+    pull = Pull(repo)
+    pull.remote = origin
+    pull.base_branch = MILESTONE
+    return project, repo, pull
 
 
 def evidence(head: str, state: CheckState, job: int = 2) -> EvidenceSnapshot:

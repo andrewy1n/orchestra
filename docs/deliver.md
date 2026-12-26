@@ -257,8 +257,50 @@ head. An active run reads the request, and an idle phase starts a detached run.
 that head. A new head
 requires fresh approval. A blocked decision prevents merge.
 
-This repository sets `[land] merge = "human"`. Deliver closes a merged phase and
-reads the `post-merge` workflow for the merge commit.
+This repository sets `[land] merge = "human"` and `[land] milestone = "auto"`.
+Deliver closes a merged phase and reads the `post-merge` workflow for the merge commit.
+
+### Milestone branches
+
+`[land] milestone` sets the merge policy for a pull request whose base branch
+starts with `milestone/`. It accepts `human` and `auto`. The default is `human`.
+Any other value is a config error. It has no effect on another base branch.
+
+With `human`, a milestone base follows the rules of `main`. With `auto`, deliver
+merges after the required checks pass and does not wait for a person. The
+`trust-surface`, `human-policy` and `ui` reasons do not apply. `ui` applies
+only to a change that matches the visual check scope of the base config, when no
+visual report for the head exists. A migration or a contract deviation still
+needs a human. Every `blocked` reason still blocks.
+
+The base commit of the pull request supplies the policy. Deliver and the
+dashboard read `land.merge`, `land.ui`, `land.milestone`, the trust-surface paths
+and the `merge_evidence` adapter from `orchestra.toml` at that commit. A phase
+cannot loosen the policy in its own pull request. A path in the visual check
+scope of the base or of the head is a UI change. When the base has no
+`merge_evidence` adapter, deliver leaves the pull request open and writes a
+progress event that names the adapter.
+
+Deliver keeps the local `milestone/<slug>` branch equal to `origin`. It runs
+`git fetch --no-tags origin refs/heads/<branch>:refs/heads/<branch>` after the
+merge and the close, and before it creates a phase branch. This creates the local
+branch when only `origin` has it. Deliver never resets or forces the branch. A
+local branch with commits that `origin` lacks, a branch checked out in a
+worktree, and a branch that `origin` lacks stop the step with the branch name and
+the Git error. Before the build, deliver refuses and creates no phase branch.
+After the merge, the phase stays closed, the result states the failure, and a new
+run continues at this step with no second merge. Deliver does not update `main`.
+
+Set this protection on `milestone/**` in GitHub. Deliver does not change GitHub settings.
+
+- Require the same checks as `main`. A branch with no required check blocks the
+  merge with `ci-unreadable`.
+- Block force pushes.
+- Block deletion.
+- Do not require linear history. Deliver squash merges, and the final pull
+  request into `main` can use any merge method that `main` allows.
+
+CI runs on a push to `milestone/**` and on a pull request that targets it.
 
 ## Deliver respond
 

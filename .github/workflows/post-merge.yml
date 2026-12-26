@@ -2,7 +2,7 @@ name: post-merge
 
 on:
   push:
-    branches: [main]
+    branches: [main, "milestone/**"]
 
 permissions: {}
 

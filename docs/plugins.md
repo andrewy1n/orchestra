@@ -236,10 +236,13 @@ Configure a landing adapter explicitly. Missing `[land]` settings raise an error
 [land]
 adapter = "github-pr"
 merge = "human"
+milestone = "human"
 
 [land.config]
 repository = "acme/orchestra"
 ```
+
+`merge` and `ui` accept `human` or `auto`. `milestone` accepts the same values and applies only to a pull request whose base branch starts with `milestone/`. It defaults to `human`. See [Milestone branches](deliver.md#milestone-branches).
 
 The built-in GitHub adapter uses the authenticated `gh` CLI. `orchestra close` and the session start close sweep also need this adapter: they read the pull request state through `gh`. It needs no token variable. It needs `gh` 2.50.0 or newer. When you set `repository`, the adapter passes it as `-R owner/repo`. Otherwise `gh` reads the git remote.
 
