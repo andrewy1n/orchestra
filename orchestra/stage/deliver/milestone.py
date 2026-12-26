@@ -146,10 +146,26 @@ def reset_attempts(directory: Path, *, user_start: bool = False) -> None:
     job.write_json(directory / "state.json", {"restarts": previous.get("restarts", 0)})
 
 
+class PhaseGate:
+    def hold(self, phase: str) -> None:
+        pass
+
+    def release(self) -> None:
+        pass
+
+
+NO_GATE = PhaseGate()
+
+
 @dataclass(frozen=True)
 class Steps:
     directory: Path
     stream: TextIO
+    cancelled: Callable[[], bool] = lambda: False
+
+    def check_stop(self, phase: str) -> None:
+        if self.cancelled():
+            raise Stopped("queue-stopped", phase, "The queue stopped.")
 
     def event(self, message: str) -> None:
         with (self.directory / "run.log").open("a", encoding="utf-8") as log:
@@ -159,12 +175,14 @@ class Steps:
     def call(self, step: str, phase: str, action: Callable[[], _T]) -> _T:
         key = f"{step}:{phase}"
         while True:
+            self.check_stop(phase)
             self.event(f"{phase}: {step}")
             try:
                 result = action()
             except Stopped:
                 raise
             except Exception as error:
+                self.check_stop(phase)
                 detail = f"{step}: {type(error).__name__}: {error}"
                 cause: BaseException | None = error
                 seen: set[int] = set()
@@ -372,11 +390,13 @@ def run(
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
     may_start_phase: Callable[[], bool] = lambda: True,
+    gate: PhaseGate = NO_GATE,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> MilestoneResult:
     branch = f"{MILESTONE_PREFIX}{slug}"
     run_directory = directory(repo, slug)
     run_directory.mkdir(parents=True, exist_ok=True)
-    steps = Steps(run_directory, stream)
+    steps = Steps(run_directory, stream, cancelled)
 
     def deliver_phase(phase: Phase) -> None:
         subject = phase.subject
@@ -478,6 +498,8 @@ def run(
                         sleep=sleep,
                     ),
                 )
+                if gate is not NO_GATE:
+                    steps.call("claim", subject, partial(gate.hold, subject))
                 if not started:
                     steps.call(
                         "start phase",
@@ -491,8 +513,11 @@ def run(
                     "base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}"
                 )
             steps.call("deliver", subject, partial(deliver_phase, current))
+            gate.release()
     except Stopped as stop:
         result = stop.result
         steps.event(f"{result.phase}: {result.reason}: {result.detail}")
+    finally:
+        gate.release()
     reset_attempts(run_directory)
     return result

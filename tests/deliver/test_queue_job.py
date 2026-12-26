@@ -21,11 +21,13 @@ import time
 from pathlib import Path
 sys.path.insert(0, sys.argv.pop(1))
 from orchestra.stage.deliver import queue_run
-def wait(self, root, kind, slug, may_start):
+def wait(self, root, kind, slug, may_start, gate=None, cancelled=None):
     if os.environ.get("QUEUE_TEST_CRASH"):
         with (Path(sys.argv[1]) / "test-attempts").open("a") as attempts:
             print(os.getpid(), file=attempts)
         os._exit(1)
+    if cancelled is not None:
+        self.sleep(60)
     while True:
         time.sleep(1)
 def before_item(self):
@@ -47,14 +49,43 @@ runpy.run_module(module, run_name="__main__")
     return monkeypatch
 
 
+@pytest.mark.parametrize("parallel", [0, 3])
+def test_start_rejects_parallel_outside_range(tmp_path: Path, parallel: int) -> None:
+    with pytest.raises(ValueError, match="--parallel"):
+        queue_job.start(Workspace(tmp_path), tmp_path, tmp_path, "06:00", parallel=parallel)
+
+
+def test_request_reads_parallel_and_defaults_for_old_runs(tmp_path: Path) -> None:
+    path = tmp_path / "request.json"
+    payload = {
+        "repo": str(tmp_path),
+        "cwd": str(tmp_path),
+        "store_root": str(tmp_path),
+        "slug": "queue",
+        "until": 100,
+        "prefer": [],
+        "exclude": [],
+    }
+    job.write_json(path, payload)
+    assert queue_job.request(tmp_path).parallel == 1
+    job.write_json(path, {**payload, "parallel": 2})
+    assert queue_job.request(tmp_path).parallel == 2
+    job.write_json(path, {**payload, "parallel": True})
+    with pytest.raises(ValueError, match="--parallel"):
+        queue_job.request(tmp_path)
+
+
+@pytest.mark.parametrize("parallel", [1, 2])
 def test_worker_holds_driver_and_cancel_requeues_item(
-    tmp_path: Path, detached: pytest.MonkeyPatch
+    tmp_path: Path, detached: pytest.MonkeyPatch, parallel: int
 ) -> None:
     _, repo, _ = world(tmp_path)
     workspace = Workspace(repo)
     queue_store.add(workspace, repo, SLUG)
     until = "2099-01-01T00:00:00+00:00"
-    started = queue_job.start(workspace, repo, repo, until)
+    started = queue_job.start(workspace, repo, repo, until, parallel=parallel)
+    run_dir = job.runs_dir(queue_store.directory(repo)) / started.run_id
+    assert queue_job.request(run_dir).parallel == parallel
     try:
         assert queue_job.poll(repo) == {
             "state": "running",
@@ -69,6 +100,8 @@ def test_worker_holds_driver_and_cancel_requeues_item(
     assert (result["reason"], result["exit_code"]) == ("cancelled", 2)
     report = result["report"]
     assert isinstance(report, str) and Path(report).is_file()
+    data = job.read_json_object(run_dir / "report.json")
+    assert data is not None and data["parallel"] == parallel
     assert queue_store.items(queue_store.directory(repo))[0]["status"] == "pending"
 
 

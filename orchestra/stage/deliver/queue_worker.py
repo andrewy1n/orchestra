@@ -44,6 +44,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             run_dir,
             request.until,
             runner,
+            parallel=request.parallel,
             on_start=ready,
             on_stop=lambda: signal.signal(signal.SIGTERM, signal.SIG_IGN),
         )
@@ -61,4 +62,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # Executor shutdown can join an abandoned item's nested threads.
+    os._exit(main())
