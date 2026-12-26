@@ -57,6 +57,41 @@ def caught_names(node: ast.expr | None) -> list[str]:
     return [ast.unparse(node)]
 
 
+def suppress_caught_names(node: ast.Call) -> list[str]:
+    names: list[str] = []
+    for arg in node.args:
+        value = arg.value if isinstance(arg, ast.Starred) else arg
+        names.extend(caught_names(value))
+    return names or [BARE]
+
+
+def suppress_bindings(tree: ast.AST) -> tuple[set[str], set[str]]:
+    functions: set[str] = set()
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "contextlib":
+                    modules.add(alias.asname or alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module == "contextlib" and node.level == 0:
+            for alias in node.names:
+                if alias.name == "suppress":
+                    functions.add(alias.asname or alias.name)
+    return functions, modules
+
+
+def is_suppress_call(node: ast.Call, functions: set[str], modules: set[str]) -> bool:
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id in functions
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "suppress"
+        and isinstance(func.value, ast.Name)
+        and func.value.id in modules
+    )
+
+
 def walk_handlers(node: ast.AST, scope: tuple[str, ...]) -> Iterator[tuple[str, ast.ExceptHandler]]:
     for child in ast.iter_child_nodes(node):
         if isinstance(child, SCOPES):
@@ -76,6 +111,33 @@ def handlers_in(
         index = seen[(name, types)]
         seen[(name, types)] += 1
         yield HandlerIdentity(path.as_posix(), name, types, index), handler.lineno, handler
+
+
+def walk_calls(node: ast.AST, scope: tuple[str, ...]) -> Iterator[tuple[str, ast.Call]]:
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, SCOPES):
+            yield from walk_calls(child, (*scope, child.name))
+            continue
+        if isinstance(child, ast.Call):
+            yield ".".join(scope) or MODULE_SCOPE, child
+        yield from walk_calls(child, scope)
+
+
+def suppress_calls_in(
+    path: Path, tree: ast.Module
+) -> Iterator[tuple[HandlerIdentity, int, ast.Call]]:
+    functions, modules = suppress_bindings(tree)
+    seen: Counter[tuple[str, tuple[str, ...]]] = Counter()
+    found = [
+        (name, call)
+        for name, call in walk_calls(tree, ())
+        if is_suppress_call(call, functions, modules)
+    ]
+    for name, call in sorted(found, key=lambda item: item[1].lineno):
+        types = tuple(sorted(suppress_caught_names(call)))
+        index = seen[(name, types)]
+        seen[(name, types)] += 1
+        yield HandlerIdentity(path.as_posix(), name, types, index), call.lineno, call
 
 
 def exits_early(node: ast.AST) -> bool:
@@ -126,8 +188,10 @@ def matching_modules(root: Path, globs: Sequence[str]) -> dict[str, list[str]]:
     }
 
 
-def parse_entry(source: Path, position: int, table: object) -> ExceptionEntry:
-    label = f"{source}: handler #{position}"
+def parse_entry(
+    source: Path, position: int, table: object, *, kind: str = "handler"
+) -> ExceptionEntry:
+    label = f"{source}: {kind} #{position}"
     if not isinstance(table, dict):
         raise GuardScanError(f"{label}: not a table")
     path = table.get("path")
@@ -154,7 +218,7 @@ def parse_entry(source: Path, position: int, table: object) -> ExceptionEntry:
     )
 
 
-def load_exceptions(path: Path) -> list[ExceptionEntry]:
+def load_tables(path: Path, kind: str) -> list[ExceptionEntry]:
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as error:
@@ -163,16 +227,26 @@ def load_exceptions(path: Path) -> list[ExceptionEntry]:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         raise GuardScanError(f"invalid TOML in {path}: {error}") from error
-    tables = data.get("handler", [])
+    tables = data.get(kind, [])
     if not isinstance(tables, list):
-        raise GuardScanError(f"{path}: handler must be an array of tables")
-    entries = [parse_entry(path, position, table) for position, table in enumerate(tables)]
+        raise GuardScanError(f"{path}: {kind} must be an array of tables")
+    entries = [
+        parse_entry(path, position, table, kind=kind) for position, table in enumerate(tables)
+    ]
     seen: set[tuple[str, str, tuple[str, ...], int]] = set()
     for entry in entries:
         if entry.key in seen:
             raise GuardScanError(f"{path}: duplicate entry {entry}")
         seen.add(entry.key)
     return entries
+
+
+def load_exceptions(path: Path) -> list[ExceptionEntry]:
+    return load_tables(path, "handler")
+
+
+def load_suppresses(path: Path) -> list[ExceptionEntry]:
+    return load_tables(path, "suppress")
 
 
 def contract_findings(root: Path, entries: Sequence[ExceptionEntry]) -> list[str]:
@@ -215,10 +289,13 @@ def handler_findings(
     *,
     boundaries: Sequence[str] = (),
     exceptions: Sequence[ExceptionEntry] = (),
+    suppresses: Sequence[ExceptionEntry] = (),
 ) -> list[str]:
     patterns = [glob_regex(glob) for glob in boundaries]
     listed = {entry.key: entry for entry in exceptions}
+    listed_suppress = {entry.key: entry for entry in suppresses}
     matched: set[tuple[str, str, tuple[str, ...], int]] = set()
+    matched_suppress: set[tuple[str, str, tuple[str, ...], int]] = set()
     findings: list[str] = []
     for path, tree in scan_python(root, scan_roots):
         if any(pattern.fullmatch(path.as_posix()) for pattern in patterns):
@@ -242,11 +319,29 @@ def handler_findings(
                 )
             elif not entry.reason.strip():
                 findings.append(f"{identity.path}:{line}: {identity}: entry has an empty reason")
+        for identity, line, _call in suppress_calls_in(path, tree):
+            key = (identity.path, identity.name, identity.types, identity.index)
+            entry = listed_suppress.get(key)
+            if entry is None:
+                findings.append(
+                    f"{identity.path}:{line}: {identity}: raise, or ask the user to add an entry "
+                    "with a reason to the protected tests/guards/domain_except.toml"
+                )
+                continue
+            matched_suppress.add(key)
+            if not entry.reason.strip():
+                findings.append(f"{identity.path}:{line}: {identity}: entry has an empty reason")
     findings.extend(
         f"{entry.path}: {entry}: stale entry, no matching handler; ask the user to remove it "
         "from the protected tests/guards/domain_except.toml"
         for key, entry in listed.items()
         if key not in matched
     )
-    findings.extend(contract_findings(root, list(exceptions)))
+    findings.extend(
+        f"{entry.path}: {entry}: stale entry, no matching suppress call; ask the user to remove it "
+        "from the protected tests/guards/domain_except.toml"
+        for key, entry in listed_suppress.items()
+        if key not in matched_suppress
+    )
+    findings.extend(contract_findings(root, [*exceptions, *suppresses]))
     return sorted(findings)
