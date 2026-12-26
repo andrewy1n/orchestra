@@ -426,6 +426,37 @@ def test_step_failure_limit(
     assert milestone.state(milestone.directory(repo, SLUG)) == {"restarts": 0}
 
 
+@pytest.mark.parametrize(("changes", "result"), [(1, "ready"), (3, "stopped")])
+def test_changed_planning_inputs_plan_again_within_a_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: int, result: str
+) -> None:
+    project, repo, origin = world(tmp_path)
+    client = MilestonePulls(repo, origin)
+    install_evidence(monkeypatch, client)
+    adapter = runner()
+    normal = adapter.behave
+    made: list[str] = []
+
+    def answer(call: Call) -> str | AgentResult | None:
+        if call.role == "plan" and len(made) < changes:
+            made.append(f"part-{len(made)}")
+            project.create(
+                record_type="composer:component",
+                subject=made[-1],
+                payload={"area": "general"},
+                body="## Responsibility\n\nCatalog",
+            )
+        return normal(call)
+
+    adapter.behave = answer
+    outcome = drive(repo, client, adapter)
+    assert outcome.result == result, outcome
+    assert len(made) == changes
+    assert adapter.roles().count("plan") == min(changes + 1, 3)
+    if result == "stopped":
+        assert outcome.reason == "plan-records-changed"
+
+
 @pytest.mark.parametrize(
     ("kind", "reason"),
     [

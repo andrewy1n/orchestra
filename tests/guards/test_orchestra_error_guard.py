@@ -21,7 +21,7 @@ EXEMPT: dict[str, str] = {
     "orchestra.canon.sync._RollbackSync": (
         "rolls an invalid schema sync back; the same function suppresses it"
     ),
-    "orchestra.conductor.verification.levels.runner._PluginTimeout": (
+    "orchestra.conductor.verification.levels.plugin_run.PluginTimeout": (
         "BaseException, so plugin code that catches Exception cannot swallow the timeout signal"
     ),
     "orchestra.conductor.verification.levels.worker._Cancelled": (
