@@ -6,10 +6,12 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 
 from orchestra.canon.project_config import is_string_mapping, load_toml
+from orchestra.tools import Git
 from tests.guard_scan import DEFAULT_ROOTS, scan_python
 
 HERE = Path(__file__).resolve().parent
@@ -96,14 +98,24 @@ def _liveness(tree: ast.Module) -> Iterator[int]:
             yield node.lineno
 
 
+def _staged_words(node: ast.expr | ast.pattern) -> set[str]:
+    words: set[str] = set()
+    if isinstance(node, COLLECTIONS):
+        words = _direct_texts(node)
+    elif isinstance(node, ast.MatchOr):
+        for pattern in node.patterns:
+            if isinstance(pattern, ast.MatchValue):
+                words |= _direct_texts(pattern.value)
+    elif isinstance(node, ast.BoolOp):
+        for value in node.values:
+            if _mentions_field(value, LIFECYCLE_FIELD):
+                words |= _compared_words(value)
+    return words & STAGED_STATES
+
+
 def _staged_states(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if isinstance(node, ast.Compare):
-            if _compared_words(node) & STAGED_STATES and _mentions_field(node, LIFECYCLE_FIELD):
-                yield node.lineno
-        elif (isinstance(node, COLLECTIONS) and len(_direct_texts(node) & STAGED_STATES) >= 2) or (
-            isinstance(node, ast.MatchValue) and _direct_texts(node.value) & STAGED_STATES
-        ):
+        if isinstance(node, ast.expr | ast.pattern) and len(_staged_words(node)) >= 2:
             yield node.lineno
 
 
@@ -138,9 +150,7 @@ def _review_runs(tree: ast.Module) -> Iterator[int]:
 
 def _landing_place(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call) and _call_name(node) in {"parse_landing", "LandingPlace"}
-        ) or (isinstance(node, ast.Name) and node.id == "DEFAULT_LANDING_BASE"):
+        if isinstance(node, ast.Call) and _call_name(node) in {"parse_landing", "LandingPlace"}:
             yield node.lineno
 
 
@@ -319,6 +329,30 @@ def baseline_of(sites: dict[str, list[Site]]) -> dict[str, dict[str, list[str]]]
     return baseline
 
 
+def _site_count(files: dict[str, list[str]]) -> int:
+    return sum(len(lines) for lines in files.values())
+
+
+def baseline_growth(root: Path, base: str, table: Path, baseline: Path) -> list[str]:
+    git = Git(root)
+    with TemporaryDirectory() as folder:
+        old_table = Path(folder) / table.name
+        old_baseline = Path(folder) / baseline.name
+        for current, old in ((table, old_table), (baseline, old_baseline)):
+            relative = current.relative_to(root).as_posix()
+            old.write_text(git.show_text(base, relative), encoding="utf-8")
+        old_owners = {rule.name: rule.owner for rule in load_rules(old_table)}
+        old_sites = load_baseline(old_baseline)
+    sites = load_baseline(baseline)
+    problems: list[str] = []
+    for rule in load_rules(table):
+        before = _site_count(old_sites.get(rule.name, {}))
+        after = _site_count(sites.get(rule.name, {}))
+        if old_owners.get(rule.name) == rule.owner and after > before:
+            problems.append(f"baseline for {rule.name} grows from {before} to {after} entries")
+    return problems
+
+
 def _tree(root: Path, source: str) -> None:
     for folder in DEFAULT_ROOTS:
         (root / folder).mkdir(parents=True, exist_ok=True)
@@ -347,6 +381,11 @@ SEEDS: dict[str, str] = {
 
 def test_owned_rules_pass_on_tree() -> None:
     assert check(REPO, TABLE, BASELINE) == []
+
+
+def test_baseline_does_not_grow_from_main() -> None:
+    base = Git(REPO).merge_base("origin/main", "HEAD")
+    assert baseline_growth(REPO, base, TABLE, BASELINE) == []
 
 
 def test_every_table_rule_has_a_seed() -> None:
@@ -472,6 +511,76 @@ def test_match_case_on_a_staged_state_fails(tmp_path: Path) -> None:
     )
     table, base = _setup(tmp_path, source)
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:3: staged-states:")
+
+
+def test_open_states_spelled_as_two_comparisons_fail(tmp_path: Path) -> None:
+    source = (
+        "def f(r):\n"
+        "    return r['lifecycle_state'] == 'planned' or r['lifecycle_state'] == 'in_progress'\n"
+    )
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: staged-states:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(r):\n    return r['lifecycle_state'] == 'done'\n",
+        "def f(item):\n    return item.lifecycle_state != 'planned'\n",
+        "def f(r):\n    match r['lifecycle_state']:\n        case 'done':\n            return 1\n",
+    ],
+)
+def test_check_for_one_staged_state_passes(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base) == []
+
+
+def test_default_landing_base_passes(tmp_path: Path) -> None:
+    source = (
+        "from orchestra.score.planning.phase import DEFAULT_LANDING_BASE\n\n\n"
+        "def f(base):\n    return base or DEFAULT_LANDING_BASE\n"
+    )
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base) == []
+
+
+def _committed(root: Path, baseline: str) -> tuple[Path, Path]:
+    table, base = _setup(root, "x = 1\n", baseline)
+    git = Git(root)
+    git.text("init", "-q")
+    git.text("add", "-A")
+    git.text("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "base")
+    return table, base
+
+
+def test_added_baseline_entry_fails(tmp_path: Path) -> None:
+    table, base = _committed(tmp_path, _signed_baseline("a"))
+    base.write_text(_signed_baseline("a", "b"), encoding="utf-8")
+    assert baseline_growth(tmp_path, "HEAD", table, base) == [
+        "baseline for signed grows from 1 to 2 entries"
+    ]
+
+
+@pytest.mark.parametrize("lines", [("a",), ("c", "b")])
+def test_removed_or_reworded_baseline_entry_passes(tmp_path: Path, lines: tuple[str, ...]) -> None:
+    table, base = _committed(tmp_path, _signed_baseline("a", "b"))
+    base.write_text(_signed_baseline(*lines), encoding="utf-8")
+    assert baseline_growth(tmp_path, "HEAD", table, base) == []
+
+
+@pytest.mark.parametrize("change", ["new rule", "moved rule"])
+def test_new_or_moved_rule_may_add_baseline_entries(tmp_path: Path, change: str) -> None:
+    table, base = _committed(tmp_path, "{}")
+    text = table.read_text(encoding="utf-8")
+    if change == "new rule":
+        name = "extra"
+        text += '\n[[rule]]\nname = "extra"\nowner = "a.py"\ndescription = "d"\n'
+    else:
+        name = "signed"
+        text = text.replace("orchestra/score/workflow/workflow_blockers.py", "orchestra/new.py")
+    table.write_text(text, encoding="utf-8")
+    base.write_text(json.dumps({name: {"orchestra/seeded.py": ["a"]}}), encoding="utf-8")
+    assert baseline_growth(tmp_path, "HEAD", table, base) == []
 
 
 def test_raw_corrects_relationship_read_fails(tmp_path: Path) -> None:

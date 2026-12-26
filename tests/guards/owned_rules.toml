@@ -6,7 +6,7 @@ description = "Test inactive lifecycle states through is_inactive."
 [[rule]]
 name = "staged-states"
 owner = "orchestra/canon/lifecycle.py"
-description = "Read staged states through OPEN_STAGED_STATES and LIVE_STAGED_STATES."
+description = "Test for more than one staged state through OPEN_STAGED_STATES, LIVE_STAGED_STATES or SETTLED_STAGED_STATES."
 
 [[rule]]
 name = "signed"
