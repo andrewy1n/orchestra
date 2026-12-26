@@ -485,3 +485,34 @@ After a contract contradiction, `/fix` escalates again until
 `orchestra deliver resolve <phase>` records that a human resolved it.
 `/decline` retracts the escalation, and the pull request stays a Draft until
 the blueprint changes or the contradiction is resolved.
+
+## Deliver milestone
+
+Run `orchestra deliver milestone <slug>` to start a detached worker. The command prints the run ID.
+Use `--foreground` to run in the calling process. Use `--poll` to read the latest result.
+Add `--wait <seconds>` to wait and restart a crashed worker. Use `--cancel` to stop the worker group.
+
+The loop creates `milestone/<slug>` from `origin/main` when needed.
+It syncs, plans and delivers one phase at a time in ordinal order.
+A resume reads the current records, Git refs and pull requests.
+It reuses written plans and resumes incomplete delivery or close steps.
+Two step failures or three worker crashes stop the run.
+
+The loop sets the Landing base before planning.
+A phase with plans or work on another base stops with `base-mismatch`.
+Each stop names a reason and phase.
+Planning stops give `plan-refused` or `plan-<reason>`.
+Sync stops give `sync-conflict`, `sync-failed` or `sync-stale`.
+Delivery stops give `phase-failed`, `migration`, `contract-deviation` or `needs-human`.
+An open post-merge finding gives `post-merge-failed`.
+Store locks and exhausted retries give `store-failure` and `crash-limit`.
+
+After the phases close and post-merge checks clear, the loop opens or updates one Ready pull request to `main`.
+Its body lists phase pull requests and merge commits, trust-surface changes, UI changes, deviations and exit criteria.
+
+| Exit code | Result |
+|---|---|
+| 0 | A worker started or a Ready pull request is open |
+| 1 | The run stopped with a blocker |
+| 2 | Usage, store, Git, crash or cancellation |
+| 3 | The worker is still running |

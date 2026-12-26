@@ -192,3 +192,11 @@ a write. If the worker ends without replying, the parent reports the call and it
 time limit. An unanswered commit also tells the caller to read the record before
 trying again. A rollback failure from the disconnected worker preserves the
 original call error.
+
+## Milestone records a failed step
+
+A milestone step records an ordinary exception in its attempt counter and retries once.
+The second failure returns a stopped result with the step and error.
+A store lock returns a stopped result immediately.
+The terminal result carries the stop reason and phase for pollers.
+A poller can restart a crashed worker while it holds the milestone driver lock.

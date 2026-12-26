@@ -229,9 +229,12 @@ def _tune(args: argparse.Namespace) -> int:
 
 
 def _configure_deliver_run(
-    parser: argparse.ArgumentParser, *, phase_help: str = "Phase slug with an active blueprint"
+    parser: argparse.ArgumentParser,
+    *,
+    phase_help: str = "Phase slug with an active blueprint",
+    positional: str = "phase",
 ) -> None:
-    parser.add_argument("phase", help=phase_help)
+    parser.add_argument(positional, help=phase_help)
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument(
         "--prefer",
@@ -248,6 +251,83 @@ def _configure_deliver_run(
         help="Never pick this runner; repeat for more",
     )
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
+
+
+def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
+    _configure_deliver_run(parser, phase_help="Milestone slug", positional="slug")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--poll", action="store_true", help="Report the latest run")
+    modes.add_argument("--cancel", action="store_true", help="Stop the latest worker")
+    modes.add_argument("--foreground", action="store_true", help="Run in this process")
+    parser.add_argument(
+        "--wait", type=float, metavar="SECONDS", help="Wait for the worker when polling"
+    )
+
+
+def _deliver_milestone(args: argparse.Namespace) -> int:
+    import time
+
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.stage.deliver import job, milestone, milestone_job
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+    from orchestra.views.cli import architecture_context, render_brief
+
+    if args.wait is not None and not args.poll:
+        raise CommandError("--wait requires --poll")
+    if (args.poll or args.cancel) and (args.runner or args.prefer or args.exclude):
+        raise CommandError("runner flags require a start")
+    if args.runner and (args.prefer or args.exclude):
+        raise CommandError("--runner cannot be used with --prefer or --exclude")
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        if args.poll or args.cancel:
+            response = (
+                milestone_job.poll(
+                    repo, args.slug, wait_s=args.wait if args.wait is not None else 0
+                )
+                if args.poll
+                else milestone_job.cancel(repo, args.slug)
+            )
+        else:
+            workspace = resolve_for_command(start, Access.WRITE)
+            flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            if args.foreground:
+                milestone.validate_start(workspace, args.slug)
+                started = time.monotonic()
+                with milestone_job.foreground_run(repo, args.slug) as run_dir:
+                    result = milestone.run(
+                        workspace,
+                        repo,
+                        args.slug,
+                        cwd=start,
+                        stream=sys.stderr,
+                        render_brief=render_brief,
+                        architecture_context=architecture_context,
+                        flags=flags,
+                    )
+                    response = result.to_json(run_dir.name, time.monotonic() - started)
+                    job.write_json(run_dir / "result.json", response)
+            else:
+                worker = milestone_job.start(workspace, start, repo, args.slug, flags=flags)
+                response = {
+                    "state": "started",
+                    "run_id": worker.run_id,
+                    "pid": worker.pid,
+                    "log": str(worker.log_path),
+                    "worker_log": str(worker.worker_log),
+                    "exit_code": 0,
+                }
+    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+        raise CommandError(f"{args.slug}: {error}") from error
+    code = response.get("exit_code")
+    if not isinstance(code, int):
+        raise CommandError(f"{args.slug}: milestone result has no integer exit code")
+    emit_json(response)
+    return code
 
 
 def _configure_deliver_poll(parser: argparse.ArgumentParser) -> None:
@@ -723,6 +803,12 @@ def commands() -> list[Command]:
             "deliver",
             "Build, verify and land a planned phase",
             children=(
+                Command(
+                    "milestone",
+                    "Run or resume a milestone",
+                    configure=_configure_deliver_milestone,
+                    handle=_deliver_milestone,
+                ),
                 Command(
                     "run",
                     "Run the waves, checks, review and repairs, then open the pull request",

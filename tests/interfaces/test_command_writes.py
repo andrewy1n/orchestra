@@ -27,10 +27,24 @@ from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver, plan_write
+from orchestra.stage.deliver import milestone
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.levels import build_check_run_payload
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
 from tests.deliver.test_merge_loop_ci import CONFIG, Pull, behave, evidence, evidence_source
+from tests.deliver.test_milestone_loop import (
+    SLUG as MILESTONE_SLUG,
+)
+from tests.deliver.test_milestone_loop import (
+    MilestonePulls,
+    install_evidence,
+)
+from tests.deliver.test_milestone_loop import (
+    runner as milestone_runner,
+)
+from tests.deliver.test_milestone_loop import (
+    world as milestone_world,
+)
 from tests.interfaces.interfaces_support import (
     build_blueprint_wave_world,
     build_deliver_world,
@@ -359,6 +373,27 @@ def test_every_declared_command_matches_its_writes(
     result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+    project, repo, origin = milestone_world(tmp_path_factory.mktemp("milestone-run"))
+    milestone_client = MilestonePulls(repo, origin)
+    adapter = milestone_runner()
+    before = _snapshot(repo)
+    argv = ("deliver", "milestone", MILESTONE_SLUG, "--foreground")
+    with pytest.MonkeyPatch.context() as patch:
+        install_evidence(patch, milestone_client)
+        patch.setattr(
+            milestone,
+            "run",
+            partial(
+                milestone.run,
+                adapter_for=lambda spec: adapter,
+                client_for=lambda root: milestone_client,
+            ),
+        )
+        result = invoke("orchestra", list(argv), repo)
+    assert result.code == 0, result.err
+    written = _written_types(before, _snapshot(repo))
+    assert "score:blueprint" in written and "conductor:merge-decision" in written
+    observed[_command_path(argv)] = written | observed["deliver run"] | observed["plan write"]
     assert observed
     assert _problems(COMMAND_WRITES, observed) == []
 
