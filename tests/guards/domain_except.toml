@@ -925,6 +925,27 @@ reason = "reports the resolve job failure and aborts the Git merge"
 contract = "docs/guides/failure-contracts.md#Deliver aborts an unresolved main merge"
 
 [[handler]]
+path = "orchestra/stage/deliver/sync.py"
+function = "_repair_conflict"
+catches = ["JobFailed"]
+index = 0
+reason = "reports the resolve job failure as sync-conflict and aborts the Git merge"
+
+[[handler]]
+path = "orchestra/stage/deliver/sync.py"
+function = "_wait_for_checks"
+catches = ["EvidenceError"]
+index = 0
+reason = "stops the sync with sync-failed when required-check evidence cannot be read"
+
+[[handler]]
+path = "orchestra/stage/deliver/sync.py"
+function = "_merge_pull_request"
+catches = ["ToolError"]
+index = 0
+reason = "reads the pull request again after GitHub refuses the merge commit"
+
+[[handler]]
 path = "orchestra/stage/deliver/merge_loop.py"
 function = "merge_loop"
 catches = ["EvidenceError"]

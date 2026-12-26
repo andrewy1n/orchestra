@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
@@ -36,7 +36,7 @@ from orchestra.stage.deliver.evidence import (
     task_evidence,
 )
 from orchestra.stage.deliver.guard import raise_unsafe
-from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
+from orchestra.stage.deliver.progress import Progress, excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute, RoutedResult
 from orchestra.tools.cli_tool import read_json
 from orchestra.tools.git import Git
@@ -302,12 +302,16 @@ def _side(run: Run, item: WorkItem) -> prompts.TaskPrompt:
     return prompts.TaskPrompt(item.subject, brief, run.ready.place.worktree)
 
 
-def resolve_files(
-    run: Run, name: str, files: Sequence[str], prompt: str, route: JobRoute
+def resolve_conflict(
+    progress: Progress,
+    name: str,
+    files: Sequence[str],
+    tree: Path,
+    prompt: str,
+    run_job: Callable[[], RoutedResult],
 ) -> _Stop | None:
-    tree = run.ready.place.worktree
-    run.progress.event(f"{name}: merge conflict in {', '.join(files)}")
-    run.progress.structured_event(
+    progress.event(f"{name}: merge conflict in {', '.join(files)}")
+    progress.structured_event(
         "MERGE",
         f"{name}: merge conflict in {', '.join(files)}",
         group="merge",
@@ -316,13 +320,24 @@ def resolve_files(
         excerpt=excerpt_text(", ".join(files)),
         fields=json_object(task=name, files=json_strings(files)),
     )
-    with run.job_group(f"resolve {name}", [tree]):
-        result = run.job("resolve", name, prompt, tree, route=route)
+    result = run_job()
     require("resolve", name, result)
     if stopped := blocker_in(result.final_text, name):
         return _Stop(f"merge of {name}: {stopped}", stopped.kind)
     Git(tree).text("add", "-A", "--", *files)
     return None
+
+
+def resolve_files(
+    run: Run, name: str, files: Sequence[str], prompt: str, route: JobRoute
+) -> _Stop | None:
+    tree = run.ready.place.worktree
+
+    def run_job() -> RoutedResult:
+        with run.job_group(f"resolve {name}", [tree]):
+            return run.job("resolve", name, prompt, tree, route=route)
+
+    return resolve_conflict(run.progress, name, files, tree, prompt, run_job)
 
 
 def _resolve(run: Run, task: str) -> _Stop | None:
