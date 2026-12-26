@@ -1,7 +1,7 @@
 # Failure contracts
 
-Orchestra raises on a failed read or write. A handler or a `contextlib.suppress` call in the domain code returns a substitute
-only when this guide defines it.
+Orchestra raises on a failed read or write. A domain handler or a `contextlib.suppress`
+call may use a substitute when the failure contract permits it.
 The list of those handlers and calls is `tests/guards/domain_except.toml`.
 Each entry that catches a store, record shape, or broad error names a heading here.
 

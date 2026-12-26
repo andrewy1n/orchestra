@@ -268,13 +268,6 @@ SUPPRESS_IMPORT = "from contextlib import suppress\n"
 SUPPRESSOR = SUPPRESS_IMPORT + "def load():\n    with suppress(OSError):\n        run()\n"
 
 
-def suppress_findings_for(root: Path, source: str) -> list[str]:
-    package = root / "pkg"
-    package.mkdir()
-    (package / "mod.py").write_text(source, encoding="utf-8")
-    return handler_findings(root, ["pkg"])
-
-
 def suppress_table(
     function: str = "load",
     reason: str | None = "boundary retry",
@@ -319,11 +312,9 @@ def findings_with_suppress(root: Path, source: str, *tables: str) -> list[str]:
     ],
 )
 def test_unlisted_suppress_call_fails(tmp_path: Path, source: str) -> None:
-    found = suppress_findings_for(tmp_path, source)
+    found = findings_for(tmp_path, source)
     assert len(found) == 1
-    assert "pkg/mod.py" in found[0]
-    assert "load" in found[0]
-    assert "OSError" in found[0]
+    assert "pkg/mod.py:3: pkg/mod.py::load::OSError::0" in found[0]
     assert "raise" in found[0]
     assert "entry" in found[0]
     assert "except" not in found[0].replace("domain_except.toml", "")
@@ -332,7 +323,7 @@ def test_unlisted_suppress_call_fails(tmp_path: Path, source: str) -> None:
 
 def test_suppress_from_another_module_is_not_a_finding(tmp_path: Path) -> None:
     source = "from other import suppress\ndef load():\n    with suppress(OSError):\n        run()\n"
-    assert suppress_findings_for(tmp_path, source) == []
+    assert findings_for(tmp_path, source) == []
 
 
 def test_boundary_module_suppress_skipped(tmp_path: Path) -> None:
@@ -350,7 +341,7 @@ def test_listed_suppress_passes(tmp_path: Path) -> None:
     assert findings_with_suppress(tmp_path, SUPPRESSOR, suppress_table()) == []
     unlisted = tmp_path / "unlisted"
     unlisted.mkdir()
-    assert len(suppress_findings_for(unlisted, SUPPRESSOR)) == 1
+    assert len(findings_for(unlisted, SUPPRESSOR)) == 1
 
 
 @pytest.mark.parametrize("reason", ["", None])
@@ -373,20 +364,15 @@ def test_duplicate_suppress_entries_fail_closed(tmp_path: Path) -> None:
         load_suppresses(path)
 
 
-def test_handler_and_suppress_lists_count_indexes_separately(tmp_path: Path) -> None:
-    source = (
-        SUPPRESS_IMPORT
-        + "def load():\n"
-        + "    try:\n"
-        + "        run()\n"
-        + "    except OSError:\n"
-        + "        return 1\n"
-        + "    with suppress(OSError):\n"
-        + "        run()\n"
-    )
-    handler = entry_table()
-    found = findings_with_suppress(tmp_path, source, handler, suppress_table())
-    assert found == []
+@pytest.mark.parametrize("suppress_first", [True, False])
+def test_handler_and_suppress_lists_count_indexes_separately(
+    tmp_path: Path, suppress_first: bool
+) -> None:
+    handler = "    try:\n        run()\n    except OSError:\n        return 1\n"
+    suppress = "    with suppress(OSError):\n        run()\n"
+    body = suppress + handler if suppress_first else handler + suppress
+    source = SUPPRESS_IMPORT + "def load():\n" + body
+    assert findings_with_suppress(tmp_path, source, entry_table(), suppress_table()) == []
 
 
 def test_raising_handler_does_not_match_suppress_entry(tmp_path: Path) -> None:

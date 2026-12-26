@@ -1145,7 +1145,7 @@ path = "orchestra/stage/hook_server.py"
 function = "_handle"
 catches = ["OSError"]
 index = 0
-reason = "continues because a client that has gone cannot read the hook reply"
+reason = "returns whether the operation was shutdown even if sending the reply fails"
 
 [[suppress]]
 path = "orchestra/tuner/evidence/ingest.py"
