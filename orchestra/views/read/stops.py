@@ -15,12 +15,13 @@ from orchestra.conductor.agents.telemetry import (
     events_path,
     read_events,
 )
+from orchestra.tools.errors import OrchestraError
 
 _UNKNOWN = "unknown"
 _UNTYPED = "untyped"
 
 
-class StopsViewError(RuntimeError):
+class StopsViewError(OrchestraError, RuntimeError):
     """An event file could not be read for the stops view."""
 
 

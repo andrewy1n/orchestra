@@ -14,12 +14,13 @@ from orchestra.canon.extensions import (
 )
 from orchestra.canon.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.canon.types import JsonObject
+from orchestra.tools.errors import OrchestraError
 
 Verdict = Literal["pass", "fail", "error", "skip"]
 TestOutcome = Literal["passed", "assertion_failed", "errored", "not_run"]
 
 
-class TechniqueContractError(ValueError):
+class TechniqueContractError(OrchestraError, ValueError):
     """A verification technique does not meet its result or replay contract."""
 
 

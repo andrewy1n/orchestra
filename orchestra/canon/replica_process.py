@@ -16,6 +16,7 @@ from orchestra.canon._replica_wire import pack, unpack
 from orchestra.canon.errors import StoreError
 from orchestra.canon.remote import DEFAULT_AUTH_TOKEN_ENV
 from orchestra.tools.cli_tool import CliTool, ProcessHandle
+from orchestra.tools.errors import OrchestraError
 
 CALL_LIMIT = 60.0
 DOWNLOAD_LIMIT = 600.0
@@ -26,7 +27,7 @@ _WORKER = Path(__file__).with_name("_replica_worker.py")
 _HEADER = struct.Struct(">I")
 
 
-class ReplicaProcessError(Exception):
+class ReplicaProcessError(OrchestraError):
     """A libsql call in the child process raised an error."""
 
 

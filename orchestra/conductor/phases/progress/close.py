@@ -32,9 +32,10 @@ from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.phase_contract import ProvidesMark, parse_deviations, parse_provides
 from orchestra.score.planning.templates import ARCHITECTURE_SECTION
 from orchestra.tools import Git, ToolError
+from orchestra.tools.errors import OrchestraError
 
 
-class CloseError(RuntimeError):
+class CloseError(OrchestraError, RuntimeError):
     """The phase cannot be assessed for close; the message names what to fix."""
 
 

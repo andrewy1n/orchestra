@@ -43,7 +43,7 @@ from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.views.read import artifacts
 from orchestra.views.read.deliver import (
     EventGroup,
@@ -693,7 +693,7 @@ class Reader:
         return schemas.OkResponse(ok=True)
 
 
-class WriteError(Exception):
+class WriteError(OrchestraError):
     """HTTP-mapped failure for a backlog write."""
 
     def __init__(self, message: str, status: int) -> None:

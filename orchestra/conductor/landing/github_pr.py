@@ -12,6 +12,7 @@ from typing import Protocol
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.landing import pull_request_body
 from orchestra.tools import Git, ToolError
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.github import (
     GitHubCheck,
     GitHubError,
@@ -32,7 +33,7 @@ class GitHubPRResult:
     draft: bool = False
 
 
-class GitHubPRError(RuntimeError):
+class GitHubPRError(OrchestraError, RuntimeError):
     """GitHub pull-request creation or CI polling failed."""
 
 

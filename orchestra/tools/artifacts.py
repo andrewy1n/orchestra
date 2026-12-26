@@ -5,8 +5,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from orchestra.tools.errors import OrchestraError
 
-class ArtifactError(Exception):
+
+class ArtifactError(OrchestraError):
     pass
 
 

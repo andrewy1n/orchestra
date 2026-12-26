@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.tools.errors import OrchestraError
 
 KINDS = ("deliver", "repair", "evaluate", "incidental")
 RESULTS = ("pass", "fail", "blocked", "abandoned")
@@ -49,7 +50,7 @@ EVIDENCE_SCHEMA: JsonObject = {
 }
 
 
-class EvidenceError(ValueError):
+class EvidenceError(OrchestraError, ValueError):
     """The evidence file is not a valid evidence block."""
 
 

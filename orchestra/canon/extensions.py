@@ -13,13 +13,14 @@ from typing import TypeGuard
 from orchestra.canon.plugin_groups import PLUGIN_GROUPS as PLUGIN_GROUPS
 from orchestra.canon.plugin_groups import PluginScope as PluginScope
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.tools.errors import OrchestraError
 
 PLUGIN_API_VERSION = "2"
 PLUGIN_API_GROUP = "orchestra.plugin_api"
 PLUGIN_CONFIG_GROUP = "orchestra.plugin_config"
 
 
-class PluginCatalogError(ValueError):
+class PluginCatalogError(OrchestraError, ValueError):
     """An installed plugin catalog is invalid or cannot resolve a plugin."""
 
 

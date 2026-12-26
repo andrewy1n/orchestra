@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from re import Pattern
 
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.tools.errors import OrchestraError
 
 # derived is read-time only (see derive.py) but a --where clause treats it
 # like any other namespaced field -- an agent asking "what's ready" shouldn't
@@ -60,7 +61,7 @@ def list_query(
     ), remaining
 
 
-class QueryError(Exception):
+class QueryError(OrchestraError):
     pass
 
 

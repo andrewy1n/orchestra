@@ -16,6 +16,7 @@ from orchestra.canon.project import (
 )
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.tools.command_kit import CommandError
+from orchestra.tools.errors import OrchestraError
 
 ORCHESTRA_STORE_ENV = "ORCHESTRA_STORE"
 
@@ -25,7 +26,7 @@ class Access(Enum):
     WRITE = "write"
 
 
-class StoreNotReady(Exception):
+class StoreNotReady(OrchestraError):
     def __init__(
         self, searched: tuple[Path, ...] = (), cause: StoreBindingError | None = None
     ) -> None:

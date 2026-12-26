@@ -78,6 +78,13 @@ def _blocked_event(repo: Path, at: datetime, reason: str) -> None:
             "phase 'p1' depends on phase 'p0' from another effort",
             id="dependency",
         ),
+        pytest.param(
+            {**crashed(PHASE, "database is locked"), "error_kind": "dependency"},
+            "stopped",
+            "dependency",
+            "database is locked",
+            id="recorded-kind-overrides-text",
+        ),
         pytest.param(crashed(PHASE, "boom"), "stopped", "crashed", "boom", id="crashed"),
         pytest.param(blocked("no reason"), "stopped", "untyped", "no reason", id="untyped"),
         pytest.param(

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from textwrap import fill
 from typing import Protocol
 
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError
 
 
 class SubparserGroup(Protocol):
@@ -48,7 +48,7 @@ class Command:
     plumbing: bool = False
 
 
-class CommandError(Exception):
+class CommandError(OrchestraError):
     def __init__(self, message: str, exit_code: int = 2) -> None:
         super().__init__(message)
         self.message = message
@@ -108,7 +108,7 @@ def run(args: argparse.Namespace, extra: Sequence[str] = ()) -> int:
         return handler(args)
     except CommandError as error:
         return fail(args, error.message, error.exit_code)
-    except ToolError as error:
+    except OrchestraError as error:
         return fail(args, str(error))
 
 

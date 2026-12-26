@@ -7,11 +7,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.evidence.check_signing import SignFailure, try_sign_result
 from orchestra.tuner.evidence.record_facts import with_signature
 
 
-class BundleError(ValueError):
+class BundleError(OrchestraError, ValueError):
     pass
 
 

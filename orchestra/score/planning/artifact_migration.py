@@ -37,6 +37,7 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.tools.artifacts import ArtifactError, relative_path, resolve_pinned
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 PLANNING_SYSTEM = "planning-system"
@@ -47,7 +48,7 @@ _TRACKED_PREFIXES = (".orchestra/artifacts/", "docs/plans/")
 _MAX_COMBINATIONS = 4096
 
 
-class MigrationError(Exception):
+class MigrationError(OrchestraError):
     pass
 
 

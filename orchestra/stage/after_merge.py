@@ -22,7 +22,7 @@ from orchestra.conductor.landing.landing import LANDING, Landing, read_landing
 from orchestra.score.lookups import corrected_ids, current_phases
 from orchestra.score.planning.phase import read_phase
 from orchestra.stage.repair_ideas import open_repair_ideas
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.github import GitHubGh
 from orchestra.tuner.evidence.escapes import ESCAPE_TYPE, earlier_levels
@@ -33,7 +33,7 @@ from orchestra.tuner.evidence.records import read_finding
 POST_MERGE = "post-merge"
 
 
-class AfterMergeError(Exception):
+class AfterMergeError(OrchestraError):
     pass
 
 

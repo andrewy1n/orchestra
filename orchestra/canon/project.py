@@ -61,6 +61,7 @@ from orchestra.canon.validation import (
     validate_record,
     validate_store,
 )
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 Location = Literal["local", "global"]
@@ -70,7 +71,7 @@ _COMMITTED_BINDING = "store-binding.json"
 _BINDING_VALUES = frozenset({"local", "global"})
 
 
-class StoreBindingError(Exception):
+class StoreBindingError(OrchestraError):
     """The selected store is missing, unbound, or not a local/global binding."""
 
 

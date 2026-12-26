@@ -15,6 +15,7 @@ from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.agents.types import ErrorKind
 from orchestra.tools.cli_tool import read_json
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 Clock = Callable[[], float]
@@ -22,7 +23,7 @@ Clock = Callable[[], float]
 _ERROR_KINDS: tuple[ErrorKind, ...] = get_args(ErrorKind)
 
 
-class LedgerError(RuntimeError):
+class LedgerError(OrchestraError, RuntimeError):
     pass
 
 

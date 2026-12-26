@@ -7,13 +7,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from orchestra.tools import ToolError, ToolNotFoundError
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.github import GitHubGh
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
 
 ARTIFACT = "coverage-map"
 
 
-class CoverageMapFetchError(RuntimeError):
+class CoverageMapFetchError(OrchestraError, RuntimeError):
     def __init__(self, reason: str, detail: str = "") -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.tools.errors import ToolError, ToolNotFoundError
+from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 
 CONFIG_PATH = "orchestra.toml"
@@ -97,7 +97,7 @@ DEFAULT_RUNNER = (
 )
 
 
-class ProjectConfigError(ValueError):
+class ProjectConfigError(OrchestraError, ValueError):
     """The project config is missing, malformed, or invalid."""
 
 

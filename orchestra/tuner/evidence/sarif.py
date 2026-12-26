@@ -8,13 +8,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
+from orchestra.tools.errors import OrchestraError
+
 SARIF_VERSION = "2.1.0"
 BASELINE_VERSION = 1
 BASELINE_DIRECTORY = Path(".tuner") / "baselines"
 PLACEHOLDER_FINGERPRINTS = frozenset({"requires login"})
 
 
-class SarifError(ValueError):
+class SarifError(OrchestraError, ValueError):
     pass
 
 

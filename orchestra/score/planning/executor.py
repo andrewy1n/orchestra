@@ -11,11 +11,12 @@ from orchestra.canon.project_config import (
 )
 from orchestra.score.planning.plan_shape import SIZE_BANDS
 from orchestra.score.planning.work_item import Executor, TaskSize, dispatch_size
+from orchestra.tools.errors import OrchestraError
 
 _SMALL_SIZES = ("XS", "S")
 
 
-class ExecutorWaveError(ValueError):
+class ExecutorWaveError(OrchestraError, ValueError):
     """A wave does not have one valid executor policy."""
 
 

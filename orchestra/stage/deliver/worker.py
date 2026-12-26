@@ -12,6 +12,7 @@ from types import FrameType
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, resolve_for_command
+from orchestra.conductor.agents.runs import crash_error_kind
 from orchestra.conductor.verification.levels import job as levels_job
 from orchestra.stage import deliver
 from orchestra.stage.deliver.job import write_json
@@ -85,6 +86,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
     url = ""
     blocker = ""
     error_message = ""
+    error_kind: str | None = None
     signal.signal(signal.SIGTERM, _raise_cancelled)
     try:
         write_json(
@@ -117,6 +119,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
         except (OSError, RuntimeError, ValueError) as error:
             error_message = f"{error_message}; cannot cancel the levels run: {error}"
     except Exception as error:
+        error_kind = crash_error_kind(error)
         error_message = f"{phase}: {error}"
         print(f"{type(error).__name__}: {error}", file=sys.stderr, flush=True)
     finally:
@@ -135,6 +138,8 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             payload["blocker"] = blocker
         if error_message:
             payload["error"] = error_message
+        if error_kind is not None:
+            payload["error_kind"] = error_kind
         write_json(run_dir / "result.json", payload)
         os.close(driver_fd)
         os.close(worker_fd)

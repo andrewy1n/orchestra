@@ -19,6 +19,7 @@ from orchestra.canon.agent_config import POLICIES, Policy
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.agents.types import ErrorKind, Status
 from orchestra.tools.cli_tool import read_json
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 RunStatus = Literal["running", "waiting", "done", "blocked", "failed", "stopped"]
@@ -44,7 +45,7 @@ _ERROR_KINDS: tuple[ErrorKind, ...] = get_args(ErrorKind)
 _Row = TypeVar("_Row")
 
 
-class TelemetryError(RuntimeError):
+class TelemetryError(OrchestraError, RuntimeError):
     pass
 
 

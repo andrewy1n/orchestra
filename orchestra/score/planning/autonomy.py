@@ -11,13 +11,14 @@ from orchestra.canon import record_payload
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.planning.effort import Effort, current_effort, current_efforts
+from orchestra.tools.errors import OrchestraError
 
 LEVELS = ("gated", "auto-plan", "auto-phases")
 
 Autonomy = Literal["gated", "auto-plan", "auto-phases"]
 
 
-class AutonomyError(RuntimeError):
+class AutonomyError(OrchestraError, RuntimeError):
     """The level or effort is not valid."""
 
 

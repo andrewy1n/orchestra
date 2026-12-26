@@ -8,9 +8,10 @@ from uuid import uuid4
 
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.errors import OrchestraError
 
 
-class ExecutionCostError(ValueError):
+class ExecutionCostError(OrchestraError, ValueError):
     """The dispatch cost metadata is invalid."""
 
 

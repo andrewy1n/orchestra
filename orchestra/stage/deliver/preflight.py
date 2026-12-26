@@ -38,7 +38,7 @@ from orchestra.score.planning.blueprint import (
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
@@ -51,7 +51,7 @@ from orchestra.tuner.selection.settings import (
 )
 
 
-class Refused(RuntimeError):
+class Refused(OrchestraError, RuntimeError):
     """The phase is not ready; no store record was written."""
 
 
