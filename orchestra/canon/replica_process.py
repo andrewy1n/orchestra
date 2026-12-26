@@ -182,7 +182,7 @@ class ReplicaProcess:
             raise ReplicaProcessError(f"{reply[1]}: {reply[2]}")
         if len(reply) != 2 or reply[0] != "ok":
             raise StoreError(f"libsql {call} returned a malformed answer")
-        if call in ("connect", "sync"):
+        if call == "sync":
             self._downloading = False
         return reply[1]
 

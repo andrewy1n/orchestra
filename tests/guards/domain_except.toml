@@ -1,4 +1,12 @@
 [[handler]]
+path = "orchestra/canon/_replica_worker.py"
+function = "main"
+catches = ["Exception"]
+index = 0
+reason = "sends the failed call to the parent as a pipe reply so the parent can raise it"
+contract = "docs/guides/failure-contracts.md#Replica worker reports failed calls"
+
+[[handler]]
 path = "orchestra/conductor/agents/telemetry.py"
 function = "_read_jsonl"
 catches = ["FileNotFoundError"]

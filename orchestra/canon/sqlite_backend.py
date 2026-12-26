@@ -599,7 +599,8 @@ class SqliteBackend:
             )
             connection.commit()
         except BaseException:
-            connection.rollback()
+            with contextlib.suppress(StoreError):
+                connection.rollback()
             raise
 
     def _connect_read_only(self) -> DbConnection:
@@ -702,9 +703,13 @@ class SqliteBackend:
             try:
                 yield
             except BaseException:
-                connection.execute(f"ROLLBACK TO {name}")
+                with contextlib.suppress(StoreError):
+                    try:
+                        connection.execute(f"ROLLBACK TO {name}")
+                    finally:
+                        connection.execute(f"RELEASE {name}")
                 raise
-            finally:
+            else:
                 connection.execute(f"RELEASE {name}")
             return
         if self._needs_initialization():
@@ -719,7 +724,8 @@ class SqliteBackend:
                     yield
                     connection.commit()
                 except BaseException:
-                    connection.rollback()
+                    with contextlib.suppress(StoreError):
+                        connection.rollback()
                     raise
             except self._db_errors as exc:
                 raise StoreError(f"SQLite transaction failed: {exc}") from exc

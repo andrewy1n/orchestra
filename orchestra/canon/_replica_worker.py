@@ -105,7 +105,8 @@ def main(request: int, reply: int) -> None:
             answer: tuple[object, ...] = ("ok", value)
         except Exception as error:
             answer = ("error", type(error).__name__, str(error))
-        faulthandler.cancel_dump_traceback_later()
+        finally:
+            faulthandler.cancel_dump_traceback_later()
         _write(reply, answer)
 
 
