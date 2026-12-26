@@ -34,7 +34,7 @@ Policy = Literal["preference", "least-used", "round-robin", "weighted"]
 POLICIES: tuple[Policy, ...] = ("preference", "least-used", "round-robin", "weighted")
 SIZES = ("XS", "S", "M", "L", "XL")
 REQUIRED_ROLES = ("repair", "review")
-ROLES = (*REQUIRED_ROLES, "outcome", "triage")
+ROLES = (*REQUIRED_ROLES, "outcome", "triage", "plan")
 _WINDOW_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 

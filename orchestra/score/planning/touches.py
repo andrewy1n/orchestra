@@ -39,6 +39,11 @@ class TouchValidation:
 _ANY_SEGMENT = PatternSegment("*", ("*",), False)
 
 
+def pattern_for(declaration: str) -> TouchPattern:
+    segments = tuple(_parse_segment(part) for part in declaration.split("/"))
+    return TouchPattern(declaration, segments)
+
+
 def validate_touches(item: Record) -> TouchValidation:
     task = read_work_item(item)
     subject = task.subject
@@ -49,8 +54,7 @@ def validate_touches(item: Record) -> TouchValidation:
         if message is not None:
             issues.append(TouchIssue(subject, declaration, message))
             continue
-        segments = tuple(_parse_segment(part) for part in declaration.split("/"))
-        patterns.append(TouchPattern(declaration, segments))
+        patterns.append(pattern_for(declaration))
     return TouchValidation(tuple(patterns), tuple(issues))
 
 

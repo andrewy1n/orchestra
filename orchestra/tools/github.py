@@ -426,6 +426,22 @@ class GitHubGh(CliTool):
         if not isinstance(data, dict) or data.get("merged") is not True:
             raise GitHubError("GitHub did not squash merge the pull request")
 
+    def merge_commit(self, number: int, expected_head: str) -> None:
+        if not expected_head:
+            raise GitHubError("an expected pull request head is required for merge")
+        path = f"{self._api_repository()}/pulls/{number}/merge"
+        data = self._json(
+            "api",
+            path,
+            "--method",
+            "PUT",
+            "--input",
+            "-",
+            input=json.dumps({"sha": expected_head, "merge_method": "merge"}),
+        )
+        if not isinstance(data, dict) or data.get("merged") is not True:
+            raise GitHubError("GitHub did not merge the pull request")
+
     def merge_commit_sha(self, number: int) -> str:
         data = self._json(
             "pr", "view", str(number), "--json", "state,mergeCommit", *self._repository_flags()

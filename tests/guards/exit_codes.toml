@@ -7,6 +7,12 @@
 0 = "the run stopped or had already finished"
 2 = "usage, git, or missing run error"
 
+["orchestra deliver milestone"]
+0 = "a worker started or a Ready milestone pull request is open"
+1 = "the run stopped with a blocker"
+2 = "usage, store, git, crash or cancellation"
+3 = "the run is still running"
+
 ["orchestra deliver poll"]
 0 = "a Ready pull request is open or the phase merged and closed"
 1 = "the run names a blocker"
@@ -94,3 +100,28 @@
 1 = "the closing task stays open because a dependency, check or requirement failed"
 2 = "usage, phase, git or store error, no ready task, or a blocked phase"
 3 = "the closing task waits for a human"
+
+["orchestra deliver queue add"]
+0 = "the queue command succeeded"
+2 = "usage, store, Git, worker, report or cancellation error"
+
+["orchestra deliver queue remove"]
+0 = "the queue command succeeded"
+2 = "usage, store, Git, worker, report or cancellation error"
+
+["orchestra deliver queue list"]
+0 = "the queue command succeeded"
+2 = "usage, store, Git, worker, report or cancellation error"
+
+["orchestra deliver queue start"]
+0 = "the queue command succeeded"
+2 = "usage, store, Git, worker, report or cancellation error"
+
+["orchestra deliver queue poll"]
+0 = "the queue command succeeded"
+1 = "the run stopped with a named blocker"
+2 = "usage, store, Git, worker, report or cancellation error"
+3 = "the worker is running"
+
+["orchestra deliver queue cancel"]
+2 = "usage, store, Git, worker, report or cancellation error"

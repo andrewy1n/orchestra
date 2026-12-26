@@ -28,6 +28,7 @@ from orchestra.stage.deliver.finish import ClientFor, Delivered, finish
 from orchestra.stage.deliver.merge_loop import (
     complete_merge,
     merge_client,
+    refresh_ready,
     repository_merge_lock,
 )
 from orchestra.stage.deliver.merge_loop import merge_loop as run_merge_loop
@@ -124,6 +125,8 @@ def deliver(
     sleep: Sleep = time.sleep,
     flags: RunnerFlags = NO_FLAGS,
     acquire_lock: bool = True,
+    auto_merge: bool = True,
+    update_ready: bool = False,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
@@ -172,9 +175,12 @@ def deliver(
                     )
                 blocker = build(run) or verify(run)
                 delivered = finish(run, workspace, client_for, blocker)
-            delivered = run_merge_loop(
-                run, workspace, client_for, delivered, cwd=cwd, clock=clock, sleep=sleep
-            )
+            if auto_merge:
+                delivered = run_merge_loop(
+                    run, workspace, client_for, delivered, cwd=cwd, clock=clock, sleep=sleep
+                )
+            elif update_ready:
+                delivered = refresh_ready(run, workspace, client_for, delivered)
             if delivered.blocked:
                 run.progress.finish_run("blocked", delivered.blocker)
             else:

@@ -123,6 +123,14 @@ def _base(git: Git, pull: GitHubPullRequestDetails) -> tuple[tuple[str, ...], tu
     return git.changed_paths(fork, pull.head_sha), git.changed_paths(fork, pull.base_sha)
 
 
+def needs_update(
+    pull: GitHubPullRequestDetails,
+    changed: tuple[str, ...],
+    base_changed: tuple[str, ...],
+) -> bool:
+    return pull.mergeable == "CONFLICTING" or bool(set(changed).intersection(base_changed))
+
+
 def _base_config(root: Path, pull: GitHubPullRequestDetails) -> ProjectConfig:
     git = Git(root)
     if git.resolve(pull.base_sha) is None:
@@ -513,10 +521,7 @@ def merge_loop(
                 if ci_issues(snapshot):
                     continue
                 changed, base_changed = _base(git, pull)
-                needs_update = pull.mergeable == "CONFLICTING" or bool(
-                    set(changed).intersection(base_changed)
-                )
-                if not needs_update:
+                if not needs_update(pull, changed, base_changed):
                     decision = _decision_at(
                         run,
                         config,
@@ -567,3 +572,49 @@ def merge_loop(
             return delivered
         config = load_project_config_at_revision(place.worktree, git.head())
         deadline = clock() + run.settings.job_timeout_s
+
+
+_REFRESH_ROUNDS = 3
+
+
+def refresh_ready(
+    run: Run,
+    workspace: Workspace,
+    client_for: ClientFor,
+    delivered: Delivered,
+) -> Delivered:
+    if not delivered.url or delivered.blocked:
+        return delivered
+    place = run.ready.place
+    git = Git(place.worktree)
+    client = merge_client(client_for, place.worktree)
+    landing = latest_pull_request(run.project.records(), run.phase)
+    if landing is None or landing.head_sha is None:
+        return delivered
+    for _ in range(_REFRESH_ROUNDS):
+        landing = latest_pull_request(run.project.records(), run.phase) or landing
+        pull = client.pull_request_details(landing.number)
+        changed, base_changed = _base(git, pull)
+        if pull.state != "OPEN" or pull.is_draft or not needs_update(pull, changed, base_changed):
+            return delivered
+        blocker = _main_update(run, git, pull)
+        if blocker:
+            kind: ReasonKind = "conflicts" if pull.mergeable == "CONFLICTING" else "base-overlap"
+            return _blocked(run, landing, kind, blocker)
+        if git.head() != (landing.head_sha or ""):
+            _request_for(run.progress.directory, git.head())
+        delivered = finish(run, workspace, client_for, verify(run))
+        if delivered.blocked:
+            return delivered
+    landing = latest_pull_request(run.project.records(), run.phase) or landing
+    pull = client.pull_request_details(landing.number)
+    changed, base_changed = _base(git, pull)
+    if pull.state == "OPEN" and not pull.is_draft and needs_update(pull, changed, base_changed):
+        kind = "conflicts" if pull.mergeable == "CONFLICTING" else "base-overlap"
+        return _blocked(
+            run,
+            landing,
+            kind,
+            f"{pull.url} is still stale against {pull.base_branch} after three updates",
+        )
+    return delivered

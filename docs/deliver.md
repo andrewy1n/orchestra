@@ -52,7 +52,7 @@ ends the run with exit 2, and the message names the error kind: `none`,
 `rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
 next to its prompt.
 
-| Adapter | CLI | Review, outcome and triage jobs | Other jobs | Usage reported |
+| Adapter | CLI | Plan, review, outcome and triage jobs | Other jobs | Usage reported |
 |---|---|---|---|---|
 | `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
@@ -119,7 +119,7 @@ A work item picks its route with three fields:
 | build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
 | batch | One job for each distinct route of the inline tasks in a wave |
 | repair, review | `roles.repair`, `roles.review` |
-| outcome, triage | `roles.outcome`, `roles.triage`, else the review tier |
+| plan, outcome, triage | The corresponding role tier, else the review tier |
 
 Each job picks its runner in these steps:
 
@@ -182,7 +182,7 @@ write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
 - Edit jobs may write only to their assigned worktree(s), a per-job temporary
   directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
   adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
-- Read-only jobs (`review`, `outcome`, `triage`) get no worktree write access.
+- Read-only jobs (`plan`, `review`, `outcome`, `triage`) get no worktree write access.
 - The primary checkout, shared `.git` directory, sibling worktrees, and live
   Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
   directly in their own worktrees and your own edits or pulls in the primary
@@ -297,8 +297,9 @@ Set this protection on `milestone/**` in GitHub. Deliver does not change GitHub 
   merge with `ci-unreadable`.
 - Block force pushes.
 - Block deletion.
-- Do not require linear history. Deliver squash merges, and the final pull
-  request into `main` can use any merge method that `main` allows.
+- Do not require linear history. Updates from `main` enter the milestone branch
+  with a merge commit. Deliver squash merges, and the final pull request into
+  `main` can use any merge method that `main` allows.
 
 CI runs on a push to `milestone/**` and on a pull request that targets it.
 
@@ -484,3 +485,70 @@ After a contract contradiction, `/fix` escalates again until
 `orchestra deliver resolve <phase>` records that a human resolved it.
 `/decline` retracts the escalation, and the pull request stays a Draft until
 the blueprint changes or the contradiction is resolved.
+
+## Deliver milestone
+
+Run `orchestra deliver milestone <slug>` to start a detached worker. The command prints the run ID.
+Use `--foreground` to run in the calling process. Use `--poll` to read the latest result.
+Add `--wait <seconds>` to wait and restart a crashed worker. Use `--cancel` to stop the worker group.
+
+The loop creates `milestone/<slug>` from `origin/main` when needed.
+It syncs, plans and delivers one phase at a time in ordinal order.
+A resume reads the current records, Git refs and pull requests.
+It reuses written plans and resumes incomplete delivery or close steps.
+Two step failures or three worker crashes stop the run.
+
+The loop sets the Landing base before planning.
+A phase with plans or work on another base stops with `base-mismatch`.
+Each stop names a reason and phase.
+Planning stops give `plan-refused` or `plan-<reason>`.
+Sync stops give `sync-conflict`, `sync-failed` or `sync-stale`.
+Delivery stops give `phase-failed`, `migration`, `contract-deviation` or `needs-human`.
+An open post-merge finding gives `post-merge-failed`.
+Store locks and exhausted retries give `store-failure` and `crash-limit`.
+
+After the phases close and post-merge checks clear, the loop opens or updates one Ready pull request to `main`.
+Its body lists phase pull requests and merge commits, trust-surface changes, UI changes, deviations and exit criteria.
+
+| Exit code | Result |
+|---|---|
+| 0 | A worker started or a Ready pull request is open |
+| 1 | The run stopped with a blocker |
+| 2 | Usage, store, Git, crash or cancellation |
+| 3 | The worker is still running |
+
+## Deliver queue
+
+Use `orchestra deliver queue add <milestone>` to append an aligned milestone.
+Use `add --phase <phase>` for an aligned standalone phase. The phase must
+target a base outside `milestone/`. Use `--position <n>` to insert at a
+one-based position. `list` shows the status and result of each item in order.
+`remove <slug>` removes a milestone. Use `remove --phase <slug>` for a
+standalone phase, or `remove --finished` to clear completed and stopped items.
+
+Start the worker with `orchestra deliver queue start --until 06:00`. The
+time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
+offset. Start accepts the same runner flags as `deliver milestone`.
+The default is one item at a time. Use `--parallel 2` to run two items in
+queue order. Phases whose planned file patterns overlap wait for one
+another in claim order. The worker finishes work already in progress
+and checks the deadline before starting the next item or a new phase,
+including after a phase waits for a file claim. A standalone item ends at
+a Ready pull request. The milestone ends at its Ready pull request to main.
+
+Use `orchestra deliver queue poll` to check the worker and restart it after a
+crash. Add `--wait [SECONDS]` to wait for the result. Poll exits 0 for
+completion or the deadline, 1 for a shared blocker, 2 for an error or
+cancellation, and 3 while the worker runs. `orchestra deliver queue cancel`
+signals the worker and returns interrupted items to pending.
+
+The queue continues after item failures. Store failures, unavailable runners,
+open post-merge findings, and a repeated environment failure stop the run.
+Poll returns the paths to the Markdown and JSON morning reports. Remove and
+add an item again to retry a stopped item.
+
+For the overnight run, start with `--parallel 2` and the desired stop time.
+After the worker exits, use the paths from `poll` to open `report.md` or
+`report.json` and the adjacent `result.json`. Record the run ID, configured
+parallel limit, measured peak overlap, item outcomes, and final stop reason
+from those files in the phase outcome for exit criterion 4.

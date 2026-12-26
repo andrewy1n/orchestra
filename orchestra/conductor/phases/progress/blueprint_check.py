@@ -32,13 +32,12 @@ from orchestra.score.planning.templates import (
     parent_sections,
     supported_template_version,
 )
-from orchestra.score.planning.work_item import read_work_item
+from orchestra.score.planning.work_item import read_work_item, work_item_slug_problem
 from orchestra.tools.git import Git
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
     blueprint_at(latest_template_version())
 )
-_BANNED_PREFIXES = ("fix-", "verify-")
 
 
 def _template_problems(body: str, version: int) -> list[str]:
@@ -79,8 +78,8 @@ def _work_item_problems(
     for record in sorted(items, key=lambda item: item["subject"]):
         item = read_work_item(record)
         name = f"work item {item.subject}"
-        if item.subject.startswith(_BANNED_PREFIXES):
-            problems.append(f"{name}: fix-* and verify-* work items are not allowed")
+        if problem := work_item_slug_problem(item.subject):
+            problems.append(problem)
         if not body_sections(record.get("body") or "").get(WORK_ITEM_APPROACH):
             problems.append(f"{name}: missing section ## {WORK_ITEM_APPROACH}")
         if not item.requirements:
@@ -102,8 +101,10 @@ def _work_item_problems(
     return problems
 
 
-def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body: str) -> list[str]:
-    facts = build_repo_facts(records, phase, root)
+def _version_2_problems(
+    records: Sequence[Record], phase: str, root: Path, body: str, base_revision: str | None
+) -> list[str]:
+    facts = build_repo_facts(records, phase, root, base_revision=base_revision)
     items = live_work_items(phase, records)
     if isinstance(facts, str):
         return [facts, *contract_rule_problems(body, None, items)]
@@ -111,7 +112,12 @@ def _version_2_problems(records: Sequence[Record], phase: str, root: Path, body:
 
 
 def blueprint_problems(
-    records: Sequence[Record], phase: str, root: Path, *, project: Project | None = None
+    records: Sequence[Record],
+    phase: str,
+    root: Path,
+    *,
+    project: Project | None = None,
+    base_revision: str | None = None,
 ) -> tuple[str, ...]:
     """Missing sections and fields come back together; a malformed value raises."""
     record = current_blueprint_record(records, phase)
@@ -128,7 +134,7 @@ def blueprint_problems(
     else:
         problems.extend(_template_problems(body, version))
         if version >= 2:
-            problems.extend(_version_2_problems(records, phase, root, body))
+            problems.extend(_version_2_problems(records, phase, root, body, base_revision))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))

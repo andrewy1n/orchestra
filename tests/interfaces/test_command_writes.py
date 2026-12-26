@@ -26,11 +26,25 @@ from orchestra.conductor.briefs.command_writes import (
 from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
-from orchestra.stage import deliver
+from orchestra.stage import deliver, plan_write
+from orchestra.stage.deliver import milestone
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.levels import build_check_run_payload
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
 from tests.deliver.test_merge_loop_ci import CONFIG, Pull, behave, evidence, evidence_source
+from tests.deliver.test_milestone_loop import (
+    SLUG as MILESTONE_SLUG,
+)
+from tests.deliver.test_milestone_loop import (
+    MilestonePulls,
+    install_evidence,
+)
+from tests.deliver.test_milestone_loop import (
+    runner as milestone_runner,
+)
+from tests.deliver.test_milestone_loop import (
+    world as milestone_world,
+)
 from tests.interfaces.interfaces_support import (
     build_blueprint_wave_world,
     build_deliver_world,
@@ -39,6 +53,7 @@ from tests.interfaces.interfaces_support import (
     invoke,
 )
 from tests.interfaces.test_cli_exit_codes import GROUPS, Case, format_text, orchestra, prepare
+from tests.stage.test_plan_write import PASS, phase_record, reply, scripted, world
 
 Snapshot = dict[str, tuple[str, str]]
 
@@ -99,6 +114,9 @@ class Worlds:
             return build_blueprint_wave_world(self._factory.mktemp(world))
         if world == "blueprint_landing":
             return build_landing_world(self._factory.mktemp(world), blueprint=True)
+        if world == "queue":
+            _, repo, _ = milestone_world(self._factory.mktemp(world))
+            return repo
         if world == "deliver":
             return build_deliver_world(self._factory.mktemp(world))
         return build_world(self._factory.mktemp(world), wave_started=world == "wave")
@@ -221,6 +239,18 @@ def test_every_declared_command_matches_its_writes(
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
     observed["deliver run"].update(_observe_merge(tmp_path_factory.mktemp("deliver-merge")))
+    project, repo = world(tmp_path_factory.mktemp("plan-write"))
+    outline = (
+        phase_record(project).get("body", "").replace("\n\np\n", "\n\nA new problem statement.\n")
+    )
+    runner = scripted([reply(outline=outline), PASS])
+    before = _snapshot(repo)
+    argv = ("plan", "write", PHASE)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(plan_write, "configured_adapter", lambda spec: runner)
+        result = invoke("orchestra", list(argv), repo)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(repo))
     root = tmp_path_factory.mktemp("artifact")
     seed_effort(make_project(root))
     source = root / "design.md"
@@ -346,6 +376,27 @@ def test_every_declared_command_matches_its_writes(
     result = invoke("orchestra", list(argv), root)
     assert result.code == 0, result.err
     observed[_command_path(argv)] = _written_types(before, _snapshot(root))
+    project, repo, origin = milestone_world(tmp_path_factory.mktemp("milestone-run"))
+    milestone_client = MilestonePulls(repo, origin)
+    adapter = milestone_runner()
+    before = _snapshot(repo)
+    argv = ("deliver", "milestone", MILESTONE_SLUG, "--foreground")
+    with pytest.MonkeyPatch.context() as patch:
+        install_evidence(patch, milestone_client)
+        patch.setattr(
+            milestone,
+            "run",
+            partial(
+                milestone.run,
+                adapter_for=lambda spec: adapter,
+                client_for=lambda root: milestone_client,
+            ),
+        )
+        result = invoke("orchestra", list(argv), repo)
+    assert result.code == 0, result.err
+    written = _written_types(before, _snapshot(repo))
+    assert "score:blueprint" in written and "conductor:merge-decision" in written
+    observed[_command_path(argv)] = written | observed["deliver run"] | observed["plan write"]
     assert observed
     assert _problems(COMMAND_WRITES, observed) == []
 

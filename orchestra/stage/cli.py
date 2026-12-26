@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
@@ -227,8 +228,14 @@ def _tune(args: argparse.Namespace) -> int:
     return 0
 
 
-def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", help="Phase slug with an active blueprint")
+def _configure_deliver_run(
+    parser: argparse.ArgumentParser,
+    *,
+    phase_help: str = "Phase slug with an active blueprint",
+    positional: str | None = "phase",
+) -> None:
+    if positional is not None:
+        parser.add_argument(positional, help=phase_help)
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument(
         "--prefer",
@@ -245,6 +252,156 @@ def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
         help="Never pick this runner; repeat for more",
     )
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
+
+
+def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
+    _configure_deliver_run(parser, phase_help="Milestone slug", positional="slug")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--poll", action="store_true", help="Report the latest run")
+    modes.add_argument("--cancel", action="store_true", help="Stop the latest worker")
+    modes.add_argument("--foreground", action="store_true", help="Run in this process")
+    parser.add_argument(
+        "--wait", type=float, metavar="SECONDS", help="Wait for the worker when polling"
+    )
+
+
+def _deliver_milestone(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.stage.deliver import milestone, milestone_job
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+    from orchestra.views.cli import architecture_context, render_brief
+
+    if args.wait is not None and not args.poll:
+        raise CommandError("--wait requires --poll")
+    if (args.poll or args.cancel) and (args.runner or args.prefer or args.exclude):
+        raise CommandError("runner flags require a start")
+    if args.runner and (args.prefer or args.exclude):
+        raise CommandError("--runner cannot be used with --prefer or --exclude")
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    try:
+        repo = Git(start).primary_checkout()
+        if args.poll or args.cancel:
+            response = (
+                milestone_job.poll(
+                    repo, args.slug, wait_s=args.wait if args.wait is not None else 0
+                )
+                if args.poll
+                else milestone_job.cancel(repo, args.slug)
+            )
+        else:
+            workspace = resolve_for_command(start, Access.WRITE)
+            flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            if args.foreground:
+                milestone.validate_start(workspace, args.slug)
+                _, response = milestone_job.run_foreground(
+                    repo,
+                    args.slug,
+                    lambda: milestone.run(
+                        workspace,
+                        repo,
+                        args.slug,
+                        cwd=start,
+                        stream=sys.stderr,
+                        render_brief=render_brief,
+                        architecture_context=architecture_context,
+                        flags=flags,
+                    ),
+                )
+            else:
+                worker = milestone_job.start(workspace, start, repo, args.slug, flags=flags)
+                response = {
+                    "state": "started",
+                    "run_id": worker.run_id,
+                    "pid": worker.pid,
+                    "log": str(worker.log_path),
+                    "worker_log": str(worker.worker_log),
+                    "exit_code": 0,
+                }
+    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+        raise CommandError(f"{args.slug}: {error}") from error
+    code = response.get("exit_code")
+    if not isinstance(code, int):
+        raise CommandError(f"{args.slug}: milestone result has no integer exit code")
+    emit_json(response)
+    return code
+
+
+def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None:
+    if operation == "start":
+        _configure_deliver_run(parser, positional=None)
+        parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
+        parser.add_argument("--parallel", type=int, default=1, help="Maximum concurrent items")
+        return
+    parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
+    if operation in ("add", "remove"):
+        parser.add_argument(
+            "--phase", action="store_true", help="The slug names a standalone phase"
+        )
+    if operation == "add":
+        parser.add_argument("slug", help="Milestone or standalone phase slug")
+        parser.add_argument("--position", type=int, help="Insert at this one-based position")
+    elif operation == "remove":
+        parser.add_argument("slug", nargs="?", help="Milestone or standalone phase slug")
+        parser.add_argument("--finished", action="store_true", help="Remove all finished items")
+    elif operation == "poll":
+        parser.add_argument(
+            "--wait",
+            type=float,
+            nargs="?",
+            const=60.0,
+            metavar="SECONDS",
+            help="Wait up to this many seconds (default with flag: 60)",
+        )
+
+
+def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.types import JsonObject
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.stage.deliver import queue_job, queue_store
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    output: JsonObject
+    try:
+        repo = Git(cwd).primary_checkout()
+        if operation == "add":
+            workspace = resolve_for_command(cwd, Access.READ)
+            item = queue_store.add(
+                workspace, repo, args.slug, phase=args.phase, position=args.position
+            )
+            output = {"item": item}
+        elif operation == "remove":
+            output = {
+                "removed": queue_store.remove(
+                    repo, args.slug, phase=args.phase, finished=args.finished
+                )
+            }
+        elif operation == "list":
+            output = {"items": list(queue_store.items(queue_store.directory(repo)))}
+        elif operation == "start":
+            workspace = resolve_for_command(cwd, Access.READ)
+            flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            worker = queue_job.start(
+                workspace, cwd, repo, args.until, flags=flags, parallel=args.parallel
+            )
+            output = {"state": "started", "run_id": worker.run_id, "pid": worker.pid}
+        elif operation == "poll":
+            output = queue_job.poll(repo, wait_s=args.wait if args.wait is not None else 0.0)
+        else:
+            output = queue_job.cancel(repo)
+    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+        raise CommandError(str(error)) from error
+    code = output.get("exit_code", 0)
+    if type(code) is not int:
+        raise CommandError("queue result has no integer exit code")
+    emit_json(output)
+    return code
 
 
 def _configure_deliver_poll(parser: argparse.ArgumentParser) -> None:
@@ -589,8 +746,8 @@ def _deliver_respond(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=True)
 
 
-def _configure_plan_review(parser: argparse.ArgumentParser) -> None:
-    _configure_deliver_run(parser)
+def _configure_plan_job(parser: argparse.ArgumentParser, *, phase_help: str) -> None:
+    _configure_deliver_run(parser, phase_help=phase_help)
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
 
@@ -634,13 +791,60 @@ def _plan_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plan_write(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.stage import plan_review, plan_write
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.WRITE, store=store, refused_exit=1)
+    try:
+        git = Git(start)
+        outcome = plan_write.run(
+            project,
+            git.primary_checkout(),
+            args.phase,
+            stream=sys.stderr,
+            flags=RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner),
+        )
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        plan_write.PlanRefused,
+        plan_review.ReviewRefused,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as exc:
+        raise CommandError(f"{args.phase}: {exc}", 1) from exc
+    emit_json(outcome.record())
+    return outcome.exit_code
+
+
 def plan_commands() -> tuple[Command, ...]:
     return (
         Command(
             "review",
             "Run one read-only review job on the blueprint of a phase and print its gaps",
-            configure=_configure_plan_review,
+            configure=partial(
+                _configure_plan_job, phase_help="Phase slug with an active blueprint"
+            ),
             handle=_plan_review,
+        ),
+        Command(
+            "write",
+            "Plan a settled phase with read-only jobs and write its blueprint and work items",
+            configure=partial(_configure_plan_job, phase_help="Settled phase slug"),
+            handle=_plan_write,
         ),
     )
 
@@ -673,6 +877,32 @@ def commands() -> list[Command]:
             "deliver",
             "Build, verify and land a planned phase",
             children=(
+                Command(
+                    "milestone",
+                    "Run or resume a milestone",
+                    configure=_configure_deliver_milestone,
+                    handle=_deliver_milestone,
+                ),
+                Command(
+                    "queue",
+                    "Run an ordered queue of milestones and standalone phases",
+                    children=tuple(
+                        Command(
+                            operation,
+                            help_text,
+                            configure=partial(_configure_queue, operation=operation),
+                            handle=partial(_deliver_queue, operation=operation),
+                        )
+                        for operation, help_text in (
+                            ("add", "Add an aligned item"),
+                            ("remove", "Remove an item or all finished items"),
+                            ("list", "List queued items in order"),
+                            ("start", "Start a detached queue worker"),
+                            ("poll", "Report the latest queue run"),
+                            ("cancel", "Cancel the active queue worker"),
+                        )
+                    ),
+                ),
                 Command(
                     "run",
                     "Run the waves, checks, review and repairs, then open the pull request",

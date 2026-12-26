@@ -192,3 +192,26 @@ a write. If the worker ends without replying, the parent reports the call and it
 time limit. An unanswered commit also tells the caller to read the record before
 trying again. A rollback failure from the disconnected worker preserves the
 original call error.
+
+## Milestone records a failed step
+
+A milestone step records an ordinary exception in its attempt counter and retries once.
+The second failure returns a stopped result with the step and error.
+A store lock returns a stopped result immediately.
+The terminal result carries the stop reason and phase for pollers.
+A poller can restart a crashed worker while it holds the milestone driver lock.
+
+## Queue reports a failure and preserves pending work
+
+The queue records an item failure with its phase and detail and takes the
+next item. A shared blocker ends the run and returns the other running
+item to pending with an interrupted result and reason `queue-stopped`.
+Items check for this stop between steps, around sleeps, and while waiting
+for an overlapping phase claim. Cancellation interrupts both running
+items and waits up to 30 seconds total for their threads before reporting
+`cancelled`. The poller with the driver lock restarts a worker that died
+without a result and charges each item that was running one crash. The
+queue runs serially while recovering charged items. Two crashes during
+an item stop that item. Repeated worker restarts without a finished item stop
+the run. Poll returns exit 2 with the report error if publication fails
+and preserves the queue result.

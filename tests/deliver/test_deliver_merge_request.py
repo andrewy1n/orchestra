@@ -89,7 +89,7 @@ def test_request_after_run_ends_starts_a_worker(
     ending = Event()
     release = Event()
     driver_lock = job.driver_lock
-    lock_held = job._lock_held
+    lock_held = job.lock_held
 
     def start(workspace: Workspace, start_dir: Path, root: Path, phase: str) -> job.StartedDeliver:
         assert not lock_held(directory / job._DRIVER_LOCK)
@@ -113,7 +113,7 @@ def test_request_after_run_ends_starts_a_worker(
 
     monkeypatch.setattr(job, "start", start)
     monkeypatch.setattr(job, "driver_lock", hold_while_ending)
-    monkeypatch.setattr(job, "_lock_held", observe_driver)
+    monkeypatch.setattr(job, "lock_held", observe_driver)
     with ThreadPoolExecutor(max_workers=1) as pool:
         previous = pool.submit(drive, repo, pull, FakeRunner(behave))
         try:

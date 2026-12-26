@@ -139,7 +139,7 @@ def start_for_merge(
             if read_merge_request(directory) is None:
                 return None
             state = read_run_state(repo, phase)
-            if _lock_held(directory / _DRIVER_LOCK):
+            if lock_held(directory / _DRIVER_LOCK):
                 if state is None or state.status in ("running", "waiting"):
                     return None
             else:
@@ -158,7 +158,7 @@ def write_json(path: Path, value: JsonObject) -> None:
     os.replace(temporary, path)
 
 
-def _read_json_object(path: Path) -> JsonObject | None:
+def read_json_object(path: Path) -> JsonObject | None:
     if not path.is_file():
         return None
     try:
@@ -170,7 +170,7 @@ def _read_json_object(path: Path) -> JsonObject | None:
     return value
 
 
-def _open_nonblocking_lock(path: Path, busy_message: str) -> int:
+def open_nonblocking_lock(path: Path, busy_message: str) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_CREAT | os.O_RDWR)
     try:
@@ -187,7 +187,7 @@ def _open_nonblocking_lock(path: Path, busy_message: str) -> int:
 @contextmanager
 def driver_lock(repo: Path, phase: str) -> Generator[None]:
     """Hold the per-phase deliver lock for the lifetime of a synchronous run."""
-    descriptor = _open_nonblocking_lock(
+    descriptor = open_nonblocking_lock(
         log_directory(repo, phase) / _DRIVER_LOCK,
         f"a deliver run is already active for phase {phase!r}",
     )
@@ -197,21 +197,21 @@ def driver_lock(repo: Path, phase: str) -> Generator[None]:
         os.close(descriptor)
 
 
-def _stop_worker(process: ProcessHandle, lock_path: Path) -> None:
+def stop_worker(process: ProcessHandle, lock_path: Path) -> None:
     """Stop a worker that never reported readiness and wait for its locks to release."""
     process.terminate_group()
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
-    while _lock_held(lock_path) and time.monotonic() < deadline:
+    while lock_held(lock_path) and time.monotonic() < deadline:
         time.sleep(0.02)
-    if _lock_held(lock_path):
+    if lock_held(lock_path):
         process.kill_group()
         deadline = time.monotonic() + READY_TIMEOUT_SECONDS
-        while _lock_held(lock_path) and time.monotonic() < deadline:
+        while lock_held(lock_path) and time.monotonic() < deadline:
             time.sleep(0.02)
     process.wait()
 
 
-def _lock_held(path: Path) -> bool:
+def lock_held(path: Path) -> bool:
     if not path.is_file():
         return False
     descriptor = os.open(path, os.O_RDWR)
@@ -224,22 +224,22 @@ def _lock_held(path: Path) -> bool:
     return False
 
 
-def _runs_dir(log_dir: Path) -> Path:
+def runs_dir(log_dir: Path) -> Path:
     return log_dir / "runs"
 
 
-def _resolve_run_id(log_dir: Path, phase: str, run_id: str | None) -> str:
+def resolve_run_id(log_dir: Path, phase: str, run_id: str | None) -> str:
     if run_id is not None:
         if not run_id or Path(run_id).name != run_id:
             raise ValueError(f"invalid deliver run id: {run_id!r}")
-        if not (_runs_dir(log_dir) / run_id).is_dir():
+        if not (runs_dir(log_dir) / run_id).is_dir():
             raise LookupError(f"unknown deliver run {run_id!r} for phase {phase!r}")
         return run_id
-    latest = _read_json_object(log_dir / _LATEST_FILE)
+    latest = read_json_object(log_dir / _LATEST_FILE)
     found = latest.get("run_id") if latest is not None else None
     if not isinstance(found, str) or not found or Path(found).name != found:
         raise LookupError(f"no detached deliver run found for phase {phase!r}")
-    if not (_runs_dir(log_dir) / found).is_dir():
+    if not (runs_dir(log_dir) / found).is_dir():
         raise LookupError(f"unknown deliver run {found!r} for phase {phase!r}")
     return found
 
@@ -276,7 +276,7 @@ def start(
     project = workspace.open()
     refuse_job_write(project.store_path)
     log_dir = log_directory(repo, phase)
-    if _lock_held(log_dir / _DRIVER_LOCK):
+    if lock_held(log_dir / _DRIVER_LOCK):
         raise ActiveDeliver(f"a deliver run is already active for phase {phase!r}")
     merged = _merged_phase(project, repo, phase, log_dir)
     if merged is None:
@@ -285,14 +285,14 @@ def start(
         place_repo = ready.place.repo
     else:
         place_repo = merged.place.repo
-    driver_fd = _open_nonblocking_lock(
+    driver_fd = open_nonblocking_lock(
         log_dir / _DRIVER_LOCK,
         f"a deliver run is already active for phase {phase!r}",
     )
     worker_fd: int | None = None
     try:
         run_id = uuid.uuid4().hex
-        run_dir = _runs_dir(log_dir) / run_id
+        run_dir = runs_dir(log_dir) / run_id
         run_dir.mkdir(parents=True)
         code = pinned_code.export(repo, run_dir / "code")
         write_json(
@@ -307,7 +307,7 @@ def start(
                 "runner": flags.runner,
             },
         )
-        worker_fd = _open_nonblocking_lock(
+        worker_fd = open_nonblocking_lock(
             run_dir / _WORKER_LOCK,
             f"deliver run {run_id!r} lock is unexpectedly busy",
         )
@@ -333,13 +333,13 @@ def start(
     deadline = time.monotonic() + READY_TIMEOUT_SECONDS
     while not ready_path.is_file():
         if process.returncode is not None or time.monotonic() >= deadline:
-            _stop_worker(process, log_dir / _DRIVER_LOCK)
+            stop_worker(process, log_dir / _DRIVER_LOCK)
             raise RuntimeError(f"deliver worker {run_id} failed to start; see {worker_log}")
         time.sleep(0.02)
-    ready = _read_json_object(ready_path)
+    ready = read_json_object(ready_path)
     worker_pid = ready.get("worker_pid") if ready is not None else None
     if not isinstance(worker_pid, int):
-        _stop_worker(process, log_dir / _DRIVER_LOCK)
+        stop_worker(process, log_dir / _DRIVER_LOCK)
         raise RuntimeError(f"deliver worker {run_id} wrote no worker pid to {ready_path}")
     pid = worker_pid
     write_json(log_dir / _LATEST_FILE, {"run_id": run_id})
@@ -353,9 +353,9 @@ def start(
 
 def _snapshot(log_dir: Path, run_dir: Path, phase: str, run_id: str) -> JsonObject:
     events: list[JsonValue] = list(recent_events(log_dir))
-    result = _read_json_object(run_dir / "result.json")
-    if result is None and _lock_held(run_dir / _WORKER_LOCK):
-        ready = _read_json_object(run_dir / "ready.json")
+    result = read_json_object(run_dir / "result.json")
+    if result is None and lock_held(run_dir / _WORKER_LOCK):
+        ready = read_json_object(run_dir / "ready.json")
         pid = ready.get("worker_pid") if ready is not None else None
         payload: JsonObject = {
             "ok": True,
@@ -369,7 +369,7 @@ def _snapshot(log_dir: Path, run_dir: Path, phase: str, run_id: str) -> JsonObje
             payload["pid"] = pid
         return payload
     if result is None:
-        result = _read_json_object(run_dir / "result.json")
+        result = read_json_object(run_dir / "result.json")
     if result is None:
         return {
             "ok": False,
@@ -411,8 +411,8 @@ def poll(
     if not math.isfinite(poll_interval_s) or poll_interval_s <= 0:
         raise ValueError("poll_interval_s must be a positive finite number")
     log_dir = log_directory(repo, phase)
-    resolved_id = _resolve_run_id(log_dir, phase, run_id)
-    run_dir = _runs_dir(log_dir) / resolved_id
+    resolved_id = resolve_run_id(log_dir, phase, run_id)
+    run_dir = runs_dir(log_dir) / resolved_id
     deadline = clock() + wait_s
     while True:
         state = _snapshot(log_dir, run_dir, phase, resolved_id)
@@ -427,8 +427,8 @@ def poll(
 def cancel(repo: Path, phase: str, *, run_id: str | None = None) -> JsonObject:
     """Send SIGTERM to the detached deliver worker's process group when still running."""
     log_dir = log_directory(repo, phase)
-    resolved_id = _resolve_run_id(log_dir, phase, run_id)
-    run_dir = _runs_dir(log_dir) / resolved_id
+    resolved_id = resolve_run_id(log_dir, phase, run_id)
+    run_dir = runs_dir(log_dir) / resolved_id
     state = _snapshot(log_dir, run_dir, phase, resolved_id)
     if state["state"] == DONE:
         return {
@@ -438,7 +438,7 @@ def cancel(repo: Path, phase: str, *, run_id: str | None = None) -> JsonObject:
             "run_id": resolved_id,
             "state": "completed",
         }
-    ready = _read_json_object(run_dir / "ready.json")
+    ready = read_json_object(run_dir / "ready.json")
     pid = ready.get("worker_pid") if ready is not None else None
     if not isinstance(pid, int):
         raise RuntimeError(f"deliver run {resolved_id!r} has no worker pid in ready.json")

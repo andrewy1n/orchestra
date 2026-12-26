@@ -100,6 +100,17 @@ def outline_problems(slug: str, records: Sequence[Record]) -> tuple[str, ...]:
     return tuple(problems)
 
 
+def required_phase_slugs(phase: Phase) -> tuple[str, ...]:
+    """Return the named phases from an outline that has passed its check."""
+    return tuple(
+        dict.fromkeys(
+            match[1]
+            for entry in section_entries(body_section(phase.body, "Requires"))
+            if (match := _REQUIRE.fullmatch(entry)) is not None
+        )
+    )
+
+
 def _requirement_problem(entry: str, phase: Phase, records: Sequence[Record]) -> str:
     match = _REQUIRE.fullmatch(entry)
     if match is None:

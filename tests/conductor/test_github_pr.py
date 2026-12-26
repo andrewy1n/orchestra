@@ -762,5 +762,7 @@ def test_github_actions_and_head_guarded_squash(tmp_path: Path) -> None:
     assert gh.failed_check_log(43) == "failure"
     head = "a" * 40
     gh.squash_merge(7, head)
-    assert run.calls[1:] == [rerun, log, merge]
-    assert run.inputs[-1] == json.dumps({"sha": head, "merge_method": "squash"})
+    gh.merge_commit(7, head)
+    assert run.calls[1:] == [rerun, log, merge, merge]
+    assert run.inputs[-2] == json.dumps({"sha": head, "merge_method": "squash"})
+    assert run.inputs[-1] == json.dumps({"sha": head, "merge_method": "merge"})
