@@ -199,20 +199,25 @@ def test_a_subject_that_is_not_text_is_named(
 
 
 @pytest.mark.parametrize(
-    "stored",
-    ["json_set(record_json, '$.body', 'tampered')", "'not json'"],
+    ("stored", "cause"),
+    [
+        ("json_set(record_json, '$.body', 'tampered')", "revision tamper detected"),
+        ("'not json'", "Expecting value"),
+    ],
     ids=["revision-tamper", "non-json"],
 )
-def test_a_corrupt_stored_row_stays_not_found(project: Project, stored: str) -> None:
+def test_a_corrupt_stored_row_returns_the_cause(project: Project, stored: str, cause: str) -> None:
     record = _seeded(project, "score:standing-constraint")
     with closing(sqlite3.connect(project.store_path / "canon.db")) as connection, connection:
         connection.execute(
             f"UPDATE records SET record_json={stored} WHERE record_id=?", (record["id"],)
         )
 
-    response = TestClient(create_app(project), raise_server_exceptions=False).get("/api/snapshot")
-
-    assert response.status_code == 404, response.text
+    client = TestClient(create_app(project), raise_server_exceptions=False)
+    for path in ("/api/snapshot", ROUTES["record"].format(damaged=record["id"])):
+        response = client.get(path)
+        assert response.status_code == 500, response.text
+        assert cause in response.json()["error"]
 
 
 def test_phase_route_names_a_non_text_effort(project: Project) -> None:

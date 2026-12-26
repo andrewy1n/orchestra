@@ -25,6 +25,7 @@ from orchestra.canon.derive import (
 )
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
+    RecordNotFoundError,
     StaleWriteError,
     StoreError,
     StoreNotInitializedError,
@@ -249,7 +250,7 @@ class Project:
         store, _ = self._session()
         chain = store.read_chain(record_id)
         if not chain:
-            raise StoreError(f"unknown record: {record_id}")
+            raise RecordNotFoundError(f"unknown record: {record_id}")
         changes: list[RecordChange] = []
         for op in chain:
             if op.get("outcome") != "accepted":
@@ -277,7 +278,7 @@ class Project:
         """Return the latest record of the type with the subject."""
         found = self.find(record_type, subject)
         if found is None:
-            raise StoreError(f"unknown record: no {record_type} with subject {subject!r}")
+            raise RecordNotFoundError(f"unknown record: no {record_type} with subject {subject!r}")
         return found
 
     def validate(self) -> list[str]:
@@ -787,20 +788,18 @@ def _read_record(
     if type_arg is None:
         found = _find_record_by_id(store, schemas, record_id)
         if found is None:
-            raise StoreError(f"unknown record: {record_id}")
+            raise RecordNotFoundError(f"unknown record: {record_id}")
         return found
     resolved = schemas.resolve_type(type_arg)
     try:
         return store.read_record(resolved, record_id)
-    except StoreError as exc:
-        if "unknown record" not in str(exc):
-            raise
+    except RecordNotFoundError as exc:
         other = _find_record_by_id(store, schemas, record_id)
         if other is not None and other.get("record_type") != resolved:
-            raise StoreError(
+            raise RecordNotFoundError(
                 f"record {record_id} is {other['record_type']!r}, not {resolved!r}"
             ) from exc
-        raise StoreError(f"unknown record: {record_id}") from exc
+        raise RecordNotFoundError(f"unknown record: {record_id}") from exc
 
 
 def _payload_object(payload: JsonValue | None) -> JsonObject:

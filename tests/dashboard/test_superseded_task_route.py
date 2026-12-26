@@ -37,4 +37,5 @@ def test_task_route_reads_superseded_work_item(tmp_path: Path) -> None:
     phase = client.get("/api/phase?effort=alpha&phase=p1")
     assert phase.status_code == 200, phase.text
     assert [task["id"] for task in phase.json()["detail"]["tasks"]] == [successor["id"]]
-    assert client.get("/api/task?id=rec-missing").status_code == 404
+    missing = "rec-00000000-0000-0000-0000-000000000000"
+    assert client.get("/api/task", params={"id": missing}).status_code == 404

@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all, stored_id
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordNotFoundError, StoreError
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.typed_cache import TypedRecords, use_typed_records
@@ -27,6 +27,10 @@ from orchestra.views.read.shape import check_record_shapes
 
 
 class ModelError(OrchestraError, RuntimeError):
+    pass
+
+
+class ModelNotFoundError(ModelError):
     pass
 
 
@@ -218,14 +222,16 @@ def stored_record(target: Project, record_id: str, record_type: str | None = Non
 
 def get_record(target: Project, record_id: str, record_type: str | None = None) -> Record:
     """Return one record with its derived values attached."""
+    label = f"get --type {record_type}" if record_type else f"get --id {record_id}"
     try:
         record = stored_record(target, record_id, record_type)
+    except RecordNotFoundError as exc:
+        raise ModelNotFoundError(f"{label} failed: {exc}") from exc
     except (StoreError, OSError, ValueError) as exc:
-        label = f"get --type {record_type}" if record_type else f"get --id {record_id}"
         raise ModelError(f"{label} failed: {exc}") from exc
     view = _catalog_view(target)
     if record_id in view.skipped:
-        raise ModelError(f"record {record_id} not found")
+        raise ModelNotFoundError(f"record {record_id} not found")
     derived = view.prepared.by_id.get(record_id)
     return derived or record
 

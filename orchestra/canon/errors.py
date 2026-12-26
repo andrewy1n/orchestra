@@ -6,6 +6,10 @@ class StoreError(OrchestraError):
     pass
 
 
+class RecordNotFoundError(StoreError):
+    pass
+
+
 class UnmigratedStoreError(StoreError):
     """A read-only open found a store that has not installed ``record_refs``."""
 

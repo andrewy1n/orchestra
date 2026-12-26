@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 from conductor_support import EFFORT, PHASE, Cli, Phase, ready_for_verify, seed
-from conftest import git
 
 from orchestra.canon.project import open_store
+from tests.conftest import git
 
 REPO = Path(__file__).resolve().parents[2]
 GIT_STDERR = "fatal: injected git failure"

@@ -1,4 +1,16 @@
 {
+ "error-record-unknown": {
+  "body": {
+   "error": "get --id rec-missing failed: unsafe record id 'rec-missing'"
+  },
+  "status": 500
+ },
+ "error-task-unknown": {
+  "body": {
+   "error": "get --type score:work-item failed: unsafe record id 'rec-missing'"
+  },
+  "status": 500
+ },
  "projects": {
   "status": 200,
   "body": []

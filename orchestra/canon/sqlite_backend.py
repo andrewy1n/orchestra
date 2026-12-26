@@ -18,6 +18,7 @@ from orchestra.canon.backend import Backend
 from orchestra.canon.content import checked_content, is_content_digest
 from orchestra.canon.errors import (
     ReadOnlyStoreError,
+    RecordNotFoundError,
     StaleWriteError,
     StoreError,
     StoreNotInitializedError,
@@ -962,7 +963,7 @@ class SqliteBackend:
                 (record_id, record_type),
             ).fetchone()
         if row is None:
-            raise StoreError(f"unknown record: {record_id}")
+            raise RecordNotFoundError(f"unknown record: {record_id}")
         record = json.loads(row[0])
         if record.get("revision") != compute_revision(record):
             raise StoreError(f"revision tamper detected for {record_id}")
