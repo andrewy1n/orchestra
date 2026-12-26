@@ -7,7 +7,7 @@ import os
 import signal
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -157,6 +157,17 @@ def foreground_run(repo: Path, slug: str) -> Generator[Path]:
         yield run_dir
     finally:
         os.close(fd)
+
+
+def run_foreground(
+    repo: Path, slug: str, action: Callable[[], milestone.MilestoneResult]
+) -> tuple[milestone.MilestoneResult, JsonObject]:
+    started = time.monotonic()
+    with foreground_run(repo, slug) as run_dir:
+        result = action()
+        response = result.to_json(run_dir.name, time.monotonic() - started)
+        job.write_json(run_dir / "result.json", response)
+        return result, response
 
 
 def _restart(repo: Path, slug: str, directory: Path, run_dir: Path) -> None:

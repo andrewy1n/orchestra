@@ -154,6 +154,72 @@
   "stderr": "",
   "stdout": "usage: orchestra deliver poll [-h] [--cwd CWD] [--run-id RUN_ID] [--wait WAIT]\n                              phase\n\npositional arguments:\n  phase            Phase slug\n\noptions:\n  -h, --help       show this help message and exit\n  --cwd CWD        Directory inside the repo (default: cwd)\n  --run-id RUN_ID  Detached deliver run id (default: latest run)\n  --wait WAIT      Wait up to this many seconds for the run to finish\n                   (default: 0)\n"
  },
+ "help deliver queue add": {
+  "argv": [
+   "deliver",
+   "queue",
+   "add",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue add [-h] [--cwd CWD] [--phase]\n                                   [--position POSITION]\n                                   slug\n\npositional arguments:\n  slug                 Milestone or standalone phase slug\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Directory inside the repo (default: cwd)\n  --phase              The slug names a standalone phase\n  --position POSITION  Insert at this one-based position\n"
+ },
+ "help deliver queue cancel": {
+  "argv": [
+   "deliver",
+   "queue",
+   "cancel",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue cancel [-h] [--cwd CWD]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the repo (default: cwd)\n"
+ },
+ "help deliver queue list": {
+  "argv": [
+   "deliver",
+   "queue",
+   "list",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue list [-h] [--cwd CWD]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the repo (default: cwd)\n"
+ },
+ "help deliver queue poll": {
+  "argv": [
+   "deliver",
+   "queue",
+   "poll",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue poll [-h] [--cwd CWD] [--wait [SECONDS]]\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --wait [SECONDS]  Wait up to this many seconds (default with flag: 60)\n"
+ },
+ "help deliver queue remove": {
+  "argv": [
+   "deliver",
+   "queue",
+   "remove",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue remove [-h] [--cwd CWD] [--phase] [--finished]\n                                      [slug]\n\npositional arguments:\n  slug        Milestone or standalone phase slug\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the repo (default: cwd)\n  --phase     The slug names a standalone phase\n  --finished  Remove all finished items\n"
+ },
+ "help deliver queue start": {
+  "argv": [
+   "deliver",
+   "queue",
+   "start",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra deliver queue start [-h] [--cwd CWD] [--prefer RUNNER]\n                                     [--exclude RUNNER] [--runner RUNNER]\n                                     --until UNTIL\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n  --until UNTIL     Stop time with offset, or local HH:MM\n"
+ },
  "help deliver resolve": {
   "argv": [
    "deliver",

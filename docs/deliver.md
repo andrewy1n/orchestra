@@ -516,3 +516,30 @@ Its body lists phase pull requests and merge commits, trust-surface changes, UI 
 | 1 | The run stopped with a blocker |
 | 2 | Usage, store, Git, crash or cancellation |
 | 3 | The worker is still running |
+
+## Deliver queue
+
+Use `orchestra deliver queue add <milestone>` to append an aligned milestone.
+Use `add --phase <phase>` for an aligned standalone phase. The phase must
+target a base outside `milestone/`. Use `--position <n>` to insert at a
+one-based position. `list` shows the status and result of each item in order.
+`remove <slug>` removes a milestone. Use `remove --phase <slug>` for a
+standalone phase, or `remove --finished` to clear completed and stopped items.
+
+Start the worker with `orchestra deliver queue start --until 06:00`. The
+time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
+offset. Start accepts the same runner flags as `deliver milestone`. The
+worker finishes work already in progress and checks the deadline before
+starting the next item or a new milestone phase. A standalone item ends at
+a Ready pull request. The milestone ends at its Ready pull request to main.
+
+Use `orchestra deliver queue poll` to check the worker and restart it after a
+crash. Add `--wait [SECONDS]` to wait for the result. Poll exits 0 for
+completion or the deadline, 1 for a shared blocker, 2 for an error or
+cancellation, and 3 while the worker runs. `orchestra deliver queue cancel`
+signals the worker and returns the interrupted item to pending.
+
+The queue continues after item failures. Store failures, unavailable runners,
+open post-merge findings, and a repeated environment failure stop the run.
+Poll returns the paths to the Markdown and JSON morning reports. Remove and
+add an item again to retry a stopped item.

@@ -364,8 +364,16 @@ class CliTool:
             return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
         return Attempt(done.returncode, done.stdout, done.stderr)
 
+    _share_process_group = False
+
+    @staticmethod
+    def share_process_group() -> None:
+        """Keep command trees in the current detached worker's process group."""
+        CliTool._share_process_group = True
+
     def attempt_tree(self, args: Sequence[str], input: str | None) -> Attempt:
-        """Run once in a new session; at the time limit, stop the program and all its descendants."""
+        """Run once and stop the command tree at its time limit."""
+        isolated = not CliTool._share_process_group
         argv = [self.executable, *args]
         marker = uuid.uuid4().hex
         env = {**(os.environ if self._env is None else self._env), _TREE_MARKER: marker}
@@ -379,7 +387,7 @@ class CliTool:
                 stderr=subprocess.PIPE,
                 text=True,
                 errors="replace",
-                start_new_session=True,
+                start_new_session=isolated,
             )
         except OSError as error:
             return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
@@ -387,14 +395,14 @@ class CliTool:
             try:
                 stdout, stderr = process.communicate(input, timeout=self._timeout)
             except subprocess.TimeoutExpired as error:
-                self._stop_tree(process.pid, marker)
+                self._stop_tree(process.pid, marker, isolated=isolated)
                 return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
             except BaseException:
-                self._stop_tree(process.pid, marker)
+                self._stop_tree(process.pid, marker, isolated=isolated)
                 raise
         return Attempt(process.returncode, stdout, stderr)
 
-    def _stop_tree(self, root: int, marker: str) -> None:
+    def _stop_tree(self, root: int, marker: str, *, isolated: bool) -> None:
         table = _ProcessTable(self._cwd, timeout=_TABLE_TIMEOUT_S)
         frozen: set[int] = set()
         try:
@@ -409,8 +417,11 @@ class CliTool:
         finally:
             for pid in frozen:
                 _send(pid, signal.SIGKILL)
-            with suppress(ProcessLookupError, PermissionError):
-                os.killpg(root, signal.SIGKILL)
+            if isolated:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(root, signal.SIGKILL)
+            else:
+                _send(root, signal.SIGKILL)
 
     def _execute_bytes(
         self, args: Sequence[str], input: bytes | None

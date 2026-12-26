@@ -18,7 +18,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `wave` | Start, end, and resolve the task waves of a phase. |
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
-| `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. `milestone` runs or resumes a milestone. |
+| `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. `milestone` runs or resumes a milestone. [`queue`](deliver.md#deliver-queue) runs an ordered list of aligned items. |
 | `artifact` | `publish`, `associate`, `list`, `history` and `export` planning artifacts in the bound store. |
 | `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Writes no records. |
 | `blueprint-hash` | Print `contract_sha256` for a blueprint body. Pass `--artifact-id` for revision pins. |

@@ -79,6 +79,7 @@ StopReason = Literal[
     "invalid-answer",
     "check-failed",
     "job-failed",
+    "no-runner",
     "records-changed",
 ]
 
@@ -352,7 +353,8 @@ def _rounds(
         try:
             result = loop.run("plan", name, prompt + feedback, tree, route=route)
         except (NoRunner, UnsafeJob, OSError, ToolError, RuntimeError) as error:
-            raise _Stopped("job-failed", str(error)) from error
+            reason = "no-runner" if isinstance(error, NoRunner) else "job-failed"
+            raise _Stopped(reason, str(error)) from error
         if result.status != "ok":
             raise _Stopped(
                 "job-failed", f"{result.runner}: {result.error_kind}: {result.final_text}"

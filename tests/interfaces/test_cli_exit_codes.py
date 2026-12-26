@@ -15,6 +15,8 @@ from quarantine_support import temporary_key, trust
 
 from orchestra.canon.project import open_store
 from orchestra.conductor.verification.levels import quarantine
+from orchestra.stage.deliver import job, queue_job, queue_store
+from orchestra.tools import pinned_code
 from tests.interfaces.interfaces_support import (
     fake_claude,
     invoke,
@@ -1872,6 +1874,47 @@ DELIVER_RUN = [
     ),
 ]
 
+QUEUE = [
+    orchestra("queue_add", "queue", 0, "deliver", "queue", "add", "launch", out=("item",)),
+    orchestra("queue_remove", "queue", 0, "deliver", "queue", "remove", "launch", out=("removed",)),
+    orchestra("queue_list", "queue", 0, "deliver", "queue", "list", out=("items",)),
+    orchestra(
+        "queue_start",
+        "queue",
+        0,
+        "deliver",
+        "queue",
+        "start",
+        "--until",
+        "2099-01-01T00:00:00+00:00",
+        out=("state", "run_id", "pid"),
+    ),
+    orchestra("queue_poll", "queue", 0, "deliver", "queue", "poll", out=()),
+    orchestra("queue_cancel", "queue", 2, "deliver", "queue", "cancel", out=()),
+    orchestra(
+        "queue_add_invalid", "queue", 2, "deliver", "queue", "add", "unknown", err="does not exist"
+    ),
+    orchestra(
+        "queue_remove_invalid", "queue", 2, "deliver", "queue", "remove", err="provide a slug"
+    ),
+    orchestra("queue_list_invalid", "bare", 2, "deliver", "queue", "list", err="git"),
+    orchestra(
+        "queue_start_invalid",
+        "queue",
+        2,
+        "deliver",
+        "queue",
+        "start",
+        "--until",
+        "2000-01-01T00:00:00+00:00",
+        err="must be in the future",
+    ),
+    orchestra("queue_poll_stopped", "queue", 1, "deliver", "queue", "poll", out=()),
+    orchestra("queue_poll_invalid", "queue", 2, "deliver", "queue", "poll", err="no detached"),
+    orchestra("queue_poll_running", "queue", 3, "deliver", "queue", "poll", out=()),
+]
+
+
 GROUPS: dict[str, list[Case]] = {
     "conductor_suite_gate": CONDUCTOR_SUITE_GATE,
     "conductor_wave_task": CONDUCTOR_WAVE_TASK,
@@ -1882,6 +1925,7 @@ GROUPS: dict[str, list[Case]] = {
     "tuner_canon_stage": TUNER_CANON_STAGE,
     "command_writes": COMMAND_WRITES_SUCCESS,
     "deliver_run": DELIVER_RUN,
+    "queue": QUEUE,
 }
 
 
@@ -1895,6 +1939,7 @@ def worlds(
     blueprint_landing_world: Path,
     deliver_world: Path,
     bare_dir: Path,
+    queue_world: Path,
 ) -> dict[str, Path]:
     return {
         "deliver": deliver_world,
@@ -1905,7 +1950,18 @@ def worlds(
         "blueprint_wave": blueprint_wave_world,
         "blueprint_landing": blueprint_landing_world,
         "bare": bare_dir,
+        "queue": queue_world,
     }
+
+
+@pytest.fixture
+def queue_world(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    if request.node.callspec.params["case"].world != "queue":
+        return tmp_path_factory.getbasetemp()
+    from tests.deliver.test_milestone_loop import world
+
+    _, repo, _ = world(tmp_path_factory.mktemp("queue"))
+    return repo
 
 
 PLACEHOLDER = re.compile(r"\{(id|revision):([^:{}]+:[^:{}]+):([^{}]+)\}|\{token\}")
@@ -1935,6 +1991,35 @@ def _params() -> list[object]:
 
 
 def prepare(case: Case, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if case.name in {"queue_remove", "queue_start"}:
+        from orchestra.canon.workspace import Workspace
+
+        queue_store.add(Workspace(root), root, "launch")
+    if case.name == "queue_start":
+
+        def launch(repo: Path, run_dir: Path, driver_fd: int) -> job.StartedDeliver:
+            return job.StartedDeliver(
+                run_dir.name, 100, run_dir / "worker.log", run_dir / "worker.log"
+            )
+
+        monkeypatch.setattr(queue_job, "_launch", launch)
+        monkeypatch.setattr(pinned_code, "export", lambda repo, destination: destination)
+    if case.name in {"queue_poll", "queue_poll_stopped", "queue_cancel", "queue_poll_running"}:
+        queue_dir = queue_store.directory(root)
+        run_dir = job.runs_dir(queue_dir) / "test"
+        run_dir.mkdir(parents=True)
+        job.write_json(queue_dir / "latest.json", {"run_id": "test"})
+        if case.name in {"queue_poll", "queue_poll_stopped"}:
+            complete = case.name == "queue_poll"
+            job.write_json(
+                run_dir / "result.json",
+                {
+                    "reason": "complete" if complete else "no-quota",
+                    "exit_code": 0 if complete else 1,
+                },
+            )
+        if case.name == "queue_poll_running":
+            monkeypatch.setattr(job, "lock_held", lambda path: True)
     for relative, text in case.files:
         target = root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
