@@ -96,6 +96,12 @@ A stopped run leaves the plan unwritten. The stop reasons are `open-decision`,
 `records-changed`. The JSON result gives the report path under
 `orchestra/plan-write/<phase-slug>/` in the common Git directory.
 
+`records-changed` means that a record the planner read changed, the base
+branch moved, or a record was added that belongs in the prompt: an
+architecture record, a standing constraint, or a phase of the same milestone.
+A phase outside the milestone does not stop the plan. `deliver milestone` and
+`deliver queue` then plan again, at most three times in total.
+
 ## Kinds
 
 The plan is a derived view over records. Only the **focused effort**

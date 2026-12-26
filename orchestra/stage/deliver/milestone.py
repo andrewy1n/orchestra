@@ -52,6 +52,7 @@ from orchestra.tools import Git
 from orchestra.tools.errors import OrchestraError
 
 _T = TypeVar("_T")
+_PLAN_ATTEMPTS = 3
 _LANDING = re.compile(
     r"(?m)^##[^\S\r\n]+Landing[^\S\r\n]*\r?$\n?(.*?)(?=^##[^\S\r\n]+|\Z)", re.DOTALL
 )
@@ -354,7 +355,8 @@ def plan(
     if blueprint is None and phase.record["lifecycle_state"] != "planned":
         raise Stopped("plan-refused", subject, f"{subject} is not planned")
     try:
-        result = plan_write.run(
+        attempt = partial(
+            plan_write.run,
             project,
             repo,
             subject,
@@ -364,6 +366,12 @@ def plan(
             clock=clock,
             sleep=sleep,
         )
+        result = attempt()
+        for _ in range(_PLAN_ATTEMPTS - 1):
+            if result.fields.get("reason") != "records-changed":
+                break
+            print(f"{subject}: planning inputs changed; plan again", file=stream, flush=True)
+            result = attempt()
     except plan_write.PlanRefused as error:
         raise Stopped("plan-refused", subject, str(error)) from error
     if result.result == "stopped":

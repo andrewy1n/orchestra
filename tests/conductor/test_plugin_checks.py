@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
 import signal
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,7 @@ from orchestra.canon import project_config as project_config_module
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels import job, run_trigger
-from orchestra.conductor.verification.levels import runner as runner_module
+from orchestra.conductor.verification.levels import plugin_run as plugin_run_module
 from orchestra.conductor.verification.levels import worker as worker_module
 from orchestra.conductor.verification.levels.calibration import known_calibration, phase_calibration
 from orchestra.conductor.verification.levels.runner import CheckOutcome, run_single
@@ -76,7 +78,7 @@ def _install(
             raise extensions.PluginCatalogError(f"unknown {scope} plugin: {plugin_id}")
         return _Registration(behaviour, seen, requires_calibration)
 
-    monkeypatch.setattr(runner_module, "resolve_plugin", resolve)
+    monkeypatch.setattr(plugin_run_module, "resolve_plugin", resolve)
     monkeypatch.setattr(project_config_module, "resolve_plugin", resolve)
     return seen
 
@@ -264,6 +266,94 @@ def test_plugin_that_swallows_exceptions_still_times_out(
     assert outcome.status == "timeout"
     assert outcome.timed_out is True
     assert "exceeded 1s" in outcome.reason
+
+
+THREAD_PLUGIN = """
+import contextlib, os, time
+from orchestra.tuner.plugins.technique import TechniqueResult
+
+
+class ThreadPlugin:
+    plugin_id = "stub"
+
+    def validate_config(self, config):
+        pass
+
+    def execution_definition(self, config):
+        return {}
+
+    def validate_result(self, result):
+        pass
+
+    def run(self, config, context):
+        mode = os.environ["THREAD_PLUGIN_MODE"]
+        if mode == "explode":
+            raise ValueError("diff unreadable")
+        if mode == "exit":
+            os._exit(7)
+        if mode == "slow":
+            with contextlib.suppress(Exception):
+                time.sleep(30)
+        print("noise on stdout")
+        seen = [context.kind, context.domain, context.base_revision, context.phase, context.revision]
+        return TechniqueResult(mode, {"summary": "ran", "seen": seen, "pid": os.getpid()})
+"""
+
+
+def _install_real_plugin(root: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    info = root / "thread_plugin-0.0.0.dist-info"
+    info.mkdir(parents=True)
+    (root / "thread_plugin.py").write_text(THREAD_PLUGIN)
+    (info / "METADATA").write_text("Metadata-Version: 2.1\nName: thread-plugin\nVersion: 0.0.0\n")
+    shape = base64.urlsafe_b64encode(b'{"type":"object"}').decode().rstrip("=")
+    target = "thread_plugin:ThreadPlugin"
+    (info / "entry_points.txt").write_text(
+        f"[orchestra.tuner.verify]\nstub = {target}\n"
+        "[orchestra.plugin_api]\nv2 = orchestra.canon.extensions:PLUGIN_API_VERSION\n"
+        f"[orchestra.plugin_config]\nstub__{shape} = {target}\n"
+    )
+    monkeypatch.syspath_prepend(str(root))
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    monkeypatch.setenv("THREAD_PLUGIN_MODE", mode)
+
+
+@pytest.mark.parametrize(
+    ("mode", "status", "reason"),
+    [
+        ("pass", "pass", "ran"),
+        ("fail", "fail", "ran"),
+        ("explode", "fail", "plugin stub failed: ValueError: diff unreadable"),
+        ("exit", "fail", "plugin process exited with code 7"),
+        ("slow", "timeout", "plugin stub exceeded 1s"),
+    ],
+)
+def test_plugin_check_off_the_main_thread_runs_in_its_own_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, status: str, reason: str
+) -> None:
+    _install_real_plugin(tmp_path / "plugin", monkeypatch, mode)
+    _catalog(tmp_path / "repo", timeout=1 if mode == "slow" else 60)
+
+    def run() -> tuple[CheckOutcome, ...]:
+        return run_trigger(
+            tmp_path / "repo",
+            "phase-verify",
+            "rev9",
+            base="origin/main",
+            kind="repair",
+            domain="guard-security",
+            phase="p1",
+        ).outcomes
+
+    with ThreadPoolExecutor(2) as threads:
+        results = [thread.result() for thread in [threads.submit(run) for _ in range(2)]]
+    for outcomes in results:
+        outcome = _only(outcomes)
+        assert (outcome.status, outcome.timed_out) == (status, mode == "slow")
+        assert reason in outcome.reason
+        if mode in {"pass", "fail"}:
+            body = json.loads(outcome.output_tail)
+            assert body["seen"] == ["repair", "guard-security", "origin/main", "p1", "rev9"]
+            assert body["pid"] != os.getpid()
 
 
 def test_input_kind_plugin_check_keeps_awaiting_input(
