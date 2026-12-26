@@ -9,6 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 VERIFY = [sys.executable, str(REPO / "bin" / "orchestra"), "verify"]
 
@@ -248,3 +250,46 @@ def test_r2_audit_never_reports_test_file_blocks(tmp_path: Path):
         assert not path.startswith(("docs/", ".canon/"))
         assert not path.endswith((".md", ".rst", ".txt"))
     assert set(files) == {"app.py"}
+
+
+@pytest.mark.parametrize(
+    ("files", "reason"),
+    [
+        pytest.param(
+            {".tuner/manifest.json": "{ this is not json"},
+            "invalid JSON in .tuner/manifest.json at {head}",
+            id="broken-json",
+        ),
+        pytest.param(
+            {".tuner/manifest.json": '{"claims": {}}\n'},
+            "manifest claims must be a list",
+            id="bad-shape",
+        ),
+        pytest.param(
+            {".tuner/manifest.json": '{"claims": []}\n', "orchestra.toml": "[verify.unit]\n"},
+            "verify.unit.runner is required",
+            id="bad-config",
+        ),
+    ],
+)
+def test_audit_fails_with_the_reason_when_the_manifest_cannot_load(
+    tmp_path: Path, files: dict[str, str], reason: str
+) -> None:
+    root, base, head = _synthetic_repo(tmp_path, extra_head=files)
+    proc = _audit(root, base, head, tests=SYNTH_TESTS)
+    assert proc.returncode == 2, proc.stderr or proc.stdout
+    assert reason.format(head=head) in proc.stderr
+    assert proc.stdout == ""
+
+
+def test_audit_without_a_manifest_labels_blocks_with_the_extra_tests(tmp_path: Path) -> None:
+    root, base, head = _synthetic_repo(tmp_path)
+    assert not (root / ".tuner" / "manifest.json").exists()
+    payload = _payload(_audit(root, base, head, tests=SYNTH_TESTS))
+    labels = {
+        key: block["label"]
+        for block in payload["blocks"]
+        for key in ("return a + b", "LIMIT = 2")
+        if key in block["text"]
+    }
+    assert labels == {"return a + b": "noticed", "LIMIT = 2": "not_noticed"}

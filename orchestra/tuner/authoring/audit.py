@@ -18,7 +18,7 @@ from orchestra.tuner.authoring.observation import maybe_record_observation
 from orchestra.tuner.meta.worktree import reset_worktree, reverse_apply
 from orchestra.tuner.plugins.manifest import (
     DEFAULT_RUNNER,
-    ManifestError,
+    ManifestMissing,
     load_manifest,
     resolve_commit,
 )
@@ -205,7 +205,7 @@ def _probe_replay(base: str, head: str, probe: JsonObject, probe_id: str) -> str
 def _claim_ids(root: Path, head_commit: str) -> set[str]:
     try:
         manifest = load_manifest(root, head_commit)
-    except ManifestError:
+    except ManifestMissing:
         return set()
     return {claim.id for claim in manifest.claims}
 
@@ -330,7 +330,7 @@ def _claim_tests_and_runner(
             for test_id in claim.tests:
                 if test_id not in tests:
                     tests.append(test_id)
-    except ManifestError:
+    except ManifestMissing:
         pass
     for test_id in extra_tests:
         if test_id not in tests:
