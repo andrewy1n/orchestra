@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import marshal
 import os
 import select
 import struct
@@ -13,6 +12,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TypeAlias
 
+from orchestra.canon._replica_wire import pack, unpack
 from orchestra.canon.errors import StoreError
 from orchestra.canon.remote import DEFAULT_AUTH_TOKEN_ENV
 from orchestra.tools.cli_tool import CliTool, ProcessHandle
@@ -162,14 +162,14 @@ class ReplicaProcess:
 
     def _exchange(self, call: str, args: tuple[Wire, ...]) -> object:
         limit = self._limit(call)
-        body = marshal.dumps((call, limit, args))
+        body = pack((call, limit, args))
         try:
             data = memoryview(_HEADER.pack(len(body)) + body)
             while data:
                 data = data[os.write(self._request, data) :]
             deadline = time.monotonic() + limit + REPLY_GRACE
             size = _HEADER.unpack(_read_exact(self._reply, _HEADER.size, deadline))[0]
-            answer: object = marshal.loads(_read_exact(self._reply, size, deadline))
+            answer: object = unpack(_read_exact(self._reply, size, deadline))
         except (OSError, _PipeClosed) as error:
             self._broken = True
             self._end()

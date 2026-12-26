@@ -128,9 +128,8 @@ def test_lock_stays_held_until_the_child_ends_after_the_parent_dies(tmp_path: Pa
         ):
             pytest.fail("the lock was free while the child was running")
 
-        started = time.monotonic()
-        with replica_lock(directory, exclusive=True, deadline=started + LIMIT * 6):
-            assert time.monotonic() - started < LIMIT * 6
+        with replica_lock(directory, exclusive=True, deadline=time.monotonic() + LIMIT * 6):
+            pass
 
 
 def test_results_hold_all_rows_and_a_dead_child_reports_the_call(tmp_path: Path) -> None:

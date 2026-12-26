@@ -7,12 +7,21 @@ standard library and libsql, so it starts fast under the `-I` flag.
 from __future__ import annotations
 
 import faulthandler
-import marshal
+import importlib.util
 import os
 import struct
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Protocol
+
+_WIRE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_replica_wire.py")
+_WIRE_SPEC = importlib.util.spec_from_file_location("_replica_wire", _WIRE_PATH)
+if _WIRE_SPEC is None or _WIRE_SPEC.loader is None:
+    raise RuntimeError("replica wire codec is missing")
+_WIRE = importlib.util.module_from_spec(_WIRE_SPEC)
+_WIRE_SPEC.loader.exec_module(_WIRE)
+_pack: Callable[[object], bytes] = _WIRE.pack
+_unpack: Callable[[bytes], object] = _WIRE.unpack
 
 
 class _Cursor(Protocol):
@@ -46,7 +55,7 @@ def _read(descriptor: int, size: int) -> bytes | None:
 
 
 def _write(descriptor: int, message: object) -> None:
-    body = marshal.dumps(message)  # pyright: ignore[reportArgumentType] -- typeshed has no recursive wire type
+    body = _pack(message)
     data = memoryview(_HEADER.pack(len(body)) + body)
     while data:
         data = data[os.write(descriptor, data) :]
@@ -98,10 +107,22 @@ def main(request: int, reply: int) -> None:
         body = _read(request, _HEADER.unpack(header)[0])
         if body is None:
             raise EOFError("request ended inside a frame")
-        call, limit, args = marshal.loads(body)
+        unpacked = _unpack(body)
+        if not isinstance(unpacked, tuple) or len(unpacked) != 3:  # pyright: ignore[reportUnknownArgumentType] -- wire tuples have unknown element types until unpacked
+            raise RuntimeError("malformed replica request")
+        call: object = unpacked[0]  # pyright: ignore[reportUnknownVariableType] -- wire tuple elements are object until narrowed
+        limit: object = unpacked[1]  # pyright: ignore[reportUnknownVariableType] -- wire tuple elements are object until narrowed
+        raw_args: object = unpacked[2]  # pyright: ignore[reportUnknownVariableType] -- wire tuple elements are object until narrowed
+        if (
+            not isinstance(call, str)
+            or not isinstance(limit, int | float)
+            or not isinstance(raw_args, tuple)
+        ):
+            raise RuntimeError("malformed replica request")
+        args = tuple(item for item in raw_args)  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType] -- wire tuples have unknown element types until copied
         faulthandler.dump_traceback_later(limit, exit=True)
         try:
-            connection, value = _serve(connection, call, args)
+            connection, value = _serve(connection, call, args)  # pyright: ignore[reportUnknownArgumentType] -- copied wire arguments are object tuples
             answer: tuple[object, ...] = ("ok", value)
         except Exception as error:
             answer = ("error", type(error).__name__, str(error))

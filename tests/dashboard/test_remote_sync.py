@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
@@ -148,8 +149,10 @@ def test_busy_replica_preserves_the_sync_error_without_logging(
         sync.error = "previous sync error"
         with held_in_process(backend.data_root, exclusive=True):
             started = monotonic()
-            sync.refresh()
-            assert monotonic() - started < 2
+            worker = threading.Thread(target=sync.refresh)
+            worker.start()
+            worker.join(2)
+            assert not worker.is_alive()
         assert sync.error == "previous sync error"
         assert capsys.readouterr().err == ""
         assert sync.next_attempt > started
