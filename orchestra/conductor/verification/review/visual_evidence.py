@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -130,7 +131,8 @@ def _read_chapters(value: object, screens: set[str]) -> tuple[Chapter, ...]:
         if (
             isinstance(start, bool)
             or not isinstance(start, (int, float))
-            or not (0 <= start < 45 and previous < start)
+            or not math.isfinite(start)
+            or not (start >= 0 and previous < start)
         ):
             raise VisualEvidenceError(f"invalid chapter start for {screen}: {start!r}")
         chapters.append(Chapter(screen, float(start)))

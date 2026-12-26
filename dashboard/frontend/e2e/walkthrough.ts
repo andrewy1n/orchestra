@@ -7,6 +7,7 @@ import {
 	type Page,
 } from "@playwright/test";
 
+import { assertWalkthroughWithinLimit } from "../src/testing/walkthroughLimit.ts";
 import { phaseUrl, REVIEW_PHASE, REVIEW_STATES } from "./blueprint-support.ts";
 
 export const walkthroughViewport = { width: 1280, height: 900 };
@@ -170,10 +171,7 @@ export async function recordWalkthrough(
 		await click('main a[href="#/artifacts/fixture-md"]');
 		await click('main a[title="Compare r1 with r2"]');
 		await chapter("artifact-compare", 'main h1:has-text("Compare r1 with r2")');
-		expect(
-			performance.now() - started,
-			"walkthrough duration in ms",
-		).toBeLessThan(64_000);
+		assertWalkthroughWithinLimit(performance.now() - started);
 	} finally {
 		await context.close();
 	}
