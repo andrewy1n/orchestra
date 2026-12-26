@@ -45,6 +45,7 @@ from orchestra.canon.types import (
     OperationResult,
     Record,
     RecordChange,
+    SuccessResult,
     get_object,
 )
 from orchestra.canon.validation import (
@@ -505,8 +506,8 @@ class Project:
         *,
         validate: bool = False,
         schema_upgrade: tuple[str, InstalledModule] | None = None,
-    ) -> None:
-        """Apply a batch atomically, optionally upgrading a schema with its records."""
+    ) -> tuple[Record, ...]:
+        """Apply a batch atomically and return the resulting records in operation order."""
         self._require_writable()
         store = self._backend()
         with store.transaction():
@@ -521,8 +522,12 @@ class Project:
                     raise StaleWriteError(f"{module.namespace} schema changed since the snapshot")
                 schemas = SchemaSet({**schemas.modules, module.namespace: module.module})
                 upgrading_namespace = module.namespace
-            for operation in operations:
-                _apply_operation(store, schemas, operation, upgrading_namespace=upgrading_namespace)
+            records = tuple(
+                _apply_operation(
+                    store, schemas, operation, upgrading_namespace=upgrading_namespace
+                )["record"]
+                for operation in operations
+            )
             if validate or schema_upgrade is not None:
                 errors = validate_store(schemas, backend=store)
                 if errors:
@@ -543,6 +548,7 @@ class Project:
                     store.write_snapshot(module.namespace, previous)
                     store.write_config(config)
                     raise
+        return records
 
     def _backend(self) -> Backend:
         return open_backend(self.store_path, read_only=self.read_only)
@@ -1076,7 +1082,7 @@ def _apply_operation(
     op: JsonValue,
     *,
     upgrading_namespace: str | None = None,
-) -> OperationResult:
+) -> SuccessResult | MutationResult:
     if not isinstance(op, dict):
         raise StoreError("operation must be an object")
     verb = op.get("op")

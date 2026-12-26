@@ -52,7 +52,7 @@ ends the run with exit 2, and the message names the error kind: `none`,
 `rate_limit`, `auth`, `crash` or `output`. The raw CLI output of each attempt goes
 next to its prompt.
 
-| Adapter | CLI | Review, outcome and triage jobs | Other jobs | Usage reported |
+| Adapter | CLI | Plan, review, outcome and triage jobs | Other jobs | Usage reported |
 |---|---|---|---|---|
 | `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
@@ -119,7 +119,7 @@ A work item picks its route with three fields:
 | build, fix, resolve | The `size` (default `M`), `profile` and `needs` of the task |
 | batch | One job for each distinct route of the inline tasks in a wave |
 | repair, review | `roles.repair`, `roles.review` |
-| outcome, triage | `roles.outcome`, `roles.triage`, else the review tier |
+| plan, outcome, triage | The corresponding role tier, else the review tier |
 
 Each job picks its runner in these steps:
 
@@ -182,7 +182,7 @@ write sandbox with no extra packages to install: Linux Landlock on Linux/WSL2
 - Edit jobs may write only to their assigned worktree(s), a per-job temporary
   directory, user tool caches (`$XDG_CACHE_HOME`, `$XDG_DATA_HOME/uv`), the
   adapter's CLI state, and any paths listed in `[deliver] sandbox_writable_paths`.
-- Read-only jobs (`review`, `outcome`, `triage`) get no worktree write access.
+- Read-only jobs (`plan`, `review`, `outcome`, `triage`) get no worktree write access.
 - The primary checkout, shared `.git` directory, sibling worktrees, and live
   Canon store stay read-only (`GIT_OPTIONAL_LOCKS=0`), so parallel jobs run
   directly in their own worktrees and your own edits or pulls in the primary
@@ -297,8 +297,9 @@ Set this protection on `milestone/**` in GitHub. Deliver does not change GitHub 
   merge with `ci-unreadable`.
 - Block force pushes.
 - Block deletion.
-- Do not require linear history. Deliver squash merges, and the final pull
-  request into `main` can use any merge method that `main` allows.
+- Do not require linear history. Updates from `main` enter the milestone branch
+  with a merge commit. Deliver squash merges, and the final pull request into
+  `main` can use any merge method that `main` allows.
 
 CI runs on a push to `milestone/**` and on a pull request that targets it.
 

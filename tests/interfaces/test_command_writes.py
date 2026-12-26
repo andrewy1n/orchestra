@@ -26,7 +26,7 @@ from orchestra.conductor.briefs.command_writes import (
 from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
-from orchestra.stage import deliver
+from orchestra.stage import deliver, plan_write
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.levels import build_check_run_payload
 from tests.deliver.test_deliver_respond import _PUBLISH_CONFIG, _publish_jobs, _row, _world
@@ -39,6 +39,7 @@ from tests.interfaces.interfaces_support import (
     invoke,
 )
 from tests.interfaces.test_cli_exit_codes import GROUPS, Case, format_text, orchestra, prepare
+from tests.stage.test_plan_write import PASS, phase_record, reply, scripted, world
 
 Snapshot = dict[str, tuple[str, str]]
 
@@ -221,6 +222,18 @@ def test_every_declared_command_matches_its_writes(
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
     observed["deliver run"].update(_observe_merge(tmp_path_factory.mktemp("deliver-merge")))
+    project, repo = world(tmp_path_factory.mktemp("plan-write"))
+    outline = (
+        phase_record(project).get("body", "").replace("\n\np\n", "\n\nA new problem statement.\n")
+    )
+    runner = scripted([reply(outline=outline), PASS])
+    before = _snapshot(repo)
+    argv = ("plan", "write", PHASE)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(plan_write, "configured_adapter", lambda spec: runner)
+        result = invoke("orchestra", list(argv), repo)
+    assert result.code == 0, result.err
+    observed[_command_path(argv)] = _written_types(before, _snapshot(repo))
     root = tmp_path_factory.mktemp("artifact")
     seed_effort(make_project(root))
     source = root / "design.md"

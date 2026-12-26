@@ -9,7 +9,7 @@ import pytest
 
 from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.types import JsonObject
+from orchestra.canon.types import JsonObject, Record
 from orchestra.composer.idea import IdeaError
 from orchestra.composer.records import IDEA
 from orchestra.stage.after_merge import AfterMergeError
@@ -26,7 +26,7 @@ from tests.conductor.test_after_merge_findings import (
 
 __all__ = ["areas", "world"]
 
-ApplyAtSnapshot = Callable[..., None]
+ApplyAtSnapshot = Callable[..., tuple[Record, ...]]
 
 
 @pytest.fixture(autouse=True)
@@ -59,12 +59,12 @@ class Rival:
     def _patched(self) -> ApplyAtSnapshot:
         def apply(
             project: Project, operations: Iterable[JsonObject], token: str, **options: object
-        ) -> None:
+        ) -> tuple[Record, ...]:
             self.applies += 1
             planned = list(operations)
             if self.applies == self._target or (self._always and self.applies >= self._target):
                 self._write(planned)
-            self._real(project, planned, token, **options)
+            return self._real(project, planned, token, **options)
 
         return apply
 

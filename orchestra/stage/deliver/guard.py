@@ -37,6 +37,7 @@ class Snapshot:
     branch: str | None
     files: Mapping[str, str]
     follows_pull: bool = False
+    include_ignored: bool = False
 
 
 def _content_hash(path: Path) -> str:
@@ -51,14 +52,24 @@ def _is_linked_worktree(path: Path) -> bool:
     return (path / ".git").is_file()
 
 
-def snapshot(root: Path, base: str | None = None, *, follows_pull: bool = False) -> Snapshot:
+def snapshot(
+    root: Path,
+    base: str | None = None,
+    *,
+    follows_pull: bool = False,
+    include_ignored: bool = False,
+) -> Snapshot:
     """Hash each path of a worktree that differs from `base`, which defaults to HEAD."""
     git = Git(root)
     head = git.head()
     tracked = git.differing_paths(base or head)
-    untracked = (path for path in git.untracked_paths() if not _is_linked_worktree(root / path))
+    untracked = (
+        path
+        for path in git.untracked_paths(include_ignored=include_ignored)
+        if include_ignored or not _is_linked_worktree(root / path)
+    )
     files = {path: _content_hash(root / path) for path in (*tracked, *untracked)}
-    return Snapshot(head, git.branch_or_none(), files, follows_pull)
+    return Snapshot(head, git.branch_or_none(), files, follows_pull, include_ignored)
 
 
 @dataclass(frozen=True)
@@ -95,7 +106,7 @@ def change_since(root: Path, before: Snapshot) -> Change:
         return Change(root, ("the worktree was removed",), ())
     if before.follows_pull and (pulled := _pulled_head(root, before)):
         before = replace(before, head=pulled)
-    after = snapshot(root, before.head)
+    after = snapshot(root, before.head, include_ignored=before.include_ignored)
     moves: list[str] = []
     if after.head != before.head:
         moves.append(f"HEAD moved from {before.head[:12]} to {after.head[:12]}")

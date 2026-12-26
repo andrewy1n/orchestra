@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO, TypeGuard
 
-from orchestra.canon.agent_config import load_agent_settings
+from orchestra.canon.agent_config import AgentSettings, load_agent_settings
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
@@ -33,6 +33,7 @@ from orchestra.stage.deliver.routing import (
     NO_FLAGS,
     AdapterFor,
     NoRunner,
+    RoutedResult,
     Router,
     RunnerFlags,
     Sleep,
@@ -72,6 +73,10 @@ class ReviewRefused(RuntimeError):
 
 class ReviewFailed(RuntimeError):
     """The job ran, and it gave no usable answer."""
+
+
+class ReviewUnsafe(ReviewFailed):
+    """The review changed its read-only checkout."""
 
 
 @dataclass(frozen=True)
@@ -284,7 +289,7 @@ def review_directory(repo: Path, phase: str) -> Path:
     return Git(repo).common_dir() / "orchestra" / "plan-review" / phase
 
 
-def _check_runner_names(root: Path, repo: Path, flags: RunnerFlags) -> None:
+def checked_agents(root: Path, repo: Path, flags: RunnerFlags) -> AgentSettings:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise ReviewRefused("--runner cannot be used with --prefer or --exclude")
     agents = load_agent_settings(root, repo)
@@ -292,6 +297,7 @@ def _check_runner_names(root: Path, repo: Path, flags: RunnerFlags) -> None:
         raise ReviewRefused(
             f"unknown runner: {', '.join(unknown)}; use one of {', '.join(agents.runners)}"
         )
+    return agents
 
 
 def _job_lines(directory: Path) -> list[str]:
@@ -321,15 +327,13 @@ def review(
     sleep: Sleep = time.sleep,
 ) -> JsonObject:
     """Run one read-only review job; return the result object, which is also saved as a report."""
-    _check_runner_names(root, repo, flags)
+    agents = checked_agents(root, repo, flags)
     inputs = gather(project, root, slug)
-    git = Git(root)
-    revision = git.head()
+    revision = Git(root).head()
     directory = review_directory(repo, slug)
     report = directory / REPORT_NAME
     report.unlink(missing_ok=True)
     progress = ReviewProgress(directory, stream, repo=repo, phase=slug)
-    agents = load_agent_settings(root, repo)
     settings = load_project_config(root).deliver
     router = Router(
         agents,
@@ -341,37 +345,7 @@ def review(
         progress=progress,
     )
     loop = JobLoop(router, settings, progress, slug)
-    earlier = len(_job_lines(directory))
-    try:
-        result = loop.run(
-            "review",
-            f"plan-{slug}",
-            prompt(inputs, revision),
-            root,
-            route=role_route(agents, "review"),
-        )
-    except NoRunner as error:
-        raise ReviewFailed(
-            f"{error}; transcript: {_last_transcript(directory, earlier)}"
-        ) from error
-    except UnsafeJob as error:
-        raise ReviewFailed(
-            f"{error}; transcript: {_last_transcript(directory, earlier)}"
-        ) from error
-    where = _last_transcript(directory, earlier)
-    if result.status != "ok":
-        raise ReviewFailed(
-            f"the review job failed with error kind {result.error_kind}: "
-            f"{result.final_text.strip()}; transcript: {where}"
-        )
-    if git.head() != revision:
-        raise ReviewFailed(
-            f"the checkout moved from {revision} during the review; transcript: {where}"
-        )
-    try:
-        answer = parse(result.final_text)
-    except ReviewFailed as error:
-        raise ReviewFailed(f"{error}; transcript: {where}") from error
+    answer, result = review_inputs(inputs, root, revision, directory, loop)
     outcome: JsonObject = {
         "phase": slug,
         "blueprint": inputs.blueprint.record["id"],
@@ -386,3 +360,42 @@ def review(
     }
     report.write_text(json.dumps(outcome, indent=2) + "\n", encoding="utf-8")
     return outcome
+
+
+def review_inputs(
+    inputs: Inputs, root: Path, revision: str, directory: Path, loop: JobLoop
+) -> tuple[Answer, RoutedResult]:
+    """Run the review against prepared planning records."""
+    slug = inputs.phase.subject
+    earlier = len(_job_lines(directory))
+    try:
+        result = loop.run(
+            "review",
+            f"plan-{slug}",
+            prompt(inputs, revision),
+            root,
+            route=role_route(loop.router.settings, "review"),
+        )
+    except NoRunner as error:
+        raise ReviewFailed(
+            f"{error}; transcript: {_last_transcript(directory, earlier)}"
+        ) from error
+    except UnsafeJob as error:
+        raise ReviewUnsafe(
+            f"{error}; transcript: {_last_transcript(directory, earlier)}"
+        ) from error
+    where = _last_transcript(directory, earlier)
+    if result.status != "ok":
+        raise ReviewFailed(
+            f"the review job failed with error kind {result.error_kind}: "
+            f"{result.final_text.strip()}; transcript: {where}"
+        )
+    if Git(root).head() != revision:
+        raise ReviewFailed(
+            f"the checkout moved from {revision} during the review; transcript: {where}"
+        )
+    try:
+        answer = parse(result.final_text)
+    except ReviewFailed as error:
+        raise ReviewFailed(f"{error}; transcript: {where}") from error
+    return answer, result

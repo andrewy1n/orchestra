@@ -233,8 +233,9 @@ class Git(CliTool):
         out = self._checked("diff", "--name-only", "--no-renames", "-z", revision, "--").stdout
         return tuple(path for path in out.split("\0") if path)
 
-    def untracked_paths(self) -> tuple[str, ...]:
-        out = self._checked("ls-files", "--others", "--exclude-standard", "-z").stdout
+    def untracked_paths(self, *, include_ignored: bool = False) -> tuple[str, ...]:
+        exclusions = () if include_ignored else ("--exclude-standard",)
+        out = self._checked("ls-files", "--others", *exclusions, "-z").stdout
         return tuple(path for path in out.split("\0") if path)
 
     def unmerged_paths(self) -> tuple[str, ...]:
