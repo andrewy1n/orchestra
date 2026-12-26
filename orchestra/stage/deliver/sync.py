@@ -139,6 +139,8 @@ def _pushed_branch_tip(git: Git, branch: str) -> str | None:
 
 
 def _continues(git: Git, pushed: str, milestone_tip: str, main_tip: str) -> bool:
+    if pushed == main_tip:
+        return git.is_ancestor(milestone_tip, main_tip)
     parents = git.text("rev-list", "--parents", "-n", "1", pushed).split()[1:]
     return parents[:1] == [milestone_tip] and git.is_ancestor(main_tip, pushed)
 

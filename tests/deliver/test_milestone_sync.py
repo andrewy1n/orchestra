@@ -462,13 +462,20 @@ def test_a_pushed_branch_on_a_moved_milestone_stops_as_stale(
     assert git(origin, "rev-parse", MILESTONE) == milestone_tip
 
 
-@pytest.mark.parametrize("cut", ["push", "pull-request", "merge"])
+@pytest.mark.parametrize(
+    ("cut", "fast_forward"),
+    [("push", False), ("push", True), ("pull-request", False), ("merge", False)],
+)
 def test_a_resume_continues_after_a_cut(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str, fast_forward: bool
 ) -> None:
     repo, origin, pull = world(tmp_path)
     evidence_source(monkeypatch, pull, lambda head: evidence(head, "pass"))
-    _, main_tip = diverge(repo)
+    if fast_forward:
+        main_tip = commit_file(repo, "main.txt", "main\n", "Advance main")
+        git(repo, "push", "-q", "origin", "main")
+    else:
+        _, main_tip = diverge(repo)
     if cut == "push":
         original = pull.create_pull_request
 
@@ -483,6 +490,8 @@ def test_a_resume_continues_after_a_cut(
         monkeypatch.setattr(pull, "create_pull_request", original)
         assert pull.pushes
         assert pull.created == 0
+        if fast_forward:
+            assert git(origin, "rev-parse", pull.pushes[0]) == main_tip
     elif cut == "pull-request":
 
         def stop_after_create(root: Path, url: str, config: ProjectConfig) -> EvidenceSnapshot:
@@ -516,4 +525,7 @@ def test_a_resume_continues_after_a_cut(
         assert pull.created == 1
         assert len(pull.merges) == 1
     assert Git(origin).is_ancestor(main_tip, landed)
+    assert len(pull.pushes) == 1
+    if fast_forward:
+        assert git(origin, "rev-parse", f"{landed}^2") == main_tip
     assert_cleaned(repo, origin, main_tip)
