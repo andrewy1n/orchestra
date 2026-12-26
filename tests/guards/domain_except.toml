@@ -1287,7 +1287,7 @@ path = "orchestra/stage/deliver/queue_run.py"
 function = "run"
 catches = ["KeyboardInterrupt"]
 index = 0
-reason = "returns the interrupted item to pending before reporting cancellation"
+reason = "returns interrupted items to pending before reporting cancellation"
 contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
 
 [[handler]]
@@ -1312,6 +1312,22 @@ function = "Runner.item"
 catches = ["Stopped"]
 index = 0
 reason = "returns a named standalone item result"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "_parallel_loop"
+catches = ["Empty"]
+index = 0
+reason = "ends the wait for a stopped peer at the configured job timeout"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "_item_thread"
+catches = ["BaseException"]
+index = 0
+reason = "hands worker exceptions to the scheduler for queue stop and crash handling"
 contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
 
 [[handler]]

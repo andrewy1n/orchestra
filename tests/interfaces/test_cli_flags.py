@@ -50,7 +50,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "deliver queue add": ("--cwd", "--phase", "--position"),
     "deliver queue remove": ("--cwd", "--finished", "--phase"),
     "deliver queue list": ("--cwd",),
-    "deliver queue start": ("--cwd", "--exclude", "--prefer", "--runner", "--until"),
+    "deliver queue start": ("--cwd", "--exclude", "--parallel", "--prefer", "--runner", "--until"),
     "deliver queue poll": ("--cwd", "--wait"),
     "deliver queue cancel": ("--cwd",),
     "deliver run": ("--cwd", "--exclude", "--prefer", "--runner"),

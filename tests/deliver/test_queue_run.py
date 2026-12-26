@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import io
+from collections.abc import Callable
 from pathlib import Path
+from threading import Barrier
 
 import pytest
 from deliver_run_support import Call, FakeClock, FakeRunner
@@ -11,7 +13,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing.merge_evidence import POST_MERGE_BASIS
 from orchestra.score.planning.blueprint import current_blueprint_record
-from orchestra.stage.deliver import job, milestone_job, queue_run, queue_store
+from orchestra.stage.deliver import job, milestone, milestone_job, queue_run, queue_store
 from orchestra.stage.deliver.routing import NoRunner
 from orchestra.views.cli import architecture_context, render_brief
 from tests.deliver.test_merge_loop_ci import MILESTONE_CONFIG
@@ -57,6 +59,59 @@ def run_directory(root: Path) -> Path:
     run_dir = job.runs_dir(root) / "test"
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
+
+
+def test_parallel_crash_recovery_runs_serially_until_charged_items_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo, origin = world(tmp_path)
+    workspace = Workspace(repo)
+    for slug in ("first", "second", "third", "fourth"):
+        standalone(project, slug)
+        queue_store.add(workspace, repo, slug, phase=True)
+    root = queue_store.directory(repo)
+    run_dir = run_directory(root)
+    with queue_store.edit(root) as entries:
+        for entry in entries[:2]:
+            entry["status"] = "running"
+            entry["result"] = {"run_id": run_dir.name, "started_at": 500}
+    parallel = Barrier(2)
+    recovered: list[str] = []
+
+    def item(
+        self: queue_run.Runner,
+        directory: Path,
+        kind: str,
+        slug: str,
+        may_start: Callable[[], bool],
+        gate: milestone.PhaseGate,
+        cancelled: Callable[[], bool],
+    ) -> milestone.MilestoneResult:
+        if slug in ("first", "second"):
+            assert [
+                entry["slug"] for entry in queue_store.items(root) if entry["status"] == "running"
+            ] == [slug]
+            recovered.append(slug)
+            if slug == "first":
+                raise Cut
+        else:
+            parallel.wait(5)
+        return milestone.MilestoneResult("ready", phase=slug)
+
+    monkeypatch.setattr(queue_run.Runner, "item", item)
+    clock = FakeClock()
+    queue = driver(repo, runner(), MilestonePulls(repo, origin), clock)
+    with pytest.raises(Cut):
+        queue_run.run(root, run_dir, 2000, queue, parallel=2)
+    assert [entry["crashes"] for entry in queue_store.items(root)] == [1, 1, 0, 0]
+    clock.sleep(1)
+    assert queue_run.run(root, run_dir, 2000, queue, parallel=2)["reason"] == "complete"
+    entries = queue_store.items(root)
+    assert [entry["crashes"] for entry in entries] == [2, 1, 0, 0]
+    assert [entry["status"] for entry in entries] == ["stopped", "done", "done", "done"]
+    assert recovered == ["first", "second"]
+    report = job.read_json_object(run_dir / "report.json")
+    assert report is not None and report["peak_overlap"] == 2
 
 
 def test_twice_killed_item_stops_and_next_item_runs(

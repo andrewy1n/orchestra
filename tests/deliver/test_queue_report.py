@@ -9,6 +9,7 @@ import pytest
 from deliver_run_support import FakeClock
 from deliver_support import PHASE, PHASE_BODY, git
 
+from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.stage import plan_write
@@ -51,6 +52,48 @@ def test_next_actions_cover_production_stop_reasons() -> None:
     }
     assert expected <= queue_report.ACTIONS.keys()
     assert queue_report.action("new-reason")
+
+
+@pytest.mark.parametrize(("end", "status"), [(None, "running"), (25, "done")])
+def test_report_parallel_peak(tmp_path: Path, end: int | None, status: str) -> None:
+    run_dir = run_directory(tmp_path)
+    entries: list[JsonObject] = [
+        {
+            "kind": "phase",
+            "slug": "a",
+            "status": "done",
+            "result": {
+                "started_at": 10,
+                "ended_at": 20,
+                "run_id": run_dir.name,
+            },
+        },
+        {
+            "kind": "phase",
+            "slug": "b",
+            "status": status,
+            "result": {
+                "started_at": 15,
+                "ended_at": end,
+                "run_id": run_dir.name,
+            },
+        },
+        {
+            "kind": "phase",
+            "slug": "c",
+            "status": "done",
+            "result": {
+                "started_at": 12,
+                "ended_at": 30,
+                "run_id": "earlier-run",
+            },
+        },
+    ]
+    queue_report.write(run_dir, entries, 100, end, "", "", parallel=2)
+    report = job.read_json_object(run_dir / "report.json")
+    assert report is not None and (report["parallel"], report["peak_overlap"]) == (2, 2)
+    markdown = (run_dir / "report.md").read_text()
+    assert "Parallel limit: 2." in markdown and "Peak overlap: 2." in markdown
 
 
 def test_report_failure_keeps_the_result(tmp_path: Path) -> None:

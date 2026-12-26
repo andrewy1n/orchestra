@@ -218,7 +218,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra deliver queue start [-h] [--cwd CWD] [--prefer RUNNER]\n                                     [--exclude RUNNER] [--runner RUNNER]\n                                     --until UNTIL\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n  --until UNTIL     Stop time with offset, or local HH:MM\n"
+  "stdout": "usage: orchestra deliver queue start [-h] [--cwd CWD] [--prefer RUNNER]\n                                     [--exclude RUNNER] [--runner RUNNER]\n                                     --until UNTIL [--parallel PARALLEL]\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Directory inside the repo (default: cwd)\n  --prefer RUNNER      Pick this runner first when it can take the job; repeat\n                       for more\n  --exclude RUNNER     Never pick this runner; repeat for more\n  --runner RUNNER      Run every job on this runner\n  --until UNTIL        Stop time with offset, or local HH:MM\n  --parallel PARALLEL  Maximum concurrent items\n"
  },
  "help deliver resolve": {
   "argv": [

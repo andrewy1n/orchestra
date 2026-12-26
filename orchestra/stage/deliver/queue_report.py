@@ -13,6 +13,7 @@ ACTIONS = {
     "complete": "Review the pull requests.",
     "stop-time": "Start another run to continue pending items.",
     "cancelled": "Start another run when ready.",
+    "queue-stopped": "Start another run after resolving the queue stop.",
     "store-failure": "Restore access to the store, then start another run.",
     "no-quota": "Wait for a runner or select another runner.",
     "post-merge-failed": "Resolve the open post-merge finding before continuing.",
@@ -56,6 +57,35 @@ def _time(value: float) -> str:
     return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds")
 
 
+def _peak(entries: list[JsonObject], run_id: str) -> int:
+    events: list[tuple[float, int]] = []
+    for entry in entries:
+        attempts = entry.get("attempts")
+        results = (
+            [*attempts, entry.get("result")]
+            if isinstance(attempts, list)
+            else [entry.get("result")]
+        )
+        for result in results:
+            if not isinstance(result, dict) or result.get("run_id") != run_id:
+                continue
+            start, end = result.get("started_at"), result.get("ended_at")
+            if not isinstance(start, (int, float)) or isinstance(start, bool):
+                continue
+            if isinstance(end, (int, float)) and not isinstance(end, bool):
+                if end <= start:
+                    continue
+                events.append((end, -1))
+            elif result is not entry.get("result") or entry["status"] != "running":
+                continue
+            events.append((start, 1))
+    active = peak = 0
+    for _, change in sorted(events):
+        active += change
+        peak = max(peak, active)
+    return peak
+
+
 def write(
     run_dir: Path,
     entries: list[JsonObject],
@@ -63,12 +93,17 @@ def write(
     end: float | None,
     reason: str,
     detail: str,
+    *,
+    parallel: int = 1,
 ) -> None:
+    peak = _peak(entries, run_dir.name)
     next_action = action(reason) if reason else "Wait for the worker."
     items: list[JsonValue] = []
     lines = [
         f"# Queue run {run_dir.name}",
         "",
+        f"Parallel limit: {parallel}.",
+        f"Peak overlap: {peak}.",
         f"Stop time: {_time(until)}.",
         f"End time: {_time(end)}." if end is not None else "The run is in progress.",
     ]
@@ -92,6 +127,8 @@ def write(
         {
             "run_id": run_dir.name,
             "until": until,
+            "parallel": parallel,
+            "peak_overlap": peak,
             "ended_at": end,
             "reason": reason,
             "detail": detail,

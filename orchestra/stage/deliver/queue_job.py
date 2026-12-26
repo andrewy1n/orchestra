@@ -29,6 +29,7 @@ class Request:
     workspace: Workspace
     flags: RunnerFlags
     until: float
+    parallel: int = 1
 
 
 def request(run_dir: Path) -> Request:
@@ -49,6 +50,7 @@ def request(run_dir: Path) -> Request:
         Workspace(values.store_root, store=values.store),
         values.flags,
         until,
+        queue_run.parallel_limit(raw.get("parallel", 1)),
     )
 
 
@@ -117,7 +119,9 @@ def start(
     until: str,
     *,
     flags: RunnerFlags = NO_FLAGS,
+    parallel: int = 1,
 ) -> job.StartedDeliver:
+    queue_run.parallel_limit(parallel)
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise ValueError("--runner cannot be used with --prefer or --exclude")
     end = stop_time(until, time.time())
@@ -141,6 +145,7 @@ def start(
                 "exclude": list(flags.exclude),
                 "runner": flags.runner,
                 "until": end,
+                "parallel": parallel,
             },
         )
         queue_run.reset_restarts(root)
@@ -170,13 +175,15 @@ def _restart(repo: Path, root: Path, run_dir: Path) -> None:
             count = 0
         if count >= 2:
             queue_run.recover(root, run_dir.name, time.time())
+            values = request(run_dir)
             queue_run.finalize(
                 root,
                 run_dir,
-                request(run_dir).until,
+                values.until,
                 time.time(),
                 "crash-limit",
                 "The queue worker crashed three consecutive times.",
+                parallel=values.parallel,
             )
             return
         job.write_json(root / "state.json", {"restarts": count + 1, "completion": completion})

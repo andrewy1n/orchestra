@@ -204,9 +204,14 @@ A poller can restart a crashed worker while it holds the milestone driver lock.
 ## Queue reports a failure and preserves pending work
 
 The queue records an item failure with its phase and detail and takes the
-next item. A shared blocker or cancellation returns the interrupted item
-to pending with a note and ends the run. The poller with the driver lock
-restarts a worker that died without a result. Repeated deaths during one
-item stop that item. Repeated worker restarts without a finished item stop
+next item. A shared blocker ends the run and returns the other running
+item to pending with an interrupted result and reason `queue-stopped`.
+Items check for this stop between steps, around sleeps, and while waiting
+for an overlapping phase claim. Cancellation interrupts both running
+items and waits up to 30 seconds total for their threads before reporting
+`cancelled`. The poller with the driver lock restarts a worker that died
+without a result and charges each item that was running one crash. The
+queue runs serially while recovering charged items. Two crashes during
+an item stop that item. Repeated worker restarts without a finished item stop
 the run. Poll returns exit 2 with the report error if publication fails
 and preserves the queue result.

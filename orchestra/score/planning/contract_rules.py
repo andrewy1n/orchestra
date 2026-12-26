@@ -72,7 +72,7 @@ def contract_rule_problems(
     contract = sections.get("Contract", "")
     parts = body_subsections(contract)
     plan = body_subsections(sections.get("Implementation Plan", ""))
-    touchpoints, touchpoint_problems = _parse_touchpoints(plan.get("Touchpoints", ""))
+    touchpoints, touchpoint_problems = parse_touchpoints(plan.get("Touchpoints", ""))
     problems = _contract_line_problems(parts.get("Requirements", ""))
     problems.extend(
         _proof_problems(
@@ -326,7 +326,7 @@ def _in_batch(path: str, batches: tuple[str, ...]) -> bool:
     return False
 
 
-def _parse_touchpoints(touchpoints: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+def parse_touchpoints(touchpoints: str) -> tuple[list[tuple[str, str, str]], list[str]]:
     parsed: list[tuple[str, str, str]] = []
     problems: list[str] = []
     for raw in touchpoints.splitlines():

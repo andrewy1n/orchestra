@@ -528,18 +528,27 @@ standalone phase, or `remove --finished` to clear completed and stopped items.
 
 Start the worker with `orchestra deliver queue start --until 06:00`. The
 time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
-offset. Start accepts the same runner flags as `deliver milestone`. The
-worker finishes work already in progress and checks the deadline before
-starting the next item or a new milestone phase. A standalone item ends at
+offset. Start accepts the same runner flags as `deliver milestone`.
+The default is one item at a time. Use `--parallel 2` to run two items in
+queue order. Phases whose planned file patterns overlap wait for one
+another in claim order. The worker finishes work already in progress
+and checks the deadline before starting the next item or a new phase,
+including after a phase waits for a file claim. A standalone item ends at
 a Ready pull request. The milestone ends at its Ready pull request to main.
 
 Use `orchestra deliver queue poll` to check the worker and restart it after a
 crash. Add `--wait [SECONDS]` to wait for the result. Poll exits 0 for
 completion or the deadline, 1 for a shared blocker, 2 for an error or
 cancellation, and 3 while the worker runs. `orchestra deliver queue cancel`
-signals the worker and returns the interrupted item to pending.
+signals the worker and returns interrupted items to pending.
 
 The queue continues after item failures. Store failures, unavailable runners,
 open post-merge findings, and a repeated environment failure stop the run.
 Poll returns the paths to the Markdown and JSON morning reports. Remove and
 add an item again to retry a stopped item.
+
+For the overnight run, start with `--parallel 2` and the desired stop time.
+After the worker exits, use the paths from `poll` to open `report.md` or
+`report.json` and the adjacent `result.json`. Record the run ID, configured
+parallel limit, measured peak overlap, item outcomes, and final stop reason
+from those files in the phase outcome for exit criterion 4.

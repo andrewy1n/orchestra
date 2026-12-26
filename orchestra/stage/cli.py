@@ -333,6 +333,7 @@ def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None
     if operation == "start":
         _configure_deliver_run(parser, positional=None)
         parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
+        parser.add_argument("--parallel", type=int, default=1, help="Maximum concurrent items")
         return
     parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
     if operation in ("add", "remove"):
@@ -386,7 +387,9 @@ def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
         elif operation == "start":
             workspace = resolve_for_command(cwd, Access.READ)
             flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
-            worker = queue_job.start(workspace, cwd, repo, args.until, flags=flags)
+            worker = queue_job.start(
+                workspace, cwd, repo, args.until, flags=flags, parallel=args.parallel
+            )
             output = {"state": "started", "run_id": worker.run_id, "pid": worker.pid}
         elif operation == "poll":
             output = queue_job.poll(repo, wait_s=args.wait if args.wait is not None else 0.0)
