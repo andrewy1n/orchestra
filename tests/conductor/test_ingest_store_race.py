@@ -10,9 +10,13 @@ import pytest
 from orchestra.canon.errors import StaleWriteError
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject
+from orchestra.composer.idea import IdeaError
+from orchestra.composer.records import IDEA
+from orchestra.stage.after_merge import AfterMergeError
 from orchestra.stage.ingest import ingest_results
+from orchestra.tuner.evidence import ingest
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
-from orchestra.tuner.evidence.ingest import ingest_bundles
+from orchestra.tuner.evidence.ingest import STORE_ATTEMPTS, ingest_bundles
 from tests.conductor.test_after_merge_findings import (
     PHASE_AREA_LEVEL,
     World,
@@ -139,3 +143,33 @@ def test_a_store_that_keeps_changing_raises_the_stale_write_after_a_fixed_number
 
     assert 1 < rival.applies < 20
     assert _stored_runs(world) == []
+
+
+@pytest.mark.usefixtures("areas")
+@pytest.mark.parametrize("always", [False, True], ids=["rival-writes-once", "rival-keeps-writing"])
+def test_repair_ideas_restart_from_a_fresh_snapshot(
+    world: World, monkeypatch: pytest.MonkeyPatch, always: bool
+) -> None:
+    world.landed_head()
+    world.produce(PHASE_AREA_LEVEL)
+    target = open_store(world.store)
+    rival = Rival(world, monkeypatch, before_apply=3, always=always)
+    pauses: list[float] = []
+    monkeypatch.setattr(ingest, "sleep", pauses.append)
+    if always:
+        with pytest.raises(AfterMergeError) as caught:
+            ingest_results(target, world.repo, world.bundle)
+        idea_error = caught.value.__cause__
+        assert isinstance(idea_error, IdeaError)
+        assert isinstance(idea_error.__cause__, StaleWriteError)
+        assert rival.writes == STORE_ATTEMPTS
+        assert len(pauses) == STORE_ATTEMPTS - 1
+        assert world.records(IDEA) == []
+    else:
+        result = ingest_results(target, world.repo, world.bundle)
+        assert len(result.findings) == 1
+        assert rival.applies == 4
+        assert rival.writes == 1
+        assert len(pauses) == 1
+        assert len(world.records(IDEA)) == 1
+    assert all(0 <= pause <= 0.5 for pause in pauses)

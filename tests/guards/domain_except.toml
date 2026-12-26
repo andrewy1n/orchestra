@@ -1,4 +1,12 @@
 [[handler]]
+path = "orchestra/canon/_replica_worker.py"
+function = "main"
+catches = ["Exception"]
+index = 0
+reason = "sends the failed call to the parent as a pipe reply so the parent can raise it"
+contract = "docs/guides/failure-contracts.md#Replica worker reports failed calls"
+
+[[handler]]
 path = "orchestra/conductor/agents/telemetry.py"
 function = "_read_jsonl"
 catches = ["FileNotFoundError"]
@@ -1050,13 +1058,6 @@ catches = ["ArtifactError", "MigrationError", "StoreError"]
 index = 0
 reason = "returns the failure as a value so the migration inventory lists every unresolved, conflicting or unreadable item instead of stopping at the first"
 contract = "docs/guides/failure-contracts.md#Migration inventory lists each failed item"
-
-[[handler]]
-path = "orchestra/canon/turso_backend.py"
-function = "TursoBackend._open_connection"
-catches = ["_db_errors"]
-index = 0
-reason = "retries a locked replica for up to 10 seconds and raises for any other error"
 
 [[handler]]
 path = "orchestra/conductor/verification/review/visual_evidence.py"

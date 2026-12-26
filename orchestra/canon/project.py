@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal, NamedTuple
 
 from orchestra.canon import record_payload
-from orchestra.canon.backend import Backend, open_backend
+from orchestra.canon.backend import Backend, open_backend, sync_backend
 from orchestra.canon.content import content_digest
 from orchestra.canon.derive import (
     attach_derived_all,
@@ -124,12 +124,9 @@ class Project:
         """Return an opaque token that changes on every accepted write, import, and merge."""
         return self._backend().change_token()
 
-    def sync(self) -> bool:
-        """Sync a remote-backed store. Return `False` for a local store."""
-        # Writable SQLite opens re-run schema initialization and take a write lock.
-        if not open_backend(self.store_path, read_only=True).remote:
-            return False
-        return self._backend().sync()
+    def sync(self, *, wait_limit: float | None = None) -> bool:
+        """Sync a remote-backed store with one lock-wait deadline for the full call."""
+        return sync_backend(self.store_path, read_only=self.read_only, wait_limit=wait_limit)
 
     def probe_records(self) -> None:
         """Raise `StoreError` when the first record cannot be read."""

@@ -170,3 +170,12 @@ requires readable evidence before it decides whether GitHub can merge the head.
 After a merge API error, deliver reads the pull request again. A changed head
 returns to the merge decision and a merged pull request proceeds to close.
 When GitHub still reports the same open head, the original error propagates.
+
+## Replica worker reports failed calls
+
+The libsql worker sends the exception type and message to the parent when a call
+raises. The parent raises the reported failure or retries an eligible sync before
+a write. If the worker ends without replying, the parent reports the call and its
+time limit. An unanswered commit also tells the caller to read the record before
+trying again. A rollback failure from the disconnected worker preserves the
+original call error.

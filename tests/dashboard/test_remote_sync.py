@@ -1,19 +1,25 @@
+import threading
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from fastapi.testclient import TestClient
 
 from dashboard.backend.server import app as server_app
 from dashboard.backend.server import service
+from orchestra.canon.backend import open_backend
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.sqlite_backend import SqliteBackend
+from tests.canon.test_replica_lock import held_in_process
 from tests.dashboard.test_events_endpoint import _bounded_events
 
 
 def _project_with_sync(store: Path, sync: Callable[[Project], bool]) -> Project:
     class SyncProject(Project):
-        def sync(self) -> bool:
+        def sync(self, *, wait_limit: float | None = None) -> bool:
+            assert wait_limit == 1.5
             assert not self.read_only
             return sync(self)
 
@@ -127,3 +133,28 @@ def test_local_sync_is_probed_once_across_streams(
             app, monkeypatch, after_connect=_connected, refresh_each_read=True
         ) == [f"data: {before}", ""]
     assert attempts == [0.0]
+
+
+def test_busy_replica_preserves_the_sync_error_without_logging(
+    store: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = open_store(store)
+    backend = open_backend(target.store_path)
+    assert isinstance(backend, SqliteBackend)
+    remote = backend.data_root / "remote.json"
+    monkeypatch.setenv("CANON_TURSO_AUTH_TOKEN", "local-test-token")
+    remote.write_text('{"backend":"turso","sync_url":"http://127.0.0.1:1"}')
+    try:
+        sync = service.StoreSync(target)
+        sync.error = "previous sync error"
+        with held_in_process(backend.data_root, exclusive=True):
+            started = monotonic()
+            worker = threading.Thread(target=sync.refresh)
+            worker.start()
+            worker.join(2)
+            assert not worker.is_alive()
+        assert sync.error == "previous sync error"
+        assert capsys.readouterr().err == ""
+        assert sync.next_attempt > started
+    finally:
+        remote.unlink()

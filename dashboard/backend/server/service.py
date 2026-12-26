@@ -28,7 +28,7 @@ from dashboard.backend.phase import load_phase_detail
 from dashboard.backend.server import schemas
 from dashboard.backend.server.pull_requests import PhaseReviewCache
 from dashboard.backend.shipped import ListingState, shipped_view
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StoreError, StoreLockError
 from orchestra.canon.project import Project
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.agents.telemetry import (
@@ -197,12 +197,12 @@ class StoreSync:
                 return
             self.next_attempt = now + 5.0
             try:
-                self.local = not self.target.sync()
+                with contextlib.suppress(StoreLockError):
+                    self.local = not self.target.sync(wait_limit=1.5)
+                    self.error = ""
             except StoreError as error:
                 self.error = str(error)
                 print(f"dashboard: store sync failed: {self.error}", file=sys.stderr)
-            else:
-                self.error = ""
         finally:
             self.lock.release()
 
