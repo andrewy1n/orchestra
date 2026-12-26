@@ -11,6 +11,7 @@ from tests.domain_except_support import (
     handler_findings,
     load_boundaries,
     load_exceptions,
+    load_suppresses,
     matching_modules,
 )
 from tests.guard_scan import GuardScanError
@@ -263,8 +264,192 @@ def test_entry_with_missing_heading_fails(tmp_path: Path, catches: str) -> None:
     assert "docs/x.md" in absent[0]
 
 
+SUPPRESS_IMPORT = "from contextlib import suppress\n"
+SUPPRESSOR = SUPPRESS_IMPORT + "def load():\n    with suppress(OSError):\n        run()\n"
+
+
+def suppress_table(
+    function: str = "load",
+    reason: str | None = "boundary retry",
+    catches: str = "OSError",
+    index: int = 0,
+    contract: str | None = None,
+) -> str:
+    reason_line = "" if reason is None else f'reason = "{reason}"\n'
+    contract_line = "" if contract is None else f'contract = "{contract}"\n'
+    return (
+        "[[suppress]]\n"
+        'path = "pkg/mod.py"\n'
+        f'function = "{function}"\n'
+        f'catches = ["{catches}"]\n'
+        f"index = {index}\n"
+        f"{reason_line}"
+        f"{contract_line}"
+    )
+
+
+def findings_with_suppress(root: Path, source: str, *tables: str) -> list[str]:
+    package = root / "pkg"
+    package.mkdir()
+    (package / "mod.py").write_text(source, encoding="utf-8")
+    path = write_entries(root, *tables)
+    return handler_findings(
+        root,
+        ["pkg"],
+        exceptions=load_exceptions(path),
+        suppresses=load_suppresses(path),
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        SUPPRESSOR,
+        "from contextlib import suppress as quiet\ndef load():\n    with quiet(OSError):\n        run()\n",
+        "import contextlib\ndef load():\n    with contextlib.suppress(OSError):\n        run()\n",
+        "import contextlib as ctx\ndef load():\n    with ctx.suppress(OSError):\n        run()\n",
+        SUPPRESS_IMPORT + "def load():\n    held = suppress(OSError)\n    return held\n",
+    ],
+)
+def test_unlisted_suppress_call_fails(tmp_path: Path, source: str) -> None:
+    found = findings_for(tmp_path, source)
+    assert len(found) == 1
+    assert "pkg/mod.py:3: pkg/mod.py::load::OSError::0" in found[0]
+    assert "raise" in found[0]
+    assert "entry" in found[0]
+    assert "except" not in found[0].replace("domain_except.toml", "")
+    assert "pass" not in found[0]
+
+
+def test_suppress_from_another_module_is_not_a_finding(tmp_path: Path) -> None:
+    source = "from other import suppress\ndef load():\n    with suppress(OSError):\n        run()\n"
+    assert findings_for(tmp_path, source) == []
+
+
+def test_boundary_module_suppress_skipped(tmp_path: Path) -> None:
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "cli.py").write_text(SUPPRESSOR, encoding="utf-8")
+    (package / "core.py").write_text(SUPPRESSOR, encoding="utf-8")
+    found = handler_findings(tmp_path, ["pkg"], boundaries=["pkg/cli.py"])
+    assert len(found) == 1
+    assert "pkg/core.py" in found[0]
+    assert "pkg/cli.py" not in found[0]
+
+
+def test_listed_suppress_passes(tmp_path: Path) -> None:
+    assert findings_with_suppress(tmp_path, SUPPRESSOR, suppress_table()) == []
+    unlisted = tmp_path / "unlisted"
+    unlisted.mkdir()
+    assert len(findings_for(unlisted, SUPPRESSOR)) == 1
+
+
+@pytest.mark.parametrize("reason", ["", None])
+def test_suppress_entry_without_reason_fails(tmp_path: Path, reason: str | None) -> None:
+    found = findings_with_suppress(tmp_path, SUPPRESSOR, suppress_table(reason=reason))
+    assert len(found) == 1
+    assert "pkg/mod.py" in found[0]
+    assert "load" in found[0]
+    assert "reason" in found[0]
+
+
+def test_suppress_entry_for_missing_call_fails(tmp_path: Path) -> None:
+    found = findings_with_suppress(tmp_path, SUPPRESSOR, suppress_table(function="gone"))
+    assert any("gone" in line and "stale" in line for line in found)
+
+
+def test_duplicate_suppress_entries_fail_closed(tmp_path: Path) -> None:
+    path = write_entries(tmp_path, suppress_table(), suppress_table(reason="other reason"))
+    with pytest.raises(GuardScanError, match="duplicate"):
+        load_suppresses(path)
+
+
+@pytest.mark.parametrize("suppress_first", [True, False])
+def test_handler_and_suppress_lists_count_indexes_separately(
+    tmp_path: Path, suppress_first: bool
+) -> None:
+    handler = "    try:\n        run()\n    except OSError:\n        return 1\n"
+    suppress = "    with suppress(OSError):\n        run()\n"
+    body = suppress + handler if suppress_first else handler + suppress
+    source = SUPPRESS_IMPORT + "def load():\n" + body
+    assert findings_with_suppress(tmp_path, source, entry_table(), suppress_table()) == []
+
+
+def test_raising_handler_does_not_match_suppress_entry(tmp_path: Path) -> None:
+    source = (
+        SUPPRESS_IMPORT
+        + "class Backend:\n"
+        + "    def _sync_connection(self):\n"
+        + "        with suppress(*self._db_errors):\n"
+        + "            connection.sync()\n"
+        + "            return\n"
+        + "        try:\n"
+        + "            connection.sync()\n"
+        + "        except self._db_errors:\n"
+        + "            raise\n"
+    )
+    table = (
+        "[[suppress]]\n"
+        'path = "pkg/mod.py"\n'
+        'function = "Backend._sync_connection"\n'
+        'catches = ["_db_errors"]\n'
+        "index = 0\n"
+        'reason = "retries the sync"\n'
+    )
+    assert findings_with_suppress(tmp_path, source, table) == []
+    other = tmp_path / "handler_only"
+    other.mkdir()
+    handler = (
+        "[[handler]]\n"
+        'path = "pkg/mod.py"\n'
+        'function = "Backend._sync_connection"\n'
+        'catches = ["_db_errors"]\n'
+        "index = 0\n"
+        'reason = "retries the sync"\n'
+    )
+    found = findings_with_suppress(other, source, handler)
+    assert any("_db_errors" in line and "raise, or ask the user" in line for line in found)
+    assert any("no longer needed" in line for line in found)
+
+
+def test_suppress_entry_does_not_match_handler(tmp_path: Path) -> None:
+    found = findings_with_suppress(tmp_path, LOADER, suppress_table())
+    assert any("OSError" in line and "load" in line for line in found)
+    assert any("stale" in line for line in found)
+
+
+def suppress_contract_findings_for(root: Path, catches: str, contract: str) -> list[str]:
+    source = SUPPRESS_IMPORT + f"def load():\n    with suppress({catches}):\n        run()\n"
+    table = suppress_table(catches=catches, contract=contract)
+    return findings_with_suppress(root, source, table)
+
+
+def test_suppress_entry_without_contract_fails(tmp_path: Path) -> None:
+    found = suppress_contract_findings_for(tmp_path, "StoreError", "")
+    assert len(found) == 1
+    assert "load" in found[0]
+    assert "StoreError" in found[0]
+    other = tmp_path / "other"
+    other.mkdir()
+    assert suppress_contract_findings_for(other, "ValueError", "") == []
+
+
+def test_suppress_entry_with_missing_heading_fails(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "x.md").write_text("# Title\n\n## Other\n", encoding="utf-8")
+    missing = suppress_contract_findings_for(tmp_path, "StoreError", "docs/x.md#Missing")
+    assert len(missing) == 1
+    assert "Missing" in missing[0]
+    present = tmp_path / "present"
+    present.mkdir()
+    (present / "docs").mkdir()
+    (present / "docs" / "x.md").write_text("# Title\n\n### Missing\n", encoding="utf-8")
+    assert suppress_contract_findings_for(present, "StoreError", "docs/x.md#Missing") == []
+
+
 def test_committed_list_names_contracts() -> None:
-    entries = load_exceptions(EXCEPTION_FILE)
+    entries = [*load_exceptions(EXCEPTION_FILE), *load_suppresses(EXCEPTION_FILE)]
     assert entries
     assert contract_findings(REPO_ROOT, entries) == []
 
@@ -275,6 +460,7 @@ def test_real_tree_passes_exception_list() -> None:
         ["orchestra", "dashboard"],
         boundaries=load_boundaries(BOUNDARY_FILE),
         exceptions=load_exceptions(EXCEPTION_FILE),
+        suppresses=load_suppresses(EXCEPTION_FILE),
     )
     assert found == []
 
