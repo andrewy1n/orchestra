@@ -16,7 +16,7 @@ from orchestra.canon.errors import StoreLockError
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import JobStart, Ledger, ledger_path
-from orchestra.stage.deliver import job, milestone, queue_claims, queue_run, queue_store
+from orchestra.stage.deliver import job, milestone, queue_run, queue_store
 from tests.deliver.test_milestone_loop import MilestonePulls, runner, world
 from tests.deliver.test_queue_run import driver, run_directory, standalone
 from tests.stage.test_plan_write import reply
@@ -113,12 +113,6 @@ def test_shared_stop_drains_other_item(
     root = queued(repo, "first", "second", "later")
     run_dir = run_directory(root)
     started = Barrier(2)
-    stop = Event()
-    original_stop = queue_claims.Claims.stop
-
-    def signal_stop(self: queue_claims.Claims) -> None:
-        original_stop(self)
-        stop.set()
 
     def item(
         self: queue_run.Runner,
@@ -137,10 +131,11 @@ def test_shared_stop_drains_other_item(
             return milestone.MilestoneResult(
                 "stopped", "phase-failed" if reason == "environment-failure" else reason, slug
             )
-        assert stop.wait(5)
+        deadline = time.monotonic() + 5
+        while not cancelled() and time.monotonic() < deadline:
+            time.sleep(0.01)
         assert cancelled()
-        conflicting = "post-merge-failed" if reason == "no-quota" else "queue-stopped"
-        return milestone.MilestoneResult("stopped", conflicting, slug)
+        return milestone.MilestoneResult("stopped", "queue-stopped", slug)
 
     original_outcome = queue_run.Runner.outcome
 
@@ -155,7 +150,6 @@ def test_shared_stop_drains_other_item(
     if reason == "environment-failure":
         with queue_store.transaction(root) as state:
             state.environment = {"run_id": run_dir.name, "signatures": [["fixture"]]}
-    monkeypatch.setattr(queue_claims.Claims, "stop", signal_stop)
     monkeypatch.setattr(queue_run.Runner, "item", item)
     monkeypatch.setattr(queue_run.Runner, "outcome", outcome)
     queue = driver(repo, runner(), MilestonePulls(repo, origin), FakeClock())
@@ -166,6 +160,103 @@ def test_shared_stop_drains_other_item(
     assert isinstance(interrupted, dict)
     assert (interrupted["outcome"], interrupted["reason"]) == ("interrupted", "queue-stopped")
     assert "result" not in later
+
+
+def test_item_finished_after_shared_stop_keeps_its_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo, origin = world(tmp_path)
+    root = queued(repo, "first", "second")
+    run_dir = run_directory(root)
+    started = Barrier(2)
+    first_stopped = Event()
+
+    def item(
+        self: queue_run.Runner,
+        directory: Path,
+        kind: str,
+        slug: str,
+        may_start: Callable[[], bool],
+        gate: milestone.PhaseGate,
+        cancelled: Callable[[], bool],
+    ) -> milestone.MilestoneResult:
+        started.wait(5)
+        if slug == "first":
+            first_stopped.set()
+            return milestone.MilestoneResult("stopped", "no-quota", slug)
+        assert first_stopped.wait(5)
+        deadline = time.monotonic() + 5
+        while not cancelled() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert cancelled()
+        return milestone.MilestoneResult("ready", phase=slug)
+
+    monkeypatch.setattr(queue_run.Runner, "item", item)
+    queue = driver(repo, runner(), MilestonePulls(repo, origin), FakeClock())
+    assert queue_run.run(root, run_dir, 2000, queue, parallel=2)["reason"] == "no-quota"
+    first, second = queue_store.items(root)
+    assert (first["status"], second["status"]) == ("pending", "done")
+    recorded = second["result"]
+    assert isinstance(recorded, dict) and recorded["outcome"] == "ready"
+
+
+def test_second_item_exception_after_shared_stop_is_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo, origin = world(tmp_path)
+    root = queued(repo, "first", "second")
+    run_dir = run_directory(root)
+    started = Barrier(2)
+    first_stopped = Event()
+
+    def item(
+        self: queue_run.Runner,
+        directory: Path,
+        kind: str,
+        slug: str,
+        may_start: Callable[[], bool],
+        gate: milestone.PhaseGate,
+        cancelled: Callable[[], bool],
+    ) -> milestone.MilestoneResult:
+        started.wait(5)
+        if slug == "first":
+            first_stopped.set()
+            return milestone.MilestoneResult("stopped", "no-quota", slug)
+        assert first_stopped.wait(5)
+        raise StoreLockError("replica unavailable")
+
+    monkeypatch.setattr(queue_run.Runner, "item", item)
+    queue = driver(repo, runner(), MilestonePulls(repo, origin), FakeClock())
+    assert queue_run.run(root, run_dir, 2000, queue, parallel=2)["reason"] == "store-failure"
+    assert [entry["status"] for entry in queue_store.items(root)] == ["pending", "pending"]
+
+
+def test_every_item_exception_is_kept_when_both_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo, origin = world(tmp_path)
+    root = queued(repo, "first", "second")
+    started = Barrier(2)
+
+    def item(
+        self: queue_run.Runner,
+        directory: Path,
+        kind: str,
+        slug: str,
+        may_start: Callable[[], bool],
+        gate: milestone.PhaseGate,
+        cancelled: Callable[[], bool],
+    ) -> milestone.MilestoneResult:
+        started.wait(5)
+        raise AssertionError(f"{slug} failed")
+
+    monkeypatch.setattr(queue_run.Runner, "item", item)
+    queue = driver(repo, runner(), MilestonePulls(repo, origin), FakeClock())
+    with pytest.raises(AssertionError) as raised:
+        queue_run.run(root, run_directory(root), 2000, queue, parallel=2)
+    assert len(raised.value.__notes__) == 1
+    text = "\n".join([str(raised.value), *raised.value.__notes__])
+    assert "first failed" in text and "second failed" in text
 
 
 def test_freed_slot_starts_next_item(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

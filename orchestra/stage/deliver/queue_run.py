@@ -507,18 +507,15 @@ def _parallel_loop(
         except Empty:
             break
         item = active.pop(key).item
-        if isinstance(outcome, BaseException) and stop_deadline is None:
-            failure = outcome
-            claims.stop()
-            stop_deadline = time.monotonic() + timeout
+        if isinstance(outcome, BaseException):
+            if failure is None:
+                failure = outcome
+            else:
+                failure.add_note(f"Queue item {key[0]} {key[1]} also failed: {outcome!r}")
+            if stop_deadline is None:
+                claims.stop()
+                stop_deadline = time.monotonic() + timeout
             continue
-        if claims.stopped.is_set() and (
-            isinstance(outcome, BaseException) or outcome["reason"] != "queue-stopped"
-        ):
-            outcome = _interrupted_outcome(
-                item, run_id, runner.clock(), "queue-stopped", "Another queue item stopped the run."
-            )
-        assert isinstance(outcome, dict)
         stopped = _finish(root, item, outcome, run_id)
         if stopped in _SHARED_STOPS and stop_deadline is None:
             reason, detail = stopped, str(outcome["detail"])
