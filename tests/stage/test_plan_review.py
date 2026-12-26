@@ -420,6 +420,18 @@ def test_every_runner_faulting_fails_with_the_reason_and_the_transcript_path(
     assert not (_review_dir(repo) / "report.json").exists()
 
 
+def test_a_failed_review_leaves_no_report_of_an_earlier_review(tmp_path: Path) -> None:
+    project, repo = _world(tmp_path)
+    _run(project, repo, _answering(json.dumps({"verdict": "PASS", "gaps": []})))
+    report = _review_dir(repo) / "report.json"
+    assert report.is_file()
+
+    with pytest.raises(plan_review.ReviewFailed):
+        _run(project, repo, _answering("not json"))
+
+    assert not report.exists()
+
+
 @pytest.mark.parametrize(
     "answer",
     [
