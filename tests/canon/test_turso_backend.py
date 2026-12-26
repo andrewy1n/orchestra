@@ -1,11 +1,10 @@
-"""TursoBackend embedded-replica contract, driven through a local fake ``libsql`` module."""
+"""TursoBackend embedded-replica contract, driven through a replaced connector."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 import sys
-import types
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -13,11 +12,13 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon import turso_backend
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
 from orchestra.canon.errors import JobWriteError, ReadOnlyStoreError, StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.query import RecordQuery
+from orchestra.canon.replica_process import ReplicaProcessError
 from orchestra.canon.sqlite_backend import SqliteBackend
 from orchestra.canon.turso_backend import TursoBackend
 from orchestra.canon.types import JsonValue, Record
@@ -25,7 +26,7 @@ from orchestra.canon.types import JsonValue, Record
 TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
 
 
-class FakeLibsqlError(Exception):
+class FakeLibsqlError(ReplicaProcessError):
     pass
 
 
@@ -73,8 +74,11 @@ class FakeReplica:
     def sync(self) -> None:
         self._world.statements.append("sync")
         self._world.syncs += 1
-        if self._world.sync_error is not None:
-            raise self._world.sync_error
+        error = self._world.sync_error
+        if error is not None and self._world.sync_failures != 0:
+            if self._world.sync_failures is not None:
+                self._world.sync_failures -= 1
+            raise error
 
 
 class FakeWorld:
@@ -84,27 +88,27 @@ class FakeWorld:
         self.rollbacks = 0
         self.connects: list[dict[str, object]] = []
         self.sync_error: Exception | None = None
+        self.sync_failures: int | None = None
+        self.pauses: list[float] = []
         self.fail_commit = False
         self.connect_error: Exception | None = None
 
-    def module(self) -> types.ModuleType:
-        module = types.ModuleType("libsql")
-
-        def connect(path: str, **kwargs: object) -> FakeReplica:
-            self.connects.append({"path": path, **kwargs})
-            if self.connect_error is not None:
-                raise self.connect_error
-            return FakeReplica(path, self)
-
-        module.connect = connect  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
-        module.Error = FakeLibsqlError  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
-        return module
+    def connect(self, path: Path, sync_url: str, auth_token: str) -> FakeReplica:
+        self.connects.append({"path": str(path), "sync_url": sync_url, "auth_token": auth_token})
+        if self.connect_error is not None:
+            raise self.connect_error
+        return FakeReplica(str(path), self)
 
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> FakeWorld:
     fake = FakeWorld()
-    monkeypatch.setitem(sys.modules, "libsql", fake.module())
+
+    def connect(_backend: TursoBackend, path: Path, sync_url: str, auth_token: str) -> FakeReplica:
+        return fake.connect(path, sync_url, auth_token)
+
+    monkeypatch.setattr(TursoBackend, "_process_connect", connect)
+    monkeypatch.setattr(turso_backend, "sleep", fake.pauses.append)
     monkeypatch.setenv(TOKEN_ENV, "secret-token")
     monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
     return fake
@@ -233,7 +237,6 @@ def test_turso_backend_embedded_replica_contract(
     assert first_sql > 0
     assert world.connects[0]["sync_url"] == "libsql://example.turso.io"
     assert world.connects[0]["auth_token"] == "secret-token"
-    assert world.connects[0]["isolation_level"] is None
     assert world.connects[0]["path"] == str(store / "canon.db")
 
     backend = _opened(store)
@@ -410,3 +413,73 @@ def test_turso_backend_refuses_sync_and_write_when_read_only_or_job(
 
 def test_local_store_without_remote_json_keeps_sqlite_backend(tmp_path: Path) -> None:
     assert type(open_backend(tmp_path)) is SqliteBackend
+
+
+def test_write_retries_only_the_sync_before_begin(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+    world.statements.clear()
+    world.syncs = 0
+    world.sync_error = FakeLibsqlError("net down")
+    world.sync_failures = 2
+
+    created = backend.create_record(_record("after-retry"))
+
+    assert world.syncs == 3
+    assert len(world.pauses) == 2
+    assert max(world.pauses) <= 2
+    marks = [line for line in world.statements if line in ("sync", "BEGIN IMMEDIATE")]
+    assert marks == ["sync", "sync", "sync", "BEGIN IMMEDIATE"]
+    assert _matching(backend, "after-retry") == [created["id"]]
+
+
+def test_write_gives_up_after_three_failed_syncs(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+    world.statements.clear()
+    world.syncs = 0
+    world.sync_error = FakeLibsqlError("net down")
+
+    with pytest.raises(StoreError, match=r"sync failed.*net down"):
+        backend.create_record(_record("never"))
+
+    assert world.syncs == 3
+    assert len(world.pauses) == 2
+    assert "BEGIN IMMEDIATE" not in world.statements
+    assert backend.list_records() == []
+
+
+def test_sync_that_hits_the_time_limit_is_not_retried(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+    world.syncs = 0
+    world.sync_error = StoreError("libsql sync ended without an answer (limit 60 seconds)")
+
+    with pytest.raises(StoreError, match="limit 60 seconds"):
+        backend.create_record(_record("never"))
+
+    assert world.syncs == 1
+    assert world.pauses == []
+
+
+def test_error_after_begin_is_not_retried(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+    world.statements.clear()
+    world.syncs = 0
+    world.fail_commit = True
+
+    with pytest.raises(StoreError, match="remote write rejected"):
+        backend.create_record(_record("rejected"))
+
+    assert world.syncs == 1
+    assert world.statements.count("BEGIN IMMEDIATE") == 1
+    assert world.pauses == []
+
+
+def test_explicit_sync_is_not_retried(store: Path, world: FakeWorld) -> None:
+    backend = _initialized(store)
+    world.syncs = 0
+    world.sync_error = FakeLibsqlError("net down")
+
+    with pytest.raises(StoreError, match="sync failed"):
+        backend.sync()
+
+    assert world.syncs == 1
+    assert world.pauses == []

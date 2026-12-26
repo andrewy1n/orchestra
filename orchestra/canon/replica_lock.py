@@ -18,10 +18,16 @@ DEFAULT_WAIT = 90.0
 
 class _HeldLocks(threading.local):
     def __init__(self) -> None:
-        self.directories: set[tuple[int, int, int]] = set()
+        self.descriptors: dict[tuple[int, int, int], int] = {}
 
 
 _held = _HeldLocks()
+
+
+def held_descriptor(directory: Path) -> int | None:
+    """Return the lock descriptor that the current thread holds for the directory."""
+    stat = os.stat(directory)
+    return _held.descriptors.get((os.getpid(), stat.st_dev, stat.st_ino))
 
 
 def _holder(stat: os.stat_result) -> str:
@@ -47,7 +53,7 @@ def replica_lock(
     started = time.monotonic()
     if deadline is None:
         deadline = started + DEFAULT_WAIT
-    held = _held.directories
+    held = _held.descriptors
     try:
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     except OSError as exc:
@@ -78,10 +84,10 @@ def replica_lock(
                     f"{_holder(stat)}"
                 )
             time.sleep(min(deadline - now, random.uniform(0.01, 0.03)))
-        held.add(key)
+        held[key] = fd
         try:
             yield
         finally:
-            held.remove(key)
+            del held[key]
     finally:
         os.close(fd)

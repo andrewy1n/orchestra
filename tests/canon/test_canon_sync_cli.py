@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
-import types
 from datetime import timedelta
 from pathlib import Path
 from time import monotonic
@@ -17,14 +15,16 @@ from orchestra.canon import cli as canon_cli
 from orchestra.canon.backend import Backend, open_backend
 from orchestra.canon.errors import StoreError, StoreLockError
 from orchestra.canon.project import Project
+from orchestra.canon.replica_process import ReplicaProcessError
 from orchestra.canon.sqlite_backend import SqliteBackend
+from orchestra.canon.turso_backend import TursoBackend
 from orchestra.stage import hooks
 from tests.canon.test_replica_lock import held_in_process
 
 TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
 
 
-class FakeLibsqlError(Exception):
+class FakeLibsqlError(ReplicaProcessError):
     pass
 
 
@@ -59,22 +59,20 @@ class FakeWorld:
         self.syncs = 0
         self.sync_error: Exception | None = None
 
-    def module(self) -> types.ModuleType:
-        module = types.ModuleType("libsql")
-
-        def connect(path: str, **kwargs: object) -> FakeReplica:
-            del kwargs
-            return FakeReplica(path, self)
-
-        module.connect = connect  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
-        module.Error = FakeLibsqlError  # pyright: ignore[reportAttributeAccessIssue] -- stand-in module
-        return module
+    def connect(self, path: Path) -> FakeReplica:
+        return FakeReplica(str(path), self)
 
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> FakeWorld:
     fake = FakeWorld()
-    monkeypatch.setitem(sys.modules, "libsql", fake.module())
+
+    def connect(
+        _backend: TursoBackend, path: Path, _sync_url: str, _auth_token: str
+    ) -> FakeReplica:
+        return fake.connect(path)
+
+    monkeypatch.setattr(TursoBackend, "_process_connect", connect)
     monkeypatch.setenv(TOKEN_ENV, "secret-token")
     monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
     return fake

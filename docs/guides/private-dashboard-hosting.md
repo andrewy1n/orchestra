@@ -119,6 +119,14 @@ process holds the replica lock, the dashboard gives up waiting after 1.5 seconds
 and tries again on a later refresh. A busy replica does not change the displayed
 sync error or produce a log entry.
 
+The `libsql` connection runs in a child process. The child ends itself when one
+call takes more than 60 seconds, or when the first download takes more than 600
+seconds. The replica lock stays held until the child has ended, also when the
+parent process dies. A commit that gets no answer reports that its result is
+unknown. Read the record before you try again. A sync that fails before a write
+runs at most 3 times, with a pause of 1 second between attempts. An error after
+the write starts is not tried again.
+
 To keep the user service running after you log out, run `loginctl enable-linger $USER`.
 
 ## 6. Publish it on the tailnet

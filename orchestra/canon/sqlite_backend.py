@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import get_ident
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from orchestra.canon.backend import Backend
 from orchestra.canon.content import checked_content, is_content_digest
@@ -34,8 +34,16 @@ from orchestra.canon.types import JsonObject, JsonValue, Record, StoredOp
 from orchestra.tools.git import Git
 
 
+class DbCursor(Protocol):
+    @property
+    def rowcount(self) -> int: ...
+    def fetchone(self) -> Any: ...  # pyright: ignore[reportExplicitAny] -- same as sqlite3.Cursor
+    def fetchall(self) -> list[Any]: ...  # pyright: ignore[reportExplicitAny] -- same as sqlite3.Cursor
+    def __iter__(self) -> Iterator[Any]: ...  # pyright: ignore[reportExplicitAny] -- same as sqlite3.Cursor
+
+
 class DbConnection(Protocol):
-    def execute(self, sql: str, parameters: Sequence[object] = (), /) -> sqlite3.Cursor: ...
+    def execute(self, sql: str, parameters: Sequence[object] = (), /) -> DbCursor: ...
     def executescript(self, sql: str, /) -> object: ...
     def commit(self) -> None: ...
     def rollback(self) -> None: ...

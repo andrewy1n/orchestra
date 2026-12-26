@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-import importlib
+import importlib.util
 import sqlite3
 import threading
 from collections.abc import Callable
-from contextlib import AbstractContextManager, closing
+from contextlib import AbstractContextManager, closing, suppress
 from pathlib import Path
-from time import monotonic
-from types import ModuleType
+from time import monotonic, sleep
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import inside_job
 from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
-from orchestra.canon.replica_lock import DEFAULT_WAIT, replica_lock
+from orchestra.canon.replica_lock import DEFAULT_WAIT, held_descriptor, replica_lock
+from orchestra.canon.replica_process import ReplicaProcess, ReplicaProcessError
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
 
@@ -30,6 +30,9 @@ class ReplicaConnection(DbConnection, SyncConnection, Protocol):
 
 
 TursoConnector = Callable[[Path, str, str], ReplicaConnection]
+
+SYNC_ATTEMPTS = 3
+SYNC_PAUSE = 1.0
 
 
 class _ReplicaThread(threading.local):
@@ -52,11 +55,11 @@ class TursoBackend(SqliteBackend):
         self._thread = _ReplicaThread()
         self._thread.deadline = monotonic() + DEFAULT_WAIT if deadline is None else deadline
         self._remote = remote
-        self._connector: TursoConnector = connector or self._libsql_connect
-        self._db_errors = (sqlite3.Error, OSError, ValueError)
+        self._connector: TursoConnector = connector or self._process_connect
+        self._db_errors = (sqlite3.Error, OSError, ValueError, ReplicaProcessError)
         self._pending_sync = data_root / PENDING_SYNC_NAME
         if connector is None and not (read_only or inside_job()):
-            self._load_libsql()
+            self._require_libsql()
         try:
             super().__init__(config_root, data_root, read_only=read_only)
         finally:
@@ -73,26 +76,20 @@ class TursoBackend(SqliteBackend):
     def _active(self, connection: DbConnection | None) -> None:
         self._thread.active = connection
 
-    def _load_libsql(self) -> ModuleType:
-        try:
-            libsql = importlib.import_module("libsql")
-        except ModuleNotFoundError as exc:
+    def _require_libsql(self) -> None:
+        if importlib.util.find_spec("libsql") is None:
             raise StoreError(
                 "the Turso backend needs the libsql package; install it with `orchestra[turso]`"
-            ) from exc
-        error_type = getattr(libsql, "Error", None)
-        if (
-            isinstance(error_type, type)
-            and issubclass(error_type, Exception)
-            and error_type not in self._db_errors
-        ):
-            self._db_errors = (*self._db_errors, error_type)
-        return libsql
+            )
 
-    def _libsql_connect(self, db_path: Path, sync_url: str, auth_token: str) -> ReplicaConnection:
-        libsql = self._load_libsql()
-        return libsql.connect(
-            str(db_path), sync_url=sync_url, auth_token=auth_token, isolation_level=None
+    def _process_connect(self, db_path: Path, sync_url: str, auth_token: str) -> ReplicaConnection:
+        self._require_libsql()
+        return ReplicaProcess(
+            db_path,
+            sync_url,
+            auth_token,
+            lock_descriptor=held_descriptor(self.data_root),
+            first_download=self._pending_sync.is_file() or not db_path.is_file(),
         )
 
     def _open_connection(self) -> DbConnection:
@@ -147,11 +144,16 @@ class TursoBackend(SqliteBackend):
         return self._connect_read_only()
 
     def _before_write_transaction(self, connection: DbConnection) -> None:
-        self._sync_connection(connection)
+        self._sync_connection(connection, attempts=SYNC_ATTEMPTS)
 
-    def _sync_connection(self, connection: DbConnection) -> None:
+    def _sync_connection(self, connection: DbConnection, *, attempts: int = 1) -> None:
         if not isinstance(connection, SyncConnection):
             raise StoreError(f"cannot sync {self.db_path}: connection has no sync support")
+        for _ in range(attempts - 1):
+            with suppress(*self._db_errors):
+                connection.sync()
+                return
+            sleep(SYNC_PAUSE)
         try:
             connection.sync()
         except self._db_errors as exc:
