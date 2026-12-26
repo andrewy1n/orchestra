@@ -245,6 +245,7 @@ class ProjectConfig:
     deliver: DeliverSettings = field(default_factory=DeliverSettings)
     review: ReviewSettings = field(default_factory=ReviewSettings)
     ui_policy: Literal["human", "auto"] = "human"
+    milestone_policy: Literal["human", "auto"] = "human"
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -329,6 +330,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         land_configured=land_value is not None,
         merge_policy=_parse_land_policy(land_value, "merge"),
         ui_policy=_parse_land_policy(land_value, "ui"),
+        milestone_policy=_parse_land_policy(land_value, "milestone"),
         verify_config=_parse_verify_config(verify),
         land_config=_parse_land_config(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
@@ -974,7 +976,9 @@ def _parse_land_adapter(value: object) -> str:
     return adapter
 
 
-def _parse_land_policy(value: object, key: Literal["merge", "ui"]) -> Literal["human", "auto"]:
+def _parse_land_policy(
+    value: object, key: Literal["merge", "ui", "milestone"]
+) -> Literal["human", "auto"]:
     if value is None:
         return "human"
     raw = toml_table(value, "land")

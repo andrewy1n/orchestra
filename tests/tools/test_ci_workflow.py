@@ -3,9 +3,12 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.project_config import load_project_config
+
 ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
 CI = WORKFLOWS / "ci.yml"
+POST_MERGE = WORKFLOWS / "post-merge.yml"
 TEST_JOBS = (
     "test-canon",
     "test-tuner",
@@ -695,6 +698,39 @@ def test_dependency_audit_is_absent_from_ci() -> None:
     assert FRONTEND_AUDIT not in ci_text
     assert "python" not in jobs()
     assert "frontend" not in jobs()
+
+
+def test_milestone_branches_run_ci_and_post_merge() -> None:
+    yaml = pytest.importorskip("yaml")
+    post_merge = yaml.safe_load(POST_MERGE.read_text())
+    for branches in (triggers()["push"]["branches"], post_merge[True]["push"]["branches"]):
+        assert "main" in branches
+        assert "milestone/**" in branches
+    assert "phase/**" in triggers()["push"]["branches"]
+    assert "pull_request" in triggers()
+
+
+def test_this_repository_merges_milestone_branches_without_a_person() -> None:
+    config = load_project_config(ROOT)
+    assert config.merge_policy == "human"
+    assert config.milestone_policy == "auto"
+    rules = (ROOT / "AGENTS.md").read_text().split("\n- ")
+    assert any("into `main`" in rule and "human approval" in rule for rule in rules)
+    assert any(
+        "`milestone/**`" in rule and "required checks" in rule and "no human approval" in rule
+        for rule in rules
+    )
+    section = (ROOT / "docs" / "deliver.md").read_text().split("\n### Milestone branches\n")[1]
+    section = section.split("\n## ")[0]
+    for term in (
+        "[land] milestone",
+        "base commit",
+        "git fetch --no-tags origin refs/heads/<branch>:refs/heads/<branch>",
+        "force pushes",
+        "deletion",
+        "linear history",
+    ):
+        assert term in section
 
 
 def test_r2_web_job_has_no_path_filter():

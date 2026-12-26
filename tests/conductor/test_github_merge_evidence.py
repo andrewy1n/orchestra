@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -24,6 +25,8 @@ def _read(
     app: int = 42,
     merge_commit: bool = False,
     rules_changed: bool = False,
+    base: str = "main",
+    protected: bool = True,
 ) -> tuple[str, str, str]:
     heads = iter((HEAD, NEXT if changed_head else HEAD))
     rule_sets: list[JsonValue] = [
@@ -48,7 +51,7 @@ def _read(
                         "pullRequest": {
                             "state": "OPEN",
                             "headRefOid": next(heads),
-                            "baseRefName": "main",
+                            "baseRefName": base,
                             "potentialMergeCommit": {"oid": NEXT} if merge_commit else None,
                             "baseRef": {
                                 "branchProtectionRule": {
@@ -57,12 +60,14 @@ def _read(
                                         {"context": "test", "app": {"databaseId": 42}}
                                     ],
                                 }
+                                if protected
+                                else None
                             },
                         }
                     }
                 }
             }
-        if args[-1].endswith("/rules/branches/main"):
+        if args[-1].endswith(f"/rules/branches/{quote(base, safe='')}"):
             if isinstance(lookup_error, ToolTimeoutError):
                 raise lookup_error
             if lookup_error:
@@ -155,4 +160,15 @@ def test_ruleset_change_leaves_ci_unresolved(
     assert (
         "required checks changed"
         in _read(tmp_path, monkeypatch, conclusion="success", rules_changed=True)[2]
+    )
+
+
+@pytest.mark.parametrize("base", ["main", "milestone/launch"])
+def test_a_base_with_no_required_checks_is_unresolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, base: str
+) -> None:
+    assert _read(tmp_path, monkeypatch, base=base, protected=False) == (
+        "",
+        "",
+        f"no required CI checks are configured for {base}",
     )

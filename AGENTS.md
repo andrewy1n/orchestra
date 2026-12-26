@@ -54,8 +54,11 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - Use short, imperative Conventional Commit subjects.
 - Push a branch and open a PR. Never push to protected `main`.
 - Wait for all required CI checks to pass and obtain human approval before merging
-  in this repository. Use `orchestra deliver merge <phase> --head <sha>` for a
+  into `main` in this repository. Use `orchestra deliver merge <phase> --head <sha>` for a
   phase or `gh pr merge --squash` for a standalone change. This applies to admins too.
+- A phase pull request into `milestone/**` needs no human approval. Deliver merges it
+  after the required checks pass (`[land] milestone = "auto"`). See
+  [Milestone branches](docs/deliver.md#milestone-branches).
 - Edits to paths matching `[verification.trust_surface].paths` (loaded from `base`)
   are surfaced in Proof Packets and Reviewer briefs; CI on the PR head is the
   authoritative seal.

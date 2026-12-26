@@ -19,11 +19,13 @@ from orchestra.tools.github import GitHubError
 from orchestra.tools.pinned_code import PIN_ENV
 from tests.deliver.test_merge_loop_ci import (
     CONFIG,
+    MILESTONE,
     Pull,
     behave,
     drive,
     evidence,
     evidence_source,
+    milestone_repository,
     repository,
 )
 
@@ -144,6 +146,38 @@ def test_failed_post_merge_workflow_stops_the_next_automatic_merge(
     assert delivered.blocked
     assert not second.squashes
     assert git(repo, "rev-parse", "phase/next") == second.head
+
+
+def test_a_milestone_phase_merges_closes_and_the_next_phase_starts_from_its_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo, first = milestone_repository(tmp_path)
+    add_next(project)
+    assert first.remote is not None
+    origin = first.remote
+    main_before = (git(repo, "rev-parse", "main"), git(origin, "rev-parse", "main"))
+    monkeypatch.setattr(
+        "orchestra.stage.deliver.merge_loop.ingest_results", lambda *args: Ingested([], [])
+    )
+    evidence_source(monkeypatch, first, lambda head: evidence(head, "pass"))
+
+    assert not drive(repo, first, FakeRunner(behave)).blocked
+    merged = git(origin, "rev-parse", MILESTONE)
+    assert first.squashes == [first.head]
+    assert merged != main_before[1]
+    assert project.resolve("score:phase", PHASE)["lifecycle_state"] == "done"
+    assert git(repo, "rev-parse", MILESTONE) == merged
+
+    second = Pull(repo)
+    second.remote = origin
+    second.base_branch = MILESTONE
+    evidence_source(monkeypatch, second, lambda head: evidence(head, "pass"))
+    assert not drive(repo, second, FakeRunner(behave), phase="next").blocked
+    git(repo, "merge-base", "--is-ancestor", merged, second.head)
+    assert second.squashes == [second.head]
+    assert project.resolve("score:phase", "next")["lifecycle_state"] == "done"
+    assert git(repo, "rev-parse", MILESTONE) == git(origin, "rev-parse", MILESTONE) != merged
+    assert (git(repo, "rev-parse", "main"), git(origin, "rev-parse", "main")) == main_before
 
 
 def test_two_requested_phases_close_in_merge_order(

@@ -21,7 +21,12 @@ from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_evidence import actions_check_ids
-from orchestra.conductor.landing.landing import Landing, latest_pull_request
+from orchestra.conductor.landing.landing import (
+    Landing,
+    is_milestone_branch,
+    latest_pull_request,
+    update_milestone_branch,
+)
 from orchestra.conductor.landing.merge_decision import (
     MergeDecision,
     MergeReason,
@@ -118,9 +123,17 @@ def _base(git: Git, pull: GitHubPullRequestDetails) -> tuple[tuple[str, ...], tu
     return git.changed_paths(fork, pull.head_sha), git.changed_paths(fork, pull.base_sha)
 
 
+def _base_config(root: Path, pull: GitHubPullRequestDetails) -> ProjectConfig:
+    git = Git(root)
+    if git.resolve(pull.base_sha) is None:
+        git.text("fetch", "--no-tags", "origin", pull.base_branch)
+    return load_project_config_at_revision(root, pull.base_sha)
+
+
 def _decision_at(
     run: Run,
     config: ProjectConfig,
+    base_config: ProjectConfig,
     pull: GitHubPullRequestDetails,
     snapshot: EvidenceSnapshot,
     head: str,
@@ -131,7 +144,6 @@ def _decision_at(
     tree = run.ready.place.worktree
     records = run.project.records()
     findings = post_merge_blockers(records)
-    base_config = load_project_config_at_revision(tree, pull.base_sha)
     deviations = land.detect_contract_deviations(
         tree,
         records,
@@ -148,10 +160,10 @@ def _decision_at(
         changed_paths=changed,
         open_human_findings=findings,
         config=config,
+        base_config=base_config,
         base_changed_paths=base_changed,
         contract_deviations=deviations,
         visual_report_head=head if find_visual_report(run.project, run.phase, head) else None,
-        trust_surface_paths=base_config.trust_surface_paths,
     )
 
 
@@ -293,8 +305,11 @@ def complete_merge(
     marker = post_merge_marker(progress.directory, sha)
     if marker.exists():
         return Delivered(pull.url, False, merge_commit=sha)
-    git = Git(repo)
-    git.text("fetch", "--no-tags", "origin", pull.base_branch)
+    if is_milestone_branch(pull.base_branch):
+        if problem := update_milestone_branch(repo, pull.base_branch):
+            return Delivered(pull.url, False, problem, sha)
+    else:
+        Git(repo).text("fetch", "--no-tags", "origin", pull.base_branch)
     config = load_project_config_at_revision(repo, sha)
     workflow = config.ci.workflows.get("post-merge")
     if workflow is None:
@@ -390,6 +405,8 @@ def merge_loop(
         )
 
     deadline = clock() + run.settings.job_timeout_s
+    base_config: ProjectConfig | None = None
+    base_sha = ""
     while True:
         run.progress.update_run(stage="ci", status="running", clear_waiting=True)
         landing = latest_pull_request(run.project.records(), run.phase)
@@ -411,8 +428,18 @@ def merge_loop(
         if pull.state != "OPEN" or pull.is_draft:
             kind: ReasonKind = "draft" if pull.is_draft else "pull-request-closed"
             return _blocked(run, landing, kind, "the published pull request is closed or a Draft")
+        if base_config is None or base_sha != pull.base_sha:
+            base_config = _base_config(place.worktree, pull)
+            base_sha = pull.base_sha
+        if base_config.merge_evidence_adapter is None:
+            message = (
+                f"merge_evidence.adapter is missing at base commit {pull.base_sha}; "
+                f"{pull.url} stays open"
+            )
+            run.progress.event(message)
+            return Delivered(landing.url, False, message)
         try:
-            snapshot = collect_evidence(place.worktree, pull.url, config)
+            snapshot = collect_evidence(place.worktree, pull.url, base_config)
         except EvidenceError as error:
             return _blocked(run, landing, "ci-unreadable", str(error))
         if snapshot.head != head:
@@ -476,7 +503,7 @@ def merge_loop(
                 if latest != pull:
                     continue
                 try:
-                    snapshot = collect_evidence(place.worktree, pull.url, config)
+                    snapshot = collect_evidence(place.worktree, pull.url, base_config)
                 except EvidenceError as error:
                     return _blocked(run, landing, "ci-unreadable", str(error))
                 if snapshot.head != head or git.head() != head:
@@ -497,6 +524,7 @@ def merge_loop(
                     decision = _decision_at(
                         run,
                         config,
+                        base_config,
                         pull,
                         snapshot,
                         head,
