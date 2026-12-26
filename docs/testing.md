@@ -291,4 +291,5 @@ exercise the pinned native `libsql` client against a local SQLite primary. The
 test requires loopback access and uses separate processes for the primary, four
 writers, four readers, and repeated sync. It checks the replica and primary
 against the reported writes and prints read and write lock-wait percentiles.
-The unlocked run must encounter a replica error.
+Another process holds the write lock of the replica database when the load
+starts. The unlocked run must encounter a replica error.
