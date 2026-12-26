@@ -10,8 +10,8 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 ## Canon
 
 - Write records through `canon`. Only the parent process writes the store: your
-  session, or an `orchestra deliver` command. Subagents and agent jobs return evidence
-  in their response text and do not call `canon`.
+  session, `orchestra plan write`, or an `orchestra deliver` command. Subagents and
+  agent jobs return evidence in their response text and do not call `canon`.
 - Run `canon validate` before finishing and before pushing. Fix every error.
 - Worktrees share `~/.canon/<repo-name>/canon.db`. Run `canon` from any worktree.
   Never commit database changes. Commit relevant changes to versioned metadata

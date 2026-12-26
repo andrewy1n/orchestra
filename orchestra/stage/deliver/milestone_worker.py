@@ -1,0 +1,72 @@
+"""Detached worker entry point for `orchestra deliver milestone`."""
+
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+from types import FrameType
+
+from orchestra.canon.workspace import Workspace
+from orchestra.stage.deliver import job, milestone, milestone_job
+from orchestra.views.cli import architecture_context, render_brief
+
+
+def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
+    request = milestone_job.request(run_dir)
+    started = time.monotonic()
+
+    def cancel(signum: int, frame: FrameType | None) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        job.write_json(
+            run_dir / "result.json",
+            {
+                "reason": "cancelled",
+                "exit_code": 2,
+                "run_id": run_dir.name,
+                "duration_s": time.monotonic() - started,
+            },
+        )
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, cancel)
+    try:
+        job.write_json(
+            run_dir / "ready.json",
+            {
+                "worker_pid": os.getpid(),
+                "started_at": time.time(),
+            },
+        )
+        workspace = Workspace(request.store_root, store=request.store)
+        result = milestone.run(
+            workspace,
+            request.repo,
+            request.slug,
+            cwd=request.cwd,
+            stream=sys.stderr,
+            render_brief=render_brief,
+            architecture_context=architecture_context,
+            flags=request.flags,
+        )
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        job.write_json(
+            run_dir / "result.json", result.to_json(run_dir.name, time.monotonic() - started)
+        )
+    finally:
+        os.close(driver_fd)
+        os.close(worker_fd)
+    return 0
+
+
+def main() -> int:
+    if len(sys.argv) != 4:
+        print("expected run directory, driver descriptor and worker descriptor", file=sys.stderr)
+        return 2
+    return run(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

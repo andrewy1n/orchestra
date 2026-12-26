@@ -71,6 +71,12 @@ class WorkItem:
         return LEGACY_DISPATCH_SIZE if self.size is None else self.size
 
 
+def work_item_slug_problem(slug: str) -> str:
+    if slug.startswith(("fix-", "verify-")):
+        return f"work item {slug}: fix-* and verify-* work items are not allowed"
+    return ""
+
+
 def dispatch_size(value: str | None) -> TaskSize | None:
     """The size a task dispatches at, or None when the stored value is not a size."""
     if value is None:

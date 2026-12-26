@@ -176,7 +176,7 @@ class Progress:
         owner: EventOwner | None = None,
     ) -> None:
         event = DeliverEvent(
-            at=now_text(),
+            at=datetime.now(UTC).isoformat(),
             group=group,
             scope=scope,
             kind=kind,
