@@ -56,6 +56,7 @@ def test_parallel_items_open_and_write_independent_projects(
         phase = local.resolve("score:phase", slug)
         writing.wait(5)
         local.supersede(phase["id"], payload={**phase["payload"], "title": f"Written {slug}"})
+        assert may_start(), f"{slug} did not finish writing before the queue deadline"
         return milestone.MilestoneResult("ready", phase=slug)
 
     monkeypatch.setattr(queue_run.Runner, "item", item)
@@ -65,10 +66,9 @@ def test_parallel_items_open_and_write_independent_projects(
         workspace=Workspace(repo, opened=project),
         clock=time.monotonic,
     )
-    started = time.monotonic()
-    result = queue_run.run(root, run_directory(root), started + DEFAULT_WAIT, run, parallel=2)
+    deadline = time.monotonic() + DEFAULT_WAIT
+    result = queue_run.run(root, run_directory(root), deadline, run, parallel=2)
     assert result["reason"] == "complete"
-    assert time.monotonic() - started < DEFAULT_WAIT
     assert [entry["status"] for entry in queue_store.items(root)] == ["done", "done"]
     assert len(projects) == 2 and projects[0] is not projects[1]
     assert all(local is not project for local in projects)
