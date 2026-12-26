@@ -26,6 +26,7 @@ from orchestra.score.planning.oracle_policy import (
     resolve_oracle_policy,
 )
 from orchestra.tools import Git, ToolError
+from orchestra.tools.errors import OrchestraError
 
 if TYPE_CHECKING:
     from orchestra.conductor.tasks.verification_run import VerificationRun
@@ -39,7 +40,7 @@ RUNNER_METHODS = frozenset({"tdd", "check"})
 RUNNER_MARKER = "orchestra"
 
 
-class CloseRefused(Exception):
+class CloseRefused(OrchestraError):
     """Policy refusal -- exit 2, distinct from a malformed request."""
 
     def __init__(self, *args: object, check_run_ops: list[JsonObject] | None = None) -> None:
@@ -47,7 +48,7 @@ class CloseRefused(Exception):
         self.check_run_ops: list[JsonObject] = check_run_ops or []
 
 
-class OracleAdapterUnavailable(Exception):
+class OracleAdapterUnavailable(OrchestraError):
     """Oracle-backed close needs the tuner library.
 
     An installed Orchestra CLI serves every other subcommand without tuner

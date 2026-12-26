@@ -6,13 +6,14 @@ import tarfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 PIN_ENV = "ORCHESTRA_PINNED_CODE"
 PACKAGE = "orchestra"
 
 
-class PinError(RuntimeError):
+class PinError(OrchestraError, RuntimeError):
     """The orchestra code of a delivery cannot be pinned."""
 
 

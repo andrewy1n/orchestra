@@ -5,6 +5,14 @@ only when this guide defines it.
 The list of those handlers is `tests/guards/domain_except.toml`.
 Each entry that catches a store, record shape, or broad error names a heading here.
 
+## The command line reports an expected failure
+
+Every expected failure descends from `OrchestraError` in `orchestra/tools/errors.py`.
+A class keeps its builtin base after that parent, as in `class PinError(OrchestraError, RuntimeError)`.
+When a command raises one that it does not handle, `orchestra` prints the command and the message to stderr, and exits with code 2.
+A `CommandError` keeps its own exit code.
+Any other exception is a programming error and prints a traceback.
+
 ## Check exits 4 on a store failure
 
 A check that cannot read its record or the store returns outcome exit code 4 with the store message.

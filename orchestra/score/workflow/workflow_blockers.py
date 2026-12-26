@@ -17,9 +17,10 @@ from orchestra.score.lookups import (
     live_work_items,
     records_of_type,
 )
+from orchestra.tools.errors import OrchestraError
 
 
-class WorkflowBlockerError(ValueError):
+class WorkflowBlockerError(OrchestraError, ValueError):
     pass
 
 

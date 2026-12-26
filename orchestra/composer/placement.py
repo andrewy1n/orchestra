@@ -9,11 +9,12 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.composer.records import current_area
 from orchestra.score.planning.effort import current_effort
+from orchestra.tools.errors import OrchestraError
 
 PLACEMENT = "composer:placement"
 
 
-class PlacementError(Exception):
+class PlacementError(OrchestraError):
     pass
 
 

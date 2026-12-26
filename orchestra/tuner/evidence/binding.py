@@ -6,6 +6,7 @@ from pathlib import Path
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, OperationResult, Record
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.authoring.observation import open_subject_store, store_usable
 from orchestra.tuner.evidence.verdict import run_verdict
 from orchestra.tuner.plugins.manifest import ManifestError
@@ -14,7 +15,7 @@ _BIND_TYPE = "tuner:evidence-binding"
 _INACTIVE = frozenset({"retired", "superseded", "inactive", "unbound", "withdrawn"})
 
 
-class BindingError(Exception):
+class BindingError(OrchestraError):
     """A bind, unbind, or recheck could not be completed."""
 
 

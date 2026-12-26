@@ -15,6 +15,7 @@ from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
 from orchestra.score.planning.blueprint import BLUEPRINT_TYPE, read_blueprint
+from orchestra.tools.errors import OrchestraError
 from orchestra.views.read.store import catalog_records
 
 RASTER_FORMATS = frozenset({"png", "jpeg", "webp"})
@@ -23,7 +24,7 @@ LineKind = Literal["context", "add", "remove"]
 CompareMode = Literal["text", "visual"]
 
 
-class ArtifactReadError(Exception):
+class ArtifactReadError(OrchestraError):
     """A failed artifact read. The message names the record."""
 
 

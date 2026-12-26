@@ -9,11 +9,13 @@ import tempfile
 from contextlib import suppress
 from pathlib import Path
 
+from orchestra.tools.errors import OrchestraError
+
 _REQUEST_NAME = "merge-request"
 _HEAD = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 
 
-class MergeRequestError(ValueError):
+class MergeRequestError(OrchestraError, ValueError):
     pass
 
 

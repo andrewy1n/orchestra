@@ -50,10 +50,11 @@ from orchestra.score.workflow.workflow_blockers import (
     phase_blockers,
 )
 from orchestra.tools import Git, ToolError
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.evidence.levels import FailureOwner
 
 
-class WaveError(RuntimeError):
+class WaveError(OrchestraError, RuntimeError):
     """The wave cannot start; the message names what to fix."""
 
 

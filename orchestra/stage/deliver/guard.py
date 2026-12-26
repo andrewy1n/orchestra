@@ -14,12 +14,13 @@ from typing import TypeVar
 from orchestra.canon.fields import record_optional_blank_text
 from orchestra.canon.types import Record
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 _Result = TypeVar("_Result")
 
 
-class UnsafeJob(RuntimeError):
+class UnsafeJob(OrchestraError, RuntimeError):
     """A job changed something it must not; the change stays for a human to inspect."""
 
 

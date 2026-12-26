@@ -6,12 +6,13 @@ import json
 
 from orchestra.canon.paths import validate_namespace
 from orchestra.canon.types import JsonObject, JsonValue, get_object
+from orchestra.tools.errors import OrchestraError
 
 FORMAT = "canon/1"
 CONFIG_NAME = "config.json"
 
 
-class ConfigError(Exception):
+class ConfigError(OrchestraError):
     pass
 
 

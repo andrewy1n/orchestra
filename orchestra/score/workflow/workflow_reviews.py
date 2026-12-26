@@ -19,6 +19,7 @@ from orchestra.score.lookups import (
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.score.workflow.workflow_blockers import is_settled_question
+from orchestra.tools.errors import OrchestraError
 
 Step = Literal["spec", "design", "tasks", "execute", "verify", "land"]
 Authority = Literal["user-approval", "explicit-delegation"]
@@ -45,7 +46,7 @@ class StepReadiness:
     reason: str | None = None
 
 
-class WorkflowReviewError(ValueError):
+class WorkflowReviewError(OrchestraError, ValueError):
     pass
 
 

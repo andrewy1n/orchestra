@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue
 from orchestra.composer.records import IDEA as BACKLOG_TYPE
+from orchestra.tools.errors import OrchestraError
 from orchestra.views.read.snapshot import BacklogItem
 
 
-class BacklogError(Exception):
+class BacklogError(OrchestraError):
     """CLI or validation failure while changing a backlog item."""
 
 

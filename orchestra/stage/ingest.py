@@ -14,7 +14,7 @@ from orchestra.canon.project_config import ProjectConfigError, load_project_conf
 from orchestra.canon.types import Record
 from orchestra.stage.after_merge import failure_findings
 from orchestra.tools.cli_tool import RunFn, run_subprocess
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.github import GitHubGh
 from orchestra.tuner.evidence.ingest import bundle_check_runs, ingest_bundles
 
@@ -24,7 +24,7 @@ _ARTIFACT_PREFIX = "tuner-bundle"
 gh_run: RunFn = run_subprocess
 
 
-class FetchError(ValueError):
+class FetchError(OrchestraError, ValueError):
     pass
 
 

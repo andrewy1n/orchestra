@@ -39,6 +39,7 @@ from orchestra.stage.deliver.routing import (
     configured_adapter,
     role_route,
 )
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 
 REPORT_NAME = "report.json"
@@ -66,11 +67,11 @@ _FENCED = re.compile(r"```(?:json)?[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)
 _SEPARATOR = re.compile(r"[\\/]")
 
 
-class ReviewRefused(RuntimeError):
+class ReviewRefused(OrchestraError, RuntimeError):
     """The review cannot start, so no job ran."""
 
 
-class ReviewFailed(RuntimeError):
+class ReviewFailed(OrchestraError, RuntimeError):
     """The job ran, and it gave no usable answer."""
 
 

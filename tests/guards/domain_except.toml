@@ -613,9 +613,9 @@ reason = "returns the command error through fail with its exit code"
 [[handler]]
 path = "orchestra/tools/command_kit.py"
 function = "run"
-catches = ["ToolError"]
+catches = ["OrchestraError"]
 index = 0
-reason = "prints the failed tool message through fail and returns exit code 2"
+reason = "prints the expected failure through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"
@@ -634,16 +634,16 @@ reason = "returns no checks when gh reports none and re-raises every other failu
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"
 function = "_claim_ids"
-catches = ["ManifestError"]
+catches = ["ManifestMissing"]
 index = 0
-reason = "returns an empty claim id set"
+reason = "returns an empty claim id set when the revision has no manifest"
 
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"
 function = "_claim_tests_and_runner"
-catches = ["ManifestError"]
+catches = ["ManifestMissing"]
 index = 0
-reason = "keeps the default runner and the test ids found so far when the manifest cannot load"
+reason = "keeps the default runner and no claim tests when the revision has no manifest"
 
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"

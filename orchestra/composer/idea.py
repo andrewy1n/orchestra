@@ -10,9 +10,10 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
+from orchestra.tools.errors import OrchestraError
 
 
-class IdeaError(Exception):
+class IdeaError(OrchestraError):
     pass
 
 

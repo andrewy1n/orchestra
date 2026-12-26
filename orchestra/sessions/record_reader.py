@@ -14,6 +14,7 @@ from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, readable_work_items
 from orchestra.sessions.session_types import RecordMetadata
+from orchestra.tools.errors import OrchestraError
 
 DEFAULT_TYPES = (
     "score:acceptance",
@@ -33,7 +34,7 @@ DEFAULT_TYPES = (
 )
 
 
-class RecordReadError(RuntimeError):
+class RecordReadError(OrchestraError, RuntimeError):
     pass
 
 
