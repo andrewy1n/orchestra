@@ -364,3 +364,90 @@ def test_review_blocks_without_fetching_a_github_base_missing_locally(
     assert "not in the local repository" in data["merge_decision"]["reasons"][0]["detail"]
     assert data["merge_action"] is None
     assert Git(worktree).resolve(moved) is None
+
+
+@pytest.mark.parametrize(
+    ("branch", "base_land", "head_land", "decision", "kinds"),
+    [
+        ("main", 'merge = "human"', 'merge = "auto"', "wait-for-human", {"human-policy"}),
+        (
+            "milestone/launch",
+            'merge = "human"\nmilestone = "human"',
+            'merge = "auto"\nmilestone = "auto"',
+            "wait-for-human",
+            {"human-policy"},
+        ),
+        ("milestone/launch", 'milestone = "auto"', 'milestone = "human"', "merge", set()),
+        ("main", 'milestone = "auto"', 'milestone = "auto"', "wait-for-human", {"human-policy"}),
+    ],
+)
+def test_review_decides_with_the_policy_of_the_base_commit(
+    review_project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    branch: str,
+    base_land: str,
+    head_land: str,
+    decision: str,
+    kinds: set[str],
+) -> None:
+    planned = review_project
+    _phase(planned)
+    _blueprint(planned)
+    root = planned.project_root
+    worktree = _worktree(planned)
+    policy = (root / "orchestra.toml").read_text(encoding="utf-8")
+    land = '[land]\nadapter = "github-pr"\n{}\n[merge_evidence]\nadapter = "github-actions"\n'
+    (worktree / "orchestra.toml").write_text(policy + land.format(head_land), encoding="utf-8")
+    _git(worktree, "commit", "-qam", "phase policy")
+    head = Git(worktree).head()
+    (root / "orchestra.toml").write_text(policy + land.format(base_land), encoding="utf-8")
+    _git(root, "commit", "-qam", "base policy")
+    base = _git(root, "rev-parse", "HEAD")
+    planned.create(
+        record_type="conductor:landing",
+        subject=PHASE,
+        payload=landing_payload(PHASE, 5, PR_URL, head, "pending", EFFORT),
+    )
+    check = RequiredCheck("test")
+    passed = CheckEvidence(check, "pass", head, PR_URL, datetime(2026, 12, 24, tzinfo=UTC))
+    monkeypatch.setattr(
+        review, "collect_evidence", lambda *_, **__: EvidenceSnapshot(head, (check,), (passed,))
+    )
+    monkeypatch.setattr(review.gate, "gate_terms", lambda *_, **__: [])
+    monkeypatch.setattr(review.land, "detect_contract_deviations", lambda *_, **__: [])
+    work: list[Callable[[], None]] = []
+    cache = PhaseReviewCache[review.GitHubReview](start=work.append)
+    monkeypatch.setattr("dashboard.backend.server.service.PhaseReviewCache", lambda: cache)
+
+    def github(_client: review._ReviewGitHub, *_args: str) -> JsonObject:
+        return {
+            "number": 5,
+            "url": PR_URL,
+            "title": "Review this",
+            "additions": 7,
+            "deletions": 2,
+            "body": "",
+            "state": "OPEN",
+            "isDraft": False,
+            "headRefName": "phase/p1",
+            "headRefOid": head,
+            "baseRefOid": base,
+            "baseRefName": branch,
+            "mergeable": "MERGEABLE",
+            "isCrossRepository": False,
+            "mergeCommit": None,
+            "createdAt": "2026-12-24T00:00:00Z",
+            "updatedAt": "2026-12-24T00:00:00Z",
+            "mergedAt": None,
+            "closedAt": None,
+            "files": [{"path": "tests/test_phase.py", "additions": 7, "deletions": 2}],
+            "changedFiles": 1,
+        }
+
+    monkeypatch.setattr(review._ReviewGitHub, "_json", github)
+    client = TestClient(create_app(planned))
+    assert client.get("/api/phase/review", params=PARAMS).json()["github_state"] == "loading"
+    work.pop()()
+    data = client.get("/api/phase/review", params=PARAMS).json()
+    assert data["merge_decision"]["decision"] == decision
+    assert {reason["kind"] for reason in data["merge_decision"]["reasons"]} == kinds

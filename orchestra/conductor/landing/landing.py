@@ -23,6 +23,7 @@ from orchestra.score.planning.phase import (
     parse_landing,
     read_phase,
 )
+from orchestra.tools import Git
 
 LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
@@ -222,6 +223,30 @@ class LandingPlace:
     worktree: Path
     branch: str
     base: str
+
+
+MILESTONE_PREFIX = "milestone/"
+
+
+def is_milestone_branch(name: str) -> bool:
+    return name.startswith(MILESTONE_PREFIX)
+
+
+def update_milestone_branch(repo: Path, branch: str) -> str | None:
+    """Fast-forward the local milestone branch from `origin`, creating it when missing.
+
+    Any other branch name is left alone. Git refuses a branch that diverged, is
+    checked out, or is missing on `origin`. Return that refusal, never force.
+    """
+    if not is_milestone_branch(branch):
+        return None
+    result = Git(repo).run(
+        "fetch", "--no-tags", "origin", f"refs/heads/{branch}:refs/heads/{branch}"
+    )
+    if result.returncode == 0:
+        return None
+    detail = result.stderr.strip() or result.stdout.strip()
+    return f"cannot update local branch {branch} from origin: {detail}"
 
 
 def landing_base(project: Project, slug: str) -> str:
