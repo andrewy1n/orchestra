@@ -1,8 +1,8 @@
 # Failure contracts
 
-Orchestra raises on a failed read or write. A handler in the domain code returns a substitute
-only when this guide defines it.
-The list of those handlers is `tests/guards/domain_except.toml`.
+Orchestra raises on a failed read or write. A domain handler or a `contextlib.suppress`
+call may use a substitute when the failure contract permits it.
+The list of those handlers and calls is `tests/guards/domain_except.toml`.
 Each entry that catches a store, record shape, or broad error names a heading here.
 
 ## The command line reports an expected failure
@@ -179,6 +179,10 @@ requires readable evidence before it decides whether GitHub can merge the head.
 After a merge API error, deliver reads the pull request again. A changed head
 returns to the merge decision and a merged pull request proceeds to close.
 When GitHub still reports the same open head, the original error propagates.
+
+## A failed rollback keeps the first error
+
+The first error is raised again, and the failed rollback is not reported.
 
 ## Replica worker reports failed calls
 
