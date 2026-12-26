@@ -7,7 +7,16 @@ import pytest
 
 from orchestra.cli import main
 
-SKILLS = ("init", "triage-ideas", "analyze-sessions", "align", "plan", "deliver", "close")
+SKILLS = (
+    "init",
+    "triage-ideas",
+    "analyze-sessions",
+    "maintain",
+    "align",
+    "plan",
+    "deliver",
+    "close",
+)
 
 
 def _invoke(store: Path, capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:

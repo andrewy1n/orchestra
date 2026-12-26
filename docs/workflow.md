@@ -13,6 +13,7 @@ In whatever repo you are building:
 | `init` | First time on a repo, or a new effort subject |
 | `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
 | `analyze-sessions` | Propose workflow fixes from past session metrics |
+| `maintain` | About every 20 merged pull requests, check the codebase's rules and propose fixes |
 
 Managed upgrades remove the old `settle-phase`, `plan-phase`,
 `execute-phase`, and `verify-work` entry points, and the retired
@@ -138,6 +139,7 @@ canon supersede --type composer:idea --id <id> \
 - `init`
 - `triage-ideas`
 - `analyze-sessions`
+- `maintain`
 
 Each `SKILL.md` holds the steps of its skill. The shared rules come from
 `orchestra workflow brief --skill <name>`. The brief sections live in

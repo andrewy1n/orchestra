@@ -92,6 +92,7 @@ flowchart LR
 | `close` | Records the outcome after the work merges |
 | `triage-ideas` | Sorts the ideas you parked for later |
 | `analyze-sessions` | Suggests workflow fixes from past sessions |
+| `maintain` | Checks that the codebase's rules still help, and proposes a few fixes |
 
 If `deliver` cannot finish, it stops and tells you what is missing. [Concepts](CONCEPTS.md) explains the terms.
 

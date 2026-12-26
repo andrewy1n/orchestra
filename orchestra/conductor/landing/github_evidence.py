@@ -13,7 +13,7 @@ from orchestra.conductor.landing.merge_evidence import (
     EvidenceSnapshot,
     RequiredCheck,
 )
-from orchestra.tools.github import GitHubGh
+from orchestra.tools.github import GitHubGh, conclusion_passes
 from orchestra.tools.github_urls import (
     actions_job_ids,
     branch_rules_endpoint,
@@ -191,7 +191,7 @@ class _GitHubEvidenceClient(GitHubGh):
                 conclusion = run.get("conclusion")
                 state: CheckState = "pending"
                 if run.get("status") == "completed":
-                    state = "pass" if conclusion in ("success", "neutral", "skipped") else "fail"
+                    state = "pass" if conclusion_passes(conclusion) else "fail"
                 for check in matching:
                     if not check.source or check.source == source:
                         candidates[check].append(

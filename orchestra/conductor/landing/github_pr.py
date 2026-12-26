@@ -12,7 +12,13 @@ from typing import Protocol
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.landing import pull_request_body
 from orchestra.tools import Git, ToolError
-from orchestra.tools.github import GitHubCheck, GitHubError, GitHubGh, git_error_message
+from orchestra.tools.github import (
+    GitHubCheck,
+    GitHubError,
+    GitHubGh,
+    conclusion_passes,
+    git_error_message,
+)
 
 
 @dataclass(frozen=True)
@@ -204,5 +210,5 @@ def wait_for_checks(
 
 
 def _final_result(checks: Sequence[GitHubCheck]) -> str:
-    failed = any(check.conclusion not in ("success", "neutral", "skipped") for check in checks)
+    failed = any(not conclusion_passes(check.conclusion) for check in checks)
     return "fail" if failed else "success"

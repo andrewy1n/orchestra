@@ -8,7 +8,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing import gate, land
@@ -24,6 +23,7 @@ from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, require
 from orchestra.stage.deliver.evidence import StopReason
 from orchestra.tools.git import Git
+from orchestra.tools.github import conclusion_passes
 
 ClientFor = Callable[[Path], GitHubClient]
 
@@ -103,8 +103,7 @@ def _marker(head: str, blocker: str) -> str:
 def _write_outcome(run: Run, blocker: str) -> None:
     """Keep a valid Outcome for the current delivery or one supplied by hand."""
     phase = _phase(run)
-    state = phase.record["lifecycle_state"]
-    if state in LIVE_STAGED_STATES and state not in OPEN_STAGED_STATES:
+    if phase.record["lifecycle_state"] == "done":
         return
     place = run.ready.place
     marker = _marker(Git(place.worktree).head(), blocker)
@@ -166,7 +165,9 @@ def _land(
 
 
 def _failed_checks(result: land.LandingResult) -> str:
-    return ", ".join(check.name for check in result.checks if check.conclusion != "success")
+    return ", ".join(
+        check.name for check in result.checks if not conclusion_passes(check.conclusion)
+    )
 
 
 def _commit_for_a_pull_request(run: Run) -> None:
