@@ -613,9 +613,9 @@ reason = "returns the command error through fail with its exit code"
 [[handler]]
 path = "orchestra/tools/command_kit.py"
 function = "run"
-catches = ["ToolError"]
+catches = ["OrchestraError"]
 index = 0
-reason = "prints the failed tool message through fail and returns exit code 2"
+reason = "prints the expected failure through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"
