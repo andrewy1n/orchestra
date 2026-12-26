@@ -367,7 +367,8 @@ dashboard_url = "http://localhost:8765"
 | `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
 
 A phase gets a visual review when its diff touches a path in the `scope` of
-`check`. Other phases get no visual section and need no `visual:` line.
+`check`. The diff starts at the merge base, so a change that only the base branch
+has does not count. Other phases get no visual section and need no `visual:` line.
 
 The capture writes each screen at 390 and 1280 pixels wide. Orchestra pairs
 each after image with the image from the merge base. The review gets only the

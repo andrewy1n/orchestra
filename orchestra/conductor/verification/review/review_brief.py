@@ -28,7 +28,7 @@ from orchestra.conductor.verification.check_run_detail import (
     obligation_detail_lines,
 )
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
-from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.phase_diff import PhaseDiff, Unavailable, phase_diff
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.review import repeat_review, reviewer, trust_surface
 from orchestra.conductor.verification.review.repair_brief import (
@@ -105,7 +105,7 @@ def build_review_brief(
                 visual=visual,
             )
     records = load_review_records(project)
-    diff_base = since or base
+    diff_base = _changes(work, since or base, phase_head).fork
     prior = (
         repeat_review.scoped_prior_review(project, work, phase, since, head=phase_head)
         if phase is not None
@@ -156,7 +156,6 @@ def _blueprint_review_brief(
     requested: Sequence[JsonValue],
     visual: VisualBrief | None,
 ) -> str:
-    diff_base = since or base
     blocks = [
         "\n".join(["# Reviewer brief", "", _BLUEPRINT_NOTE]),
         "\n".join(
@@ -180,7 +179,9 @@ def _blueprint_review_brief(
         constraints = read_pinned_constraints(records, blueprint.standing_constraints)
         rendered = "\n\n".join(render_standing_constraint(item) for item in constraints)
         blocks.append(f"## Standing Constraints\n\n{rendered}")
-    context, _ = architecture_context(records, _changed_paths(work, diff_base, phase_head))
+    changes = _changes(work, since or base, phase_head)
+    diff_base = changes.fork
+    context, _ = architecture_context(records, changes.paths)
     context = context.strip()
     if context:
         blocks.append(f"## Architecture Context\n\n{context}")
@@ -239,7 +240,7 @@ def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: 
     if visual is None:
         return False
     check = config.checks[visual.check]
-    return bool(paths_in_scope(check.scope, _changed_paths(work, base, phase_head)))
+    return bool(paths_in_scope(check.scope, _changes(work, base, phase_head).paths))
 
 
 def stage_evidence(work: Path, evidence: VisualEvidence) -> VisualEvidence:
@@ -430,13 +431,11 @@ def _plan_summary(
     )
 
 
-def _changed_paths(work: Path, base: str, phase_head: str) -> list[str]:
-    result = Git(work).run("diff", "--name-only", "-z", f"{base}..{phase_head}")
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"cannot list changed paths {base}..{phase_head}: {result.stderr.strip()}"
-        )
-    return [path for path in result.stdout.split("\0") if path]
+def _changes(work: Path, base: str, phase_head: str) -> PhaseDiff:
+    changes = phase_diff(Git(work), base, phase_head)
+    if isinstance(changes, Unavailable):
+        raise RuntimeError(f"cannot read the phase diff in {work}: {changes.reason}")
+    return changes
 
 
 def _repeat_sections(work: Path, prior: Record, *, phase_head: str) -> str:

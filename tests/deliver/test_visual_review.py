@@ -390,6 +390,22 @@ def test_a_diff_outside_the_check_scope_gets_no_visual_section(tmp_path: Path) -
     assert "visual" not in parse_recorded_review(body)["integration"]
 
 
+def test_a_screen_that_only_the_base_changed_gets_no_visual_section(tmp_path: Path) -> None:
+    config = _config(scope="ui/**", tag="vision") + _agents(tagged=False)
+    project, run, runner, calls = _built(tmp_path, _reviewer(), config)
+    (project.project_root / "ui").mkdir()
+    (project.project_root / "ui/page.txt").write_text("base only\n", encoding="utf-8")
+    git(project.project_root, "add", "ui/page.txt")
+    git(project.project_root, "commit", "-qm", "base only")
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert "\n## Visual evidence" not in prompt
+    assert "base only" not in prompt
+    assert not calls.exists()
+
+
 def test_a_diff_with_no_changed_screen_still_needs_a_visual_line(tmp_path: Path) -> None:
     config = _config(tag="vision") + _agents(tagged=True)
     equal = {"equal": "red", "changed": "blue"}

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -86,6 +86,46 @@ def test_first_review_brief_holds_the_full_phase_diff(
     text = _brief(open_store(root), root, base, head)
     assert DIFF_LINE in text.split("## Phase diff", 1)[1]
     assert "## Repair diff" not in text
+
+
+def test_first_review_brief_leaves_out_changes_that_only_the_base_has(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    git = Git(root)
+    git.text("switch", "-c", "moved-base", base)
+    _write(root, "base_only.py", "BASE_ONLY = 1\n")
+    moved = _commit(root, "base_only.py", message="Move the base")
+    git.text("switch", "phase")
+    seen: list[str] = []
+
+    def architecture_context(
+        _records: Sequence[Record], paths: Sequence[str]
+    ) -> tuple[str, frozenset[str]]:
+        seen.extend(paths)
+        return "", frozenset()
+
+    text = build_review_brief(
+        open_store(root),
+        root,
+        base=moved,
+        phase_head=head,
+        phase=PHASE,
+        architecture_context=architecture_context,
+    )
+
+    assert f"`git diff {base}..{head}`" in text
+    assert DIFF_LINE in text.split("## Phase diff", 1)[1]
+    assert "BASE_ONLY" not in text
+    assert seen and "base_only.py" not in seen
+
+
+def test_review_brief_fails_when_the_base_does_not_resolve(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, _, head = blueprint_phase
+    with pytest.raises(RuntimeError, match="'no-such-base' does not resolve"):
+        _brief(open_store(root), root, "no-such-base", head)
 
 
 def test_repeat_review_brief_omits_phase_diff_and_holds_repair_and_prior_review(
