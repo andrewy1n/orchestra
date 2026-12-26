@@ -21,6 +21,7 @@ BASELINE = HERE / "owned_rules_baseline.json"
 
 INACTIVE_STATES = frozenset({"superseded", "withdrawn", "retired", "retracted"})
 STAGED_STATES = frozenset({"planned", "in_progress", "done"})
+SETTLED_COPY_STATES = frozenset({"planned", "in_progress", "done", "withdrawn"})
 LIFECYCLE_FIELD = "lifecycle_state"
 COLLECTIONS = (ast.Tuple, ast.List, ast.Set)
 REVIEW_CONSTANTS = frozenset({"REVIEW_SUBJECT_SUFFIX", "REVIEW_METHOD"})
@@ -88,13 +89,67 @@ def _call_name(node: ast.Call) -> str:
     return ""
 
 
+def _state_words(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, COLLECTIONS):
+        return _direct_texts(node)
+    if isinstance(node, ast.Dict):
+        return {
+            key.value
+            for key in node.keys
+            if isinstance(key, ast.Constant) and isinstance(key.value, str)
+        }
+    return set()
+
+
+def _pattern_words(node: ast.pattern) -> set[str]:
+    if isinstance(node, ast.MatchValue):
+        return _direct_texts(node.value)
+    if isinstance(node, ast.MatchOr):
+        words: set[str] = set()
+        for pattern in node.patterns:
+            words |= _pattern_words(pattern)
+        return words
+    return set()
+
+
+def _inactive_collection(node: ast.AST) -> bool:
+    return isinstance(node, COLLECTIONS) and len(_direct_texts(node) & INACTIVE_STATES) >= 2
+
+
+def _two_inactive_states(node: ast.expr) -> bool:
+    return _inactive_collection(node) or (
+        isinstance(node, ast.BoolOp) and len(_boolop_inactive_words(node)) >= 2
+    )
+
+
+def _boolop_inactive_words(node: ast.BoolOp) -> set[str]:
+    words: set[str] = set()
+    for child in ast.walk(node):
+        if isinstance(child, ast.Compare):
+            for operand in (child.left, *child.comparators):
+                words |= _state_words(operand) & INACTIVE_STATES
+    return words
+
+
 def _liveness(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if (
-            (isinstance(node, ast.Constant) and node.value in INACTIVE_STATES)
-            or (isinstance(node, ast.Name) and node.id == "SUPERSEDED")
-            or (isinstance(node, ast.alias) and node.name == "SUPERSEDED")
+        if (isinstance(node, ast.Name) and node.id == "SUPERSEDED") or (
+            isinstance(node, ast.alias) and node.name == "SUPERSEDED"
         ):
+            yield node.lineno
+        elif isinstance(node, ast.Compare) and _mentions_field(node, LIFECYCLE_FIELD):
+            words: set[str] = set()
+            for operand in (node.left, *node.comparators):
+                words |= _state_words(operand)
+            if words & INACTIVE_STATES:
+                yield node.lineno
+        elif isinstance(node, ast.Match) and _mentions_field(node.subject, LIFECYCLE_FIELD):
+            for case in node.cases:
+                if _pattern_words(case.pattern) & INACTIVE_STATES:
+                    yield case.pattern.lineno
+        elif isinstance(node, ast.expr) and _two_inactive_states(node):
             yield node.lineno
 
 
@@ -113,18 +168,135 @@ def _staged_words(node: ast.expr | ast.pattern) -> set[str]:
     return words & STAGED_STATES
 
 
+def _word_collection(node: ast.AST) -> set[str] | None:
+    if not isinstance(node, COLLECTIONS):
+        return None
+    words: set[str] = set()
+    for element in node.elts:
+        if not (isinstance(element, ast.Constant) and isinstance(element.value, str)):
+            return None
+        words.add(element.value)
+    return words
+
+
+def _settled_copy(node: ast.AST) -> bool:
+    words = _word_collection(node)
+    return (
+        words is not None
+        and len(words) >= 2
+        and "withdrawn" in words
+        and words <= SETTLED_COPY_STATES
+    )
+
+
 def _staged_states(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if isinstance(node, ast.expr | ast.pattern) and len(_staged_words(node)) >= 2:
+        if isinstance(node, ast.expr | ast.pattern) and (
+            len(_staged_words(node)) >= 2 or _settled_copy(node)
+        ):
             yield node.lineno
+
+
+def _unwrap_strip(node: ast.AST) -> ast.AST:
+    while (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "strip"
+        and not node.args
+        and not node.keywords
+    ):
+        node = node.func.value
+    return node
+
+
+def _reads_signed_by(node: ast.AST) -> bool:
+    node = _unwrap_strip(node)
+    if isinstance(node, ast.Attribute) and node.attr == "signed_by":
+        return True
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Constant)
+        and node.slice.value == "signed_by"
+    ):
+        return True
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and bool(node.args)
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "signed_by"
+    )
+
+
+def _signed_truth(node: ast.AST) -> bool:
+    if _reads_signed_by(node):
+        return True
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _signed_truth(node.operand)
+    if isinstance(node, ast.BoolOp):
+        return any(_signed_truth(value) for value in node.values)
+    return False
+
+
+def _compares_signed_empty(node: ast.Compare) -> bool:
+    operands = (node.left, *node.comparators)
+    return any(_reads_signed_by(operand) for operand in operands) and any(
+        isinstance(operand, ast.Constant) and operand.value in ("", None) for operand in operands
+    )
 
 
 def _signed(tree: ast.Module) -> Iterator[int]:
     for node in ast.walk(tree):
-        if (isinstance(node, ast.Attribute) and node.attr == "signed_by") or (
-            isinstance(node, ast.Constant) and node.value == "signed_by"
+        if isinstance(node, ast.If | ast.While | ast.IfExp | ast.Assert) and _signed_truth(
+            node.test
         ):
             yield node.lineno
+        elif isinstance(node, ast.comprehension):
+            for condition in node.ifs:
+                if _signed_truth(condition):
+                    yield condition.lineno
+        elif (
+            (isinstance(node, ast.BoolOp) and _signed_truth(node))
+            or (
+                isinstance(node, ast.UnaryOp)
+                and isinstance(node.op, ast.Not)
+                and _signed_truth(node.operand)
+            )
+            or (
+                isinstance(node, ast.Call)
+                and _call_name(node) == "bool"
+                and any(_reads_signed_by(arg) for arg in node.args)
+            )
+            or (isinstance(node, ast.Compare) and _compares_signed_empty(node))
+        ):
+            yield node.lineno
+
+
+def _reads_method(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name) and node.id == "method":
+        return True
+    if isinstance(node, ast.Attribute) and node.attr == "method":
+        return True
+    if (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.slice, ast.Constant)
+        and node.slice.value == "method"
+    ):
+        return True
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and bool(node.args)
+        and isinstance(node.args[0], ast.Constant)
+        and node.args[0].value == "method"
+    )
+
+
+def _compares_method_to_review(node: ast.Compare) -> bool:
+    operands = (node.left, *node.comparators)
+    return any(_reads_method(operand) for operand in operands) and "review" in _compared_words(node)
 
 
 def _review_runs(tree: ast.Module) -> Iterator[int]:
@@ -133,7 +305,7 @@ def _review_runs(tree: ast.Module) -> Iterator[int]:
             (isinstance(node, ast.Name) and node.id in REVIEW_CONSTANTS)
             or (isinstance(node, ast.Attribute) and node.attr in REVIEW_CONSTANTS)
             or (isinstance(node, ast.alias) and node.name in REVIEW_CONSTANTS)
-            or (isinstance(node, ast.Compare) and "review" in _compared_words(node))
+            or (isinstance(node, ast.Compare) and _compares_method_to_review(node))
             or (isinstance(node, ast.Constant) and node.value == "-review")
             or (
                 isinstance(node, ast.JoinedStr)
@@ -492,7 +664,10 @@ def test_match_case_on_an_inactive_state_fails(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("source", "line"),
     [
-        ("INACTIVE = frozenset({'withdrawn'})\n\n\ndef f(r):\n    return r in INACTIVE\n", 1),
+        (
+            "INACTIVE = frozenset({'withdrawn', 'retired'})\n\n\ndef f(r):\n    return r in INACTIVE\n",
+            1,
+        ),
         ("from orchestra.canon.index import SUPERSEDED\n", 1),
     ],
 )
@@ -613,6 +788,106 @@ def test_aliased_import_is_resolved_before_detection(tmp_path: Path) -> None:
 def test_concatenated_review_subject_fails(tmp_path: Path) -> None:
     table, base = _setup(tmp_path, "def f(phase):\n    return phase + '-review'\n")
     assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: review-runs:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(run):\n    return run.method == 'review'\n",
+        "def f(method):\n    return method == 'review'\n",
+        "def f(run):\n    return run['method'] == 'review'\n",
+        "def f(run):\n    return run.get('method') == 'review'\n",
+        "def f(phase):\n    return REVIEW_SUBJECT_SUFFIX\n",
+    ],
+)
+def test_review_run_selection_forms_fail(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: review-runs:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(check):\n    return check.kind == 'review'\n",
+        "def f(comment):\n    return comment.kind == 'review'\n",
+    ],
+)
+def test_check_or_comment_kind_review_passes(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(run):\n    return bool(run.signed_by)\n",
+        "def f(run):\n    return not run['signed_by']\n",
+        "def f(run):\n    return run.get('signed_by') == ''\n",
+        "def f(run):\n    return run.signed_by is None\n",
+        "def f(run):\n    return bool(run.signed_by.strip())\n",
+        "def f(run):\n    return True if run.signed_by else False\n",
+    ],
+)
+def test_signed_by_value_tests_fail(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:2: signed:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'def f():\n    return {"signed_by": ""}\n',
+        "def f(payload):\n    return payload.get('signed_by')\n",
+        "def f(run):\n    return run.signed_by\n",
+        "def f(run):\n    return {'signed_by': run.signed_by}\n",
+    ],
+)
+def test_signed_by_write_parse_show_or_copy_passes(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "def f(record):\n    return record['lifecycle_state'] == 'withdrawn'\n",
+        "def f(state):\n    return state == 'withdrawn' or state == 'retired'\n",
+        "INACTIVE = ('superseded', 'retracted')\n",
+    ],
+)
+def test_inactive_lifecycle_forms_fail(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    line = 1 if source.startswith("INACTIVE") else 2
+    assert check(tmp_path, table, base)[0].startswith(f"orchestra/seeded.py:{line}: liveness:")
+
+
+def test_idea_reason_superseded_passes(tmp_path: Path) -> None:
+    table, base = _setup(tmp_path, "def f(reason):\n    return reason == 'superseded'\n")
+    assert check(tmp_path, table, base) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "SETTLED = ('done', 'withdrawn')\n",
+        "SETTLED = ('planned', 'withdrawn')\n",
+    ],
+)
+def test_settled_staged_state_copy_fails(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base)[0].startswith("orchestra/seeded.py:1: staged-states:")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "TASK_ORDER = ('running', 'ready', 'waiting', 'done', 'withdrawn')\n",
+        "STATUS = {'done': 'done', 'withdrawn': 'withdrawn'}\n",
+    ],
+)
+def test_collection_with_other_words_or_mapping_passes(tmp_path: Path, source: str) -> None:
+    table, base = _setup(tmp_path, source)
+    assert check(tmp_path, table, base) == []
 
 
 @pytest.mark.parametrize(
