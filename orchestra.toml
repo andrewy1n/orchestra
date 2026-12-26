@@ -60,6 +60,7 @@ builder_checks = ["test-guards", "test-contracts"]
 worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
 
 [review]
+owned_rules = "tests/guards/owned_rules.toml"
 rules = "docs/review-rules.toml"
 
 [review.visual]
