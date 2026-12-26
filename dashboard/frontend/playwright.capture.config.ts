@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import e2e from "./playwright.config.ts";
+import { CAPTURE_TEST_TIMEOUT_MS } from "./src/testing/walkthroughLimit.ts";
 
 const port = Number(process.env.E2E_PORT ?? 4173);
 
@@ -7,7 +8,7 @@ export default defineConfig({
 	...e2e,
 	testMatch: "**/*.capture.ts",
 	retries: 0,
-	timeout: 120_000,
+	timeout: CAPTURE_TEST_TIMEOUT_MS,
 	projects: [
 		{
 			name: "chromium",
