@@ -9,7 +9,7 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Generator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import quantiles
@@ -20,6 +20,7 @@ import pytest
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
 from orchestra.canon.errors import StoreError
+from orchestra.canon.replica_lock import replica_lock
 from orchestra.canon.turso_backend import TursoBackend
 from orchestra.canon.types import Record
 from tests.replica_server_support import serve_primary
@@ -89,19 +90,36 @@ def _load(store: Path, role: str, output: Path, start: Path, stop: Path, locked:
     output.write_text(json.dumps(vars(report)))
 
 
+def _hold_write_lock(store: Path, holder: Path, start: Path, stop: Path, locked: bool) -> None:
+    access = replica_lock(store, exclusive=True) if locked else nullcontext()
+    with access, closing(sqlite3.connect(store / "canon.db", isolation_level=None)) as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        holder.with_suffix(".ready").touch()
+        while not start.exists() and not stop.exists():
+            time.sleep(0.01)
+        release = time.monotonic() + 1
+        while not stop.exists() and (not locked or time.monotonic() < release):
+            time.sleep(0.01)
+        connection.execute("ROLLBACK")
+
+
 def _run_load(store: Path, directory: Path, locked: bool) -> list[Report]:
     context = multiprocessing.get_context("spawn")
     start, stop = directory / "start", directory / "stop"
     roles = ["write"] * 4 + ["read"] * 4 + ["sync"]
     outputs = [directory / f"worker-{index}.json" for index in range(len(roles))]
+    holder = directory / "holder"
     processes = [
         context.Process(target=_load, args=(store, role, output, start, stop, locked))
         for role, output in zip(roles, outputs, strict=True)
     ]
+    processes.append(
+        context.Process(target=_hold_write_lock, args=(store, holder, start, stop, locked))
+    )
     try:
         for process in processes:
             process.start()
-        pending = {output.with_suffix(".ready") for output in outputs}
+        pending = {output.with_suffix(".ready") for output in (*outputs, holder)}
         deadline = time.monotonic() + 10
         while pending and time.monotonic() < deadline:
             pending = {path for path in pending if not path.exists()}
