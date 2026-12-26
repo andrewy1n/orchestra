@@ -6,7 +6,6 @@ import time
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
 
 import pytest
 from deliver_run_support import (
@@ -142,19 +141,30 @@ def test_the_outcome_job_falls_back_to_the_review_tier(
     assert role_route(agents, "outcome").tier == tier
 
 
-@pytest.mark.parametrize("role", ["triage", "plan"])
-@pytest.mark.parametrize(("enabled", "tier"), [(True, "scribe"), (False, "judge")])
-def test_read_only_job_takes_its_role_or_the_review_tier(
-    tmp_path: Path, role: Literal["triage", "plan"], enabled: bool, tier: str
+@pytest.mark.parametrize(("extra", "tier"), [('triage = "scribe"\n', "scribe"), ("", "judge")])
+def test_the_triage_job_takes_its_role_or_the_review_tier(
+    tmp_path: Path, extra: str, tier: str
 ) -> None:
-    extra = f'{role} = "scribe"\n' if enabled else ""
     config = _agents(outcome=False).replace("[agents.profiles", f"{extra}[agents.profiles")
     project, repo = make_world(tmp_path, config=config)
 
     agents = preflight.prepare(project, repo, PHASE).agents
 
-    assert role in READ_ONLY_ROLES
-    assert role_route(agents, role).tier == tier
+    assert "triage" in READ_ONLY_ROLES
+    assert role_route(agents, "triage").tier == tier
+
+
+@pytest.mark.parametrize(("extra", "tier"), [('plan = "scribe"\n', "scribe"), ("", "judge")])
+def test_the_plan_job_takes_its_role_or_the_review_tier(
+    tmp_path: Path, extra: str, tier: str
+) -> None:
+    config = _agents(outcome=False).replace("[agents.profiles", f"{extra}[agents.profiles")
+    project, repo = make_world(tmp_path, config=config)
+
+    agents = preflight.prepare(project, repo, PHASE).agents
+
+    assert "plan" in READ_ONLY_ROLES
+    assert role_route(agents, "plan").tier == tier
 
 
 def test_inline_tasks_share_a_batch_job_only_when_their_routes_are_equal(tmp_path: Path) -> None:

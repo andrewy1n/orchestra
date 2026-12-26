@@ -16,6 +16,7 @@ from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import data_dir
+from orchestra.conductor.landing.landing import LandingPlaceError
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.blueprint import current_blueprint_record
@@ -261,7 +262,8 @@ def test_refusals_start_no_job(tmp_path: Path, scenario: str, message: str) -> N
         )
     snapshot = project.records()
     runner = scripted([])
-    with pytest.raises((plan_write.PlanRefused, ValueError), match=message):
+    error = LandingPlaceError if scenario == "landing" else plan_write.PlanRefused
+    with pytest.raises(error, match=message):
         run(project, repo, runner)
     assert not runner.calls
     assert project.records() == snapshot
