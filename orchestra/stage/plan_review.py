@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import TextIO, TypeGuard
 
 from orchestra.canon.agent_config import load_agent_settings
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
@@ -120,10 +119,6 @@ def _artifact_names(project: Project, artifacts: Sequence[PinnedArtifact]) -> li
     return named
 
 
-def _is_done(state: str) -> bool:
-    return state in LIVE_STAGED_STATES and state not in OPEN_STAGED_STATES
-
-
 def gather(project: Project, root: Path, slug: str) -> Inputs:
     """Read what the review needs; raise `ReviewRefused` for a missing phase, blueprint or item."""
     records = project.records()
@@ -154,7 +149,7 @@ def gather(project: Project, root: Path, slug: str) -> Inputs:
                 other
                 for other in map(read_phase, current_phases(records).values())
                 if other.milestone == phase.milestone
-                and _is_done(other.record["lifecycle_state"])
+                and other.record["lifecycle_state"] == "done"
                 and other.ordinal < phase.ordinal
             ),
             key=lambda other: other.ordinal,

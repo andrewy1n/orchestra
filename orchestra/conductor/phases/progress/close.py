@@ -10,7 +10,6 @@ from typing import Protocol
 from orchestra.canon import record_payload
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import refuse_job_write
-from orchestra.canon.lifecycle import LIVE_STAGED_STATES, OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
 from orchestra.canon.sections import body_sections, body_subsections
@@ -201,7 +200,7 @@ def _outcome_contract(current: Phase) -> tuple[tuple[ProvidesMark, ...], tuple[s
     sections = body_subsections(outcome or "")
     provides, provides_problems = parse_provides(current.body, sections.get("Provides", ""))
     state = current.record["lifecycle_state"]
-    if state in LIVE_STAGED_STATES and state not in OPEN_STAGED_STATES:
+    if state == "done":
         return provides, ()
     problems: list[str] = []
     if outcome is None:
