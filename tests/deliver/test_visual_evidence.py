@@ -236,9 +236,9 @@ def test_invalid_visual_config(tmp_path: Path, old: str, new: str, message: str)
         ),
         (
             [
-                {"screen": "equal", "start": float("inf")},
+                {"screen": "equal", "start": 0},
                 {"screen": "changed", "start": 2},
-                {"screen": "new", "start": 4},
+                {"screen": "new", "start": float("inf")},
             ],
             "chapter start",
         ),
