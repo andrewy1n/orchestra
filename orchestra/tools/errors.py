@@ -3,7 +3,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 
-class ToolError(RuntimeError):
+class OrchestraError(Exception):
+    """An expected failure whose message an operator can read."""
+
+
+class ToolError(OrchestraError, RuntimeError):
     def __init__(
         self,
         message: str,

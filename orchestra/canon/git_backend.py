@@ -5,11 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from orchestra.tools.cli_tool import RunFn, run_subprocess
-from orchestra.tools.errors import ToolError, ToolNotFoundError
+from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 
 
-class GitContextError(Exception):
+class GitContextError(OrchestraError):
     pass
 
 

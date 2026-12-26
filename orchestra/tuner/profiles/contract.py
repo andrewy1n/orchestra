@@ -7,11 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
+from orchestra.tools.errors import OrchestraError
+
 CheckKind = Literal["static", "dynamic"]
 FirstLevel = Literal["commit", "task-close", "phase-verify", "land"]
 
 
-class ProfileError(RuntimeError):
+class ProfileError(OrchestraError, RuntimeError):
     """A profile cannot be proposed."""
 
 

@@ -51,6 +51,7 @@ from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.score.workflow.workflow_blockers import WorkflowBlockerError, phase_blockers
 from orchestra.score.workflow.workflow_reviews import Step, step_readiness, task_plan_preauthorized
 from orchestra.tools import Absent, BranchState, Git, Merged, ReadFailed, Unmerged, branch_state
+from orchestra.tools.errors import OrchestraError
 
 Stage = Literal["plan", "build", "verify", "land", "merge", "close"]
 PullRequestState = Literal["open", "draft", "merged", "closed", "unknown"]
@@ -61,7 +62,7 @@ IntegrationState = Literal["not-required", "missing", "failing", "passing"]
 STAGES: tuple[Stage, ...] = ("plan", "build", "verify", "land", "merge", "close")
 
 
-class PhaseProgressError(ValueError):
+class PhaseProgressError(OrchestraError, ValueError):
     pass
 
 

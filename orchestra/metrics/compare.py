@@ -7,6 +7,7 @@ from typing import TypedDict
 
 from orchestra.metrics.instants import parse_instant
 from orchestra.metrics.phases import PhaseRow, build_phase_rows
+from orchestra.tools.errors import OrchestraError
 
 COLUMNS = (
     "tasks",
@@ -45,7 +46,7 @@ class Comparison(_Placed, total=False):
     phases_after: list[str]
 
 
-class UnknownBoundaryError(ValueError):
+class UnknownBoundaryError(OrchestraError, ValueError):
     pass
 
 

@@ -22,10 +22,11 @@ from orchestra.score.lookups import (
     use_catalog,
 )
 from orchestra.score.planning.work_item import readable_work_items
+from orchestra.tools.errors import OrchestraError
 from orchestra.views.read.shape import check_record_shapes
 
 
-class ModelError(RuntimeError):
+class ModelError(OrchestraError, RuntimeError):
     pass
 
 

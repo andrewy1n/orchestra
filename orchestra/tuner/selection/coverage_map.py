@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import ClassVar
 
 from orchestra.tools import CliTool, Git, JsonValue
+from orchestra.tools.errors import OrchestraError
 
 MAP_FILENAME = "coverage-map.json"
 SCHEMA_VERSION = 1
@@ -31,11 +32,11 @@ class FullSuite:
     detail: str = ""
 
 
-class CoverageMapBuildError(RuntimeError):
+class CoverageMapBuildError(OrchestraError, RuntimeError):
     pass
 
 
-class CoverageMapError(ValueError):
+class CoverageMapError(OrchestraError, ValueError):
     pass
 
 

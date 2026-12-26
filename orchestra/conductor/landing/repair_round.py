@@ -47,14 +47,14 @@ from orchestra.conductor.verification.review.reviewer import (
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tuner.evidence.record_facts import finding_facts
 
 FailureSource = Literal["check", "finding"]
 BreakerOutcome = Literal["continue", "stalled", "contract-contradiction"]
 
 
-class RepairRoundError(RuntimeError):
+class RepairRoundError(OrchestraError, RuntimeError):
     """A repair round cannot start or conclude cleanly."""
 
 

@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import re
 
+from orchestra.tools.errors import OrchestraError
+
 RECORD_SUFFIX = ".md"
 
 SAFE_SEGMENT = re.compile(r"^[a-z][a-z0-9-]*$")
 RECORD_ID = re.compile(r"^rec-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
-class PathValidationError(ValueError):
+class PathValidationError(OrchestraError, ValueError):
     pass
 
 

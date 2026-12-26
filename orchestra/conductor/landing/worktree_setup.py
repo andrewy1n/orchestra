@@ -7,13 +7,13 @@ from pathlib import Path
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 from orchestra.tools.cli_tool import CliTool, RunTimeout
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 
 SETUP_TIMEOUT_SECONDS = 1800
 _OUTPUT_LIMIT = 4000
 
 
-class WorktreeSetupError(RuntimeError):
+class WorktreeSetupError(OrchestraError, RuntimeError):
     """The setup command of a new worktree could not run or failed."""
 
 

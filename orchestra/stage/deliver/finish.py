@@ -22,6 +22,7 @@ from orchestra.score.planning.phase_contract import (
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, require
 from orchestra.stage.deliver.evidence import StopReason
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 from orchestra.tools.github import conclusion_passes
 
@@ -32,7 +33,7 @@ _GLUED_HEADING = re.compile(r"(?<=[^\n#])(## Outcome[ \t]*)$", re.MULTILINE)
 _OUTCOME_BLOCK = re.compile(r"^## Outcome[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 
 
-class LandFailed(RuntimeError):
+class LandFailed(OrchestraError, RuntimeError):
     """The pull request could not be published as asked."""
 
 

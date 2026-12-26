@@ -9,6 +9,7 @@ from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.tasks.assignment import failed_attempt
 from orchestra.score.facts.detail_facts import DECISION_TYPE
 from orchestra.score.facts.work_item_facts import decision_choice
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.evidence.evidence_facts import FINDING_TYPE, OBSERVATION_TYPE
 from orchestra.tuner.evidence.record_facts import finding_facts, observation_text
 
@@ -50,7 +51,7 @@ class TimelineEntry:
     revision: str
 
 
-class ReportFactsError(ValueError):
+class ReportFactsError(OrchestraError, ValueError):
     """A report payload field is present and has the wrong type."""
 
 

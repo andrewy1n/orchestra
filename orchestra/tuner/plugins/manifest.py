@@ -16,7 +16,7 @@ from typing import Literal
 
 from orchestra.canon.project_config import ProjectConfigError, load_project_config_at_revision
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.tools.errors import ToolError, ToolNotFoundError
+from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 from orchestra.tuner.plugins.evidence_kind import DEFAULT_RUNNER as DEFAULT_RUNNER
 
@@ -27,7 +27,7 @@ _HASH_RE = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 EvidenceKind = Literal["unit", "integration", "interaction"]
 
 
-class ManifestError(Exception):
+class ManifestError(OrchestraError):
     """The revision is not a commit, or the manifest blob cannot be parsed."""
 
 

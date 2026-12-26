@@ -26,9 +26,10 @@ from orchestra.score.workflow.workflow_blockers import (
     phase_blockers,
 )
 from orchestra.tools import Git
+from orchestra.tools.errors import OrchestraError
 
 
-class LandError(RuntimeError):
+class LandError(OrchestraError, RuntimeError):
     """The task cannot land; the message names what to fix."""
 
 

@@ -1,7 +1,8 @@
 """Run `hook-stop` through a resident server that keeps the validation modules imported.
 
-This module imports only the standard library at load time. A stop hook that starts a
-fresh interpreter and imports the whole validation stack takes longer than the hook budget.
+This module imports only the standard library and `orchestra.tools.errors` at load time.
+A stop hook that starts a fresh interpreter and imports the whole validation stack takes
+longer than the hook budget.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from orchestra.tools.errors import OrchestraError
+
 SERVER_ENV = "ORCHESTRA_HOOK_SERVER"
 SERVER_OFF = "off"
 IDLE_SECONDS = 3600.0
@@ -25,7 +28,7 @@ _HOOK_FLAGS = {"--claude": "--claude", "--cursor": "--cursor"}
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
 
-class HookServerError(Exception):
+class HookServerError(OrchestraError):
     """The resident server could not be reached, started or answered."""
 
 

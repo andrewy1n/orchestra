@@ -9,6 +9,7 @@ from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.evidence.quarantine import (
     QUARANTINE_TYPE,
     active_quarantines,
@@ -26,7 +27,7 @@ from orchestra.tuner.evidence.record_facts import quarantine_payload_facts, with
 from orchestra.tuner.evidence.signing.sign import SignFailure
 
 
-class QuarantineRefused(ValueError):
+class QuarantineRefused(OrchestraError, ValueError):
     pass
 
 

@@ -1,7 +1,8 @@
 from orchestra.tools.command_kit import CommandError
+from orchestra.tools.errors import OrchestraError
 
 
-class StoreError(Exception):
+class StoreError(OrchestraError):
     pass
 
 

@@ -21,6 +21,7 @@ from orchestra.score.planning.blueprint import Blueprint, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.artifacts import ArtifactError, relative_path, resolve_pinned
+from orchestra.tools.errors import OrchestraError
 from orchestra.views.read.artifacts import revision_content
 from orchestra.views.read.blueprint import artifact_locator
 from orchestra.views.read.pull_requests import PullRequestListing, phase_pull_request
@@ -63,7 +64,7 @@ DEFAULT_NOT_FOUND = "artifact not found"
 REMOTE = "origin"
 
 
-class ArtifactNotFound(Exception):
+class ArtifactNotFound(OrchestraError):
     def __init__(self, message: str = DEFAULT_NOT_FOUND) -> None:
         super().__init__(message)
         self.message = message

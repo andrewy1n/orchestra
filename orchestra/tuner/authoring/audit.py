@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 from orchestra.tuner.authoring.observation import maybe_record_observation
 from orchestra.tuner.meta.worktree import reset_worktree, reverse_apply
@@ -35,7 +36,7 @@ class _Hunk:
     text: str
 
 
-class AuditError(Exception):
+class AuditError(OrchestraError):
     """Usage or git failure that should exit 2."""
 
 

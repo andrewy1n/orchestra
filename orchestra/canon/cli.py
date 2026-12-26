@@ -11,6 +11,8 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TypeVar
 
+from orchestra.tools.errors import OrchestraError
+
 if TYPE_CHECKING:
     from orchestra.canon.project import Project
     from orchestra.canon.registry import RegisteredProject
@@ -254,7 +256,7 @@ def _load_payload_args(args: CanonArgs) -> JsonObject:
     return payload
 
 
-class _BodyArgError(Exception):
+class _BodyArgError(OrchestraError):
     pass
 
 
@@ -426,7 +428,7 @@ def _command_project(
     ).open()
 
 
-class _MissingTarget(Exception):
+class _MissingTarget(OrchestraError):
     pass
 
 

@@ -17,6 +17,7 @@ from orchestra.canon.typed_cache import TypedRecords, use_typed_records
 from orchestra.canon.types import Record
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, Acceptance, read_acceptance
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
+from orchestra.tools.errors import OrchestraError
 
 
 def record_order(record: Record) -> tuple[str, int, str]:
@@ -34,7 +35,7 @@ def latest_record(records: Iterable[Record]) -> Record | None:
 INDEXED_FIELDS = ("phase", "work_item", "assignment")
 
 
-class PreparedRecordsError(ValueError):
+class PreparedRecordsError(OrchestraError, ValueError):
     """A prepared-record read was given a different record sequence."""
 
 

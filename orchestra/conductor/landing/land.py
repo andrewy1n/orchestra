@@ -39,6 +39,7 @@ from orchestra.score.planning.artifacts import ArtifactError, load_verified_blue
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
+from orchestra.tools.errors import OrchestraError
 
 
 @dataclass(frozen=True)
@@ -238,7 +239,7 @@ def _is_landing_check(value: object) -> bool:
     return isinstance(value, LandingCheck)
 
 
-class LandGateError(RuntimeError):
+class LandGateError(OrchestraError, RuntimeError):
     def __init__(self, phase: str, lines: Sequence[str]) -> None:
         super().__init__(f"{phase}: " + "; ".join(lines))
         self.phase = phase
