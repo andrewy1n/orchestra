@@ -176,6 +176,10 @@ class _Steps:
                     raise _Stopped("crash-limit", phase, detail) from error
                 self.event(f"{phase}: {detail}")
             else:
+                counts = state(self.directory)
+                if key in counts:
+                    del counts[key]
+                    job.write_json(self.directory / "state.json", counts)
                 return result
 
 

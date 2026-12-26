@@ -409,6 +409,59 @@ def test_a_closed_unmerged_pull_request_stops(
     assert git(origin, "rev-parse", "main") == main_tip
 
 
+def test_a_resume_after_a_repaired_conflict_reuses_the_pushed_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, origin, pull = world(tmp_path)
+    evidence_source(monkeypatch, pull, lambda head: evidence(head, "pass"))
+    _, main_tip = diverge(repo, conflict=True)
+
+    def resolve(call: Call) -> str | None:
+        (call.cwd / "base.txt").write_text("from milestone\nfrom main\n")
+        return None
+
+    runner = FakeRunner(resolve)
+    original = pull.create_pull_request
+
+    def stop_before_create(
+        head: str, base: str, title: str, body: str, *, draft: bool = False
+    ) -> tuple[int, str]:
+        raise RuntimeError("cut after push")
+
+    monkeypatch.setattr(pull, "create_pull_request", stop_before_create)
+    with pytest.raises(RuntimeError, match="cut after push"):
+        drive(repo, pull, runner)
+    monkeypatch.setattr(pull, "create_pull_request", original)
+    pushed = git(origin, "rev-parse", f"sync/{SLUG}-{main_tip[:12]}")
+    result = drive(repo, pull, runner)
+    landed = git(origin, "rev-parse", MILESTONE)
+    assert result.state == "merged"
+    assert runner.roles() == ["resolve"]
+    assert len(pull.pushes) == 1
+    assert pull.created == 1
+    assert pull.merges == [(1, pushed)]
+    assert Git(origin).is_ancestor(main_tip, landed)
+    assert_cleaned(repo, origin, main_tip)
+
+
+def test_a_pushed_branch_on_a_moved_milestone_stops_as_stale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, origin, pull = world(tmp_path)
+    evidence_source(monkeypatch, pull, lambda head: evidence(head, "pass"))
+    milestone_tip, main_tip = diverge(repo)
+    head = f"sync/{SLUG}-{main_tip[:12]}"
+    git(repo, "checkout", "-q", "-b", head, "main")
+    git(repo, "push", "-q", "origin", head)
+    git(repo, "checkout", "-q", "main")
+    git(repo, "branch", "-D", head)
+    result = drive(repo, pull)
+    assert result.state == "stopped"
+    assert result.reason == "sync-stale"
+    assert pull.created == 0
+    assert git(origin, "rev-parse", MILESTONE) == milestone_tip
+
+
 @pytest.mark.parametrize("cut", ["push", "pull-request", "merge"])
 def test_a_resume_continues_after_a_cut(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cut: str

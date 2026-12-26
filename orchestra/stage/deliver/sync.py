@@ -130,6 +130,19 @@ def _local_matches_origin(repo: Path, branch: str) -> str | None:
     return None
 
 
+def _pushed_branch_tip(git: Git, branch: str) -> str | None:
+    listing = git.text("ls-remote", "--heads", _REMOTE, f"refs/heads/{branch}")
+    if not listing:
+        return None
+    git.text("fetch", "--no-tags", _REMOTE, f"refs/heads/{branch}")
+    return git.resolve("FETCH_HEAD")
+
+
+def _continues(git: Git, pushed: str, milestone_tip: str, main_tip: str) -> bool:
+    parents = git.text("rev-list", "--parents", "-n", "1", pushed).split()[1:]
+    return parents[:1] == [milestone_tip] and git.is_ancestor(main_tip, pushed)
+
+
 def _finish_merge(repo: Path, branch: str, url: str, main_tip: str) -> SyncResult:
     if problem := update_milestone_branch(repo, branch):
         return _stopped("sync-failed", problem, url)
@@ -357,21 +370,28 @@ def sync_main(
             return _finish_merge(repo, branch, listed.url, main_tip)
 
         if listed is None:
-            if stopped := _prepare_branch(
-                repo,
-                slug,
-                milestone_tip,
-                main_tip,
-                head,
-                tree,
-                flags=flags,
-                stream=stream,
-                adapter_for=adapter_for,
-                clock=clock,
-                sleep=sleep,
-            ):
-                return stopped
-            client.push_branch(_REMOTE, head)
+            pushed = _pushed_branch_tip(git, head)
+            if pushed is None:
+                if stopped := _prepare_branch(
+                    repo,
+                    slug,
+                    milestone_tip,
+                    main_tip,
+                    head,
+                    tree,
+                    flags=flags,
+                    stream=stream,
+                    adapter_for=adapter_for,
+                    clock=clock,
+                    sleep=sleep,
+                ):
+                    return stopped
+                client.push_branch(_REMOTE, head)
+            elif not _continues(git, pushed, milestone_tip, main_tip):
+                return _stopped(
+                    "sync-stale",
+                    f"{_REMOTE}/{head} does not merge {_MAIN} into {milestone_tip}",
+                )
             title = f"sync {_MAIN} into {branch}"
             body = f"Merge `{_MAIN}` into `{branch}`."
             number, _created_url = client.create_pull_request(head, branch, title, body)
