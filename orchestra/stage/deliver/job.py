@@ -211,7 +211,7 @@ def stop_worker(process: ProcessHandle, lock_path: Path) -> None:
     process.wait()
 
 
-def _lock_held(path: Path) -> bool:
+def lock_held(path: Path) -> bool:
     if not path.is_file():
         return False
     descriptor = os.open(path, os.O_RDWR)
@@ -222,9 +222,6 @@ def _lock_held(path: Path) -> bool:
     finally:
         os.close(descriptor)
     return False
-
-
-lock_held = _lock_held
 
 
 def runs_dir(log_dir: Path) -> Path:

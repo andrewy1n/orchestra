@@ -903,7 +903,7 @@ reason = "leaves the later task-close check to fail and name the fetch"
 
 [[handler]]
 path = "orchestra/stage/deliver/job.py"
-function = "_lock_held"
+function = "lock_held"
 catches = ["BlockingIOError"]
 index = 0
 reason = "reports the lock as held because an active process owns the flock"

@@ -241,7 +241,7 @@ def test_start_stops_a_worker_that_never_reports_ready_and_releases_the_lock(
     assert "failed to start" in capsys.readouterr().err
 
     lock = deliver.log_directory(repo, PHASE) / "driver.lock"
-    assert not job._lock_held(lock)
+    assert not job.lock_held(lock)
     assert cli.main(["deliver", "poll", PHASE]) == 2
     assert "no detached deliver run" in capsys.readouterr().err
 
