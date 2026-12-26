@@ -50,7 +50,7 @@ tail for a `kind: skills` row and records the profile in the registration.
 
 To install by hand, copy or symlink each generated skill directory into the
 host's skills directory: `align`, `plan`, `deliver`, `close`, `init`,
-`triage-ideas`, and `analyze-sessions`. Every directory is
+`triage-ideas`, `analyze-sessions`, and `maintain`. Every directory is
 self-contained. Each skill gets the shared rules at run time from
 `orchestra workflow brief`, so install orchestra and canon with
 `uv tool install` ([CLI install](#cli-install)) so both are on PATH.

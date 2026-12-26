@@ -26,6 +26,7 @@ SKILL_TABLE: Mapping[str, tuple[Section, ...]] = {
     "init": (Section("ensure-store"), Section("kinds-and-focus")),
     "triage-ideas": (Section("ensure-store"), Section("kinds-and-focus")),
     "analyze-sessions": (Section("ensure-store"),),
+    "maintain": (Section("ensure-store"), Section("kinds-and-focus")),
     "align": (
         Section("ensure-store"),
         Section("kinds-and-focus"),
