@@ -1066,3 +1066,39 @@ catches = ["OSError", "ToolError", "RunTimeout", "VisualEvidenceError"]
 index = 0
 reason = "continues with after images only when the merge-base capture fails, and returns the cause for the brief and the report"
 contract = "docs/guides/failure-contracts.md#Visual evidence continues without before images"
+
+[[handler]]
+path = "orchestra/stage/plan_write.py"
+function = "_rounds"
+catches = ["InvalidAnswer"]
+index = 0
+reason = "sends the answer problem to the planner on the next bounded attempt and reports it if the last answer fails"
+
+[[handler]]
+path = "orchestra/stage/plan_write.py"
+function = "_rounds"
+catches = ["_CheckFailed"]
+index = 0
+reason = "sends all shared check problems back to the planner and reports them if the last answer fails"
+
+[[handler]]
+path = "orchestra/stage/plan_write.py"
+function = "_rounds"
+catches = ["ArtifactError", "CloseError", "StoreError", "ValueError"]
+index = 0
+reason = "treats the shared check's error as a candidate problem and hands it back for correction"
+contract = "docs/workflow.md#Plan a settled phase"
+
+[[handler]]
+path = "orchestra/stage/plan_write.py"
+function = "_plan"
+catches = ["ReviewFailed", "OSError", "ToolError", "RuntimeError"]
+index = 0
+reason = "records a failed advisory review in the report and proceeds with the checked candidate"
+
+[[handler]]
+path = "orchestra/stage/plan_write.py"
+function = "_locked_run"
+catches = ["_Stopped"]
+index = 0
+reason = "serializes the stopped outcome and its cause for callers and the saved report"

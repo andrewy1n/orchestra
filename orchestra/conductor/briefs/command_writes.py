@@ -110,6 +110,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "merge-evidence": ("conductor:ci-observation",),
     "plan migrate-artifacts": ("score:artifact", "score:artifact-mapping"),
     "plan migrate-template-v1": ("score:blueprint", "score:milestone"),
+    "plan write": ("score:blueprint", "score:phase", "score:work-item"),
     "place": ("composer:placement",),
     "repair end": ("conductor:repair-pass",),
     "task land": ("conductor:execution-report", "score:work-item", "tuner:check-run"),

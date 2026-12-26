@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Mapping, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeGuard
 
@@ -227,8 +228,10 @@ def _tune(args: argparse.Namespace) -> int:
     return 0
 
 
-def _configure_deliver_run(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("phase", help="Phase slug with an active blueprint")
+def _configure_deliver_run(
+    parser: argparse.ArgumentParser, *, phase_help: str = "Phase slug with an active blueprint"
+) -> None:
+    parser.add_argument("phase", help=phase_help)
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument(
         "--prefer",
@@ -589,8 +592,8 @@ def _deliver_respond(args: argparse.Namespace) -> int:
     return _deliver_command(args, respond=True)
 
 
-def _configure_plan_review(parser: argparse.ArgumentParser) -> None:
-    _configure_deliver_run(parser)
+def _configure_plan_job(parser: argparse.ArgumentParser, *, phase_help: str) -> None:
+    _configure_deliver_run(parser, phase_help=phase_help)
     parser.add_argument("--store", default=None, metavar="DIR", help="Store repo root")
 
 
@@ -634,13 +637,60 @@ def _plan_review(args: argparse.Namespace) -> int:
     return 0
 
 
+def _plan_write(args: argparse.Namespace) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.project import StoreBindingError
+    from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.score.planning.artifacts import ArtifactError
+    from orchestra.stage import plan_review, plan_write
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    store = Path(args.store).expanduser() if args.store else None
+    project = open_for_command(start, Access.WRITE, store=store, refused_exit=1)
+    try:
+        git = Git(start)
+        outcome = plan_write.run(
+            project,
+            git.primary_checkout(),
+            args.phase,
+            stream=sys.stderr,
+            flags=RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner),
+        )
+    except (
+        ArtifactError,
+        LookupError,
+        OSError,
+        plan_write.PlanRefused,
+        plan_review.ReviewRefused,
+        RuntimeError,
+        StoreBindingError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as exc:
+        raise CommandError(f"{args.phase}: {exc}", 1) from exc
+    emit_json(outcome.record())
+    return outcome.exit_code
+
+
 def plan_commands() -> tuple[Command, ...]:
     return (
         Command(
             "review",
             "Run one read-only review job on the blueprint of a phase and print its gaps",
-            configure=_configure_plan_review,
+            configure=partial(
+                _configure_plan_job, phase_help="Phase slug with an active blueprint"
+            ),
             handle=_plan_review,
+        ),
+        Command(
+            "write",
+            "Plan a settled phase with read-only jobs and write its blueprint and work items",
+            configure=partial(_configure_plan_job, phase_help="Settled phase slug"),
+            handle=_plan_write,
         ),
     )
 

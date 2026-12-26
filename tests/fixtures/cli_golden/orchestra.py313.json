@@ -484,6 +484,16 @@
   "stderr": "",
   "stdout": "usage: orchestra plan scaffold [-h] [--cwd CWD] [--store DIR] [--full-replan]\n                               phase\n\npositional arguments:\n  phase          Phase slug; its ## Requires is copied into Local decisions\n\noptions:\n  -h, --help     show this help message and exit\n  --cwd CWD      Directory inside the repo (default: cwd)\n  --store DIR    Store repo root\n  --full-replan  Use the latest supported blueprint version\n"
  },
+ "help plan write": {
+  "argv": [
+   "plan",
+   "write",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra plan write [-h] [--cwd CWD] [--prefer RUNNER]\n                            [--exclude RUNNER] [--runner RUNNER] [--store DIR]\n                            phase\n\npositional arguments:\n  phase             Settled phase slug\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n  --store DIR       Store repo root\n"
+ },
  "help plugins list": {
   "argv": [
    "plugins",

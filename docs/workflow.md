@@ -81,6 +81,21 @@ records. An interrupt or a chore that may span chats gets
 `kind=incidental` on its **own** subject. Subagents must not call
 `canon` (single-writer store).
 
+## Plan a settled phase
+
+Use `orchestra plan write <phase-slug>` to plan a settled phase without a
+chat session. The phase must be planned, have a Landing section and a valid
+outline, and have completed every phase named in Requires. The command runs
+read-only jobs in a detached worktree at the Landing base. It checks the
+candidate, reviews it once and asks the planner to answer any gaps before
+writing the outline, blueprint and work items in one transaction. An existing
+valid plan returns `already-planned`. A failed review is recorded in the report.
+
+A stopped run leaves the plan unwritten. The stop reasons are `open-decision`,
+`contract-change`, `invalid-answer`, `check-failed`, `job-failed`, and
+`records-changed`. The JSON result gives the report path under
+`orchestra/plan-write/<phase-slug>/` in the common Git directory.
+
 ## Kinds
 
 The plan is a derived view over records. Only the **focused effort**

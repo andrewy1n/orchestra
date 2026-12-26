@@ -56,6 +56,7 @@ from orchestra.stage.deliver.routing import (
     role_route,
     task_route,
 )
+from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
 
 
@@ -207,6 +208,8 @@ class JobLoop:
     progress: Progress
     phase: str
     check_before_retry: Callable[[], None] = lambda: None
+    attempt_limit: int | None = None
+    include_ignored: bool = False
 
     def run(
         self,
@@ -260,12 +263,14 @@ class JobLoop:
                 break
             for move in claim.pick.tier_moves:
                 self.progress.event(f"{role} {name}: tier {move}")
-            before = before or [(root, snapshot(root)) for root in roots]
+            before = before or [
+                (root, snapshot(root, include_ignored=self.include_ignored)) for root in roots
+            ]
             if failed:
                 transcript = prompt_file.with_suffix(f".{len(failed) + 1}.transcript")
                 job = replace(job, transcript_file=transcript)
             result = self._attempt(name, claim, job, roots, tuple(members))
-            if result.error_kind == "none":
+            if result.error_kind == "none" or len(failed) + 1 == self.attempt_limit:
                 break
             self.check_before_retry()
             failed.append(result.runner)
@@ -295,7 +300,7 @@ class JobLoop:
         roots: Sequence[Path],
         members: tuple[str, ...],
     ) -> RoutedResult:
-        before = [(root, snapshot(root)) for root in roots]
+        before = [(root, snapshot(root, include_ignored=self.include_ignored)) for root in roots]
         prompt_name, transcript_name = job.prompt_file.name, job.transcript_file.name
         self._record_start(name, claim, job, prompt_name, transcript_name, members)
         started = time.monotonic()
@@ -316,7 +321,12 @@ class JobLoop:
                 raise
             self._record_end(name, claim, job, result, prompt_name, transcript_name, members)
         finally:
-            changes = [change_since(root, start) for root, start in before]
+            try:
+                changes = [change_since(root, start) for root, start in before]
+            except (OSError, ToolError) as error:
+                raise UnsafeJob(
+                    f"{job.role} {name}: cannot inspect job changes: {error}"
+                ) from error
             if broken := [
                 str(change)
                 for change in changes
