@@ -10,14 +10,14 @@ from functools import partial
 from pathlib import Path
 from typing import Literal, TextIO, TypeVar
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.payload_view import payload_field, payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
-from orchestra.canon.workspace import Workspace
+from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.agents.ledger import Clock
-from orchestra.conductor.agents.runs import crash_error_kind
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import (
@@ -42,6 +42,7 @@ from orchestra.stage.deliver.progress import log_directory
 from orchestra.stage.deliver.routing import (
     NO_FLAGS,
     AdapterFor,
+    NoRunner,
     RunnerFlags,
     Sleep,
     configured_adapter,
@@ -59,7 +60,7 @@ _BASE = re.compile(r"(?im)^(\s*?(?:[-*][ \t]+)?Base[ \t]*:[ \t]*)(.*?)([ \t]*\r?
 
 @dataclass(frozen=True)
 class MilestoneResult:
-    result: Literal["ready", "stopped"]
+    result: Literal["ready", "merged", "stopped"]
     reason: str = ""
     phase: str = ""
     detail: str = ""
@@ -84,7 +85,7 @@ class Refused(OrchestraError, RuntimeError):
     """The milestone cannot start."""
 
 
-class _Stopped(OrchestraError, RuntimeError):
+class Stopped(OrchestraError, RuntimeError):
     def __init__(self, reason: str, phase: str, detail: str) -> None:
         super().__init__(detail)
         self.result = MilestoneResult("stopped", reason, phase, detail)
@@ -123,7 +124,7 @@ def set_landing_base(project: Project, phase: Phase, branch: str) -> None:
     section = _LANDING.search(phase.body)
     base = _BASE.search(section[1]) if section is not None else None
     if section is None or base is None:
-        raise _Stopped("base-mismatch", phase.subject, "Landing has no Base line")
+        raise Stopped("base-mismatch", phase.subject, "Landing has no Base line")
     old = base[2]
     wrapped = "`" if old.startswith("`") and old.endswith("`") else ""
     start = section.start(1) + base.start(2)
@@ -146,7 +147,7 @@ def reset_attempts(directory: Path, *, user_start: bool = False) -> None:
 
 
 @dataclass(frozen=True)
-class _Steps:
+class Steps:
     directory: Path
     stream: TextIO
 
@@ -161,19 +162,28 @@ class _Steps:
             self.event(f"{phase}: {step}")
             try:
                 result = action()
-            except _Stopped:
+            except Stopped:
                 raise
             except Exception as error:
                 detail = f"{step}: {type(error).__name__}: {error}"
-                if crash_error_kind(error) == "store-locked":
-                    raise _Stopped("store-failure", phase, detail) from error
+                cause: BaseException | None = error
+                seen: set[int] = set()
+                store_failed = False
+                while cause is not None and id(cause) not in seen:
+                    if isinstance(cause, NoRunner):
+                        raise Stopped("no-quota", phase, detail) from error
+                    store_failed |= isinstance(cause, (StoreError, StoreNotReady))
+                    seen.add(id(cause))
+                    cause = cause.__cause__
+                if store_failed:
+                    raise Stopped("store-failure", phase, detail) from error
                 counts = state(self.directory)
                 previous = counts.get(key, 0)
                 failures = previous + 1 if type(previous) is int else 1
                 counts[key] = failures
                 job.write_json(self.directory / "state.json", counts)
                 if failures >= 2:
-                    raise _Stopped("crash-limit", phase, detail) from error
+                    raise Stopped("crash-limit", phase, detail) from error
                 self.event(f"{phase}: {detail}")
             else:
                 counts = state(self.directory)
@@ -190,6 +200,18 @@ def _progress(repo: Path, phase: Phase, records: list[Record]) -> bool:
     return place.worktree.exists() or Git(place.repo).branch_tip(place.branch) is not None
 
 
+def check_deadline(
+    repo: Path,
+    phase: Phase,
+    records: list[Record],
+    may_start_phase: Callable[[], bool],
+) -> bool:
+    started = _progress(repo, phase, records)
+    if not started and not may_start_phase():
+        raise Stopped("stop-time", phase.subject, "The queue stop time passed.")
+    return started
+
+
 def _setup(workspace: Workspace, repo: Path, slug: str, branch: str) -> None:
     git = Git(repo)
     git.text("fetch", "--no-tags", "origin", "main")
@@ -204,10 +226,10 @@ def _setup(workspace: Workspace, repo: Path, slug: str, branch: str) -> None:
         elif tip != main:
             git.text("fetch", "--no-tags", "origin", f"refs/heads/main:refs/heads/{branch}")
             if git.branch_tip(branch) != main:
-                raise _Stopped("sync-failed", slug, f"{branch} is ahead of origin/main")
+                raise Stopped("sync-failed", slug, f"{branch} is ahead of origin/main")
         git.push("origin", branch)
     if problem := update_milestone_branch(repo, branch):
-        raise _Stopped("sync-failed", slug, problem)
+        raise Stopped("sync-failed", slug, problem)
     project = workspace.open()
     records = project.records()
     _, phases = milestone_records(records, slug)
@@ -221,16 +243,16 @@ def _setup(workspace: Workspace, repo: Path, slug: str, branch: str) -> None:
         blueprint = current_blueprint_record(records, subject)
         items = live_work_items(subject, records)
         if blueprint or items or lifecycle == "done":
-            raise _Stopped("base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}")
+            raise Stopped("base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}")
         if _progress(repo, phase, records):
-            raise _Stopped("base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}")
+            raise Stopped("base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}")
         if lifecycle == "planned":
             set_landing_base(project, phase, branch)
 
 
-def _post_merge_check(records: list[Record]) -> None:
+def post_merge_check(records: list[Record]) -> None:
     if subjects := post_merge_blockers(records):
-        raise _Stopped("post-merge-failed", subjects[0], ", ".join(subjects))
+        raise Stopped("post-merge-failed", subjects[0], ", ".join(subjects))
 
 
 def _next_phase(
@@ -241,7 +263,7 @@ def _next_phase(
 ) -> tuple[Record, list[Record], list[milestone_report.CompletedPhase], Phase | None]:
     project = workspace.open()
     records = project.records()
-    _post_merge_check(records)
+    post_merge_check(records)
     milestone, phases = milestone_records(records, slug)
     completed: list[milestone_report.CompletedPhase] = []
     for phase in phases:
@@ -251,11 +273,11 @@ def _next_phase(
         place = phase_place(phase, repo)
         landing = latest_pull_request(records, subject)
         if landing is None:
-            raise _Stopped("phase-failed", subject, "closed phase has no recorded pull request")
+            raise Stopped("phase-failed", subject, "closed phase has no recorded pull request")
         client = merge_client(client_for, place.repo)
         pull = client.pull_request_details(landing.number)
         if pull.state != "MERGED":
-            raise _Stopped("phase-failed", subject, f"{pull.url} is {pull.state}")
+            raise Stopped("phase-failed", subject, f"{pull.url} is {pull.state}")
         sha = client.merge_commit_sha(landing.number)
         if (
             pull.base_branch == f"{MILESTONE_PREFIX}{slug}"
@@ -264,7 +286,7 @@ def _next_phase(
             return milestone, records, completed, phase
         tip = Git(repo).branch_tip(f"{MILESTONE_PREFIX}{slug}")
         if tip is None or not Git(repo).is_ancestor(sha, tip):
-            raise _Stopped("phase-failed", subject, f"milestone branch does not contain {sha}")
+            raise Stopped("phase-failed", subject, f"milestone branch does not contain {sha}")
         completed.append(milestone_report.CompletedPhase(phase, landing.url, sha))
     return milestone, records, completed, None
 
@@ -279,7 +301,7 @@ def _ready_stop(workspace: Workspace, subject: str) -> None:
         if landing is not None and payload_field(record, "head") == landing.head_sha
     )
     if decision is None:
-        raise _Stopped("needs-human", subject, "no merge evidence adapter")
+        raise Stopped("needs-human", subject, "no merge evidence adapter")
     reasons = payload_field(decision, "reasons")
     details = (
         [reason for reason in reasons if isinstance(reason, str)]
@@ -290,7 +312,49 @@ def _ready_stop(workspace: Workspace, subject: str) -> None:
     reason = next(
         (kind for kind in ("migration", "contract-deviation") if kind in kinds), "needs-human"
     )
-    raise _Stopped(reason, subject, "\n".join(details) or "merge requires human approval")
+    raise Stopped(reason, subject, "\n".join(details) or "merge requires human approval")
+
+
+def plan(
+    workspace: Workspace,
+    repo: Path,
+    phase: Phase,
+    *,
+    stream: TextIO,
+    flags: RunnerFlags,
+    adapter_for: AdapterFor,
+    clock: Clock,
+    sleep: Sleep,
+) -> None:
+    subject = phase.subject
+    project = workspace.open()
+    records = project.records()
+    post_merge_check(records)
+    blueprint = current_blueprint_record(records, subject)
+    if blueprint is not None and live_work_items(subject, records):
+        return
+    if blueprint is None and phase.record["lifecycle_state"] != "planned":
+        raise Stopped("plan-refused", subject, f"{subject} is not planned")
+    try:
+        result = plan_write.run(
+            project,
+            repo,
+            subject,
+            stream=stream,
+            flags=flags,
+            adapter_for=adapter_for,
+            clock=clock,
+            sleep=sleep,
+        )
+    except plan_write.PlanRefused as error:
+        raise Stopped("plan-refused", subject, str(error)) from error
+    if result.result == "stopped":
+        reason = result.fields["reason"]
+        raise Stopped(
+            "no-quota" if reason == "no-runner" else f"plan-{reason}",
+            subject,
+            str(result.fields["detail"]),
+        )
 
 
 def run(
@@ -307,37 +371,12 @@ def run(
     client_for: ClientFor = github_client,
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
+    may_start_phase: Callable[[], bool] = lambda: True,
 ) -> MilestoneResult:
     branch = f"{MILESTONE_PREFIX}{slug}"
     run_directory = directory(repo, slug)
     run_directory.mkdir(parents=True, exist_ok=True)
-    steps = _Steps(run_directory, stream)
-
-    def plan(phase: Phase) -> None:
-        subject = phase.subject
-        project = workspace.open()
-        records = project.records()
-        _post_merge_check(records)
-        blueprint = current_blueprint_record(records, subject)
-        if blueprint is not None and live_work_items(subject, records):
-            return
-        if blueprint is None and phase.record["lifecycle_state"] != "planned":
-            raise _Stopped("plan-refused", subject, f"{subject} is not planned")
-        try:
-            result = plan_write.run(
-                project,
-                repo,
-                subject,
-                stream=stream,
-                flags=flags,
-                adapter_for=adapter_for,
-                clock=clock,
-                sleep=sleep,
-            )
-        except plan_write.PlanRefused as error:
-            raise _Stopped("plan-refused", subject, str(error)) from error
-        if result.result == "stopped":
-            raise _Stopped(f"plan-{result.fields['reason']}", subject, str(result.fields["detail"]))
+    steps = Steps(run_directory, stream)
 
     def deliver_phase(phase: Phase) -> None:
         subject = phase.subject
@@ -347,7 +386,7 @@ def run(
             number, url = publication
             pull = merge_client(client_for, place.repo).pull_request_details(number)
             if pull.base_branch != branch:
-                raise _Stopped("base-mismatch", subject, f"{url} targets {pull.base_branch}")
+                raise Stopped("base-mismatch", subject, f"{url} targets {pull.base_branch}")
         try:
             result = deliver.deliver(
                 workspace,
@@ -365,21 +404,21 @@ def run(
                 acquire_lock=True,
             )
         except preflight.Refused as error:
-            raise _Stopped("phase-failed", subject, str(error)) from error
+            raise Stopped("phase-failed", subject, str(error)) from error
         if result.blocked:
-            raise _Stopped("phase-failed", subject, result.blocker or result.url)
+            raise Stopped("phase-failed", subject, result.blocker or result.url)
         if result.result == "ready":
             _ready_stop(workspace, subject)
 
     def final_pull(milestone: Record, completed: list[milestone_report.CompletedPhase]) -> str:
-        _post_merge_check(workspace.open().records())
+        post_merge_check(workspace.open().records())
         Git(repo).text("fetch", "--no-tags", "origin", "main")
         client = client_for(repo)
         body = milestone_report.render(repo, milestone, completed)
         return milestone_report.publish(client, branch, milestone, body)
 
-    def sync(phase: Phase, records: list[Record]) -> None:
-        if _progress(repo, phase, records):
+    def sync(phase: Phase, started: bool) -> None:
+        if started:
             return
         result = sync_main(
             repo,
@@ -392,7 +431,7 @@ def run(
             sleep=sleep,
         )
         if result.state == "stopped":
-            raise _Stopped(result.reason, phase.subject, result.detail)
+            raise Stopped(result.reason, phase.subject, result.detail)
 
     try:
         steps.call("setup", slug, lambda: _setup(workspace, repo, slug, branch))
@@ -409,23 +448,50 @@ def run(
             current = phase
             subject = current.subject
             if current.record["lifecycle_state"] != "done":
+                started = steps.call(
+                    "progress",
+                    subject,
+                    partial(check_deadline, repo, current, records, may_start_phase),
+                )
                 if (
                     current_blueprint_record(records, subject) is None
                     and phase.record["lifecycle_state"] != "planned"
                 ):
-                    raise _Stopped("plan-refused", subject, f"{subject} is not planned")
+                    raise Stopped("plan-refused", subject, f"{subject} is not planned")
                 if landing_base_ref(phase) != branch:
-                    raise _Stopped(
+                    raise Stopped(
                         "base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}"
                     )
-                steps.call("sync", subject, partial(sync, current, records))
-                steps.call("plan", subject, partial(plan, current))
+                steps.call("sync", subject, partial(sync, current, started))
+                steps.call(
+                    "plan",
+                    subject,
+                    partial(
+                        plan,
+                        workspace,
+                        repo,
+                        current,
+                        stream=stream,
+                        flags=flags,
+                        adapter_for=adapter_for,
+                        clock=clock,
+                        sleep=sleep,
+                    ),
+                )
+                if not started:
+                    steps.call(
+                        "start phase",
+                        subject,
+                        lambda phase=current: check_deadline(
+                            repo, phase, workspace.open().records(), may_start_phase
+                        ),
+                    )
             elif landing_base_ref(phase) != branch:
-                raise _Stopped(
+                raise Stopped(
                     "base-mismatch", subject, f"Landing base is {landing_base_ref(phase)}"
                 )
             steps.call("deliver", subject, partial(deliver_phase, current))
-    except _Stopped as stop:
+    except Stopped as stop:
         result = stop.result
         steps.event(f"{result.phase}: {result.reason}: {result.detail}")
     reset_attempts(run_directory)

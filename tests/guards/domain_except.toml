@@ -1213,7 +1213,7 @@ reason = "retries the store write; the last attempt runs outside suppress"
 
 [[handler]]
 path = "orchestra/stage/deliver/milestone.py"
-function = "_Steps.call"
+function = "Steps.call"
 catches = ["Exception"]
 index = 0
 reason = "records the failed step attempt and retries within the milestone crash limit"
@@ -1222,7 +1222,7 @@ contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
 [[handler]]
 path = "orchestra/stage/deliver/milestone.py"
 function = "run"
-catches = ["_Stopped"]
+catches = ["Stopped"]
 index = 0
 reason = "returns a structured terminal result with the phase and stop reason"
 contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
@@ -1241,3 +1241,83 @@ function = "cancel"
 catches = ["ProcessLookupError"]
 index = 0
 reason = "reports completion when the worker process group has already exited"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_job.py"
+function = "_restart"
+catches = ["ActiveDeliver"]
+index = 0
+reason = "leaves restart to the poller holding the driver lock"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_job.py"
+function = "cancel"
+catches = ["ProcessLookupError"]
+index = 0
+reason = "reports completion when the worker group has exited"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "finalize"
+catches = ["OSError","ValueError"]
+index = 0
+reason = "retains the queue outcome and reports the publication error"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "run"
+catches = ["Stopped"]
+index = 0
+reason = "returns the named shared stop"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "run"
+catches = ["StoreError","StoreNotReady"]
+index = 0
+reason = "stops the queue when the store cannot be used"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "run"
+catches = ["KeyboardInterrupt"]
+index = 0
+reason = "returns the interrupted item to pending before reporting cancellation"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "run"
+catches = ["OSError"]
+index = 0
+reason = "reports a local file failure with exit two"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "Runner.item"
+catches = ["ActiveDeliver"]
+index = 0
+reason = "stops the milestone item when its driver lock is held"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "Runner.item"
+catches = ["Stopped"]
+index = 0
+reason = "returns a named standalone item result"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/stage/deliver/queue_run.py"
+function = "Runner.outcome"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "keeps the stopped item result when the missing Landing section prevents a delivery event"
+contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"

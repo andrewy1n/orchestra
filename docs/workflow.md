@@ -92,7 +92,7 @@ writing the outline, blueprint and work items in one transaction. An existing
 valid plan returns `already-planned`. A failed review is recorded in the report.
 
 A stopped run leaves the plan unwritten. The stop reasons are `open-decision`,
-`contract-change`, `invalid-answer`, `check-failed`, `job-failed`, and
+`contract-change`, `invalid-answer`, `check-failed`, `job-failed`, `no-runner`, and
 `records-changed`. The JSON result gives the report path under
 `orchestra/plan-write/<phase-slug>/` in the common Git directory.
 

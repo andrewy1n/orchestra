@@ -124,6 +124,7 @@ def deliver(
     sleep: Sleep = time.sleep,
     flags: RunnerFlags = NO_FLAGS,
     acquire_lock: bool = True,
+    auto_merge: bool = True,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
@@ -172,9 +173,10 @@ def deliver(
                     )
                 blocker = build(run) or verify(run)
                 delivered = finish(run, workspace, client_for, blocker)
-            delivered = run_merge_loop(
-                run, workspace, client_for, delivered, cwd=cwd, clock=clock, sleep=sleep
-            )
+            if auto_merge:
+                delivered = run_merge_loop(
+                    run, workspace, client_for, delivered, cwd=cwd, clock=clock, sleep=sleep
+                )
             if delivered.blocked:
                 run.progress.finish_run("blocked", delivered.blocker)
             else:

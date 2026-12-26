@@ -225,7 +225,10 @@ class Router:
             tuple(moves),
             members,
         )
-        return NoRunner(f"no runner can take the job; dropped {', '.join(dropped)}")
+        return NoRunner(
+            f"no runner can take the job now; a later run may succeed "
+            f"(dropped {', '.join(dropped)})"
+        )
 
     def _note_route(self, role: str, task: str, pick: Pick, ticket: str) -> None:
         summary = f"{role} {task}: {pick.runner.name}"

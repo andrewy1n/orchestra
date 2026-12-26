@@ -200,3 +200,13 @@ The second failure returns a stopped result with the step and error.
 A store lock returns a stopped result immediately.
 The terminal result carries the stop reason and phase for pollers.
 A poller can restart a crashed worker while it holds the milestone driver lock.
+
+## Queue reports a failure and preserves pending work
+
+The queue records an item failure with its phase and detail and takes the
+next item. A shared blocker or cancellation returns the interrupted item
+to pending with a note and ends the run. The poller with the driver lock
+restarts a worker that died without a result. Repeated deaths during one
+item stop that item. Repeated worker restarts without a finished item stop
+the run. Poll returns exit 2 with the report error if publication fails
+and preserves the queue result.

@@ -578,3 +578,27 @@ def test_documentation() -> None:
     delivery = (docs / "deliver.md").read_text()
     assert "Do not require linear history." in delivery
     assert "with a merge commit" in delivery
+
+
+@pytest.mark.parametrize("role", ["plan", "review", "revise"])
+def test_no_runner_is_terminal_only_for_planning(tmp_path: Path, role: str) -> None:
+    from orchestra.stage.deliver.routing import NoRunner
+
+    project, repo = world(tmp_path)
+
+    plans = 0
+
+    def answer(call: Call) -> str:
+        nonlocal plans
+        if call.role == "plan":
+            plans += 1
+        if call.role == role or (role == "revise" and plans == 2):
+            raise NoRunner("no runner can take the job")
+        return GAPS if call.role == "review" else reply()
+
+    result = run(project, repo, FakeRunner(answer))
+    if role != "review":
+        assert result.fields["reason"] == "no-runner"
+    else:
+        assert result.result == "planned"
+        assert "no runner can take the job" in str(result.fields["review_failure"])

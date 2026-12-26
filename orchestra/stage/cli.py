@@ -232,9 +232,10 @@ def _configure_deliver_run(
     parser: argparse.ArgumentParser,
     *,
     phase_help: str = "Phase slug with an active blueprint",
-    positional: str = "phase",
+    positional: str | None = "phase",
 ) -> None:
-    parser.add_argument(positional, help=phase_help)
+    if positional is not None:
+        parser.add_argument(positional, help=phase_help)
     parser.add_argument("--cwd", default=None, help="Directory inside the repo (default: cwd)")
     parser.add_argument(
         "--prefer",
@@ -265,11 +266,9 @@ def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
 
 
 def _deliver_milestone(args: argparse.Namespace) -> int:
-    import time
-
     from orchestra.canon.errors import StoreError
     from orchestra.canon.workspace import Access, resolve_for_command
-    from orchestra.stage.deliver import job, milestone, milestone_job
+    from orchestra.stage.deliver import milestone, milestone_job
     from orchestra.stage.deliver.routing import RunnerFlags
     from orchestra.tools.errors import ToolError
     from orchestra.tools.git import Git
@@ -297,9 +296,10 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
             flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
             if args.foreground:
                 milestone.validate_start(workspace, args.slug)
-                started = time.monotonic()
-                with milestone_job.foreground_run(repo, args.slug) as run_dir:
-                    result = milestone.run(
+                _, response = milestone_job.run_foreground(
+                    repo,
+                    args.slug,
+                    lambda: milestone.run(
                         workspace,
                         repo,
                         args.slug,
@@ -308,9 +308,8 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
                         render_brief=render_brief,
                         architecture_context=architecture_context,
                         flags=flags,
-                    )
-                    response = result.to_json(run_dir.name, time.monotonic() - started)
-                    job.write_json(run_dir / "result.json", response)
+                    ),
+                )
             else:
                 worker = milestone_job.start(workspace, start, repo, args.slug, flags=flags)
                 response = {
@@ -327,6 +326,78 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
     if not isinstance(code, int):
         raise CommandError(f"{args.slug}: milestone result has no integer exit code")
     emit_json(response)
+    return code
+
+
+def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None:
+    if operation == "start":
+        _configure_deliver_run(parser, positional=None)
+        parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
+        return
+    parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
+    if operation in ("add", "remove"):
+        parser.add_argument(
+            "--phase", action="store_true", help="The slug names a standalone phase"
+        )
+    if operation == "add":
+        parser.add_argument("slug", help="Milestone or standalone phase slug")
+        parser.add_argument("--position", type=int, help="Insert at this one-based position")
+    elif operation == "remove":
+        parser.add_argument("slug", nargs="?", help="Milestone or standalone phase slug")
+        parser.add_argument("--finished", action="store_true", help="Remove all finished items")
+    elif operation == "poll":
+        parser.add_argument(
+            "--wait",
+            type=float,
+            nargs="?",
+            const=60.0,
+            metavar="SECONDS",
+            help="Wait up to this many seconds (default with flag: 60)",
+        )
+
+
+def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
+    from orchestra.canon.errors import StoreError
+    from orchestra.canon.types import JsonObject
+    from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.stage.deliver import queue_job, queue_store
+    from orchestra.stage.deliver.routing import RunnerFlags
+    from orchestra.tools.errors import ToolError
+    from orchestra.tools.git import Git
+
+    cwd = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
+    output: JsonObject
+    try:
+        repo = Git(cwd).primary_checkout()
+        if operation == "add":
+            workspace = resolve_for_command(cwd, Access.READ)
+            item = queue_store.add(
+                workspace, repo, args.slug, phase=args.phase, position=args.position
+            )
+            output = {"item": item}
+        elif operation == "remove":
+            output = {
+                "removed": queue_store.remove(
+                    repo, args.slug, phase=args.phase, finished=args.finished
+                )
+            }
+        elif operation == "list":
+            output = {"items": list(queue_store.items(queue_store.directory(repo)))}
+        elif operation == "start":
+            workspace = resolve_for_command(cwd, Access.READ)
+            flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            worker = queue_job.start(workspace, cwd, repo, args.until, flags=flags)
+            output = {"state": "started", "run_id": worker.run_id, "pid": worker.pid}
+        elif operation == "poll":
+            output = queue_job.poll(repo, wait_s=args.wait if args.wait is not None else 0.0)
+        else:
+            output = queue_job.cancel(repo)
+    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+        raise CommandError(str(error)) from error
+    code = output.get("exit_code", 0)
+    if type(code) is not int:
+        raise CommandError("queue result has no integer exit code")
+    emit_json(output)
     return code
 
 
@@ -808,6 +879,26 @@ def commands() -> list[Command]:
                     "Run or resume a milestone",
                     configure=_configure_deliver_milestone,
                     handle=_deliver_milestone,
+                ),
+                Command(
+                    "queue",
+                    "Run an ordered queue of milestones and standalone phases",
+                    children=tuple(
+                        Command(
+                            operation,
+                            help_text,
+                            configure=partial(_configure_queue, operation=operation),
+                            handle=partial(_deliver_queue, operation=operation),
+                        )
+                        for operation, help_text in (
+                            ("add", "Add an aligned item"),
+                            ("remove", "Remove an item or all finished items"),
+                            ("list", "List queued items in order"),
+                            ("start", "Start a detached queue worker"),
+                            ("poll", "Report the latest queue run"),
+                            ("cancel", "Cancel the active queue worker"),
+                        )
+                    ),
                 ),
                 Command(
                     "run",

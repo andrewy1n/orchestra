@@ -582,3 +582,41 @@ def test_sync_failure_stops_before_planning(tmp_path: Path) -> None:
     assert (result.result, result.reason, result.phase) == ("stopped", "sync-failed", PHASE), result
     assert adapter.calls == []
     assert client.merges == []
+
+
+def test_stop_time_holds_a_written_plan_without_a_branch(tmp_path: Path) -> None:
+    project, repo, origin = world(tmp_path)
+    workspace = Workspace(repo)
+    phase = project.resolve("score:phase", PHASE)
+    project.supersede(
+        phase["id"], body=phase.get("body", "").replace("base: main", f"base: {MILESTONE}")
+    )
+    git(repo, "push", "-q", "origin", f"main:refs/heads/{MILESTONE}")
+    git(repo, "branch", MILESTONE, "main")
+    adapter = runner()
+    planned = plan_write.run(
+        project,
+        repo,
+        PHASE,
+        stream=io.StringIO(),
+        adapter_for=lambda spec: adapter,
+    )
+    assert planned.result == "planned"
+    plan_before = current_blueprint_record(project.records(), PHASE)
+    client = MilestonePulls(repo, origin)
+    outcome = milestone.run(
+        workspace,
+        repo,
+        SLUG,
+        cwd=repo,
+        stream=io.StringIO(),
+        render_brief=render_brief,
+        architecture_context=architecture_context,
+        adapter_for=lambda spec: adapter,
+        client_for=lambda root: client,
+        may_start_phase=lambda: False,
+    )
+    assert (outcome.reason, outcome.phase) == ("stop-time", PHASE)
+    assert current_blueprint_record(project.records(), PHASE) == plan_before
+    assert adapter.roles().count("plan") == 1
+    assert not client.pulls
