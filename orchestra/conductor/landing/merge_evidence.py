@@ -23,6 +23,7 @@ from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
+from orchestra.tools.errors import OrchestraError
 
 CheckState = Literal["pass", "fail", "pending", "missing"]
 
@@ -59,7 +60,7 @@ class EvidenceSnapshot:
     unresolved: str = ""
 
 
-class EvidenceError(ValueError):
+class EvidenceError(OrchestraError, ValueError):
     pass
 
 

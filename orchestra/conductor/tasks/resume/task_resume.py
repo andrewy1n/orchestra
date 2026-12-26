@@ -14,14 +14,14 @@ from orchestra.score.lookups import active_acceptances, owning_work_item, record
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.lsof import Lsof
 
 ProcessLister = Callable[[Path], list[str]]
 _DO_NOT_RESUME = "; do not resume"
 
 
-class ResumeError(ValueError):
+class ResumeError(OrchestraError, ValueError):
     pass
 
 

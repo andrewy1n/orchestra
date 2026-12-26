@@ -613,9 +613,9 @@ reason = "returns the command error through fail with its exit code"
 [[handler]]
 path = "orchestra/tools/command_kit.py"
 function = "run"
-catches = ["ToolError"]
+catches = ["OrchestraError"]
 index = 0
-reason = "prints the failed tool message through fail and returns exit code 2"
+reason = "prints the expected failure through fail and returns exit code 2"
 
 [[handler]]
 path = "orchestra/tools/git.py"
@@ -634,16 +634,16 @@ reason = "returns no checks when gh reports none and re-raises every other failu
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"
 function = "_claim_ids"
-catches = ["ManifestError"]
+catches = ["ManifestMissing"]
 index = 0
-reason = "returns an empty claim id set"
+reason = "returns an empty claim id set when the revision has no manifest"
 
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"
 function = "_claim_tests_and_runner"
-catches = ["ManifestError"]
+catches = ["ManifestMissing"]
 index = 0
-reason = "keeps the default runner and the test ids found so far when the manifest cannot load"
+reason = "keeps the default runner and no claim tests when the revision has no manifest"
 
 [[handler]]
 path = "orchestra/tuner/authoring/audit.py"
@@ -1102,3 +1102,90 @@ function = "_locked_run"
 catches = ["_Stopped"]
 index = 0
 reason = "serializes the stopped outcome and its cause for callers and the saved report"
+
+[[suppress]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend._migrate_record_refs"
+catches = ["StoreError"]
+index = 0
+reason = "keeps the first error, which is raised again after the rollback"
+contract = "docs/guides/failure-contracts.md#A failed rollback keeps the first error"
+
+[[suppress]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend.transaction"
+catches = ["StoreError"]
+index = 0
+reason = "keeps the first error, which is raised again after the nested rollback"
+contract = "docs/guides/failure-contracts.md#A failed rollback keeps the first error"
+
+[[suppress]]
+path = "orchestra/canon/sqlite_backend.py"
+function = "SqliteBackend.transaction"
+catches = ["StoreError"]
+index = 1
+reason = "keeps the first error, which is raised again after the rollback"
+contract = "docs/guides/failure-contracts.md#A failed rollback keeps the first error"
+
+[[suppress]]
+path = "orchestra/canon/replica_lock.py"
+function = "_holder"
+catches = ["OSError"]
+index = 0
+reason = "leaves the lock holder text empty when /proc/locks cannot be read"
+
+[[suppress]]
+path = "orchestra/canon/replica_lock.py"
+function = "_holder"
+catches = ["OSError"]
+index = 1
+reason = "returns the holder PID without the command name when the process command cannot be read"
+
+[[suppress]]
+path = "orchestra/canon/replica_lock.py"
+function = "replica_lock"
+catches = ["BlockingIOError"]
+index = 0
+reason = "waits and tries the lock again until the deadline"
+
+[[suppress]]
+path = "orchestra/canon/turso_backend.py"
+function = "TursoBackend._sync_connection"
+catches = ["_db_errors"]
+index = 0
+reason = "retries the sync; the last attempt runs outside suppress and raises StoreError on failure"
+
+[[suppress]]
+path = "orchestra/canon/sync.py"
+function = "_run_sync"
+catches = ["_RollbackSync"]
+index = 0
+reason = "ends the transaction so the invalid sync result can be returned"
+
+[[suppress]]
+path = "orchestra/conductor/landing/merge_request.py"
+function = "read_merge_request"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "returns None when the merge request file is absent"
+
+[[suppress]]
+path = "orchestra/stage/deliver/verify_loop.py"
+function = "_visual_evidence"
+catches = ["VisualEvidenceError"]
+index = 0
+reason = "starts the capture check once when no usable capture is present"
+
+[[suppress]]
+path = "orchestra/stage/hook_server.py"
+function = "_handle"
+catches = ["OSError"]
+index = 0
+reason = "returns whether the operation was shutdown even if sending the reply fails"
+
+[[suppress]]
+path = "orchestra/tuner/evidence/ingest.py"
+function = "retry_on_stale_store"
+catches = ["StaleWriteError"]
+index = 0
+reason = "retries the store write; the last attempt runs outside suppress"

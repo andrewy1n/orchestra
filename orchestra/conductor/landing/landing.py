@@ -24,6 +24,7 @@ from orchestra.score.planning.phase import (
     read_phase,
 )
 from orchestra.tools import Git
+from orchestra.tools.errors import OrchestraError
 
 LANDING = "conductor:landing"
 PROOF_PACKET = "conductor:proof-packet"
@@ -282,7 +283,7 @@ def _place(slug: str, spec: LandingSpec, store: Path) -> LandingPlace:
     )
 
 
-class LandingPlaceError(ValueError):
+class LandingPlaceError(OrchestraError, ValueError):
     """The phase body has no ## Landing section."""
 
     def __init__(self, phase: str) -> None:
@@ -369,7 +370,7 @@ def proof_packet(
     return read_proof_packet(record) if record is not None else None
 
 
-class LandingProofError(ValueError):
+class LandingProofError(OrchestraError, ValueError):
     def __init__(self, record_id: str, field: str) -> None:
         super().__init__(f"{record_id}: payload field {field!r} is missing or not a string")
         self.record_id = record_id

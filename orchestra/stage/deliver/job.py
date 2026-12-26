@@ -36,6 +36,7 @@ from orchestra.stage.deliver.evidence import post_merge_blockers
 from orchestra.stage.deliver.progress import LOG_NAME, log_directory, recent_events
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
 from orchestra.tools import CliTool, Git, ProcessHandle, pinned_code
+from orchestra.tools.errors import OrchestraError
 
 READY_TIMEOUT_SECONDS = 10.0
 RUNNING = "running"
@@ -53,11 +54,11 @@ class StartedDeliver:
     worker_log: Path
 
 
-class AlreadyMerged(RuntimeError):
+class AlreadyMerged(OrchestraError, RuntimeError):
     """The pull request of the phase is merged and nothing after the merge is open."""
 
 
-class ActiveDeliver(RuntimeError):
+class ActiveDeliver(OrchestraError, RuntimeError):
     """The phase already has a driver."""
 
 

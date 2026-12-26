@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from orchestra.canon import record_payload
 from orchestra.canon.types import JsonObject, Record
+from orchestra.tools.errors import OrchestraError
 
 
 @dataclass(frozen=True)
@@ -22,7 +23,7 @@ class QuarantineFacts:
     signature: str = ""
 
 
-class RecordShapeError(ValueError):
+class RecordShapeError(OrchestraError, ValueError):
     def __init__(self, record_id: str, field: str) -> None:
         super().__init__(f"record {record_id}: required field {field!r} is missing or not text")
         self.record_id = record_id

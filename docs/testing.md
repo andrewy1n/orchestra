@@ -208,7 +208,8 @@ The contract is:
 - Treat operations as required unless their product contract permits failure.
   Report required failures and stop dependent actions. Use a substitute only
   when the contract defines it. `tests/guards/test_domain_except_guard.py` requires
-  each domain handler that does not end in `raise` to have an entry in
+  each domain handler that does not end in `raise`, and each call to
+  `contextlib.suppress`, to have an entry in
   `tests/guards/domain_except.toml`. An entry that catches a store, record
   shape, or broad error names its heading in
   [failure contracts](guides/failure-contracts.md).

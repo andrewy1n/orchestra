@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from orchestra.canon.errors import StoreLockError
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
@@ -20,6 +21,7 @@ from orchestra.conductor.agents.telemetry import (
     process_alive,
     read_events,
 )
+from orchestra.score.workflow.workflow_blockers import PhaseDependencyError
 from orchestra.tools.cli_tool import read_json
 from orchestra.tools.git import Git
 
@@ -51,6 +53,19 @@ NO_REASON = "The run recorded no reason."
 _STORE_LOCK_SIGNS = ("database is locked", "wal_insert_begin failed")
 _DEPENDENCY_SIGN = "depends on phase"
 _EVENT_SLACK_S = 1.0
+
+
+def crash_error_kind(error: BaseException) -> Literal["store-locked", "dependency"] | None:
+    current: BaseException | None = error
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        if isinstance(current, StoreLockError):
+            return "store-locked"
+        if isinstance(current, PhaseDependencyError):
+            return "dependency"
+        seen.add(id(current))
+        current = current.__cause__
+    return None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -201,6 +216,9 @@ def _cause(
     ended_at: datetime,
 ) -> str:
     if result.get("reason") == "crashed":
+        kind = result.get("error_kind")
+        if isinstance(kind, str) and kind:
+            return kind
         if any(sign in detail for sign in _STORE_LOCK_SIGNS):
             return "store-locked"
         return "dependency" if _DEPENDENCY_SIGN in detail else "crashed"

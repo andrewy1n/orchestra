@@ -32,7 +32,7 @@ from orchestra.conductor.verification.levels.sarif_check import (
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.tools import CliTool, Git, RunTimeout, pinned_code, pytest_output
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
 from orchestra.tuner.catalog.scope import FILES_PLACEHOLDER
 from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_digest
@@ -110,7 +110,7 @@ class CheckOutcome:
     replay_revision: str | None = None
 
 
-class ReuseLookupError(RuntimeError):
+class ReuseLookupError(OrchestraError, RuntimeError):
     pass
 
 

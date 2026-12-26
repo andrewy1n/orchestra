@@ -9,12 +9,13 @@ from pathlib import Path
 from typing import TypeAlias
 
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.plugins.manifest import MANIFEST_PATH
 
 _JsonKey: TypeAlias = str | int | float | bool | None
 
 
-class AuthoringError(Exception):
+class AuthoringError(OrchestraError):
     """The requested manifest edit is invalid; the manifest is left unchanged."""
 
 

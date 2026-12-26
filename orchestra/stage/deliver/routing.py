@@ -22,13 +22,14 @@ from orchestra.stage.deliver.progress import (
     json_strings,
     timestamp_from_unix,
 )
+from orchestra.tools.errors import OrchestraError
 
 AdapterFor = Callable[[RunnerSpec], AgentAdapter]
 Sleep = Callable[[float], None]
 Report = Callable[[str], None]
 
 
-class NoRunner(RuntimeError):
+class NoRunner(OrchestraError, RuntimeError):
     """No runner can take the job now; a later run may."""
 
 

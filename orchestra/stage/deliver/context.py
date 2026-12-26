@@ -56,11 +56,11 @@ from orchestra.stage.deliver.routing import (
     role_route,
     task_route,
 )
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 
 
-class JobFailed(RuntimeError):
+class JobFailed(OrchestraError, RuntimeError):
     """The runner could not finish a job; a later run may."""
 
 

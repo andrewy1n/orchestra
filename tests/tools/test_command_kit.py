@@ -10,6 +10,7 @@ from orchestra.canon.workspace import Access, open_for_command
 from orchestra.stage import cli as stage_cli
 from orchestra.tools import command_kit
 from orchestra.tools.command_kit import Command, CommandError
+from orchestra.tools.errors import OrchestraError, ToolError
 
 
 def _parser(commands: list[Command]) -> argparse.ArgumentParser:
@@ -89,6 +90,41 @@ def test_run_prints_prefixed_line_and_returns_code_for_command_error(capsys):
     args, extra = parser.parse_known_args(["wave", "start"])
     assert command_kit.run(args, extra) == 4
     assert capsys.readouterr().err == "orchestra wave start: phase: broken\n"
+
+
+class _DomainError(OrchestraError, ValueError):
+    pass
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(OrchestraError("broken"), id="parent"),
+        pytest.param(_DomainError("broken"), id="domain"),
+        pytest.param(ToolError("broken", ["gh"], 1, ""), id="tool"),
+    ],
+)
+def test_run_reports_an_expected_failure_and_returns_2(
+    error: OrchestraError, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def boom(args: argparse.Namespace) -> int:
+        raise error
+
+    parser = _parser([Command("solo", "x", handle=boom)])
+    assert command_kit.run(parser.parse_args(["solo"])) == 2
+    captured = capsys.readouterr()
+    assert captured.err == "orchestra solo: broken\n"
+    assert captured.out == ""
+
+
+@pytest.mark.parametrize("kind", [KeyError, TypeError, ValueError, RuntimeError])
+def test_run_lets_a_programming_error_escape(kind: type[Exception]) -> None:
+    def boom(args: argparse.Namespace) -> int:
+        raise kind("bug")
+
+    parser = _parser([Command("solo", "x", handle=boom)])
+    with pytest.raises(kind, match="bug"):
+        command_kit.run(parser.parse_args(["solo"]))
 
 
 def test_command_error_defaults_to_exit_2():

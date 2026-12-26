@@ -11,6 +11,7 @@ from typing import Literal
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.score.planning.work_item import work_item_slug_problem
+from orchestra.tools.errors import OrchestraError
 
 FORM = """Return only these blocks, each starting on its own line. Finish with <<< END >>>.
 The optional <<< OUTLINE >>> block contains the complete phase outline.
@@ -35,7 +36,7 @@ _ITEM_FIELDS = frozenset({"slug", "title", "size", "requirements", "touches", "d
 _LIST_FIELDS = frozenset({"requirements", "touches", "depends_on", "needs"})
 
 
-class InvalidAnswer(ValueError):
+class InvalidAnswer(OrchestraError, ValueError):
     pass
 
 

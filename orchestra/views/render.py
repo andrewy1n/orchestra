@@ -107,6 +107,7 @@ from orchestra.score.workflow.workflow_blockers import (
     HumanGateKind,
     human_gates,
 )
+from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE, OBSERVATION_TYPE
 from orchestra.views.architecture import render_architecture_context_with_constraints
@@ -118,7 +119,7 @@ RECENT_OUTCOMES = 3
 Predicate = Callable[[Record], bool]
 
 
-class ViewError(Exception):
+class ViewError(OrchestraError):
     pass
 
 

@@ -21,6 +21,7 @@ from orchestra.canon.query import RecordQuery
 from orchestra.canon.revision import memoize_stored_revisions
 from orchestra.canon.schema import SchemaSet, TypeDef, ref_targets
 from orchestra.canon.types import JsonObject, JsonValue, Record, get_list
+from orchestra.tools.errors import OrchestraError
 
 SubjectKey = tuple[str, str]
 ErrorOwner = str | SubjectKey | None
@@ -36,7 +37,7 @@ class ValidationIndex(Protocol):
     def referrers(self, record_type: str, field: str, value: str) -> list[Record]: ...
 
 
-class ValidationError(Exception):
+class ValidationError(OrchestraError):
     def __init__(self, message: str, code: str = "validation"):
         super().__init__(message)
         self.code = code

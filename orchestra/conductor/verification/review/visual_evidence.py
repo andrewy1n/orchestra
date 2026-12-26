@@ -25,12 +25,12 @@ from orchestra.canon.project_config import (
 from orchestra.conductor.verification.levels.budget import verification_slot
 from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.cli_tool import ProcessLock
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 
 _REVIEWED_IMAGES = "visual-review.json"
 
 
-class VisualEvidenceError(ValueError):
+class VisualEvidenceError(OrchestraError, ValueError):
     """The current capture cannot be used as evidence."""
 
 

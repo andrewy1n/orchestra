@@ -13,6 +13,7 @@ from typing import ClassVar, Literal
 from orchestra.tools import _landlock_exec
 from orchestra.tools._landlock_exec import landlock_abi
 from orchestra.tools.cli_tool import Attempt, CliTool
+from orchestra.tools.errors import OrchestraError
 
 SandboxBackend = Literal["landlock", "seatbelt"]
 
@@ -28,7 +29,7 @@ _LINUX_DEVICES: tuple[Path, ...] = (
 )
 
 
-class SandboxError(RuntimeError):
+class SandboxError(OrchestraError, RuntimeError):
     """The host OS sandbox cannot be used."""
 
 

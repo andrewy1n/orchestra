@@ -1,9 +1,17 @@
 # Failure contracts
 
-Orchestra raises on a failed read or write. A handler in the domain code returns a substitute
-only when this guide defines it.
-The list of those handlers is `tests/guards/domain_except.toml`.
+Orchestra raises on a failed read or write. A domain handler or a `contextlib.suppress`
+call may use a substitute when the failure contract permits it.
+The list of those handlers and calls is `tests/guards/domain_except.toml`.
 Each entry that catches a store, record shape, or broad error names a heading here.
+
+## The command line reports an expected failure
+
+Every expected failure descends from `OrchestraError` in `orchestra/tools/errors.py`.
+A class keeps its builtin base after that parent, as in `class PinError(OrchestraError, RuntimeError)`.
+When a command raises one that it does not handle, `orchestra` prints the command and the message to stderr, and exits with code 2.
+A `CommandError` keeps its own exit code.
+Any other exception is a programming error and prints a traceback.
 
 ## Check exits 4 on a store failure
 
@@ -117,7 +125,8 @@ A detached worker that raises an error appends the error to `worker.log` and lea
 ## Deliver worker records a crashed run
 
 A detached deliver worker that raises an error writes the error to `worker.log` and records `reason = "crashed"` and `exit_code = 2` in `result.json`.
-`orchestra deliver poll` exits 2 and reports the error. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
+The worker records `error_kind = "store-locked"` for a store lock error and `error_kind = "dependency"` for an invalid phase dependency. The first recognized error in the explicit cause chain decides, starting with the raised error. The run reader uses the recorded kind and applies the existing error text rules when the field is absent.
+`orchestra deliver poll` exits 2 and reports the error, including `error_kind` when present. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
 
 ## Blueprint check reports a failed repository read as a problem
 
@@ -170,6 +179,10 @@ requires readable evidence before it decides whether GitHub can merge the head.
 After a merge API error, deliver reads the pull request again. A changed head
 returns to the merge decision and a merged pull request proceeds to close.
 When GitHub still reports the same open head, the original error propagates.
+
+## A failed rollback keeps the first error
+
+The first error is raised again, and the failed rollback is not reported.
 
 ## Replica worker reports failed calls
 

@@ -63,7 +63,7 @@ from orchestra.stage.deliver.routing import (
     role_route,
 )
 from orchestra.tools.cli_tool import ProcessLock
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.ingest import retry_on_stale_store
 
@@ -83,18 +83,18 @@ StopReason = Literal[
 ]
 
 
-class PlanRefused(RuntimeError):
+class PlanRefused(OrchestraError, RuntimeError):
     """The phase is not ready to plan."""
 
 
-class _Stopped(RuntimeError):
+class _Stopped(OrchestraError, RuntimeError):
     def __init__(self, reason: StopReason, detail: str, problems: Sequence[str] = ()) -> None:
         super().__init__(detail)
         self.reason = reason
         self.problems = problems
 
 
-class _CheckFailed(ValueError):
+class _CheckFailed(OrchestraError, ValueError):
     def __init__(self, problems: Sequence[str]) -> None:
         super().__init__("\n".join(problems))
         self.problems = problems

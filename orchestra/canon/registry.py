@@ -18,14 +18,14 @@ from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project, StoreBindingError
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import open_bound_project
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 
 PROJECT_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 STORE_FAILURES = (StoreBindingError, StoreError, ToolError, OSError)
 
 
-class RegistryError(Exception):
+class RegistryError(OrchestraError):
     """The registry is unreadable, or refuses a change."""
 
 
