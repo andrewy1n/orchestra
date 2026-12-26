@@ -71,7 +71,7 @@ The phase body includes a `## Landing` section with branch
 `<repo>/.worktrees/<phase-slug>`, base `main`. `deliver run` handles landing from the
 phase worktree. The Landing section names branch, worktree, base and repo
 only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
-`[levels]` configure the checks. Deliver applies the configured merge policy
+`[levels]` configure the checks. Deliver applies the configured merge policy (`[land] merge`, or `[land] milestone` for a `milestone/` base)
 after required CI passes. Report the result `deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.

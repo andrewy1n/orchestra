@@ -23,6 +23,7 @@ from orchestra.conductor.landing.landing import (
     LandingPlaceError,
     latest_landing,
     phase_place,
+    update_milestone_branch,
 )
 from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
@@ -101,6 +102,8 @@ def _prepare_worktree(place: LandingPlace) -> None:
             raise Refused(f"worktree {place.worktree} is on {branch}, not {place.branch}")
         return
     if git.branch_tip(place.branch) is None:
+        if problem := update_milestone_branch(place.repo, place.base):
+            raise Refused(problem)
         git.create_branch(place.branch, place.base)
     try:
         add_worktree(place.repo, place.worktree, place.branch)

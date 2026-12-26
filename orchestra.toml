@@ -49,6 +49,7 @@ always = ["tests/guards/**", "tests/deliver/test_deliver_guard.py"]
 [land]
 adapter = "github-pr"
 merge = "human"
+milestone = "auto"
 
 [merge_evidence]
 adapter = "github-actions"

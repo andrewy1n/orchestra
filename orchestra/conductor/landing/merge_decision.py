@@ -10,6 +10,7 @@ from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.schema import check_migrations
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.landing.gate import Term
+from orchestra.conductor.landing.landing import is_milestone_branch
 from orchestra.conductor.landing.merge_evidence import (
     CIIssueKind,
     EvidenceSnapshot,
@@ -96,13 +97,13 @@ def decide_merge(
     changed_paths: Sequence[str],
     open_human_findings: Sequence[str],
     config: ProjectConfig,
+    base_config: ProjectConfig,
     base_changed_paths: Sequence[str],
     contract_deviations: Sequence[str],
     migrations: Sequence[str] = (),
     visual_report_head: str | None = None,
-    trust_surface_paths: Sequence[str] | None = None,
 ) -> MergeDecision:
-    """Evaluate HEAD with the base changes since its fork and base trust policy."""
+    """Evaluate HEAD. `config` is the head config. `base_config` sets the merge policy."""
     blocked: list[MergeReason] = []
     if not head or pull_request.head_sha != head or (snapshot.head and snapshot.head != head):
         blocked.append(MergeReason("head-mismatch", "evidence differs from the expected head"))
@@ -120,13 +121,12 @@ def decide_merge(
         MergeReason("base-overlap", path)
         for path in sorted(set(base_changed_paths).intersection(changed_paths))
     )
-    visual = config.review.visual
-    ui = visual is not None and bool(
-        paths_in_scope(config.checks[visual.check].scope, changed_paths)
-    )
+    ui_head = _touches_visual_scope(config, changed_paths)
+    ui_base = _touches_visual_scope(base_config, changed_paths)
+    ui = ui_head or ui_base
     if visual_report_head is not None and visual_report_head != head:
         blocked.append(MergeReason("visual-evidence", "visual report belongs to another head"))
-    elif ui and visual_report_head is None:
+    elif ui_head and visual_report_head is None:
         blocked.append(MergeReason("visual-evidence", "visual report for this head is unavailable"))
     if (problem := evidence_problem(snapshot)) is not None:
         blocked.append(MergeReason("ci-unreadable", problem))
@@ -135,14 +135,17 @@ def decide_merge(
     if blocked:
         return MergeDecision(head, "blocked", tuple(blocked))
 
-    patterns = list(
-        config.trust_surface_paths if trust_surface_paths is None else trust_surface_paths
+    milestone_auto = (
+        is_milestone_branch(pull_request.base_branch) and base_config.milestone_policy == "auto"
     )
-    reasons = [
-        MergeReason("trust-surface", path)
-        for path in sorted(set(changed_paths))
-        if is_protected(path, patterns)
-    ]
+    reasons: list[MergeReason] = []
+    if not milestone_auto:
+        patterns = list(base_config.trust_surface_paths)
+        reasons.extend(
+            MergeReason("trust-surface", path)
+            for path in sorted(set(changed_paths))
+            if is_protected(path, patterns)
+        )
     schema_paths = {
         path for path in changed_paths if is_protected(path, ["orchestra/*/schemas/**"])
     }
@@ -150,8 +153,16 @@ def decide_merge(
         MergeReason("migration", path) for path in sorted(schema_paths.union(migrations))
     )
     reasons.extend(MergeReason("contract-deviation", detail) for detail in contract_deviations)
-    if ui and config.ui_policy == "human":
+    unreported_base_scope = ui_base and not ui_head and visual_report_head is None
+    if ui and (unreported_base_scope or (not milestone_auto and base_config.ui_policy == "human")):
         reasons.append(MergeReason("ui", "UI changes require human approval"))
-    if config.merge_policy == "human":
+    if not milestone_auto and base_config.merge_policy == "human":
         reasons.append(MergeReason("human-policy", "land.merge is human"))
     return MergeDecision(head, "wait-for-human" if reasons else "merge", tuple(reasons))
+
+
+def _touches_visual_scope(config: ProjectConfig, changed_paths: Sequence[str]) -> bool:
+    visual = config.review.visual
+    return visual is not None and bool(
+        paths_in_scope(config.checks[visual.check].scope, changed_paths)
+    )

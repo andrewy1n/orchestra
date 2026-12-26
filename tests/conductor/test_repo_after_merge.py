@@ -141,8 +141,8 @@ def test_ci_parity_covers_both_trigger_workflows() -> None:
     assert ci_parity.problems(ROOT) == []
 
 
-def test_post_merge_runs_only_on_a_push_to_main() -> None:
-    assert _triggers("post-merge") == {"push": {"branches": ["main"]}}
+def test_post_merge_runs_only_on_a_push_to_main_or_a_milestone_branch() -> None:
+    assert _triggers("post-merge") == {"push": {"branches": ["main", "milestone/**"]}}
 
 
 def test_scheduled_runs_daily_and_on_request() -> None:
