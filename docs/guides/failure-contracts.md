@@ -125,7 +125,8 @@ A detached worker that raises an error appends the error to `worker.log` and lea
 ## Deliver worker records a crashed run
 
 A detached deliver worker that raises an error writes the error to `worker.log` and records `reason = "crashed"` and `exit_code = 2` in `result.json`.
-`orchestra deliver poll` exits 2 and reports the error. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
+The worker records `error_kind = "store-locked"` for a store lock error and `error_kind = "dependency"` for an invalid phase dependency. The first recognized error in the explicit cause chain decides, starting with the raised error. The run reader uses the recorded kind and applies the existing error text rules when the field is absent.
+`orchestra deliver poll` exits 2 and reports the error, including `error_kind` when present. With `--wait`, poll starts the worker again once and continues on the new run. Without `--wait`, a later `orchestra deliver start` resumes from the store and git.
 
 ## Blueprint check reports a failed repository read as a problem
 

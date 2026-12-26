@@ -24,6 +24,10 @@ class WorkflowBlockerError(OrchestraError, ValueError):
     pass
 
 
+class PhaseDependencyError(WorkflowBlockerError):
+    pass
+
+
 @dataclass(frozen=True)
 class WorkflowBlocker:
     record: Record
@@ -203,11 +207,11 @@ def _payload_text(record: Record, key: str) -> str:
 def _dependencies(record: Record) -> set[str]:
     value = record["payload"].get("depends_on", [])
     if not isinstance(value, list):
-        raise WorkflowBlockerError(f"phase {record['subject']!r} has invalid dependencies")
+        raise PhaseDependencyError(f"phase {record['subject']!r} has invalid dependencies")
     dependencies: set[str] = set()
     for item in value:
         if not isinstance(item, str):
-            raise WorkflowBlockerError(f"phase {record['subject']!r} has invalid dependencies")
+            raise PhaseDependencyError(f"phase {record['subject']!r} has invalid dependencies")
         dependencies.add(item)
     return dependencies
 
@@ -228,15 +232,15 @@ def _phase_chain(phase: Record, phases: dict[str, Record]) -> set[str]:
         found.add(subject)
         current = same_effort.get(subject)
         if current is None:
-            raise WorkflowBlockerError(f"unknown phase dependency {subject!r}")
+            raise PhaseDependencyError(f"unknown phase dependency {subject!r}")
         for dependency in _dependencies(current):
             target = phases.get(dependency)
             if target is None:
-                raise WorkflowBlockerError(
+                raise PhaseDependencyError(
                     f"phase {subject!r} depends on unknown phase {dependency!r}"
                 )
             if _payload_text(target, "effort") != effort:
-                raise WorkflowBlockerError(
+                raise PhaseDependencyError(
                     f"phase {subject!r} depends on phase {dependency!r} from another effort"
                 )
             pending.append(dependency)

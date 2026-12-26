@@ -7,12 +7,17 @@ import pytest
 from canon_support import create, make_project
 
 from orchestra.canon.project import Project, open_store
+from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.conductor.landing import gate
 from orchestra.conductor.phases.progress.phase_progress import _gates
 from orchestra.conductor.tasks import wave
 from orchestra.score.planning.phase import read_phase
-from orchestra.score.workflow.workflow_blockers import phase_blockers
+from orchestra.score.workflow.workflow_blockers import (
+    PhaseDependencyError,
+    WorkflowBlockerError,
+    phase_blockers,
+)
 from orchestra.tools import Git
 
 EFFORT = "blocker-effort"
@@ -237,3 +242,34 @@ def test_unscoped_finding_blocks_entire_effort(tmp_path: Path) -> None:
         assert [item.record["subject"] for item in phase_blockers(project.records(), phase)] == [
             "effort-question"
         ]
+
+
+@pytest.mark.parametrize(
+    ("depends_on", "message"),
+    [
+        ("two", "phase 'one' has invalid dependencies"),
+        ([1], "phase 'one' has invalid dependencies"),
+        (["missing"], "phase 'one' depends on unknown phase 'missing'"),
+        (["two"], "phase 'one' depends on phase 'two' from another effort"),
+    ],
+)
+def test_invalid_phase_dependencies_have_their_own_error(
+    tmp_path: Path, depends_on: JsonValue, message: str
+) -> None:
+    project, _ = _repo(tmp_path)
+    _phase(project, "one", 1)
+    _phase(project, "two", 2)
+    one: Record = project.resolve("score:phase", "one")
+    two: Record = project.resolve("score:phase", "two")
+    one["payload"]["depends_on"] = depends_on
+    two["payload"]["effort"] = "another-effort"
+
+    with pytest.raises(PhaseDependencyError) as raised:
+        phase_blockers([one, two], "one")
+    assert str(raised.value) == message
+
+
+def test_missing_phase_has_the_plain_blocker_error() -> None:
+    with pytest.raises(WorkflowBlockerError, match="phase 'missing' not found") as raised:
+        phase_blockers([], "missing")
+    assert type(raised.value) is WorkflowBlockerError
