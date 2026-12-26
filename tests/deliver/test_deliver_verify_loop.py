@@ -705,12 +705,13 @@ def test_a_response_review_reads_the_diff_since_the_last_passing_review(tmp_path
 def test_a_response_review_reads_the_whole_phase_when_none_passed(tmp_path: Path) -> None:
     runner = FakeRunner(_behaviour(repair=_touch, reviews=[needs_work(), REVIEW_PASS]))
     _, _, run = _built(tmp_path, runner)
+    fork = git(run.ready.place.worktree, "merge-base", "main", "HEAD")
 
     assert verify(run, ResponseScope(0, (COMMENT,))) is None
 
     reviews = [call.prompt for call in runner.calls if call.role == "review"]
     assert len(reviews) == 2
-    assert "`git diff main.." in reviews[0] and "+a\n" in reviews[0]
+    assert f"`git diff {fork}.." in reviews[0] and "+a\n" in reviews[0]
     assert "## Repair diff" in reviews[1] and "## Phase diff" not in reviews[1]
     for prompt in reviews:
         assert "## Requested changes" in prompt

@@ -83,7 +83,8 @@ def test_review_brief_uses_the_phase_base(
         assert f"phase {PHASE!r} has no ## Landing section" in result.err
     else:
         assert result.code == 0, result.err
-        assert f"{expected}..HEAD" in result.out
+        fork = _git(tree, "merge-base", expected, "HEAD")
+        assert f"git diff {fork}..HEAD" in result.out
         assert ("diff --git a/phase-only.txt" in result.out) == (expected == "main")
 
 

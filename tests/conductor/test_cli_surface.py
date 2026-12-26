@@ -161,7 +161,8 @@ def test_review_brief_smoke(tmp_path, monkeypatch, capsys):
     assert "Tabs render both filters." in out
     assert "Name commands, not modules." in out
     assert "+reviewed line" in out
-    assert f"main..{head}" in out
+    fork = git(tmp_path, "rev-parse", "main").stdout.strip()
+    assert f"git diff {fork}..{head}" in out
     assert "SECRET_BUILDER_NOTES" not in out
     assert calls
 
