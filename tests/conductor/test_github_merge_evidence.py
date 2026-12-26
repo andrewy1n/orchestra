@@ -99,7 +99,14 @@ def _read(
 
 
 @pytest.mark.parametrize(
-    ("conclusion", "expected"), [(None, "pending"), ("failure", "fail"), ("success", "pass")]
+    ("conclusion", "expected"),
+    [
+        (None, "pending"),
+        ("failure", "fail"),
+        ("success", "pass"),
+        ("neutral", "pass"),
+        ("skipped", "pass"),
+    ],
 )
 def test_required_check_state_and_run_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, conclusion: str | None, expected: str

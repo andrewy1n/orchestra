@@ -23,6 +23,7 @@ from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, require
 from orchestra.stage.deliver.evidence import StopReason
 from orchestra.tools.git import Git
+from orchestra.tools.github import conclusion_passes
 
 ClientFor = Callable[[Path], GitHubClient]
 
@@ -164,7 +165,9 @@ def _land(
 
 
 def _failed_checks(result: land.LandingResult) -> str:
-    return ", ".join(check.name for check in result.checks if check.conclusion != "success")
+    return ", ".join(
+        check.name for check in result.checks if not conclusion_passes(check.conclusion)
+    )
 
 
 def _commit_for_a_pull_request(run: Run) -> None:
