@@ -14,7 +14,7 @@ from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import is_string_mapping, load_toml
+from orchestra.canon.project_config import is_string_mapping, load_project_config, load_toml
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.review import repair_brief
 from orchestra.conductor.verification.review.repair_brief import (
@@ -745,6 +745,50 @@ def test_blueprint_review_reads_owned_rules_from_the_phase_worktree(
         assert is_string_mapping(rule)
         expected.append(f"- `{rule['name']}` (`{rule['owner']}`) — {rule['description']}")
     assert section.splitlines() == expected
+
+
+def _owned_rules_lines(brief: str) -> list[str]:
+    section = brief.split("## Owned rules\n\n", 1)[1]
+    if "\n\n## " in section:
+        section = section.split("\n\n## ", 1)[0]
+    return section.strip().splitlines()
+
+
+def test_repository_briefs_list_owned_rules_from_the_real_config(
+    blueprint_phase: tuple[Path, str, str],
+) -> None:
+    root, base, head = blueprint_phase
+    repo = Path(__file__).resolve().parents[2]
+    owned_rules = load_project_config(repo).review.owned_rules
+    assert owned_rules == "tests/guards/owned_rules.toml"
+    table = (repo / owned_rules).read_text(encoding="utf-8")
+    _write(root, owned_rules, table)
+    config = root / "orchestra.toml"
+    config.write_text(
+        config.read_text(encoding="utf-8") + f'\n[review]\nowned_rules = "{owned_rules}"\n',
+        encoding="utf-8",
+    )
+    data = load_toml(table)
+    assert is_string_mapping(data)
+    rules = data["rule"]
+    assert isinstance(rules, list)
+    expected: list[str] = []
+    for rule in rules:
+        assert is_string_mapping(rule)
+        expected.append(f"- `{rule['name']}` (`{rule['owner']}`) — {rule['description']}")
+
+    def render(phase: str | None) -> str:
+        return build_review_brief(
+            open_store(root),
+            root,
+            base=base,
+            phase_head=head,
+            phase=phase,
+            architecture_context=lambda _records, _paths: ("", frozenset[str]()),
+        )
+
+    assert _owned_rules_lines(render(PHASE)) == expected
+    assert _owned_rules_lines(render(None)) == expected
 
 
 def test_repository_rules_reach_first_and_repeat_blueprint_reviews(

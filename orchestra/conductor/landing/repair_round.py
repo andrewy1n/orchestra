@@ -288,7 +288,7 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
     """
     name = run.check_name
     observed: dict[str, list[str]] = {}
-    if run.method == "review":
+    if is_review_run(run):
         for finding in parse_recorded_review(run.record.get("body") or "")["findings"]:
             if not finding.get("blocking"):
                 continue
