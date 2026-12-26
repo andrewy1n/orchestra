@@ -9,8 +9,23 @@ import pytest
 
 import orchestra.conductor
 from orchestra.tools import JsonValue
-from orchestra.tools.github import GitHubError, GitHubGh, GitHubPullRequest
+from orchestra.tools.github import GitHubError, GitHubGh, GitHubPullRequest, conclusion_passes
 from orchestra.tools.testing import ScriptedRun, scripted
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "passes"),
+    [
+        ("success", True),
+        ("neutral", True),
+        ("skipped", True),
+        ("failure", False),
+        ("cancelled", False),
+        (None, False),
+    ],
+)
+def test_conclusion_passes(conclusion: str | None, passes: bool) -> None:
+    assert conclusion_passes(conclusion) is passes
 
 
 def test_comment_api_reads_all_pages_and_uses_configured_repository(tmp_path: Path) -> None:

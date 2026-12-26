@@ -25,6 +25,13 @@ class GitHubError(ToolError):
         super().__init__(message, argv, returncode, stderr)
 
 
+_PASSING_CONCLUSIONS = ("success", "neutral", "skipped")
+
+
+def conclusion_passes(conclusion: object) -> bool:
+    return conclusion in _PASSING_CONCLUSIONS
+
+
 @dataclass(frozen=True)
 class GitHubCheck:
     name: str

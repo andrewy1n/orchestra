@@ -51,7 +51,7 @@ from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.verify_loop import OUTPUT_LIMIT, phase_verify_passed, repair, verify
 from orchestra.stage.ingest import Commit, ingest_results
 from orchestra.tools import Git, ToolError
-from orchestra.tools.github import GitHubPullRequestDetails, GitHubRun
+from orchestra.tools.github import GitHubPullRequestDetails, GitHubRun, conclusion_passes
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], None]
@@ -316,11 +316,7 @@ def complete_merge(
     try:
         findings = ingest_results(project, repo, Commit(sha)).findings
     finally:
-        if (
-            not findings
-            and latest.conclusion
-            and latest.conclusion not in ("success", "neutral", "skipped")
-        ):
+        if not findings and latest.conclusion and not conclusion_passes(latest.conclusion):
             _workflow_finding(project, phase, sha, latest, pull.base_branch)
     write_json(marker, {"findings": [finding["id"] for finding in findings]})
     progress.event(f"ingested post-merge evidence for {sha}")
