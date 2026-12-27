@@ -16,7 +16,10 @@ from test_gate_and_draft_land import (
 from orchestra.canon.project import Project
 from orchestra.conductor.landing.landing import pull_request_body
 from orchestra.conductor.landing.proof_summary import ChangeArea, proof_summary
-from orchestra.conductor.verification.review.reviewer import render_reviewer_output
+from orchestra.conductor.verification.review.reviewer import (
+    ReviewerFinding,
+    render_reviewer_output,
+)
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.tools import Git
 
@@ -77,18 +80,18 @@ def _phase(project: Project) -> Phase:
 
 
 def _review_body(*, interfaces: str, judgment: bool = False) -> str:
-    findings: list[dict[str, object]] = []
+    findings: list[ReviewerFinding] = []
     if judgment:
         findings.append(
-            {
-                "task": PHASE,
-                "kind": "design",
-                "expected": "Keep the gate small",
-                "observed": "The helper grew a second policy path",
-                "severity": "judgment",
-                "blocking": False,
-                "locations": ["src/app.py:1"],
-            }
+            ReviewerFinding(
+                task=PHASE,
+                kind="design",
+                expected="Keep the gate small",
+                observed="The helper grew a second policy path",
+                severity="judgment",
+                blocking=False,
+                locations=["src/app.py:1"],
+            )
         )
     return render_reviewer_output(
         {

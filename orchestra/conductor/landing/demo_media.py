@@ -8,9 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
+from orchestra.canon.types import JsonObject, JsonValue
+
 DemoKind = Literal["http", "text", "diff", "html"]
 _REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
-_KINDS = frozenset({"http", "text", "diff", "html"})
 _MAX_SCENARIOS = 20
 _MAX_PAYLOAD = 65536
 _SCENARIO_FIELDS = (
@@ -66,7 +67,7 @@ def read_demo_media(deliver_dir: Path, revision: str) -> DemoManifest | None:
         return None
     try:
         raw = manifest.read_text(encoding="utf-8")
-        data: object = json.loads(raw)
+        data: JsonValue = json.loads(raw)
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         raise ValueError(f"malformed demo manifest: {error}") from error
     return _manifest(data, revision)
@@ -81,14 +82,12 @@ def _refuse_symlink(path: Path, label: str) -> None:
         raise ValueError(f"demo path {label} must not be a symlink")
 
 
-def _manifest(data: object, revision: str) -> DemoManifest:
+def _manifest(data: JsonValue, revision: str) -> DemoManifest:
     mapping = _object(data, "manifest")
     stored = _text(mapping, "revision")
     if stored != revision:
         raise ValueError("demo manifest revision does not match the requested revision")
-    scenarios = mapping.get("scenarios")
-    if not isinstance(scenarios, list):
-        raise ValueError("demo manifest scenarios must be a list")
+    scenarios = _list(mapping.get("scenarios"), "demo manifest scenarios")
     if len(scenarios) > _MAX_SCENARIOS:
         raise ValueError("demo manifest has more than 20 scenarios")
     return DemoManifest(
@@ -100,22 +99,21 @@ def _manifest(data: object, revision: str) -> DemoManifest:
     )
 
 
-def _scenario(data: object, index: int) -> DemoScenario:
+def _scenario(data: JsonValue, index: int) -> DemoScenario:
     mapping = _object(data, f"scenarios[{index}]")
     missing = [field for field in _SCENARIO_FIELDS if field not in mapping]
     if missing:
         raise ValueError(f"scenarios[{index}] is missing {missing[0]}")
     kind = mapping["kind"]
-    if kind not in _KINDS:
-        raise ValueError(f"unknown demo scenario kind {kind!r}")
+    demo_kind: DemoKind
+    match kind:
+        case "http" | "text" | "diff" | "html":
+            demo_kind = kind
+        case _:
+            raise ValueError(f"unknown demo scenario kind {kind!r}")
     changed = mapping["changed"]
     if type(changed) is not bool:
         raise ValueError(f"scenarios[{index}].changed must be a boolean")
-    demo_kind: DemoKind
-    if kind == "http" or kind == "text" or kind == "diff" or kind == "html":
-        demo_kind = kind
-    else:
-        raise ValueError(f"unknown demo scenario kind {kind!r}")
     return DemoScenario(
         id=_text(mapping, "id"),
         title=_text(mapping, "title"),
@@ -131,7 +129,7 @@ def _scenario(data: object, index: int) -> DemoScenario:
     )
 
 
-def _payload(mapping: dict[str, object], field: str, index: int) -> str:
+def _payload(mapping: JsonObject, field: str, index: int) -> str:
     value = mapping[field]
     if not isinstance(value, str):
         raise ValueError(f"scenarios[{index}].{field} must be a string")
@@ -144,11 +142,9 @@ def _payload(mapping: dict[str, object], field: str, index: int) -> str:
     return value
 
 
-def _files(value: object, index: int) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        raise ValueError(f"scenarios[{index}].files must be a list")
+def _files(value: JsonValue | None, index: int) -> tuple[str, ...]:
     files: list[str] = []
-    for item in value:
+    for item in _list(value, f"scenarios[{index}].files"):
         if not isinstance(item, str) or not item:
             raise ValueError(f"scenarios[{index}].files entries must be non-empty strings")
         if "\\" in item or item.startswith("/") or ".." in PurePosixPath(item).parts:
@@ -163,18 +159,19 @@ def _files(value: object, index: int) -> tuple[str, ...]:
     return tuple(files)
 
 
-def _object(value: object, label: str) -> dict[str, object]:
+def _list(value: JsonValue | None, label: str) -> list[JsonValue]:
+    if not isinstance(value, list):
+        raise ValueError(f"{label} must be a list")
+    return value
+
+
+def _object(value: JsonValue | None, label: str) -> JsonObject:
     if not isinstance(value, dict):
         raise ValueError(f"{label} must be a JSON object")
-    typed: dict[str, object] = {}
-    for key, item in value.items():
-        if not isinstance(key, str):
-            raise ValueError(f"{label} keys must be strings")
-        typed[key] = item
-    return typed
+    return value
 
 
-def _text(mapping: dict[str, object], field: str) -> str:
+def _text(mapping: JsonObject, field: str) -> str:
     value = mapping.get(field)
     if not isinstance(value, str):
         raise ValueError(f"demo manifest {field} must be a string")
