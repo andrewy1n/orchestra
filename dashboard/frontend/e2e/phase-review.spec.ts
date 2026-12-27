@@ -67,7 +67,15 @@ const CASES: ReviewCase[] = [
 		tone: "ok",
 		control: "Merge",
 		facts: ["21 checks passed", "Review passed"],
-		result: "Passed, nothing to report",
+		result: "Review passed",
+		ui: false,
+	},
+	{
+		state: "single-demo",
+		tone: "ok",
+		control: "Merge",
+		facts: ["21 checks passed", "Review passed"],
+		result: "Review passed",
 		ui: false,
 	},
 ];
@@ -297,7 +305,8 @@ test("@r9 the findings show the tag, the text and the place", async ({
 	const blocking = page.locator('[data-finding][data-blocking="true"]');
 	await expect(blocking).toContainText("Blocks merge");
 	await expect(blocking).toContainText("shows no focus ring");
-	await expect(blocking).toContainText("ConfirmModal.svelte:31");
+	await blocking.locator("summary").click();
+	await expect(blocking.getByText(/ConfirmModal.svelte:31/)).toBeVisible();
 	await expect(
 		page.locator('[data-finding][data-blocking="false"]'),
 	).toContainText("Minor");
@@ -399,15 +408,89 @@ test("@r9 a screen opens at full size and Escape closes it", async ({
 	await expect(shot).toHaveAttribute("aria-expanded", "false");
 });
 
-test("@r9 the Review tab keeps the landed summary and the proof packet", async ({
+test("@r9 the Review tab keeps the landed summary and a collapsed gate receipt", async ({
 	page,
 }) => {
 	await page.goto(`/#/phase/${EFFORT}/bp-merged/tab/review`);
-	await expect(page.locator("[data-packet-heading]")).toHaveText(
-		"Proof Packet",
+	await expect(page.locator("[data-gate-receipt] > summary")).toContainText(
+		"Gate receipt",
 	);
+	await expect(page.locator("[data-gate-receipt][open]")).toHaveCount(0);
 	await expect(page.locator("[data-phase-pr]")).toHaveAttribute(
 		"data-pr-tone",
 		"done",
 	);
+});
+
+test("the scenario rail switches the demo by click and arrow keys", async ({
+	page,
+	request,
+}) => {
+	await setReviewState(request, "noui");
+	await openReview(page);
+	const demo = page.locator("[data-review-demos]");
+	const rail = demo.locator("[data-demo-rail]");
+	const first = rail.getByRole("button", { name: /Deleted source/ });
+	const second = rail.getByRole("button", { name: /Updater report/ });
+	await expect(demo.getByText("HTTP/1.1 404", { exact: false })).toBeVisible();
+	await first.focus();
+	await first.press("ArrowRight");
+	await expect(second).toBeFocused();
+	await expect(second).toHaveAttribute("aria-pressed", "true");
+	const frames = demo.locator("iframe");
+	await expect(frames).toHaveCount(2);
+	await expect(frames.first()).toHaveAttribute("sandbox", "");
+	await expect(frames.last()).toHaveAttribute("sandbox", "");
+	await expect(
+		frames.last().contentFrame().getByText("Refresh complete"),
+	).toBeVisible();
+	await second.press("ArrowLeft");
+	await expect(first).toBeFocused();
+	await second.click();
+	await expect(second).toHaveAttribute("aria-pressed", "true");
+	await demo.getByRole("button", { name: "Expand" }).click();
+	await expect(rail).toHaveCount(0);
+	await demo.getByRole("button", { name: "Stacked" }).click();
+	await expectAbove(
+		demo.getByRole("heading", { name: "Before" }),
+		demo.getByRole("heading", { name: "After" }),
+	);
+	await demo.getByRole("button", { name: "Side by side" }).click();
+	await expect(
+		demo.getByRole("button", { name: "Side by side" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await demo.getByRole("button", { name: "Restore rail" }).click();
+	await expect(second).toHaveAttribute("aria-pressed", "true");
+	const notice = page
+		.locator("[data-finding]")
+		.filter({ hasText: "Updater token required" });
+	await notice.locator("summary").click();
+	await expect(notice.getByText(/reads the token/)).toBeVisible();
+	await expect(page.locator("[data-review-change-map]")).toContainText(
+		"Source lookup",
+	);
+	const receipt = page.locator("[data-gate-receipt]");
+	await expect(receipt).not.toHaveAttribute("open", "");
+	await receipt.locator(":scope > summary").click();
+	await receipt.getByText("Deleted source lookup").click();
+	await expect(receipt.getByText("check-sources")).toBeVisible();
+});
+
+test("a single demo fills the stage and stacks on a phone", async ({
+	page,
+	request,
+}) => {
+	await setReviewState(request, "single-demo");
+	await page.setViewportSize({ width: 390, height: 800 });
+	await openReview(page);
+	const demo = page.locator("[data-review-demos]");
+	await expect(
+		demo.getByRole("heading", { name: "Deleted source lookup" }),
+	).toBeVisible();
+	await expect(demo.locator("[data-demo-rail]")).toHaveCount(0);
+	await expectAbove(
+		demo.getByRole("heading", { name: "Before" }),
+		demo.getByRole("heading", { name: "After" }),
+	);
+	await expectNoHorizontalScroll(page);
 });

@@ -1,6 +1,7 @@
 import type {
 	PhaseReviewResponse,
 	ReviewCheck,
+	ReviewDemoManifest,
 	ReviewFinding,
 	ReviewMedia,
 } from "../api-types";
@@ -82,10 +83,34 @@ export function reviewMedia(): ReviewMedia {
 	};
 }
 
+export function reviewDemos(): ReviewDemoManifest {
+	return {
+		revision: REVIEW_HEAD,
+		base: "b".repeat(40),
+		digest: "fixture",
+		probe: "sources",
+		scenarios: [
+			{
+				id: "deleted-source",
+				title: "Deleted source lookup",
+				short: "Deleted source",
+				trigger: "Request a deleted source",
+				summary_before: "Server error",
+				summary_after: "Not found",
+				changed: true,
+				kind: "html",
+				before: "<p>Server error</p>",
+				after: "<p>Not found</p>",
+			},
+		],
+	};
+}
+
 export function reviewResponse(
 	overrides: Partial<PhaseReviewResponse> = {},
 ): PhaseReviewResponse {
 	return {
+		demo_state: "no-demo",
 		github_state: "available",
 		pull_request: {
 			number: 242,

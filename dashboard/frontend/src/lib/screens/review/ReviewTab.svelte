@@ -4,10 +4,12 @@
   import type { ProofView } from "../../../api-types";
   import type { RefContext } from "../../../links";
   import MarkdownBlock from "../phase/MarkdownBlock.svelte";
-  import { NO_PACKET, packetModel } from "../phase/proofModel";
   import ChangeBars from "./ChangeBars.svelte";
+  import ChangeMap from "./ChangeMap.svelte";
   import CiBars from "./CiBars.svelte";
+  import DemoStage from "./DemoStage.svelte";
   import FindingsList from "./FindingsList.svelte";
+  import GateReceipt from "./GateReceipt.svelte";
   import { changeView, ciView, findingsView } from "./reviewModel";
   import ScreenPairs from "./ScreenPairs.svelte";
   import WalkthroughPlayer from "./WalkthroughPlayer.svelte";
@@ -26,7 +28,6 @@
     linkCtx: RefContext | null;
   } = $props();
 
-  const packet = $derived(packetModel(proof));
   const data = $derived(review.data);
 </script>
 
@@ -54,6 +55,13 @@
       </p>
     {/if}
     <FindingsList view={findingsView(data)} />
+    {#if data.demo_state === "available" && data.demos}
+      {#key data.demos.digest}
+        <DemoStage demos={data.demos} />
+      {/key}
+    {:else if data.demo_state === "unavailable"}
+      <p class="empty-note" data-review-demo-unavailable>Demos are unavailable for this revision.</p>
+    {/if}
     {#if data.media_state === "available" && data.media}
       <WalkthroughPlayer media={data.media} {effort} {phase} />
       <ScreenPairs media={data.media} {effort} {phase} />
@@ -70,22 +78,10 @@
       <MarkdownBlock body={landed} {linkCtx} />
     </section>
   {/if}
-  <section>
-    <SectionHeading><span data-packet-heading>{packet?.heading ?? "Proof Packet"}</span></SectionHeading>
-    {#if packet}
-      <p class="m-0 text-xs text-muted-foreground" data-packet-meta>{packet.meta}</p>
-      {#each packet.sections as section (section.title)}
-        <section class="min-w-0" data-packet-section={section.title}>
-          <h4 class="mb-1 text-xs font-semibold text-muted-foreground">{section.title}</h4>
-          <div class="min-w-0 max-w-full [&_pre]:max-h-96 [&_pre]:overflow-auto [&_pre]:whitespace-pre [&_pre]:break-normal">
-            <MarkdownBlock body={section.body} {linkCtx} />
-          </div>
-        </section>
-      {/each}
-    {:else}
-      <p class="m-0 text-sm text-muted-foreground" data-packet-empty>{NO_PACKET}</p>
-    {/if}
-  </section>
+  {#if data?.change_map?.length}
+    <ChangeMap areas={data.change_map} />
+  {/if}
+  <GateReceipt audit={data?.audit ?? null} {proof} {linkCtx} />
 </div>
 
 <style>

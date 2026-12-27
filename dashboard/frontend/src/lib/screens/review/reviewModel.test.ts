@@ -17,6 +17,7 @@ import {
 	MINUS,
 	mediaUrl,
 	mergedView,
+	nextScenario,
 	playableChapters,
 	screensView,
 	skipTarget,
@@ -47,6 +48,7 @@ function review(
 	overrides: Partial<PhaseReviewResponse> = {},
 ): PhaseReviewResponse {
 	return {
+		demo_state: "no-demo",
 		github_state: "available",
 		pull_request: {
 			number: 242,
@@ -442,7 +444,7 @@ describe("findings", () => {
 		escape: "",
 	};
 
-	it("counts problems and lists the first location", () => {
+	it("counts problems and includes the finding location in its details", () => {
 		const view = findingsView(
 			review({
 				review: {
@@ -462,10 +464,11 @@ describe("findings", () => {
 			}),
 		);
 		expect(view.heading).toBe("1 problem to fix");
-		expect(view.items.map((item) => [item.tag, item.where])).toEqual([
-			["Blocks merge", "a.ts:1"],
-			["Minor", ""],
+		expect(view.items.map((item) => item.tag)).toEqual([
+			"Blocks merge",
+			"Minor",
 		]);
+		expect(view.items[0]?.details).toContain("a.ts:1");
 	});
 
 	it("words a pass with and without notes", () => {
@@ -498,6 +501,34 @@ describe("findings", () => {
 				.heading,
 		).toBe("Review unavailable");
 	});
+});
+
+it("keeps attention details available before reviewer findings arrive", () => {
+	const view = findingsView(
+		review({
+			review_state: "no-review",
+			review: null,
+			attention: [
+				{
+					tag: "Meta gap",
+					tone: "bad",
+					summary: "Missing check",
+					details: ["Add a check."],
+				},
+			],
+		}),
+	);
+	expect(view.heading).toBe("No review yet");
+	expect(view.items).toMatchObject([
+		{ tag: "Meta gap", text: "Missing check", details: ["Add a check."] },
+	]);
+});
+
+it("wraps scenario navigation and leaves a lone scenario selected", () => {
+	expect(nextScenario(0, 2, "ArrowLeft")).toBe(1);
+	expect(nextScenario(1, 2, "ArrowRight")).toBe(0);
+	expect(nextScenario(0, 2, "Enter")).toBe(0);
+	expect(nextScenario(0, 1, "ArrowRight")).toBe(0);
 });
 
 describe("screens and chapters", () => {

@@ -13,6 +13,7 @@ import {
 	pullRequestReview,
 	REVIEW_HEAD,
 	reviewCheck,
+	reviewDemos,
 	reviewFinding,
 	reviewResponse,
 } from "../../testing/reviewFixture";
@@ -747,7 +748,7 @@ describe("pull request card and Review tab", () => {
 		expect(selectedTabs()).toEqual(["review"]);
 	});
 
-	it("R9 the Review tab keeps the proof packet and the landed summary", async () => {
+	it("R9 the Review tab keeps stored proof in the collapsed receipt and shows the landed summary", async () => {
 		await mountApp(
 			REVIEW_PAGE,
 			phaseResponse(
@@ -774,6 +775,58 @@ describe("pull request card and Review tab", () => {
 			reviewResponse(),
 		);
 		expect(text("[data-outcome-landed]")).toContain("shipped it");
+		expect(document.querySelector("[data-gate-receipt][open]")).toBeNull();
 		expect(text("[data-packet-meta]")).toContain("claims");
+		expect(document.querySelector("[data-packet-section]")).toBeNull();
 	});
+
+	it("R5 shows a single sandboxed demo and structured proof", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({
+				demo_state: "available",
+				demos: reviewDemos(),
+				attention: [
+					{
+						tag: "Notice",
+						tone: "warn",
+						summary: "Token required",
+						details: ["Set the updater token."],
+					},
+				],
+				change_map: [{ name: "Sources", summary: "Handle deleted sources." }],
+				audit: { passed: 1, total: 2, head: REVIEW_HEAD, base: "base" },
+			}),
+		);
+		expect(document.querySelector("[data-demo-rail]")).toBeNull();
+		expect(
+			document.querySelectorAll('[data-review-demos] iframe[sandbox=""]'),
+		).toHaveLength(2);
+		expect(
+			document
+				.querySelector("[data-review-demos] iframe")
+				?.getAttribute("srcdoc"),
+		).toContain("Server error");
+		expect(text("[data-review-findings]")).toContain("Token required");
+		expect(text("[data-review-change-map]")).toContain("Sources");
+		expect(text("[data-gate-receipt] > summary")).toContain(
+			"1 of 2 checks passed",
+		);
+	});
+
+	it.each(["no-demo", "unavailable"] as const)(
+		"R5 handles demo state %s",
+		async (state) => {
+			await mountApp(
+				REVIEW_PAGE,
+				building(),
+				reviewResponse({ demos: null, demo_state: state }),
+			);
+			expect(document.querySelector("[data-review-demos]")).toBeNull();
+			expect(
+				Boolean(document.querySelector("[data-review-demo-unavailable]")),
+			).toBe(state === "unavailable");
+		},
+	);
 });
