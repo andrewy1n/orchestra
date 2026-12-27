@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from orchestra.canon.fields import record_optional_text
 from orchestra.canon.project import Project
@@ -375,54 +375,75 @@ def _workflow_finding(
     )
 
 
-def merge_loop(
-    run: Run,
-    workspace: Workspace,
-    client_for: ClientFor,
-    delivered: Delivered,
-    *,
-    cwd: Path,
-    clock: Clock,
-    sleep: Sleep,
-) -> Delivered:
-    place = run.ready.place
-    git = Git(place.worktree)
-    local_head = git.head()
-    config = load_project_config_at_revision(place.worktree, local_head)
-    _request_for(run.progress.directory, local_head)
-    if not delivered.url or delivered.blocked or config.merge_evidence_adapter is None:
-        return delivered
-    client = merge_client(client_for, place.worktree)
+class _MergeLoop:
+    def __init__(
+        self,
+        run: Run,
+        workspace: Workspace,
+        client_for: ClientFor,
+        delivered: Delivered,
+        *,
+        cwd: Path,
+        clock: Clock,
+        sleep: Sleep,
+    ) -> None:
+        self.run_ctx = run
+        self.workspace = workspace
+        self.client_for = client_for
+        self.delivered = delivered
+        self.cwd = cwd
+        self.clock = clock
+        self.sleep = sleep
+        self.place = run.ready.place
+        self.git = Git(self.place.worktree)
+        self.local_head = self.git.head()
+        self.config = load_project_config_at_revision(self.place.worktree, self.local_head)
+        self.client: MergeClient | None = None
+        self.deadline = clock() + run.settings.job_timeout_s
+        self.base_config: ProjectConfig | None = None
+        self.base_sha = ""
 
-    def close_merged(pull: GitHubPullRequestDetails) -> Delivered:
+    def _close_merged(self, pull: GitHubPullRequestDetails) -> Delivered:
         return complete_merge(
-            run.project,
-            place.repo,
-            run.phase,
-            run.settings,
-            run.progress,
-            merge_client(client_for, place.repo),
+            self.run_ctx.project,
+            self.place.repo,
+            self.run_ctx.phase,
+            self.run_ctx.settings,
+            self.run_ctx.progress,
+            merge_client(self.client_for, self.place.repo),
             pull,
-            cwd=cwd,
-            clock=clock,
-            sleep=sleep,
+            cwd=self.cwd,
+            clock=self.clock,
+            sleep=self.sleep,
         )
 
-    deadline = clock() + run.settings.job_timeout_s
-    base_config: ProjectConfig | None = None
-    base_sha = ""
-    while True:
+    def _load_base_config(self, pull: GitHubPullRequestDetails) -> ProjectConfig:
+        if self.base_config is None or self.base_sha != pull.base_sha:
+            self.base_config = _base_config(self.place.worktree, pull)
+            self.base_sha = pull.base_sha
+        return self.base_config
+
+    def _poll_step(
+        self, client: MergeClient
+    ) -> (
+        tuple[Landing, GitHubPullRequestDetails, str, ProjectConfig, tuple[CheckEvidence, ...]]
+        | Delivered
+        | None
+    ):
+        run = self.run_ctx
         run.progress.update_run(stage="ci", status="running", clear_waiting=True)
         landing = latest_pull_request(run.project.records(), run.phase)
         if landing is None or landing.head_sha is None:
             raise JobFailed("the Ready landing has no published pull request head")
         head = landing.head_sha
         pull = client.pull_request_details(landing.number)
-        _request_for(run.progress.directory, pull.head_sha if pull.head_sha != head else git.head())
+        _request_for(
+            run.progress.directory, pull.head_sha if pull.head_sha != head else self.git.head()
+        )
         if pull.state == "MERGED":
-            with repository_merge_lock(place.repo):
-                return close_merged(pull)
-        if pull.head_sha != head or git.head() != head:
+            with repository_merge_lock(self.place.repo):
+                return self._close_merged(pull)
+        if pull.head_sha != head or self.git.head() != head:
             return _blocked(
                 run,
                 landing,
@@ -432,9 +453,7 @@ def merge_loop(
         if pull.state != "OPEN" or pull.is_draft:
             kind: ReasonKind = "draft" if pull.is_draft else "pull-request-closed"
             return _blocked(run, landing, kind, "the published pull request is closed or a Draft")
-        if base_config is None or base_sha != pull.base_sha:
-            base_config = _base_config(place.worktree, pull)
-            base_sha = pull.base_sha
+        base_config = self._load_base_config(pull)
         if base_config.merge_evidence_adapter is None:
             message = (
                 f"merge_evidence.adapter is missing at base commit {pull.base_sha}; "
@@ -443,7 +462,7 @@ def merge_loop(
             run.progress.event(message)
             return Delivered(landing.url, False, message)
         try:
-            snapshot = collect_evidence(place.worktree, pull.url, base_config)
+            snapshot = collect_evidence(self.place.worktree, pull.url, base_config)
         except EvidenceError as error:
             return _blocked(run, landing, "ci-unreadable", str(error))
         if snapshot.head != head:
@@ -459,7 +478,7 @@ def merge_loop(
         if unresolved:
             current = client.pull_request_details(landing.number)
             if current != pull:
-                continue
+                return None
             return _blocked(
                 run, landing, unresolved[0].kind, "; ".join(issue.detail for issue in unresolved)
             )
@@ -467,7 +486,7 @@ def merge_loop(
         if _waiting_for_rerun(run.progress.directory, head, snapshot):
             waiting.append("waiting for rerun results")
         if waiting:
-            remaining = deadline - clock()
+            remaining = self.deadline - self.clock()
             if remaining <= 0:
                 kind = (
                     "ci-missing"
@@ -476,11 +495,11 @@ def merge_loop(
                 )
                 return _blocked(run, landing, kind, "CI timed out: " + "; ".join(waiting))
             run.progress.update_run(status="waiting", waiting_reason="; ".join(waiting))
-            sleep(min(run.settings.poll_interval_s, remaining))
-            continue
+            self.sleep(min(run.settings.poll_interval_s, remaining))
+            return None
         failures = tuple(check for check in snapshot.results if check.state == "fail")
         if not failures and pull.mergeable == "UNKNOWN":
-            remaining = deadline - clock()
+            remaining = self.deadline - self.clock()
             if remaining <= 0:
                 return _blocked(
                     run,
@@ -488,90 +507,166 @@ def merge_loop(
                     "mergeability-unavailable",
                     "GitHub did not determine mergeability before timeout",
                 )
-            sleep(min(run.settings.poll_interval_s, remaining))
-            continue
-        if failures:
-            if client.pull_request_details(landing.number) != pull:
-                continue
-            if _rerun(run, client, pull, failures):
-                deadline = clock() + run.settings.job_timeout_s
-                sleep(min(run.settings.poll_interval_s, run.settings.job_timeout_s))
-                continue
-            blocker = repair(run, None, failures=_ci_failures(client, pull, failures))
-        else:
-            run.progress.update_run(stage="merge")
-            with repository_merge_lock(place.repo):
-                latest = client.pull_request_details(landing.number)
-                if latest.state == "MERGED":
-                    return close_merged(latest)
-                if latest != pull:
-                    continue
+            self.sleep(min(run.settings.poll_interval_s, remaining))
+            return None
+        return landing, pull, head, base_config, failures
+
+    def _handle_failures(
+        self,
+        client: MergeClient,
+        landing: Landing,
+        pull: GitHubPullRequestDetails,
+        failures: tuple[CheckEvidence, ...],
+    ) -> tuple[Literal["continue", "finish"], str | None]:
+        run = self.run_ctx
+        if client.pull_request_details(landing.number) != pull:
+            return "continue", None
+        if _rerun(run, client, pull, failures):
+            self.deadline = self.clock() + run.settings.job_timeout_s
+            self.sleep(min(run.settings.poll_interval_s, run.settings.job_timeout_s))
+            return "continue", None
+        return "finish", repair(run, None, failures=_ci_failures(client, pull, failures))
+
+    def _try_locked_merge(
+        self,
+        client: MergeClient,
+        landing: Landing,
+        pull: GitHubPullRequestDetails,
+        head: str,
+        base_config: ProjectConfig,
+    ) -> Delivered | Literal["continue", "update-main"]:
+        run = self.run_ctx
+        run.progress.update_run(stage="merge")
+        with repository_merge_lock(self.place.repo):
+            latest = client.pull_request_details(landing.number)
+            if latest.state == "MERGED":
+                return self._close_merged(latest)
+            if latest != pull:
+                return "continue"
+            try:
+                snapshot = collect_evidence(self.place.worktree, pull.url, base_config)
+            except EvidenceError as error:
+                return _blocked(run, landing, "ci-unreadable", str(error))
+            if snapshot.head != head or self.git.head() != head:
+                _request_for(
+                    run.progress.directory,
+                    snapshot.head if snapshot.head != head else self.git.head(),
+                )
+                return _blocked(
+                    run, landing, "head-mismatch", "head changed before the merge decision"
+                )
+            if ci_issues(snapshot):
+                return "continue"
+            changed, base_changed = _base(self.git, pull)
+            if needs_update(pull, changed, base_changed):
+                return "update-main"
+            decision = _decision_at(
+                run,
+                self.config,
+                base_config,
+                pull,
+                snapshot,
+                head,
+                changed,
+                base_changed,
+                client.pull_request_body(pull.number),
+            )
+            if self.git.status_porcelain():
+                return _blocked(
+                    run,
+                    landing,
+                    "phase-gate",
+                    "the phase worktree must be clean before merging",
+                )
+            _record(run, decision)
+            if decision.decision == "blocked":
+                return Delivered(
+                    landing.url,
+                    False,
+                    "; ".join(reason.detail for reason in decision.reasons),
+                )
+            with merge_handoff(run.progress.directory):
+                if decision.decision == "wait-for-human" and not _request_for(
+                    run.progress.directory, head
+                ):
+                    run.progress.finish_run("done")
+                    return self.delivered
                 try:
-                    snapshot = collect_evidence(place.worktree, pull.url, base_config)
-                except EvidenceError as error:
-                    return _blocked(run, landing, "ci-unreadable", str(error))
-                if snapshot.head != head or git.head() != head:
-                    _request_for(
-                        run.progress.directory,
-                        snapshot.head if snapshot.head != head else git.head(),
-                    )
-                    return _blocked(
-                        run, landing, "head-mismatch", "head changed before the merge decision"
-                    )
-                if ci_issues(snapshot):
+                    client.squash_merge(pull.number, head)
+                except ToolError:
+                    current = client.pull_request_details(pull.number)
+                    if current != pull:
+                        return "continue"
+                    raise
+            return self._close_merged(pull)
+
+    def _finish_round(self, head: str, blocker: str | None) -> Delivered | None:
+        run = self.run_ctx
+        if self.git.head() != head:
+            _request_for(run.progress.directory, self.git.head())
+        self.delivered = finish(run, self.workspace, self.client_for, blocker or verify(run))
+        if self.delivered.blocked:
+            return self.delivered
+        self.config = load_project_config_at_revision(self.place.worktree, self.git.head())
+        self.deadline = self.clock() + run.settings.job_timeout_s
+        return None
+
+    def run(self) -> Delivered:
+        _request_for(self.run_ctx.progress.directory, self.local_head)
+        if (
+            not self.delivered.url
+            or self.delivered.blocked
+            or self.config.merge_evidence_adapter is None
+        ):
+            return self.delivered
+        client = merge_client(self.client_for, self.place.worktree)
+        self.deadline = self.clock() + self.run_ctx.settings.job_timeout_s
+        while True:
+            step = self._poll_step(client)
+            if step is None:
+                continue
+            if isinstance(step, Delivered):
+                return step
+            landing, pull, head, base_config, failures = step
+            if failures:
+                action, blocker = self._handle_failures(client, landing, pull, failures)
+                if action == "continue":
                     continue
-                changed, base_changed = _base(git, pull)
-                if not needs_update(pull, changed, base_changed):
-                    decision = _decision_at(
-                        run,
-                        config,
-                        base_config,
-                        pull,
-                        snapshot,
-                        head,
-                        changed,
-                        base_changed,
-                        client.pull_request_body(pull.number),
+            else:
+                outcome = self._try_locked_merge(client, landing, pull, head, base_config)
+                if isinstance(outcome, Delivered):
+                    return outcome
+                if outcome == "continue":
+                    continue
+                blocker = _main_update(self.run_ctx, self.git, pull)
+                if blocker:
+                    kind: ReasonKind = (
+                        "conflicts" if pull.mergeable == "CONFLICTING" else "base-overlap"
                     )
-                    if git.status_porcelain():
-                        return _blocked(
-                            run,
-                            landing,
-                            "phase-gate",
-                            "the phase worktree must be clean before merging",
-                        )
-                    _record(run, decision)
-                    if decision.decision == "blocked":
-                        return Delivered(
-                            landing.url,
-                            False,
-                            "; ".join(reason.detail for reason in decision.reasons),
-                        )
-                    with merge_handoff(run.progress.directory):
-                        if decision.decision == "wait-for-human" and not _request_for(
-                            run.progress.directory, head
-                        ):
-                            run.progress.finish_run("done")
-                            return delivered
-                        try:
-                            client.squash_merge(pull.number, head)
-                        except ToolError:
-                            current = client.pull_request_details(pull.number)
-                            if current != pull:
-                                continue
-                            raise
-                    return close_merged(pull)
-            blocker = _main_update(run, git, pull)
-            if blocker:
-                kind = "conflicts" if pull.mergeable == "CONFLICTING" else "base-overlap"
-                return _blocked(run, landing, kind, blocker)
-        if git.head() != head:
-            _request_for(run.progress.directory, git.head())
-        delivered = finish(run, workspace, client_for, blocker or verify(run))
-        if delivered.blocked:
-            return delivered
-        config = load_project_config_at_revision(place.worktree, git.head())
-        deadline = clock() + run.settings.job_timeout_s
+                    return _blocked(self.run_ctx, landing, kind, blocker)
+            if (done := self._finish_round(head, blocker)) is not None:
+                return done
+
+
+def merge_loop(
+    run: Run,
+    workspace: Workspace,
+    client_for: ClientFor,
+    delivered: Delivered,
+    *,
+    cwd: Path,
+    clock: Clock,
+    sleep: Sleep,
+) -> Delivered:
+    return _MergeLoop(
+        run,
+        workspace,
+        client_for,
+        delivered,
+        cwd=cwd,
+        clock=clock,
+        sleep=sleep,
+    ).run()
 
 
 _REFRESH_ROUNDS = 3
