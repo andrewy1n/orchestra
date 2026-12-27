@@ -225,8 +225,31 @@ def test_invalid_visual_config(tmp_path: Path, old: str, new: str, message: str)
         ([{"screen": "equal", "start": True}], "chapter start"),
         ([{"screen": "equal", "start": float("nan")}], "chapter start"),
         ([{"screen": "equal", "start": 1}, {"screen": "changed", "start": 0}], "chapter start"),
-        ([{"screen": "equal", "start": 45}], "chapter start"),
         ([{"screen": "equal", "start": 0}], "each screen needs a chapter"),
+        (
+            [
+                {"screen": "equal", "start": -1},
+                {"screen": "changed", "start": 2},
+                {"screen": "new", "start": 4},
+            ],
+            "chapter start",
+        ),
+        (
+            [
+                {"screen": "equal", "start": 0},
+                {"screen": "changed", "start": 2},
+                {"screen": "new", "start": float("inf")},
+            ],
+            "chapter start",
+        ),
+        (
+            [
+                {"screen": "equal", "start": 0},
+                {"screen": "changed", "start": 0},
+                {"screen": "new", "start": 2},
+            ],
+            "chapter start",
+        ),
     ],
 )
 def test_invalid_head_chapters_are_refused(tmp_path: Path, chapters: object, message: str) -> None:
@@ -243,3 +266,23 @@ def test_invalid_head_chapters_are_refused(tmp_path: Path, chapters: object, mes
         read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
 
     assert not calls.exists()
+
+
+@pytest.mark.parametrize("starts", [(0, 20, 46), (0, 50, 110)])
+def test_late_head_chapters_are_accepted(
+    tmp_path: Path, starts: tuple[float, float, float]
+) -> None:
+    root, base, _ = _repo(tmp_path)
+    manifest = root / ".suite/capture/manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    screens = ("equal", "changed", "new")
+    data["chapters"] = [
+        {"screen": screen, "start": start} for screen, start in zip(screens, starts, strict=True)
+    ]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+
+    assert evidence.chapters == tuple(
+        Chapter(screen, float(start)) for screen, start in zip(screens, starts, strict=True)
+    )
