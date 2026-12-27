@@ -30,13 +30,13 @@ from dashboard.backend.server.merge_action import start_merge
 from dashboard.backend.server.routes_artifacts import (
     ARTIFACT_CONTENT_PATH as ARTIFACT_CONTENT_PATH,
 )
-from dashboard.backend.server.routes_artifacts import build_artifacts_router
-from dashboard.backend.server.routes_events import build_events_router
+from dashboard.backend.server.routes_artifacts import register_artifacts_routes
+from dashboard.backend.server.routes_events import register_events_routes
 from dashboard.backend.server.routes_phase import (
     MEDIA_PATH as MEDIA_PATH,
 )
-from dashboard.backend.server.routes_phase import build_phase_router
-from dashboard.backend.server.routes_work import build_work_router
+from dashboard.backend.server.routes_phase import register_phase_routes
+from dashboard.backend.server.routes_work import register_work_routes
 from dashboard.backend.server.service import (
     Reader,
     no_pull_requests,
@@ -110,23 +110,21 @@ def create_app(
     reader = Reader(target, read_pull_requests, pull_request_state)
 
     register_error_handlers(app)
-    app.include_router(
-        build_events_router(
-            reader,
-            read_projects,
-            sleep_fn=lambda seconds: sleep(seconds),
-            monotonic_fn=lambda: monotonic(),
-        )
+    register_events_routes(
+        app,
+        reader,
+        read_projects,
+        sleep_fn=lambda seconds: sleep(seconds),
+        monotonic_fn=lambda: monotonic(),
     )
-    app.include_router(build_work_router(reader))
-    app.include_router(
-        build_phase_router(
-            reader,
-            target,
-            start_merge_fn=lambda project, body: start_merge(project, body),
-        )
+    register_work_routes(app, reader)
+    register_phase_routes(
+        app,
+        reader,
+        target,
+        start_merge_fn=lambda project, body: start_merge(project, body),
     )
-    app.include_router(build_artifacts_router(reader))
+    register_artifacts_routes(app, reader)
 
     if DIST.is_dir():
         if (assets := DIST / "assets").is_dir():

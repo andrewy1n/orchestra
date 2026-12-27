@@ -5,7 +5,7 @@ from __future__ import annotations
 from asyncio import to_thread
 from collections.abc import AsyncIterator, Awaitable, Callable
 
-from fastapi import APIRouter, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
 
 from dashboard.backend.server import schemas
@@ -13,24 +13,23 @@ from dashboard.backend.server.errors import ERRORS, SERVER_ERROR
 from dashboard.backend.server.service import Reader
 
 
-def build_events_router(
+def register_events_routes(
+    app: FastAPI,
     reader: Reader,
     read_projects: Callable[[], schemas.ProjectsResponse],
     *,
     sleep_fn: Callable[[float], Awaitable[None]],
     monotonic_fn: Callable[[], float],
-) -> APIRouter:
-    router = APIRouter()
-
-    @router.get("/api/projects", responses=SERVER_ERROR)
+) -> None:
+    @app.get("/api/projects", responses=SERVER_ERROR)
     def projects() -> schemas.ProjectsResponse:
         return read_projects()
 
-    @router.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
+    @app.get("/api/token", response_model=schemas.TokenResponse, responses=ERRORS)
     def token() -> schemas.TokenResponse:
         return reader.token()
 
-    @router.get(
+    @app.get(
         "/api/events",
         response_class=StreamingResponse,
         responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
@@ -57,5 +56,3 @@ def build_events_router(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
-
-    return router
