@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from orchestra.canon.check_run import readable_records
 from orchestra.canon.derive import attach_derived_all, stored_id
 from orchestra.canon.errors import RecordNotFoundError, StoreError
+from orchestra.canon.paths import PathValidationError, validate_record_id
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
 from orchestra.canon.typed_cache import TypedRecords, use_typed_records
@@ -223,6 +224,10 @@ def stored_record(target: Project, record_id: str, record_type: str | None = Non
 def get_record(target: Project, record_id: str, record_type: str | None = None) -> Record:
     """Return one record with its derived values attached."""
     label = f"get --type {record_type}" if record_type else f"get --id {record_id}"
+    try:
+        validate_record_id(record_id)
+    except PathValidationError as exc:
+        raise ModelNotFoundError(f"{label} failed: {exc}") from exc
     try:
         record = stored_record(target, record_id, record_type)
     except RecordNotFoundError as exc:

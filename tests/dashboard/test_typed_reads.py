@@ -129,8 +129,13 @@ def test_soft_record_types_required_read_fails_raises_model_error(
 def test_get_record_classifies_missing_and_wrong_type(project: Project) -> None:
     with pytest.raises(store.ModelNotFoundError, match="unknown record"):
         store.get_record(project, "rec-00000000-0000-0000-0000-000000000000")
+    with pytest.raises(store.ModelNotFoundError, match="unsafe record id 'rec-missing'"):
+        store.get_record(project, "rec-missing")
     with pytest.raises(store.ModelNotFoundError, match="score:work-item"):
         store.get_record(project, _ids(project)["task"], "score:phase")
+    with pytest.raises(store.ModelError, match="unknown record type") as caught:
+        store.get_record(project, _ids(project)["task"], "not-a-type")
+    assert type(caught.value) is store.ModelError
 
 
 def test_get_record_classifies_skipped_record_as_missing(project: Project) -> None:
