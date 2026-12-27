@@ -18,7 +18,8 @@ _STORE_RULE = (
 )
 _BLOCKER_KIND_LIST = ", ".join(f"`{kind}`" for kind in BLOCKER_KINDS)
 _BLOCKED_RULE = (
-    "If the work cannot be done within the Locked Contract or the environment prevents it, "
+    "If the work cannot be done within the Locked Contract or the environment prevents the change "
+    "itself, "
     "do not guess. Stop and reply with the line `BLOCKED {name}: <kind>: <reason>`. "
     f"Use one of these kinds: {_BLOCKER_KIND_LIST}."
 )
@@ -29,7 +30,9 @@ _FINISH_RULE = (
     "your write root and breaks no requirement, test or job rule. A conflict with the Locked "
     "Contract, or a missing required input, tool, credential or setting, is never minor. "
     f"Neither is anything else that fits a blocker kind ({_BLOCKER_KIND_LIST}). For those, "
-    "follow the `BLOCKED` rule."
+    "follow the `BLOCKED` rule. One exception: when only a check or a test cannot run here, finish "
+    "the change, then name the command and its error in your report. The driver runs the checks "
+    "after your job."
 )
 _SLOW_COMMAND_RULE = (
     "Keep slow commands short. Run only the affected tests, with the test runner's own parallel "

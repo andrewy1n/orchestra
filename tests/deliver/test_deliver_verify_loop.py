@@ -163,6 +163,34 @@ def test_a_repair_that_changes_nothing_ends_without_looping(tmp_path: Path) -> N
     assert runner.roles() == ["build", "review", "repair"]
 
 
+def test_a_failure_that_a_repair_job_cannot_reproduce_passes_on_a_second_run(
+    tmp_path: Path,
+) -> None:
+    marker = tmp_path / "overloaded"
+    marker.touch()
+    config = PHASE_CHECKS.replace("test ! -e BROKEN", f"test ! -e {marker}")
+    assert config != PHASE_CHECKS
+    runner = FakeRunner(_behaviour(repair=lambda call: marker.unlink()))
+    project, _, run = _built(tmp_path, runner, config=config)
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "repair"]
+    assert _results(project) == [("clean", "fail"), ("clean", "pass"), ("review", "pass")]
+
+
+def test_a_failure_runs_only_once_more_after_an_unchanged_repair(tmp_path: Path) -> None:
+    runner = FakeRunner(_behaviour(broken=True, repair=lambda call: None))
+    project, repo, run = _built(tmp_path, runner)
+    assert verify(run) is not None
+    again = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, again)) is not None
+
+    assert again.calls == []
+    assert _results(project) == [("clean", "fail"), ("clean", "fail"), ("review", "pass")]
+
+
 def _touch(call: Call) -> None:
     (call.cwd / "BROKEN").unlink(missing_ok=True)
     (call.cwd / f"repair-{len(list(call.cwd.glob('repair-*')))}.txt").write_text("repaired\n")
@@ -285,6 +313,22 @@ def test_a_new_blueprint_after_a_passing_review_needs_a_review_of_the_whole_phas
 
     assert runner.roles() == ["review"]
     assert "+a\n" in runner.calls[-1].prompt
+
+
+def test_a_new_blueprint_replaces_a_review_that_waited_for_a_human(tmp_path: Path) -> None:
+    project, repo, run = _built(tmp_path, FakeRunner(_behaviour(reviews=[needs_work("judgment")])))
+    assert verify(run) is not None
+    planned = project.resolve("score:blueprint", PHASE)
+    project.supersede(
+        planned["id"],
+        record_type="score:blueprint",
+        body=(planned.get("body") or "").replace("- base.txt", "- a.txt"),
+    )
+    runner = FakeRunner(_behaviour())
+
+    assert verify(start_run(project, repo, runner)) is None
+
+    assert runner.roles() == ["review"]
 
 
 def test_a_new_review_finding_gets_another_round(tmp_path: Path) -> None:

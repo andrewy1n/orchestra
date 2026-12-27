@@ -119,6 +119,7 @@ def test_an_edit_job_still_blocks_on_contract_and_environment_faults(prompt: str
 
     assert "A conflict with the Locked Contract" in finish
     assert "missing required input, tool, credential or setting, is never minor" in finish
+    assert "when only a check or a test cannot run here, finish the change" in finish
     assert [kind for kind in BLOCKER_KINDS if f"`{kind}`" not in finish] == []
     assert prompt.index(finish) < prompt.index(blocked)
 

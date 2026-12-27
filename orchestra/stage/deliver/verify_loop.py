@@ -113,9 +113,12 @@ def _selected(run: Run) -> tuple[SelectedCheck, ...]:
     return select_checks(load_project_config(tree), TRIGGER, quarantined)
 
 
-def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
+def _runs_at(
+    run: Run, revision: str, records: Sequence[Record] | None = None
+) -> dict[str, CheckRun]:
     """The latest phase-verify run of each check at a revision."""
-    records = run.ordered_records()
+    if records is None:
+        records = run.ordered_records()
     corrected = corrected_ids(records, snapshot=False)
     found = [
         check_run
@@ -126,6 +129,27 @@ def _runs_at(run: Run, revision: str) -> dict[str, CheckRun]:
         and revision_matches(check_run.revision, revision)
     ]
     return {check_run.check_name: check_run for check_run in found}
+
+
+def _unreproduced_failures(run: Run, head: str) -> frozenset[str]:
+    """Checks whose recorded failure at `head` precedes a repair round that changed nothing."""
+    records = run.ordered_records()
+    order = {record["id"]: index for index, record in enumerate(records)}
+    unchanged = [
+        done
+        for done in phase_repair_passes(records, run.phase)
+        if done.outcome == "repaired" and done.base_revision == done.result_revision == head
+    ]
+    return frozenset(
+        name
+        for name, check_run in _runs_at(run, head, records).items()
+        if check_run.result not in ("pass", "skip")
+        and any(
+            f"check:{name}" in done.failure_fingerprints
+            and order[check_run.id] < order[done.record["id"]]
+            for done in unchanged
+        )
+    )
 
 
 def phase_verify_passed(run: Run, head: str, check: str) -> bool:
@@ -245,10 +269,12 @@ def _last_failed_checks(run: Run) -> frozenset[str]:
 def _blocked(run: Run, head: str, only: Collection[str] | None = None) -> bool:
     """True when a blocking check failed at `head`; recorded results are not run again.
 
+    A failure that a repair job left without a change runs once more.
     With `only`, a check outside it is not started, and only a failure is reported.
     """
     checks = _blocking_checks(run)
-    recorded = _runs_at(run, head)
+    rerun = _unreproduced_failures(run, head)
+    recorded = {name: done for name, done in _runs_at(run, head).items() if name not in rerun}
     missing = [
         item.check.id
         for item in checks
@@ -361,7 +387,8 @@ def _review(
 
     Return None when the visual capture check blocks, so the caller repairs first.
     """
-    recorded = _runs_at(run, head).get(check_id)
+    records = run.ordered_records() if response else run.records_since_the_blueprint()
+    recorded = _runs_at(run, head, records).get(check_id)
     place = run.ready.place
     evidence: VisualEvidence | None = None
     log_dir = run.progress.directory

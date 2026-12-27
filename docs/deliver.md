@@ -171,6 +171,7 @@ the phase, role, and task.
 Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It makes
 `canon` and `orchestra` refuse each command that writes the store. Read commands
 work. A test suite that writes a temporary store clears the variable first.
+A job that cannot run a check finishes the change and names the command in its report.
 `claude-cli` also denies `canon` and `orchestra` to the job.
 
 ## Sandboxing and write checks
@@ -231,9 +232,13 @@ waste a suite run. After a failed check, the driver repairs it, runs that check
 again, reviews the repair, then runs the other checks at the new head. A phase
 needs a passing review and passing checks at the same head.
 
+When a repair job changes no code, the driver runs the failed checks once more at
+the same head. A second failure stops the repair.
+
 A review after a passing review reads only the later changes. A finding outside
 them becomes a follow-up idea. The review reads the whole phase again after a merge
-into the branch or a newer blueprint.
+into the branch or a newer blueprint. A newer blueprint also needs a new review at the
+same head.
 
 ## Stop events
 
