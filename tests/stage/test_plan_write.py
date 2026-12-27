@@ -408,7 +408,10 @@ def test_failed_job_has_a_report(tmp_path: Path) -> None:
     assert project.records() == before
 
 
-@pytest.mark.parametrize("changed", ["phase", "later", "base", "unrelated", "new-phase"])
+@pytest.mark.parametrize(
+    "changed",
+    ["phase", "later", "base", "new-phase", "new-context", "unrelated", "unrelated-phase"],
+)
 def test_snapshot_changes(tmp_path: Path, changed: str) -> None:
     project, repo = world(tmp_path)
     phase = phase_record(project)
@@ -440,20 +443,25 @@ def test_snapshot_changes(tmp_path: Path, changed: str) -> None:
             project.supersede(later["id"], body=outline.replace("\n\np\n", "\n\nLater problem.\n"))
         if changed == "base":
             git(repo, "commit", "--allow-empty", "-qm", "Move main")
-        if changed == "new-phase":
+        if changed in {"new-phase", "unrelated-phase"}:
+            payload: JsonObject = {"title": "New", "effort": EFFORT, "ordinal": 3}
+            if changed == "new-phase":
+                payload["milestone"] = "m"
+            create(project, "score:phase", "new", payload, outline)
+        if changed == "new-context":
             create(
                 project,
-                "score:phase",
-                "new",
-                {"title": "New", "effort": EFFORT, "ordinal": 3},
-                outline,
+                "composer:component",
+                "catalog",
+                {"area": "general"},
+                "## Responsibility\n\nCatalog",
             )
         if changed == "unrelated":
             create(project, "score:effort", "unrelated", {"goal": "Other", "kind": "deliver"})
         return reply()
 
     outcome = run(project, repo, FakeRunner(answer))
-    if changed == "unrelated":
+    if changed in {"unrelated", "unrelated-phase"}:
         assert outcome.result == "planned"
     else:
         assert outcome.fields["reason"] == "records-changed"

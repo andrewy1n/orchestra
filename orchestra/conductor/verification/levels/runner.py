@@ -2,29 +2,30 @@ from __future__ import annotations
 
 import hashlib
 import os
-import signal
-import threading
 import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from types import FrameType
 from typing import Protocol, runtime_checkable
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
-from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project_config import (
     DEFAULT_GATE,
     CheckSpec,
     LevelSpec,
-    ProjectConfig,
     load_project_config,
 )
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import base_run, budget
+from orchestra.conductor.verification.levels.plugin_run import (
+    PluginProcessError,
+    PluginRun,
+    PluginTimeout,
+    run_plugin,
+)
 from orchestra.conductor.verification.levels.sarif_check import (
     SarifVerdict,
     discard_report,
@@ -39,8 +40,6 @@ from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE, FailureOwner
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
-from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
-from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 
 PASS = "pass"
 FAIL = "fail"
@@ -57,10 +56,6 @@ _STDERR_SHARE = OUTPUT_TAIL_LIMIT // 4
 
 
 _PLUGIN_STATUS = {"pass": PASS, "fail": FAIL, "skip": SKIP, "error": FAIL}
-
-
-class _PluginTimeout(BaseException):
-    pass
 
 
 class _Completed(Protocol):
@@ -115,15 +110,6 @@ class ReuseLookupError(OrchestraError, RuntimeError):
 
 
 @dataclass(frozen=True)
-class PluginRun:
-    config: ProjectConfig
-    kind: str | None = None
-    domain: str | None = None
-    base: str | None = None
-    phase: str = ""
-
-
-@dataclass(frozen=True)
 class Reuse:
     lookup: Callable[[str], Sequence[Record]]
     signers: bytes = b""
@@ -150,61 +136,6 @@ class TriggerRun:
 
 def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> _Completed:
     return CliTool(cwd, timeout=timeout, env=env).capture_group(["sh", "-c", command])
-
-
-@contextmanager
-def _deadline(seconds: int) -> Generator[None]:
-    if threading.current_thread() is not threading.main_thread():
-        raise RuntimeError("plugin timeout needs the main thread")
-
-    def expire(signum: int, frame: FrameType | None) -> None:
-        raise _PluginTimeout
-
-    previous = signal.signal(signal.SIGALRM, expire)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
-
-
-def _plugin_context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
-    context = PluginContext(
-        root=root,
-        stage="phase",
-        revision=revision,
-        kind=invocation.kind,
-        domain=invocation.domain,
-        phase=invocation.phase,
-    )
-    if invocation.base:
-        context = replace(context, base_revision=invocation.base)
-    if revision:
-        context = replace(context, phase_head=revision)
-    return context
-
-
-def _run_plugin(
-    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
-) -> TechniqueResult:
-    factory = resolve_plugin("tuner.verify", plugin_id).load()
-    if not callable(factory):
-        raise ValueError(f"plugin {plugin_id} is not constructible")
-    plugin = factory()
-    if not isinstance(plugin, BuiltinPlugin):
-        raise ValueError(f"plugin {plugin_id} has no run method")
-    plugin.validate_config(invocation.config)
-    if getattr(plugin, "requires_calibration", False) and (
-        invocation.kind is None or invocation.domain is None
-    ):
-        raise ValueError(
-            f"plugin check {check.id} needs the phase kind and domain; run it with --phase "
-            "for a phase that has an effort and a blueprint"
-        )
-    context = _plugin_context(root, revision, invocation)
-    with _deadline(check.timeout):
-        return validate_technique_result(plugin, plugin.run(invocation.config, context))
 
 
 def run_check(
@@ -293,8 +224,8 @@ def run_check(
         if check.plugin is None or plugins is None:
             return outcome(FAIL, None, started)
         try:
-            technique = _run_plugin(root, check, check.plugin, revision, plugins)
-        except _PluginTimeout:
+            technique = run_plugin(root, check, check.plugin, revision, plugins)
+        except PluginTimeout:
             return outcome(
                 TIMEOUT,
                 TIMEOUT_EXIT_CODE,
@@ -303,7 +234,12 @@ def run_check(
                 reason=f"plugin {check.plugin} exceeded {check.timeout}s",
             )
         except Exception as error:
-            reason = f"plugin {check.plugin} failed: {type(error).__name__}: {error}"
+            cause = (
+                str(error)
+                if isinstance(error, PluginProcessError)
+                else f"{type(error).__name__}: {error}"
+            )
+            reason = f"plugin {check.plugin} failed: {cause}"
             return outcome(FAIL, None, started, reason=reason)
         summary = technique.output.get("summary")
         detail = summary if isinstance(summary, str) and summary else f"plugin {check.plugin}"

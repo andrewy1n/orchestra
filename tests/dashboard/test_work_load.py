@@ -249,7 +249,7 @@ def test_work_required_record_read_failure_is_visible(
 
     monkeypatch.setattr(Project, method, fail)
     response = TestClient(create_app(project), raise_server_exceptions=False).get("/api/hub")
-    assert response.status_code == 404
+    assert response.status_code == 500
     assert "required read failed" in response.text
 
 

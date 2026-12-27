@@ -14,6 +14,7 @@ from dashboard.backend.server.app import create_app
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
+from tests.boundary_failures.conftest import GIT_STDERR, Inject
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -191,7 +192,30 @@ def test_a_check_run_that_breaks_its_schema_is_a_server_error(project: Project, 
     _assert_server_error_names(_client(project), path, check["id"])
 
 
-def test_an_unknown_record_is_still_not_found(project: Project) -> None:
-    response = _client(project).get("/api/record?id=rec-00000000-0000-0000-0000-000000000000")
+@pytest.mark.parametrize(
+    ("path", "cause"),
+    [
+        ("/api/record?id=rec-00000000-0000-0000-0000-000000000000", "unknown record"),
+        ("/api/record?id=rec-missing", "unsafe record id 'rec-missing'"),
+        ("/api/task?id=rec-missing", "unsafe record id 'rec-missing'"),
+        ("/api/deliver?effort=missing&phase=p1", "effort missing not found"),
+        ("/api/phase?effort=alpha&phase=missing", "phase missing not found in alpha"),
+        ("/api/backlog?effort=alpha&id=rec-missing", "backlog item rec-missing not found"),
+    ],
+    ids=["record", "invalid-record", "invalid-task", "effort", "phase", "backlog"],
+)
+def test_an_unknown_item_is_still_not_found(project: Project, path: str, cause: str) -> None:
+    response = _client(project).get(path)
 
     assert response.status_code == 404, response.text
+    assert cause in response.json()["error"]
+
+
+def test_a_failed_git_read_returns_the_cause(project: Project, fail_git: Inject) -> None:
+    fail_git("rev-parse", ("--git-common-dir",))
+
+    response = _client(project).get("/api/token")
+
+    assert response.status_code == 500, response.text
+    assert "deliver read failed:" in response.json()["error"]
+    assert GIT_STDERR in response.json()["error"]

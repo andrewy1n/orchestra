@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import os
-import shlex
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -12,9 +10,9 @@ import pytest
 from canon_support import make_project, seed_effort
 
 from orchestra.canon.project import Project
+from tests.boundary_failures.conftest import GIT_STDERR, Inject
 
 REPO = Path(__file__).resolve().parents[2]
-GIT_STDERR = "fatal: injected git failure"
 BRANCH = "phase/p1"
 LANDING = f"## Landing\n\nBranch: {BRANCH}\nBase: main\n"
 MAIN_OPERANDS = ("main", "main^{commit}", "refs/heads/main", "refs/heads/main^{commit}")
@@ -24,8 +22,6 @@ BRANCH_OPERANDS = (
     f"refs/heads/{BRANCH}",
     f"refs/heads/{BRANCH}^{{commit}}",
 )
-
-Inject = Callable[[str, tuple[str, ...]], None]
 
 STATUS_COMMANDS = [
     pytest.param(("status",), id="status"),
@@ -46,31 +42,6 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
     _git(built.project_root, "branch", "-M", "main")
     seed_effort(built)
     return built
-
-
-@pytest.fixture
-def fail_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Inject:
-    def inject(command: str, operands: tuple[str, ...]) -> None:
-        real = shutil.which("git")
-        assert real is not None
-        directory = tmp_path / "tools"
-        directory.mkdir()
-        script = directory / "git"
-        matches = "|".join(shlex.quote(operand) for operand in operands)
-        script.write_text(
-            "#!/bin/sh\n"
-            f'if [ "$1" = {shlex.quote(command)} ]; then\n'
-            '  for arg in "$@"; do\n'
-            f'    case "$arg" in {matches}) echo {shlex.quote(GIT_STDERR)} >&2; exit 128;; esac\n'
-            "  done\n"
-            "fi\n"
-            f'exec {shlex.quote(real)} "$@"\n',
-            encoding="utf-8",
-        )
-        script.chmod(0o755)
-        monkeypatch.setenv("PATH", f"{directory}{os.pathsep}{os.environ['PATH']}")
-
-    return inject
 
 
 def _phase_id(project: Project) -> str:
