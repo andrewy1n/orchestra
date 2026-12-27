@@ -486,7 +486,7 @@ reason = "returns no date for an impossible day, so the quarantine never takes e
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.judged"
+function = "_CheckExecution._judged"
 catches = ["Exception"]
 index = 0
 reason = "records the check as failed, so a crashed runner never yields a pass and a blocking check stops the transition"
@@ -494,7 +494,7 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.judged"
+function = "_CheckExecution._judged"
 catches = ["RunTimeout"]
 index = 0
 reason = "records the check as timed out with exit code 124, which stops the transition for a blocking check"
@@ -811,7 +811,7 @@ reason = "returns no detail lines when a check-run body is not JSON"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.plugin_attempt"
+function = "_CheckExecution._plugin_attempt"
 catches = ["PluginTimeout"]
 index = 0
 reason = "records a timed-out plugin check as a timeout outcome"
@@ -833,7 +833,7 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.plugin_attempt"
+function = "_CheckExecution._plugin_attempt"
 catches = ["Exception"]
 index = 0
 reason = "records a plugin that raises as a failed check with the exception in the reason"
@@ -841,14 +841,14 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.refresh"
+function = "_CheckExecution._refresh"
 catches = ["RunTimeout"]
 index = 0
 reason = "reports the refresh command timeout and preserves the first check failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "run_check.refresh"
+function = "_CheckExecution._refresh"
 catches = ["OSError", "ToolError"]
 index = 0
 reason = "reports why the refresh command could not start and preserves the first check failure"

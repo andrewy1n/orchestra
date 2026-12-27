@@ -17,7 +17,7 @@ from orchestra.canon.project_config import (
     LevelSpec,
     load_project_config,
 )
-from orchestra.canon.types import Record
+from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import base_run, budget
 from orchestra.conductor.verification.levels.plugin_run import (
@@ -138,6 +138,313 @@ def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> 
     return CliTool(cwd, timeout=timeout, env=env).capture_group(["sh", "-c", command])
 
 
+@dataclass
+class _AttemptState:
+    pytest_root: Path
+    exits: list[int]
+    tails: list[str]
+    verdicts: list[SarifVerdict]
+    node_ids: list[str]
+    messages: dict[str, str]
+
+    @classmethod
+    def fresh(cls, root: Path) -> _AttemptState:
+        return cls(
+            pytest_root=root,
+            exits=[],
+            tails=[],
+            verdicts=[],
+            node_ids=[],
+            messages={},
+        )
+
+
+class _CheckExecution:
+    def __init__(
+        self,
+        *,
+        root: Path,
+        selected: SelectedCheck,
+        env: Mapping[str, str],
+        runner: Runner,
+        paths: Callable[[], Sequence[str] | Unavailable] | None,
+        reuse: Reuse | None,
+        revision: str,
+        edited: str | None,
+        plugins: PluginRun | None,
+        on_queue: budget.QueueCallback | None,
+        trigger: str,
+    ) -> None:
+        self.root = root
+        self.selected = selected
+        self.check = selected.check
+        self.env = env
+        self.runner = runner
+        self.paths = paths
+        self.reuse = reuse
+        self.revision = revision
+        self.edited = edited
+        self.plugins = plugins
+        self.on_queue = on_queue
+        self.attribute = trigger in BASE_DIFF_TRIGGERS
+        self.started = time.monotonic()
+        self.queue_s = 0.0
+        self.tried: list[int] = []
+        self.digests: tuple[str, str] | None = None
+        self.files: Sequence[str] = () if edited is None else (edited,)
+        self.narrowed = False
+        self.cwd = root / self.check.cwd if self.check.cwd else root
+        self._attempt = _AttemptState.fresh(root)
+
+    @contextmanager
+    def _admission(self) -> Generator[None]:
+        if self.check.kind != "dynamic" or self.edited is not None:
+            yield
+            return
+        with budget.verification_slot(self.check.id, self.on_queue) as waited:
+            self.queue_s = waited
+            self.started += waited
+            settings = budget.child_environment(self.env)
+            if self.check.command is None:
+                with budget.exported(settings):
+                    yield
+            else:
+                self.env = {**self.env, **settings}
+                yield
+
+    def _outcome(
+        self,
+        status: str,
+        exit_code: int | None,
+        *,
+        timed_out: bool = False,
+        reason: str = "",
+        digests: tuple[str, str] | None = None,
+        reused_from: str | None = None,
+        output: str = "",
+    ) -> CheckOutcome:
+        verdict = self._attempt.verdicts[-1] if self._attempt.verdicts else None
+        return CheckOutcome(
+            check_id=self.check.id,
+            status=status,
+            gate=self.selected.gate,
+            levels=self.selected.levels,
+            exit_code=exit_code,
+            duration_s=time.monotonic() - self.started,
+            queue_s=self.queue_s,
+            timed_out=timed_out,
+            reason=verdict.reason if verdict else reason,
+            execution_digest=digests[0] if digests else None,
+            scope_digest=digests[1] if digests else None,
+            reused_from=reused_from,
+            output_tail=output,
+            new_findings=verdict.new_findings if verdict else None,
+            new_fingerprints=verdict.new_fingerprints if verdict else (),
+            stale_baseline=verdict.stale_baseline if verdict else (),
+            attempts=len(self.tried) if self.check.retries and self.tried else None,
+            flaky=status == PASS and len(self.tried) > 1,
+            owner="code" if self.attribute and status in (FAIL, TIMEOUT) else None,
+        )
+
+    def _resolve_scope(self) -> CheckOutcome | None:
+        if self.check.command is None or not self.check.scope or self.paths is None:
+            return None
+        changed = self.paths()
+        if isinstance(changed, Unavailable):
+            if self.check.sarif:
+                discard_report(self.root, self.check.id)
+            return self._outcome(FAIL, None, reason=f"changed paths unavailable: {changed.reason}")
+        in_scope = paths_in_scope(self.check.scope, changed)
+        if not in_scope:
+            scope = ", ".join(self.check.scope)
+            return self._outcome(SKIP, None, reason=f"no changed path in scope: {scope}")
+        self.files = in_scope
+        return None
+
+    def _check_reuse(self) -> CheckOutcome | None:
+        if self.check.command is None or self.reuse is None or self.paths is not None:
+            return None
+        digests, original = _find_reuse(self.root, self.check, self.revision, self.reuse)
+        self.digests = digests
+        if original is not None:
+            return self._outcome(PASS, 0, digests=digests, reused_from=original)
+        return None
+
+    def _plugin_attempt(self) -> CheckOutcome:
+        if self.check.plugin is None or self.plugins is None:
+            return self._outcome(FAIL, None)
+        try:
+            technique = run_plugin(
+                self.root, self.check, self.check.plugin, self.revision, self.plugins
+            )
+        except PluginTimeout:
+            return self._outcome(
+                TIMEOUT,
+                TIMEOUT_EXIT_CODE,
+                timed_out=True,
+                reason=f"plugin {self.check.plugin} exceeded {self.check.timeout}s",
+            )
+        except Exception as error:
+            cause = (
+                str(error)
+                if isinstance(error, PluginProcessError)
+                else f"{type(error).__name__}: {error}"
+            )
+            reason = f"plugin {self.check.plugin} failed: {cause}"
+            return self._outcome(FAIL, None, reason=reason)
+        summary = technique.output.get("summary")
+        detail = summary if isinstance(summary, str) and summary else f"plugin {self.check.plugin}"
+        reason = f"error: {detail}" if technique.verdict == "error" else detail
+        if self.attribute and self.check.plugin == "test-impacted":
+            self._record_impacted_failures(technique.output)
+        return self._outcome(
+            _PLUGIN_STATUS[technique.verdict],
+            None,
+            reason=reason,
+            output=dump_json(technique.output),
+        )
+
+    def _record_impacted_failures(self, payload: JsonObject) -> None:
+        reported_root = payload.get("pytest_rootdir")
+        if isinstance(reported_root, str):
+            self._attempt.pytest_root = Path(reported_root)
+        reported = payload.get("failed_tests")
+        if isinstance(reported, list):
+            self._attempt.node_ids.extend(
+                node for node in reported if isinstance(node, str) and "::" in node
+            )
+        output = payload.get("output_tail")
+        if isinstance(output, str):
+            self._attempt.messages.update(pytest_output.failure_messages(output))
+            if not self._attempt.node_ids:
+                self._attempt.node_ids.extend(parse_failing_node_ids(output))
+
+    def _expand(self, text: str) -> str:
+        return expand_files(text, self.files) if self.files else text
+
+    def _execute(self, text: str) -> int:
+        result = self.runner(text, cwd=self.cwd, env=self.env, timeout=self.check.timeout)
+        self._attempt.exits.append(result.returncode)
+        self._attempt.tails.append(_captured_tail(result))
+        if self.attribute and result.returncode != 0 and isinstance(result, _Captured):
+            output = f"{result.stdout}\n{result.stderr}"
+            self._attempt.node_ids.extend(parse_failing_node_ids(output))
+            self._attempt.messages.update(pytest_output.failure_messages(output))
+            self._attempt.pytest_root = pytest_output.pytest_rootdir(output, self.root)
+        return self._attempt.exits[-1]
+
+    def _command_attempt(self, command: str) -> tuple[str, int | None, str]:
+        if not self.check.sarif:
+            exit_code = self._execute(self._expand(command))
+            if exit_code == 0:
+                return PASS, exit_code, ""
+            return FAIL, exit_code, self._attempt.tails[-1]
+        verdict = judge_sarif(
+            self.root,
+            self.check,
+            command,
+            expand=self._expand,
+            execute=self._execute,
+            partial=self.narrowed,
+        )
+        self._attempt.verdicts.append(verdict)
+        return PASS if verdict.passed else FAIL, verdict.exit_code, ""
+
+    def _judged(self, lease: ExitStack) -> CheckOutcome:
+        try:
+            if not self.tried:
+                lease.enter_context(self._admission())
+            self.tried.append(len(self.tried) + 1)
+            if self.check.command is None:
+                return self._plugin_attempt()
+            status, exit_code, output = self._command_attempt(self.check.command)
+        except RunTimeout:
+            return self._outcome(TIMEOUT, TIMEOUT_EXIT_CODE, timed_out=True, digests=self.digests)
+        except Exception as error:
+            reason = (
+                f"sarif check failed: {type(error).__name__}: {error}" if self.check.sarif else ""
+            )
+            if not self.tried:
+                reason = f"verification admission failed: {error}"
+            exit_code = (
+                self._attempt.exits[-1] if self._attempt.exits and self.check.sarif else None
+            )
+            return self._outcome(FAIL, exit_code, reason=reason, digests=self.digests)
+        return self._outcome(status, exit_code, digests=self.digests, output=output)
+
+    def _next_attempt(self, lease: ExitStack) -> CheckOutcome:
+        self._attempt = _AttemptState.fresh(self.root)
+        return self._judged(lease)
+
+    def _refresh(self, command: str) -> str:
+        try:
+            result = self.runner(command, cwd=self.cwd, env=self.env, timeout=self.check.timeout)
+        except RunTimeout:
+            return f"refresh {command!r} timed out after {self.check.timeout}s"
+        except (OSError, ToolError) as error:
+            return f"refresh {command!r} could not start: {error}"
+        if result.returncode != 0:
+            return f"refresh {command!r} exited with code {result.returncode}"
+        return ""
+
+    def _attribute_failure(self, result: CheckOutcome) -> CheckOutcome:
+        attribution = base_run.classify(
+            self.root,
+            self.cwd,
+            self._attempt.pytest_root,
+            self.plugins.base if self.plugins else None,
+            self.revision,
+            self._attempt.node_ids,
+            self.env,
+            self.check.timeout,
+            head_messages=self._attempt.messages,
+            node_cwd=self.root if self.check.plugin == "test-impacted" else self.cwd,
+        )
+        return replace(
+            result,
+            owner=attribution.owner,
+            reason="; ".join(filter(None, (result.reason, attribution.reason))),
+            failing_node_ids=tuple(dict.fromkeys(self._attempt.node_ids)),
+            replay_revision=attribution.replay_revision,
+        )
+
+    def run(self) -> CheckOutcome:
+        if self.check.command is None and self.check.kind in INPUT_KINDS:
+            return self._outcome(AWAITING_INPUT, None)
+        if (scoped := self._resolve_scope()) is not None:
+            return scoped
+        self.narrowed = (
+            bool(self.files)
+            and self.check.command is not None
+            and FILES_PLACEHOLDER in self.check.command
+        )
+        if (reused := self._check_reuse()) is not None:
+            return reused
+
+        with ExitStack() as lease:
+            first = result = self._next_attempt(lease)
+            first_attempt = self._attempt
+            while (
+                self.tried
+                and result.status in (FAIL, TIMEOUT)
+                and len(self.tried) <= self.check.retries
+            ):
+                result = self._next_attempt(lease)
+            if self.tried and result.status in (FAIL, TIMEOUT) and self.check.refresh is not None:
+                failure = self._refresh(self.check.refresh)
+                if failure:
+                    output = f"{first.output_tail}\n{failure}".lstrip("\n")
+                    result = replace(
+                        first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
+                    )
+                    self._attempt = first_attempt
+                else:
+                    result = replace(self._next_attempt(lease), refreshed=True, flaky=False)
+            if self.attribute and result.status in (FAIL, TIMEOUT):
+                result = self._attribute_failure(result)
+            return replace(result, duration_s=time.monotonic() - self.started)
+
+
 def run_check(
     root: Path,
     selected: SelectedCheck,
@@ -152,246 +459,19 @@ def run_check(
     *,
     trigger: str = "",
 ) -> CheckOutcome:
-    check = selected.check
-    exits: list[int] = []
-    tails: list[str] = []
-    verdicts: list[SarifVerdict] = []
-    tried: list[int] = []
-    queue_s = 0.0
-    node_ids: list[str] = []
-    messages: dict[str, str] = {}
-    pytest_root = root
-    attribute = trigger in BASE_DIFF_TRIGGERS
-
-    @contextmanager
-    def admission() -> Generator[None]:
-        nonlocal started, queue_s, env
-        if check.kind != "dynamic" or edited is not None:
-            yield
-            return
-        with budget.verification_slot(check.id, on_queue) as waited:
-            queue_s = waited
-            started += waited
-            settings = budget.child_environment(env)
-            if check.command is None:
-                with budget.exported(settings):
-                    yield
-            else:
-                env = {**env, **settings}
-                yield
-
-    def outcome(
-        status: str,
-        exit_code: int | None,
-        started: float,
-        timed_out: bool = False,
-        reason: str = "",
-        digests: tuple[str, str] | None = None,
-        reused_from: str | None = None,
-        output: str = "",
-    ) -> CheckOutcome:
-        verdict = verdicts[-1] if verdicts else None
-        return CheckOutcome(
-            check_id=check.id,
-            status=status,
-            gate=selected.gate,
-            levels=selected.levels,
-            exit_code=exit_code,
-            duration_s=time.monotonic() - started,
-            queue_s=queue_s,
-            timed_out=timed_out,
-            reason=verdict.reason if verdict else reason,
-            execution_digest=digests[0] if digests else None,
-            scope_digest=digests[1] if digests else None,
-            reused_from=reused_from,
-            output_tail=output,
-            new_findings=verdict.new_findings if verdict else None,
-            new_fingerprints=verdict.new_fingerprints if verdict else (),
-            stale_baseline=verdict.stale_baseline if verdict else (),
-            attempts=len(tried) if check.retries and tried else None,
-            flaky=status == PASS and len(tried) > 1,
-            owner="code" if attribute and status in (FAIL, TIMEOUT) else None,
-        )
-
-    started = time.monotonic()
-    digests: tuple[str, str] | None = None
-    command = check.command
-    if command is None and check.kind in INPUT_KINDS:
-        return outcome(AWAITING_INPUT, None, started)
-
-    def plugin_attempt() -> CheckOutcome:
-        nonlocal pytest_root
-        if check.plugin is None or plugins is None:
-            return outcome(FAIL, None, started)
-        try:
-            technique = run_plugin(root, check, check.plugin, revision, plugins)
-        except PluginTimeout:
-            return outcome(
-                TIMEOUT,
-                TIMEOUT_EXIT_CODE,
-                started,
-                timed_out=True,
-                reason=f"plugin {check.plugin} exceeded {check.timeout}s",
-            )
-        except Exception as error:
-            cause = (
-                str(error)
-                if isinstance(error, PluginProcessError)
-                else f"{type(error).__name__}: {error}"
-            )
-            reason = f"plugin {check.plugin} failed: {cause}"
-            return outcome(FAIL, None, started, reason=reason)
-        summary = technique.output.get("summary")
-        detail = summary if isinstance(summary, str) and summary else f"plugin {check.plugin}"
-        reason = f"error: {detail}" if technique.verdict == "error" else detail
-        if attribute and check.plugin == "test-impacted":
-            reported_root = technique.output.get("pytest_rootdir")
-            if isinstance(reported_root, str):
-                pytest_root = Path(reported_root)
-            reported = technique.output.get("failed_tests")
-            if isinstance(reported, list):
-                node_ids.extend(node for node in reported if isinstance(node, str) and "::" in node)
-            output = technique.output.get("output_tail")
-            if isinstance(output, str):
-                messages.update(pytest_output.failure_messages(output))
-                if not node_ids:
-                    node_ids.extend(parse_failing_node_ids(output))
-        return outcome(
-            _PLUGIN_STATUS[technique.verdict],
-            None,
-            started,
-            reason=reason,
-            output=dump_json(technique.output),
-        )
-
-    files: Sequence[str] = () if edited is None else (edited,)
-    if command is not None and check.scope and paths is not None:
-        changed = paths()
-        if isinstance(changed, Unavailable):
-            if check.sarif:
-                discard_report(root, check.id)
-            return outcome(
-                FAIL, None, started, reason=f"changed paths unavailable: {changed.reason}"
-            )
-        in_scope = paths_in_scope(check.scope, changed)
-        if not in_scope:
-            scope = ", ".join(check.scope)
-            return outcome(SKIP, None, started, reason=f"no changed path in scope: {scope}")
-        files = in_scope
-    narrowed = bool(files) and command is not None and FILES_PLACEHOLDER in command
-    if command is not None and reuse is not None and paths is None:
-        found = _find_reuse(root, check, revision, reuse)
-        digests, original = found
-        if original is not None:
-            return outcome(PASS, 0, started, digests=digests, reused_from=original)
-    cwd = root / check.cwd if check.cwd else root
-
-    def expand(text: str) -> str:
-        return expand_files(text, files) if files else text
-
-    def execute(text: str) -> int:
-        nonlocal pytest_root
-        result = runner(text, cwd=cwd, env=env, timeout=check.timeout)
-        exits.append(result.returncode)
-        tails.append(_captured_tail(result))
-        if attribute and result.returncode != 0 and isinstance(result, _Captured):
-            output = f"{result.stdout}\n{result.stderr}"
-            node_ids.extend(parse_failing_node_ids(output))
-            messages.update(pytest_output.failure_messages(output))
-            pytest_root = pytest_output.pytest_rootdir(output, root)
-        return exits[-1]
-
-    def attempt(command: str) -> tuple[str, int | None, str]:
-        if not check.sarif:
-            exit_code = execute(expand(command))
-            if exit_code == 0:
-                return PASS, exit_code, ""
-            return FAIL, exit_code, tails[-1]
-        verdict = judge_sarif(
-            root, check, command, expand=expand, execute=execute, partial=narrowed
-        )
-        verdicts.append(verdict)
-        return PASS if verdict.passed else FAIL, verdict.exit_code, ""
-
-    def judged(lease: ExitStack) -> CheckOutcome:
-        try:
-            if not tried:
-                lease.enter_context(admission())
-            tried.append(len(tried) + 1)
-            if command is None:
-                return plugin_attempt()
-            status, exit_code, output = attempt(command)
-        except RunTimeout:
-            return outcome(TIMEOUT, TIMEOUT_EXIT_CODE, started, timed_out=True, digests=digests)
-        except Exception as error:
-            reason = f"sarif check failed: {type(error).__name__}: {error}" if check.sarif else ""
-            if not tried:
-                reason = f"verification admission failed: {error}"
-            exit_code = exits[-1] if exits and check.sarif else None
-            return outcome(FAIL, exit_code, started, reason=reason, digests=digests)
-        return outcome(status, exit_code, started, digests=digests, output=output)
-
-    def next_attempt(lease: ExitStack) -> CheckOutcome:
-        nonlocal pytest_root
-        pytest_root = root
-        exits.clear()
-        verdicts.clear()
-        node_ids.clear()
-        messages.clear()
-        return judged(lease)
-
-    def refresh(command: str) -> str:
-        try:
-            result = runner(command, cwd=cwd, env=env, timeout=check.timeout)
-        except RunTimeout:
-            return f"refresh {command!r} timed out after {check.timeout}s"
-        except (OSError, ToolError) as error:
-            return f"refresh {command!r} could not start: {error}"
-        if result.returncode != 0:
-            return f"refresh {command!r} exited with code {result.returncode}"
-        return ""
-
-    with ExitStack() as lease:
-        first = result = next_attempt(lease)
-        first_nodes = tuple(node_ids)
-        first_messages = dict(messages)
-        first_pytest_root = pytest_root
-        while tried and result.status in (FAIL, TIMEOUT) and len(tried) <= check.retries:
-            result = next_attempt(lease)
-        if tried and result.status in (FAIL, TIMEOUT) and check.refresh is not None:
-            failure = refresh(check.refresh)
-            if failure:
-                output = f"{first.output_tail}\n{failure}".lstrip("\n")
-                result = replace(
-                    first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
-                )
-                node_ids[:] = first_nodes
-                messages.clear()
-                messages.update(first_messages)
-                pytest_root = first_pytest_root
-            else:
-                result = replace(next_attempt(lease), refreshed=True, flaky=False)
-        if attribute and result.status in (FAIL, TIMEOUT):
-            attribution = base_run.classify(
-                root,
-                cwd,
-                pytest_root,
-                plugins.base if plugins else None,
-                revision,
-                node_ids,
-                env,
-                check.timeout,
-                head_messages=messages,
-                node_cwd=root if check.plugin == "test-impacted" else cwd,
-            )
-            result = replace(
-                result,
-                owner=attribution.owner,
-                reason="; ".join(filter(None, (result.reason, attribution.reason))),
-                failing_node_ids=tuple(dict.fromkeys(node_ids)),
-                replay_revision=attribution.replay_revision,
-            )
-        return replace(result, duration_s=time.monotonic() - started)
+    return _CheckExecution(
+        root=root,
+        selected=selected,
+        env=env,
+        runner=runner,
+        paths=paths,
+        reuse=reuse,
+        revision=revision,
+        edited=edited,
+        plugins=plugins,
+        on_queue=on_queue,
+        trigger=trigger,
+    ).run()
 
 
 def _find_reuse(
