@@ -41,6 +41,7 @@ def _levels_worker_runs_this_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 STALE = "0" * 40
 SCREENS = ("changed-1280.png", "changed-390.png", "new-1280.png", "new-390.png")
+REMOVED = ("changed-1280.png", "changed-390.png")
 PASS = "verdict: PASS\nfindings: []\nintegration:\n  interfaces: a\n  assumptions: b\n  invariants: c\n  conflicts: none\n"
 
 CAPTURE = """set -eu
@@ -240,6 +241,94 @@ def test_the_review_lists_changed_screens_with_their_before_images(tmp_path: Pat
     visual = parse_recorded_review(body)["integration"].get("visual", "")
     assert all(screen in visual for screen in SCREENS)
     assert len(_runs(calls)) == 2
+
+
+def test_the_review_lists_a_removed_screen_with_its_before_image(tmp_path: Path) -> None:
+    project, run, runner, _ = _built(
+        tmp_path, _reviewer(), _config(), head_screens={"equal": "red", "new": "red"}
+    )
+    tree = run.ready.place.worktree
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert _listed(prompt) == ["new-1280.png", "new-390.png", *REMOVED]
+    assert "For each removed image, say whether the removal is intended and why." in prompt
+    assert "A removal is not a failure by itself. Do not report it as a finding." in prompt
+    for name in REMOVED:
+        staged = f".suite/capture-base/{name}"
+        assert (
+            f"- `{name}`\n  - before: `{staged}`\n  - after: none, the head capture has no image"
+            in prompt
+        )
+        with Image.open(tree / staged) as before:
+            assert before.getpixel((0, 0)) == (0, 0, 255)
+    (body,) = _review_bodies(project)
+    visual = parse_recorded_review(body)["integration"].get("visual", "")
+    assert all(name in visual for name in REMOVED)
+
+
+def test_a_removal_with_no_changed_screen_still_lists_the_removed_screen(tmp_path: Path) -> None:
+    _, run, runner, _ = _built(tmp_path, _reviewer(), _config(), head_screens={"equal": "red"})
+
+    assert verify(run) is None
+
+    prompt = runner.calls[-1].prompt
+    assert "No rendered screen differs" not in prompt
+    assert "Report a visible defect" not in prompt
+    assert _listed(prompt) == list(REMOVED)
+    assert not (run.ready.place.worktree / ".suite/capture-head").exists()
+
+
+def test_a_removed_screen_does_not_stop_the_delivery(tmp_path: Path) -> None:
+    project, run, runner, _ = _built(
+        tmp_path, _reviewer(), _config(), head_screens={"equal": "red"}
+    )
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review"]
+    assert not project.list("tuner:finding")
+
+
+def test_a_review_that_omits_a_removed_screen_is_invalid(tmp_path: Path) -> None:
+    project, run, _, _ = _built(
+        tmp_path, _reviewer(omit=REMOVED[1]), _config(), head_screens={"equal": "red"}
+    )
+
+    with pytest.raises(
+        ValueError, match=r"visual must name every listed screen; missing: changed-390\.png"
+    ):
+        verify(run)
+
+    assert _review_bodies(project) == []
+
+
+def _replace_capture(tree: Path, screens: dict[str, str]) -> None:
+    capture = tree / ".suite/capture"
+    shutil.rmtree(capture)
+    _write_set(capture, screens)
+    (capture / "walkthrough.webm").write_bytes(b"video")
+    manifest = capture / "manifest.json"
+    manifest.write_text(
+        manifest.read_text(encoding="utf-8").replace("REVISION", git(tree, "rev-parse", "HEAD")),
+        encoding="utf-8",
+    )
+
+
+def test_a_pass_recorded_before_the_removal_does_not_cover_it(tmp_path: Path) -> None:
+    _, run, runner, calls = _built(
+        tmp_path, _reviewer(), _config(), head_screens={"equal": "red", "changed": "blue"}
+    )
+    assert verify(run) is None
+    assert runner.roles() == ["build", "review"]
+    _replace_capture(run.ready.place.worktree, {"equal": "red"})
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "review"]
+    assert len(_runs(calls)) == 2
+    assert _listed(runner.calls[-1].prompt) == list(REMOVED)
 
 
 def test_absent_output_runs_the_capture_check_once_through_the_levels(tmp_path: Path) -> None:
