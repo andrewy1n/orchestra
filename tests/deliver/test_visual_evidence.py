@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shlex
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     Chapter,
     VisualEvidenceError,
     read_visual_evidence,
+    visual_digest,
 )
 from orchestra.tools import Git
 
@@ -114,6 +117,50 @@ def test_visual_evidence_pairs_decoded_changes_and_reuses_base(tmp_path: Path) -
     assert evidence.pairs[2].before is None
     assert read_visual_evidence(root, config, base, tmp_path / "log") == evidence
     assert calls.read_text(encoding="utf-8").splitlines() == ["capture"]
+
+
+def test_a_screen_only_the_base_has_is_a_removed_screen(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path)
+    config = load_project_config(root)
+    log = tmp_path / "log"
+    original = read_visual_evidence(root, config, base, log)
+    output = root / ".suite/capture"
+    shutil.rmtree(output)
+    _write_capture(output, {"equal": "red", "new": "red"}, Git(root).head())
+
+    evidence = read_visual_evidence(root, config, base, log)
+
+    assert evidence.removed == (
+        log / "visual-base" / base / "changed-1280.png",
+        log / "visual-base" / base / "changed-390.png",
+    )
+    assert evidence.pairs == tuple(pair for pair in original.pairs if pair.before is None)
+    assert evidence.unchanged == original.unchanged
+    assert evidence.chapters == (Chapter("equal", 0), Chapter("new", 2))
+
+
+def test_the_digest_without_a_removed_image_is_the_digest_of_the_pairs(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path)
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+    expected = hashlib.sha256()
+    for pair in evidence.pairs:
+        expected.update(f"{pair.after.name}\n".encode())
+        before = pair.before.read_bytes() if pair.before is not None else b""
+        expected.update(hashlib.sha256(before).digest())
+        expected.update(hashlib.sha256(pair.after.read_bytes()).digest())
+
+    assert evidence.removed == ()
+    assert visual_digest(evidence) == expected.hexdigest()
+
+
+def test_a_removed_image_changes_the_digest(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path)
+    output = root / ".suite/capture"
+    shutil.rmtree(output)
+    _write_capture(output, {"equal": "red", "new": "red"}, Git(root).head())
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+
+    assert visual_digest(evidence) != visual_digest(replace(evidence, removed=()))
 
 
 def test_a_screen_that_changes_at_one_width_keeps_its_equal_width_apart(tmp_path: Path) -> None:

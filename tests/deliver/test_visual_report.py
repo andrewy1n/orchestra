@@ -89,13 +89,17 @@ class FakeGh:
         return (GitHubCheck("CI", "completed", "success"),)
 
 
-def _write_capture(path: Path, revision: str, color: str = "red") -> None:
+def _write_capture(
+    path: Path, revision: str, color: str = "red", *, screens: tuple[str, ...] = ("home",)
+) -> None:
     path.mkdir(parents=True)
     images: list[str] = []
-    for width in (390, 1280):
-        name = f"home-{width}.png"
-        Image.new("RGB", (width, 1), color).save(path / name)
-        images.append(name)
+    for screen in screens:
+        for width in (390, 1280):
+            name = f"{screen}-{width}.png"
+            with Image.new("RGB", (width, 1), color) as image:
+                image.save(path / name)
+            images.append(name)
     (path / "walkthrough.webm").write_bytes(b"webm-bytes")
     (path / "manifest.json").write_text(
         json.dumps(
@@ -103,7 +107,9 @@ def _write_capture(path: Path, revision: str, color: str = "red") -> None:
                 "revision": revision,
                 "images": images,
                 "video": "walkthrough.webm",
-                "chapters": [{"screen": "home", "start": 0}],
+                "chapters": [
+                    {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
+                ],
             }
         ),
         encoding="utf-8",
@@ -123,6 +129,14 @@ def _prepare(phase: Phase, scope: str = "**") -> str:
     _write_capture(phase.repo / ".suite/capture", head)
     _record_images(phase)
     return _review_repo_head(phase)
+
+
+def _seed_base(phase: Phase, screens: tuple[str, ...]) -> Path:
+    git = Git(phase.repo)
+    base = git.merge_base("main", git.head())
+    cache = phase_deliver_dir(phase.repo, PHASE) / "visual-base" / base
+    _write_capture(cache, base, screens=screens)
+    return cache
 
 
 def _record_images(phase: Phase) -> None:
@@ -179,6 +193,23 @@ def test_publish_embeds_webp_and_webm_and_names_the_revision(phase: Phase) -> No
     media = phase_deliver_dir(phase.repo, PHASE) / "visual" / head
     assert (media / "manifest.json").is_file()
     assert (media / "walkthrough.webm").read_bytes() == b"webm-bytes"
+
+
+def test_the_report_shows_a_removed_screen_with_its_before_image(phase: Phase) -> None:
+    _prepare(phase)
+    _seed_base(phase, ("home", "gone"))
+    revision_id = _publish(phase)
+
+    html = export(open_store(phase.store), revision_id, by_id=True).decode()
+
+    removed, unchanged = html.split("<h1>Removed screens</h1>")[1].split(
+        "<h1>Unchanged screens</h1>"
+    )
+    for width in (390, 1280):
+        assert f'alt="Before gone-{width}.png" src="data:image/webp;base64,' in removed
+    assert "The head capture has no such screen." in removed
+    assert "home-390.png" in unchanged
+    assert "No screens changed." not in html
 
 
 def test_republish_reuses_the_revision_that_names_head(phase: Phase) -> None:
@@ -327,6 +358,24 @@ def test_ready_landing_stops_when_the_screens_changed_after_the_review(phase: Ph
     gh = FakeGh()
 
     with pytest.raises(VisualEvidenceError, match="differ from the reviewed screens"):
+        _land(phase, gh)
+
+    assert gh.created == []
+
+
+def test_ready_landing_stops_when_a_screen_was_removed_after_the_review(phase: Phase) -> None:
+    _prepare(phase)
+    cache = _seed_base(phase, ("home",))
+    _record_images(phase)
+    shutil.rmtree(cache)
+    _seed_base(phase, ("home", "gone"))
+    _packet(phase)
+    gh = FakeGh()
+
+    with pytest.raises(
+        VisualEvidenceError,
+        match=f"differ from the reviewed screens.*orchestra deliver start {PHASE}",
+    ):
         _land(phase, gh)
 
     assert gh.created == []
