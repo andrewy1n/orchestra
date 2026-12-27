@@ -304,16 +304,16 @@ class _CheckExecution:
             output=dump_json(technique.output),
         )
 
-    def _record_impacted_failures(self, payload: JsonObject) -> None:
-        reported_root = payload.get("pytest_rootdir")
+    def _record_impacted_failures(self, technique_output: JsonObject) -> None:
+        reported_root = technique_output.get("pytest_rootdir")
         if isinstance(reported_root, str):
             self._attempt.pytest_root = Path(reported_root)
-        reported = payload.get("failed_tests")
+        reported = technique_output.get("failed_tests")
         if isinstance(reported, list):
             self._attempt.node_ids.extend(
                 node for node in reported if isinstance(node, str) and "::" in node
             )
-        output = payload.get("output_tail")
+        output = technique_output.get("output_tail")
         if isinstance(output, str):
             self._attempt.messages.update(pytest_output.failure_messages(output))
             if not self._attempt.node_ids:
