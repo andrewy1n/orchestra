@@ -203,6 +203,11 @@ A store lock returns a stopped result immediately.
 The terminal result carries the stop reason and phase for pollers.
 A poller can restart a crashed worker while it holds the milestone driver lock.
 
+## Proof summary degrades when evidence is unreadable
+
+`proof_summary` returns a records-only audit, a change map from the given paths, and a Notice when the worktree is missing, the verification plan cannot load, or Git cannot read the diff.
+`GET /api/phase/review` keeps the rest of the response when the worktree is missing or the demo manifest is corrupt, and sets `demo_state` to `unavailable` for a corrupt manifest.
+
 ## Queue reports a failure and preserves pending work
 
 The queue records an item failure with its phase and detail and takes the

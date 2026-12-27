@@ -2464,12 +2464,56 @@
       },
       "PhaseReviewResponse": {
         "properties": {
+          "attention": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewAttentionItem"
+            },
+            "title": "Attention",
+            "type": "array"
+          },
+          "audit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewAudit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change_map": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewChangeArea"
+            },
+            "title": "Change Map",
+            "type": "array"
+          },
           "checks": {
             "items": {
               "$ref": "#/components/schemas/ReviewCheck"
             },
             "title": "Checks",
             "type": "array"
+          },
+          "demo_state": {
+            "default": "no-demo",
+            "enum": [
+              "no-demo",
+              "available",
+              "unavailable"
+            ],
+            "title": "Demo State",
+            "type": "string"
+          },
+          "demos": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewDemoManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "diff": {
             "items": {
@@ -3339,6 +3383,139 @@
         "title": "RequirementRow",
         "type": "object"
       },
+      "ReviewAttentionItem": {
+        "properties": {
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Details",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "warn",
+              "bad"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "tone",
+          "summary"
+        ],
+        "title": "ReviewAttentionItem",
+        "type": "object"
+      },
+      "ReviewAudit": {
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "head": {
+            "title": "Head",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewAuditReceipt"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "review_verdict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Verdict"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passed",
+          "total",
+          "head",
+          "base"
+        ],
+        "title": "ReviewAudit",
+        "type": "object"
+      },
+      "ReviewAuditReceipt": {
+        "properties": {
+          "dimension": {
+            "title": "Dimension",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "record_id": {
+            "title": "Record Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "dimension",
+          "status",
+          "record_id"
+        ],
+        "title": "ReviewAuditReceipt",
+        "type": "object"
+      },
+      "ReviewChangeArea": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "summary"
+        ],
+        "title": "ReviewChangeArea",
+        "type": "object"
+      },
       "ReviewChapter": {
         "properties": {
           "screen": {
@@ -3425,6 +3602,112 @@
           "completed_at"
         ],
         "title": "ReviewCheck",
+        "type": "object"
+      },
+      "ReviewDemoManifest": {
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "probe": {
+            "title": "Probe",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewDemoScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "base",
+          "digest",
+          "probe"
+        ],
+        "title": "ReviewDemoManifest",
+        "type": "object"
+      },
+      "ReviewDemoScenario": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "http",
+              "text",
+              "diff",
+              "html"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "short": {
+            "title": "Short",
+            "type": "string"
+          },
+          "summary_after": {
+            "title": "Summary After",
+            "type": "string"
+          },
+          "summary_before": {
+            "title": "Summary Before",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trigger": {
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "short",
+          "trigger",
+          "summary_before",
+          "summary_after",
+          "changed",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "ReviewDemoScenario",
         "type": "object"
       },
       "ReviewDiffGroup": {

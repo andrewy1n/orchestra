@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
@@ -187,6 +187,71 @@ def _without_diff(markdown: str) -> str:
     return re.sub(r"(?ms)^## Diff\s*$.*?(?=^## |\Z)", "", markdown).strip()
 
 
+def _raw_sections(body: str) -> dict[str, str]:
+    headings = list(re.finditer(r"^## (.+?)[ \t]*$", body, flags=re.MULTILINE))
+    sections: dict[str, str] = {}
+    for position, heading in enumerate(headings):
+        end = headings[position + 1].start() if position + 1 < len(headings) else len(body)
+        sections.setdefault(heading.group(1), body[heading.end() : end])
+    return sections
+
+
+class ChangeArea(Protocol):
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def summary(self) -> str: ...
+
+    @property
+    def files(self) -> Sequence[str]: ...
+
+
+_PACKET_SHAPE = ("Summary", "Verified (Block)", "Surface (Human Eyes)", "Advisory")
+
+
+def _clean_proof_section(text: str) -> bool:
+    stripped = text.strip()
+    return not stripped or stripped == "None." or stripped.startswith("None —")
+
+
+def _what_changed(change_map: Sequence[ChangeArea]) -> str:
+    lines = ["## What changed"]
+    for area in change_map:
+        lines.extend(("", f"### {area.name}", "", area.summary, ""))
+        lines.extend(f"- `{path}`" for path in area.files)
+    return "\n".join(lines)
+
+
+def _gate_receipt(verified: str, advisory: str) -> str:
+    blocks = [f"### Verified (Block){verified.rstrip()}"]
+    if not _clean_proof_section(advisory):
+        blocks.append(f"### Advisory{advisory.rstrip()}")
+    inner = "\n\n".join(blocks)
+    return f"<details><summary>Gate receipt...</summary>\n\n{inner}\n\n</details>"
+
+
+def _format_packet(packet: str) -> tuple[str, str]:
+    stripped = _without_diff(packet.strip())
+    sections = _raw_sections(stripped)
+    comments = sections.get("External comments", "").strip()
+    external = f"## External comments\n\n{comments}" if comments else ""
+    if not all(name in sections for name in _PACKET_SHAPE):
+        body = stripped
+        if comments:
+            body = re.sub(r"(?ms)^## External comments\s*$.*?(?=^## |\Z)", "", body).strip()
+        return _demote(body), external
+    parts: list[str] = []
+    summary = sections.get("Summary", "")
+    if summary.strip():
+        parts.append(f"### Summary{summary.rstrip()}")
+    surface = sections.get("Surface (Human Eyes)", "")
+    if not _clean_proof_section(surface):
+        parts.append(f"### Surface (Human Eyes){surface.rstrip()}")
+    parts.append(_gate_receipt(sections.get("Verified (Block)", ""), sections.get("Advisory", "")))
+    return "\n\n".join(parts), external
+
+
 def pull_request_body(
     description: Mapping[str, str],
     packet: str,
@@ -195,6 +260,7 @@ def pull_request_body(
     stabilize_log: str = "",
     blocker_section: str = "",
     visual_section: str = "",
+    change_map: Sequence[ChangeArea] = (),
 ) -> str:
     """Say what the pull request is for, surface deviations/blockers, and include proof."""
     parts: list[str] = []
@@ -207,10 +273,16 @@ def pull_request_body(
         parts.append(f"## Approach\n\n{description['approach']}")
     if description.get("exit_criteria"):
         parts.append(f"## Exit criteria\n\n{description['exit_criteria']}")
+    if change_map:
+        parts.append(_what_changed(change_map))
     if blocker_section.strip():
         parts.append(f"## Blockers & Options\n\n{blocker_section.strip()}")
+    external = ""
     if packet.strip():
-        parts.append(f"## Proof packet\n\n{_demote(_without_diff(packet.strip()))}")
+        formatted, external = _format_packet(packet)
+        parts.append(f"## Proof packet\n\n{formatted}")
+    if external:
+        parts.append(external)
     if visual_section.strip():
         parts.append(visual_section.strip())
     if stabilize_log.strip():

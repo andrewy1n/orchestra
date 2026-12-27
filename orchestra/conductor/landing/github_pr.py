@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.landing.landing import pull_request_body
+from orchestra.conductor.landing.landing import ChangeArea, pull_request_body
 from orchestra.tools import Git, ToolError
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.github import (
@@ -85,6 +85,7 @@ def open_pull_request(
     stabilize_log: str = "",
     blocker_section: str = "",
     visual_section: str = "",
+    change_map: Sequence[ChangeArea] = (),
     client: GitHubClient,
     sleep: Callable[[float], None] | None = None,
     monotonic: Callable[[], float] | None = None,
@@ -123,6 +124,7 @@ def open_pull_request(
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
             visual_section=visual_section,
+            change_map=change_map,
         )
         if existing is None:
             if draft:
