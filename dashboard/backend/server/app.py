@@ -112,6 +112,10 @@ def create_app(
 
     @app.exception_handler(store.ModelError)
     async def _model_error(_request: Request, exc: store.ModelError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    @app.exception_handler(store.ModelNotFoundError)
+    async def _model_not_found(_request: Request, exc: store.ModelNotFoundError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=404)
 
     @app.exception_handler(CanonShapeError)

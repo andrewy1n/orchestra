@@ -52,7 +52,7 @@ from orchestra.views.read.records import (
 )
 from orchestra.views.read.snapshot import progress_needs
 from orchestra.views.read.stages import load_phase_progress
-from orchestra.views.read.store import ModelError, catalog_records, current_token
+from orchestra.views.read.store import ModelNotFoundError, catalog_records, current_token
 from orchestra.views.read.task import (
     RelatedRecord,
     TaskRow,
@@ -114,7 +114,7 @@ def load_phase_detail(
     phase = current_phase_model(phase_subject, snapshot_phases)
     if phase is None:
         current_phase_model(phase_subject, phases.get(None, []))
-        raise ModelError(f"phase {phase_subject} not found in {effort}")
+        raise ModelNotFoundError(f"phase {phase_subject} not found in {effort}")
     record = phase.record
     tasks = records_by_effort(list_records(target, WORK_ITEM_TYPE)).get(effort, [])
     effort_acceptances = by_effort(ACCEPTANCE_TYPE).get(effort, [])
