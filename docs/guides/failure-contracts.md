@@ -156,6 +156,7 @@ An unreadable or corrupt backup file fails the command with its path.
 ## Visual evidence continues without before images
 
 When the capture at the merge base fails, `read_visual_evidence` returns every after image with no before image, and the cause.
+It names no removed screens.
 The review brief and the visual report state that cause.
 A missing, partial or stale capture of the phase revision still raises an error.
 

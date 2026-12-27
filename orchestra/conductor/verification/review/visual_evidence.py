@@ -54,6 +54,7 @@ class VisualEvidence:
     before_reason: str | None
     unchanged: tuple[ImagePair, ...] = ()
     chapters: tuple[Chapter, ...] = ()
+    removed: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,9 @@ def visual_digest(evidence: VisualEvidence) -> str:
         for path in (pair.before, pair.after):
             content = path.read_bytes() if path is not None else b""
             digest.update(hashlib.sha256(content).digest())
+    for path in evidence.removed:
+        digest.update(f":removed:{path.name}\n".encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -271,4 +275,11 @@ def read_visual_evidence(
         before = before_dir / name if before_dir is not None and name in before_images else None
         group = unchanged if before_images.get(name) == pixels else pairs
         group.append(ImagePair(before, output / name))
-    return VisualEvidence(tuple(pairs), after.video, reason, tuple(unchanged), after.chapters)
+    removed = (
+        tuple(before_dir / name for name in sorted(before_images.keys() - after.images.keys()))
+        if before_dir is not None
+        else ()
+    )
+    return VisualEvidence(
+        tuple(pairs), after.video, reason, tuple(unchanged), after.chapters, removed
+    )

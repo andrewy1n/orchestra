@@ -244,13 +244,15 @@ def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: 
 
 
 def stage_evidence(work: Path, evidence: VisualEvidence) -> VisualEvidence:
-    """Copy the images of each changed screen into the worktree and return the copies."""
+    """Copy changed and removed screen images into the worktree and return the copies."""
     before_dir, after_dir = work / BEFORE_IMAGES, work / AFTER_IMAGES
     for directory in (before_dir, after_dir):
         if directory.exists():
             shutil.rmtree(directory)
-        if evidence.pairs:
-            directory.mkdir(parents=True)
+    if evidence.pairs or evidence.removed:
+        before_dir.mkdir(parents=True)
+    if evidence.pairs:
+        after_dir.mkdir(parents=True)
     pairs: list[ImagePair] = []
     for pair in evidence.pairs:
         name = pair.after.name
@@ -258,12 +260,13 @@ def stage_evidence(work: Path, evidence: VisualEvidence) -> VisualEvidence:
         if pair.before is not None:
             before = shutil.copyfile(pair.before, before_dir / name)
         pairs.append(ImagePair(before, shutil.copyfile(pair.after, after_dir / name)))
-    return replace(evidence, pairs=tuple(pairs))
+    removed = tuple(shutil.copyfile(path, before_dir / path.name) for path in evidence.removed)
+    return replace(evidence, pairs=tuple(pairs), removed=removed)
 
 
 def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
-    """Describe each changed screen of staged evidence."""
-    if not evidence.pairs:
+    """Describe the changed and removed screens in staged evidence."""
+    if not evidence.pairs and not evidence.removed:
         section = (
             "## Visual evidence\n\n"
             "No rendered screen differs from the merge base. Add one `visual:` line under "
@@ -271,17 +274,28 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
         )
         return VisualBrief(section, ())
     reason = " ".join((evidence.before_reason or "").split())[:_REASON_LIMIT]
-    lines = [
-        "## Visual evidence",
-        "",
-        "These rendered screens changed in this phase or are new. Open each image with "
-        "the Read tool and compare the after image to its before image. Report a visible "
-        "defect as a `visual-defect` finding with the code location that causes it.",
-        "",
+    lines = ["## Visual evidence", ""]
+    if evidence.pairs:
+        lines += [
+            "These rendered screens changed in this phase or are new. Open each image with "
+            "the Read tool and compare the after image to its before image. Report a visible "
+            "defect as a `visual-defect` finding with the code location that causes it.",
+            "",
+        ]
+    if evidence.removed:
+        lines += [
+            "The removed screens below exist at the merge base and are absent from the head "
+            "capture. Open each before image with the Read tool and judge whether the removal "
+            "is intended. A removal is not a failure by itself. Do not report it as a finding.",
+            "",
+        ]
+    lines += [
         "Add one `visual:` line under `integration:`. Name every screen below by its file name "
         "and say what you saw. A review that omits a listed screen is invalid.",
-        "",
     ]
+    if evidence.removed:
+        lines.append("For each removed image, say whether the removal is intended and why.")
+    lines.append("")
     if reason:
         lines += [f"No before image exists for any screen. The reason: {reason}", ""]
     screens: list[str] = []
@@ -294,6 +308,11 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
             lines.append(f"  - before: none, {note}")
         else:
             lines.append(f"  - before: `{pair.before.relative_to(work).as_posix()}`")
+    for path in evidence.removed:
+        screens.append(path.name)
+        lines.append(f"- `{path.name}`")
+        lines.append(f"  - before: `{path.relative_to(work).as_posix()}`")
+        lines.append("  - after: none, the head capture has no image")
     return VisualBrief("\n".join(lines), tuple(screens))
 
 

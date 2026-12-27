@@ -79,6 +79,16 @@ def _pair_html(pair: ImagePair, before_reason: str | None) -> str:
     )
 
 
+def _removed_html(path: Path) -> str:
+    name = html.escape(path.name)
+    source = html.escape(_webp_data(path), quote=True)
+    return (
+        f"<section><h2>{name}</h2><figure>"
+        "<figcaption>Removed screen. The head capture has no such screen.</figcaption>"
+        f'<img alt="Before {name}" src="{source}"></figure></section>'
+    )
+
+
 def _digest_tag(digest: str) -> str:
     return f'<meta name="visual-digest" content="{digest}">'
 
@@ -111,8 +121,11 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
             rest.append(_equal_html(pair))
     if sections:
         parts.extend(section for _, section in sorted(sections.items()))
-    else:
+    elif not evidence.removed:
         parts.append("<p>No screens changed.</p>")
+    if evidence.removed:
+        parts.append("<h1>Removed screens</h1>")
+        parts.extend(_removed_html(path) for path in evidence.removed)
     if rest:
         parts.append(f"<h1>Unchanged screens</h1>{''.join(rest)}")
     video = base64.b64encode(evidence.video.read_bytes()).decode("ascii")

@@ -451,23 +451,30 @@ class CliTool:
 
     def capture_group(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
         """Capture a command, stopping its process group on timeout or cancellation."""
-        with subprocess.Popen(
-            list(argv),
-            cwd=self._cwd,
-            env=self._env,
-            start_new_session=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            errors="replace",
-        ) as process:
-            try:
-                stdout, stderr = process.communicate(timeout=self._timeout)
-            except BaseException:
+        process = None
+        try:
+            process = subprocess.Popen(
+                list(argv),
+                cwd=self._cwd,
+                env=self._env,
+                start_new_session=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+            )
+            stdout, stderr = process.communicate(timeout=self._timeout)
+            return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
+        except BaseException:
+            if process is not None:
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
-                raise
-            return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
+            raise
+        finally:
+            if process is not None:
+                # Popen's context exit waits for the process to finish.
+                with process:
+                    pass
 
     def start_process(
         self,
