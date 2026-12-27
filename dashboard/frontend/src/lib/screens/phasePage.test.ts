@@ -772,11 +772,19 @@ describe("pull request card and Review tab", () => {
 				},
 				{ current: "close", stages: stagesAt("done") },
 			),
-			reviewResponse(),
+			reviewResponse({
+				audit: { passed: 1, total: 2, head: REVIEW_HEAD, base: "base" },
+			}),
 		);
 		expect(text("[data-outcome-landed]")).toContain("shipped it");
 		expect(document.querySelector("[data-gate-receipt][open]")).toBeNull();
+		expect(text("[data-gate-receipt] > summary")).toContain(
+			"1 of 2 checks passed",
+		);
 		expect(text("[data-packet-meta]")).toContain("claims");
+		expect(
+			document.querySelector('[data-receipt-section="Summary"]'),
+		).not.toBeNull();
 		expect(document.querySelector("[data-packet-section]")).toBeNull();
 	});
 

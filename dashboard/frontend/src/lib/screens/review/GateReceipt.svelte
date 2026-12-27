@@ -9,7 +9,7 @@
     proof: ProofView | null;
     linkCtx: RefContext | null;
   } = $props();
-  const packet = $derived(audit ? null : packetModel(proof));
+  const packet = $derived(packetModel(proof));
 </script>
 
 <details class="surface receipt" data-gate-receipt>
@@ -30,7 +30,8 @@
           <p>{check.dimension} <code>{check.record_id}</code></p>
         </details>
       {/each}
-    {:else if packet}
+    {/if}
+    {#if packet}
       <p data-packet-meta>{packet.meta}</p>
       {#each packet.sections as section (section.title)}
         <details data-receipt-section={section.title}>
