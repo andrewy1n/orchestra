@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 from conductor_support import Cli, Phase, _land_args, _packet, _review_repo_head, seed
-from conftest import git
 
 from orchestra.cli import main
 from orchestra.tools import Git
+from tests.conftest import git
 
 GIT_STDERR = "fatal: injected git failure"
 SIGNERS = ".tuner/allowed_signers"

@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project, seed_effort
 from conductor_support import Cli, Phase, _land_args, _packet, _review_repo_head, seed
-from conftest import git, make_git_repo
 
 from orchestra.cli import main
 from orchestra.tools import Git
+from tests.conftest import git, make_git_repo
 
 UNIT = '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
 CHECK = '[checks.a]\nkind = "static"\ncommand = "true"\n'

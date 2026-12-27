@@ -102,7 +102,7 @@ def deliver_version(project_root: Path) -> str:
         fingerprint = deliver_fingerprint(project_root)
     except ToolError as error:
         if error.returncode != 128 or "not a git repository" not in error.stderr:
-            raise
+            raise store.ModelError(f"deliver read failed: {error}") from error
         return ""
     lines = fingerprint.splitlines()
     if all(line.endswith(":missing") for line in lines):
@@ -372,7 +372,7 @@ class Cache:
         for view in snapshot.efforts:
             if view.effort == name:
                 return view
-        raise store.ModelError(f"effort {name} not found")
+        raise store.ModelNotFoundError(f"effort {name} not found")
 
     def remember(self, key: tuple[str, ...], load: Callable[[], T], response_type: type[T]) -> T:
         token = self.token_only()
@@ -476,7 +476,7 @@ class Reader:
         self.cache.effort(effort)
         phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
         if current_phase_model(phase, phases) is None:
-            raise store.ModelError(f"phase {phase} not found in {effort}")
+            raise store.ModelNotFoundError(f"phase {phase} not found in {effort}")
 
     def require_phase(self, effort: str, phase: str) -> Phase:
         try:
@@ -486,13 +486,13 @@ class Reader:
         records = store.catalog_records(self.read_target)
         model = current_phase_model(phase, records)
         if model is None or model.effort != effort:
-            raise store.ModelError(f"phase {phase} not found in {effort}")
+            raise store.ModelNotFoundError(f"phase {phase} not found in {effort}")
         return model
 
     def _require_review_phase(self, effort: str, phase: str) -> Phase:
         model = self.require_phase(effort, phase)
         if current_blueprint_record(store.catalog_records(self.read_target), phase) is None:
-            raise store.ModelError(f"blueprint phase {phase} not found in {effort}")
+            raise store.ModelNotFoundError(f"blueprint phase {phase} not found in {effort}")
         return model
 
     def phase_review(self, effort: str, phase: str) -> schemas.PhaseReviewResponse:
@@ -650,7 +650,7 @@ class Reader:
         for item in view.backlog:
             if item.id == item_id:
                 return schemas.BacklogResponse(item=schemas.BacklogItem.model_validate(item))
-        raise store.ModelError(f"backlog item {item_id} not found")
+        raise store.ModelNotFoundError(f"backlog item {item_id} not found")
 
     def _find_backlog(self, item_id: str, effort: str | None = None) -> BacklogItem:
         if effort:
@@ -658,12 +658,12 @@ class Reader:
             for item in view.backlog:
                 if item.id == item_id:
                     return item
-            raise store.ModelError(f"backlog item {item_id} not found")
+            raise store.ModelNotFoundError(f"backlog item {item_id} not found")
         for view in self.cache.current().efforts:
             for item in view.backlog:
                 if item.id == item_id:
                     return item
-        raise store.ModelError(f"backlog item {item_id} not found")
+        raise store.ModelNotFoundError(f"backlog item {item_id} not found")
 
     def write_backlog(self, body: dict[str, object]) -> schemas.OkResponse:
         """POST /api/backlog — dismiss or promote an open backlog item."""

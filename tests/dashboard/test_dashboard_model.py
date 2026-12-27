@@ -782,9 +782,9 @@ def test_detail_uses_four_cli_calls(detail_store, monkeypatch):
     assert len(calls) == 4
 
 
-def test_detail_of_an_unknown_id_raises_a_model_error(store):
-    with pytest.raises(backend_store.ModelError):
-        task_mod.load_task_detail(_target(store), "rec-missing")
+def test_detail_of_an_unknown_id_raises_not_found(store):
+    with pytest.raises(backend_store.ModelNotFoundError):
+        task_mod.load_task_detail(_target(store), "rec-00000000-0000-0000-0000-000000000000")
 
 
 def _signoff_task(
@@ -880,7 +880,7 @@ def test_phase_detail_carries_body_decisions_constraints_and_tasks(store, cli, d
 
 def test_phase_detail_for_an_unknown_phase_raises(store, cli, defs):
     _goal(cli, defs, "alpha")
-    with pytest.raises(backend_store.ModelError):
+    with pytest.raises(backend_store.ModelNotFoundError):
         phase_mod.load_phase_detail(_target(store), "alpha", "nope")
 
 

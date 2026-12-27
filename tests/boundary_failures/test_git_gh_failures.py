@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project, seed_effort
 from conductor_support import PHASE, Cli, Phase, _land_args, _packet, _review_repo_head, seed
-from conftest import git
 
 from orchestra.canon.project import Project
 from orchestra.cli import main
 from orchestra.conductor.tasks import wave
 from orchestra.tools import Git
+from tests.conftest import git
 
 GIT_STDERR = "fatal: injected git failure"
 GH_STDERR = "gh: injected failure (HTTP 403)"

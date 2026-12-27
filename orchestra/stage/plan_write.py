@@ -128,6 +128,20 @@ class _PlanningRecords:
         milestones = [self.milestone] if self.milestone is not None else []
         return [*(phase.record for phase in phases), *milestones, *self.context]
 
+    def concerns(self, record: Record) -> bool:
+        """Report whether an added record would change what the planner reads."""
+        if record["record_type"] in CONTEXT_TYPES:
+            return True
+        milestone = self.milestone["subject"] if self.milestone is not None else None
+        if record["record_type"] == MILESTONE_TYPE:
+            return record["subject"] == milestone
+        if record["record_type"] != PHASE_TYPE:
+            return False
+        subjects = {phase.subject for phase in (self.phase, *self.required)}
+        return record["subject"] in subjects or (
+            milestone is not None and read_phase(record).milestone == milestone
+        )
+
     def outcomes(self) -> tuple[tuple[str, str], ...]:
         return tuple((phase.subject, body_section(phase.body, "Outcome")) for phase in self.earlier)
 
@@ -406,14 +420,9 @@ def _assert_current(
     before = {record["id"] for record in original}
     after = {record["id"]: record["revision"] for record in current}
     used = inputs.used()
-    types = CONTEXT_TYPES | {PHASE_TYPE}
-    if inputs.milestone is not None:
-        types = types | {MILESTONE_TYPE}
     changed = {record["id"] for record in used if after.get(record["id"]) != record["revision"]}
     changed.update(
-        record["id"]
-        for record in current
-        if record["id"] not in before and record["record_type"] in types
+        record["id"] for record in current if record["id"] not in before and inputs.concerns(record)
     )
     slug = inputs.phase.subject
     blueprint = current_blueprint_record(current, slug)

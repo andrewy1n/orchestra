@@ -116,6 +116,7 @@ A check whose runner raises an error is recorded with result fail and no exit co
 A record check with no phase, records or plugin, or whose plugin raises, is also a failure.
 A check that runs past its timeout is recorded with result fail, `timed_out`, and exit code 124.
 A blocking check in either state stops the transition. A crashed runner never counts as a pass.
+Off the main thread, as in a parallel queue run, a plugin check runs in its own process. A process that ends without a result is a failure.
 
 ## Level worker records a crashed run
 

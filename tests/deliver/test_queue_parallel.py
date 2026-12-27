@@ -21,6 +21,21 @@ from tests.deliver.test_milestone_loop import MilestonePulls, runner, world
 from tests.deliver.test_queue_run import driver, run_directory, standalone
 from tests.stage.test_plan_write import reply
 
+PLUGIN_CHECK = """
+[verification.trust_surface]
+paths = ["protected/**"]
+
+[checks.trust]
+kind = "static"
+plugin = "meta-trust-surface"
+timeout = 60
+
+[levels.trust]
+trigger = "task-close"
+budget = 60
+checks = ["trust"]
+"""
+
 
 def queued(repo: Path, *slugs: str) -> Path:
     workspace = Workspace(repo)
@@ -43,7 +58,7 @@ class ClaimLog(io.StringIO):
 
 @pytest.mark.parametrize("overlapping", [False, True])
 def test_parallel_build_obeys_phase_claims(tmp_path: Path, overlapping: bool) -> None:
-    _, repo, origin = world(tmp_path)
+    _, repo, origin = world(tmp_path, config=PLUGIN_CHECK)
     root = queued(repo, "first", "second")
     run_dir = run_directory(root)
     client = MilestonePulls(repo, origin)
