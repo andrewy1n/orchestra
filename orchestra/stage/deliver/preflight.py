@@ -198,7 +198,8 @@ def _check_repairs(records: Sequence[Record], phase: Phase, place: LandingPlace)
     try:
         problem = _proof_runner_problem(place) if needs_runner else None
     except ValueError as error:
-        problem = f"a pytest runner ({error})"
+        found = start_problems(open_repairs, f"a pytest runner ({error})")
+        raise Refused("linked repairs cannot be proven:\n" + "\n".join(found)) from error
     if problems := start_problems(open_repairs, problem):
         raise Refused("linked repairs cannot be proven:\n" + "\n".join(problems))
 
