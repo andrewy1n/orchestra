@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
@@ -440,22 +441,33 @@ def test_a_missing_before_image_states_the_reason(tmp_path: Path) -> None:
     assert not any((run.ready.place.worktree / ".suite/capture-base").iterdir())
 
 
-@pytest.mark.parametrize(
-    "omitted", [".suite/capture-head/new-390.png", ".suite/capture-base/changed-390.png"]
-)
-def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
-    tmp_path: Path, omitted: str
-) -> None:
+def _plain_result(text: str) -> AgentResult:
+    return AgentResult("ok", "none", text, "fake")
+
+
+def _opened_result(text: str, opened_paths: list[str]) -> AgentResult:
+    # Base AgentResult has no opened_paths field; the overlay still has to return one.
+    if "opened_paths" in AgentResult.__dataclass_fields__:
+        return AgentResult("ok", "none", text, "fake", opened_paths=opened_paths)
+
+    @dataclass(frozen=True)
+    class OpenedResult(AgentResult):
+        opened_paths: list[str] = field(kw_only=True)
+
+    return OpenedResult("ok", "none", text, "fake", opened_paths=opened_paths)
+
+
+def _assert_unopened_listed_image_is_invalid(tmp_path: Path, omitted: str) -> None:
     reviewer = _reviewer()
 
-    def behave(call: Call) -> str | AgentResult | None:
-        if call.role != "review":
-            return reviewer(call)
+    def behave(call: Call) -> AgentResult:
         text = reviewer(call)
+        if call.role != "review":
+            return _plain_result(text or "done")
         listed = listed_images(call.prompt)
         assert omitted in listed
         opened = [path for path in listed if path != omitted]
-        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+        return _opened_result(text or "", opened)
 
     project, run, _, _ = _built(tmp_path, behave, _config())
 
@@ -463,6 +475,13 @@ def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
         verify(run)
 
     assert _review_bodies(project) == []
+
+
+def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
+    tmp_path: Path,
+) -> None:
+    for omitted in (".suite/capture-head/new-390.png", ".suite/capture-base/changed-390.png"):
+        _assert_unopened_listed_image_is_invalid(tmp_path / omitted.replace("/", "_"), omitted)
 
 
 def test_a_visual_review_that_opened_every_listed_screen_can_pass(tmp_path: Path) -> None:
