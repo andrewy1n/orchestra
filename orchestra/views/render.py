@@ -8,10 +8,9 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from orchestra.canon import record_payload
 from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
-from orchestra.canon.fields import optional_text_list, with_fields
+from orchestra.canon.fields import record_optional_text_list, with_fields
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
@@ -1353,11 +1352,7 @@ def render_brief(
     phase = record_scope(work_item).phase
     blueprint = current_blueprint(records, phase) if phase else None
     phase_record = current_phase(phase, records) if phase else None
-    slugs = (
-        optional_text_list(phase_record, record_payload(phase_record), "repairs")
-        if phase_record
-        else ()
-    )
+    slugs = record_optional_text_list(phase_record, "repairs") if phase_record else ()
     repairs = repair_section(linked_repairs(slugs, records), records)
     brief = (
         _render_legacy_brief(subject, work_item, records)
