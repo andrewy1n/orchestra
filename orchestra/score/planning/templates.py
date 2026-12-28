@@ -125,7 +125,6 @@ BLUEPRINT_V2 = Template(
                         " if failure behavior applies>"
                     ),
                 ),
-                Heading("Demonstrations", placeholder="none"),
                 Heading("Non-goals", placeholder="- <what the phase does not do>"),
             ),
         ),

@@ -9,7 +9,10 @@ import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from orchestra.canon.job import JOB_ENV
+from orchestra.canon.project import CANON_STORE_ENV
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.landing.demo_media import DemoManifest, read_demo_media
 from orchestra.conductor.verification.review import demo_probe
 from orchestra.score.planning.blueprint import DemoSpec
@@ -82,14 +85,19 @@ def _run(probe: Path, tree: Path, revision: str, timeout: float) -> JsonValue:
             key: value
             for key, value in os.environ.items()
             if key
-            not in {"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "ORCHESTRA_JOB", "ORCHESTRA_STORE"}
+            not in {
+                "VIRTUAL_ENV",
+                "UV_PROJECT_ENVIRONMENT",
+                JOB_ENV,
+                ORCHESTRA_STORE_ENV,
+            }
         }
         env.update(
             PYTHONPATH=f"{tree}{os.pathsep}{Path(demo_probe.__file__).resolve().parent}",
             PYTHONSAFEPATH="1",
             PYTHONDONTWRITEBYTECODE="1",
-            CANON_STORE=str(store),
         )
+        env[CANON_STORE_ENV] = str(store)
         attempt = _Python(tree, env=env, timeout=timeout).attempt_tree(
             [str(probe), "--revision", revision, "--out", str(out)], None
         )
