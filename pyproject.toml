@@ -73,6 +73,7 @@ packages = [
     "dashboard",
     "dashboard.backend",
     "dashboard.backend.server",
+    "dashboard.dev",
     "dashboard.deployment",
     "installer",
     "installer.adapters",

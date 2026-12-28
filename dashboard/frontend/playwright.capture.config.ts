@@ -1,8 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
+import { e2ePort } from "./e2e/port.ts";
 import e2e from "./playwright.config.ts";
 import { CAPTURE_TEST_TIMEOUT_MS } from "./src/testing/walkthroughLimit.ts";
 
-const port = Number(process.env.E2E_PORT ?? 4173);
+const port = await e2ePort();
 
 export default defineConfig({
 	...e2e,

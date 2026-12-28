@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SURFACE = (
     ROOT / "orchestra" / "canon" / "store_commands.py",
     ROOT / "dashboard" / "frontend" / "e2e" / "serve.py",
+    *sorted((ROOT / "dashboard" / "dev").rglob("*.py")),
     *sorted((ROOT / "dashboard" / "backend").rglob("*.py")),
     *sorted((ROOT / "orchestra" / "views" / "read").rglob("*.py")),
 )
@@ -39,4 +40,4 @@ def test_surface_runs_git_through_git_client() -> None:
         for path in SURFACE
         if any(isinstance(node, ast.Name) and node.id == "Git" for node in ast.walk(_tree(path)))
     }
-    assert {"store_commands.py", "serve.py", "landing.py"} <= uses_git
+    assert {"store_commands.py", "seeds.py", "landing.py"} <= uses_git

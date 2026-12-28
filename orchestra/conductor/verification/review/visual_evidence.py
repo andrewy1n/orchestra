@@ -232,6 +232,9 @@ def _base_capture(
                 git.add_detached_worktree(tree, revision)
                 if config.deliver.worktree_setup:
                     _run(config.deliver.worktree_setup, tree, 1800)
+                output = _capture_path(tree, output_dir)
+                if output.exists():
+                    shutil.rmtree(output)
                 _run(command, _capture_path(tree, check.cwd or "."), check.timeout)
                 output = _capture_path(tree, output_dir)
                 captured = _read_capture(output, revision, comparison=True)

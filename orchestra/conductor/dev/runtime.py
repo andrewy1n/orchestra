@@ -18,6 +18,7 @@ from orchestra.canon.project_config import (
     load_project_config,
 )
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.paths import (
     PathError,
     ensure_private_dir,
@@ -59,13 +60,15 @@ from orchestra.tools.cli_tool import (
 from orchestra.tools.errors import OrchestraError
 
 _LOG_CONTEXT = 40
-_START_WAIT = 60.0
+_START_WAIT = 1800.0
 _STOP_WAIT = 5.0
+_PREPARE_TIMEOUT = 1800.0
 _PORT_ATTEMPTS = 5
 _DROP_ENV_PREFIXES = ("CANON_",)
 _DROP_ENV_KEYS = frozenset(
     {
         "ORCHESTRA_JOB",
+        ORCHESTRA_STORE_ENV,
         "ORCHESTRA_PINNED_CODE",
         "ORCHESTRA_PROCESS_TREE",
         "ORCHESTRA_PROCESS_OWNER",
@@ -166,6 +169,9 @@ class DevRuntime:
         with self._lock(root):
             metadata = self._reconcile(root, worktree, config)
             self._assert_owner(root, worktree, metadata)
+            prepare_error = self._run_prepare(worktree, root, config)
+            if prepare_error:
+                raise DevError(prepare_error)
             unresolved = self._stop_owned(root, metadata)
             if unresolved:
                 raise DevError("unresolved cleanup: " + "; ".join(unresolved))
@@ -457,6 +463,35 @@ class DevRuntime:
             if path.exists():
                 shutil.rmtree(path)
             ensure_private_dir(path)
+
+    def _run_prepare(self, worktree: Path, root: Path, config: DevConfig) -> str:
+        seed = config.seed
+        for service in config.services.values():
+            if not service.prepare:
+                continue
+            env = self._child_env(
+                {
+                    "ORCHESTRA_DEV_WORKTREE": str(worktree),
+                    "ORCHESTRA_DEV_SERVICE": service.name,
+                    "ORCHESTRA_DEV_DATA": str(root / DATA_DIR),
+                    "ORCHESTRA_DEV_TMP": str(root / TMP_DIR),
+                    "ORCHESTRA_DEV_SEED": seed,
+                }
+            )
+            argv = expand_argv(
+                service.prepare,
+                {
+                    "data": str(root / DATA_DIR),
+                    "tmp": str(root / TMP_DIR),
+                    "cwd": str(service_cwd(worktree, service.cwd)),
+                    "seed": seed,
+                },
+            )
+            result = CliTool(worktree, timeout=_PREPARE_TIMEOUT, env=env).capture_group(argv)
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout).strip()
+                return f"service {service.name} preparation failed: {detail}"
+        return ""
 
     def _touch(self, root: Path, metadata: JsonObject) -> None:
         updated = dict(metadata)

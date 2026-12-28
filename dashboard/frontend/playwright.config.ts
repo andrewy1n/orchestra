@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
+import { e2ePort } from "./e2e/port.ts";
 
 // The fixture server writes a temporary store, which canon refuses inside an agent job.
 delete process.env.ORCHESTRA_JOB;
 
-const PORT = Number(process.env.E2E_PORT ?? 4173);
+const PORT = await e2ePort();
 const BASE_URL = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({

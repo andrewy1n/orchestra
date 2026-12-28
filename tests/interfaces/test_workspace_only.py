@@ -153,6 +153,10 @@ STORE_RESOLUTION_EXEMPT: dict[str, str] = {
     "scripts/api_schema.py": "builds an unbound Project for schema generation",
     "scripts/benchmark_cli.py": "builds a fixture store and env for child processes",
     SCHEMA_SNAPSHOT_CHECK: "reads versioned schema snapshots at a fixed checkout path",
+    "dashboard/dev/store.py": (
+        "opens only the disposable preview store and refuses a missing local store "
+        "so resolution cannot walk to a live store"
+    ),
 }
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from orchestra.canon.project_config import DevConfig, DevService, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.runtime import (
     allocate_port,
@@ -191,7 +192,7 @@ class Supervisor:
                 "seed": seed,
             },
         )
-        result = CliTool(worktree, timeout=60.0, env=env).capture_group(argv)
+        result = CliTool(worktree, timeout=1800.0, env=env).capture_group(argv)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             return f"service {service.name} preparation failed: {detail}"
@@ -369,6 +370,7 @@ def _child_env(extra: Mapping[str, str]) -> dict[str, str]:
         and key
         not in {
             "ORCHESTRA_JOB",
+            ORCHESTRA_STORE_ENV,
             "ORCHESTRA_PINNED_CODE",
             "ORCHESTRA_PROCESS_TREE",
             "ORCHESTRA_PROCESS_OWNER",
