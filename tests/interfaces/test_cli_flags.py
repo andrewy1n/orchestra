@@ -337,7 +337,7 @@ CANON_FLAGS: dict[str, tuple[str, ...]] = {
     ),
     "validate": ("--format",),
     "backup": ("--keep",),
-    "sync": (),
+    "sync": ("--migrate",),
     "export": ("--out", "--store"),
     "import": ("--store",),
     "schemas": (),

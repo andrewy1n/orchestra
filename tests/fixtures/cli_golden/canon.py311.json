@@ -143,7 +143,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: canon sync [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+  "stdout": "usage: canon sync [-h] [--migrate]\n\noptions:\n  -h, --help  show this help message and exit\n  --migrate   Change the index schema of the remote store to the version of\n              this code\n"
  },
  "help update": {
   "argv": [
