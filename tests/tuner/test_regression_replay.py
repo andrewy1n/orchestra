@@ -69,6 +69,16 @@ def test_a_test_that_fails_on_base_and_passes_on_head_proves_the_fix(tmp_path: P
     assert "1 passed" in replay.on_head.output
 
 
+def test_a_runner_that_selects_a_different_test_cannot_prove_the_fix(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"tests/test_add.py": TEST_ADD + "\n\ndef test_other():\n    pass\n"})
+    runner = [arg if arg != "{tests}" else "tests/test_add.py::test_add" for arg in RUNNER]
+
+    replay = replay_regression(root, "main", "feature", "tests/test_add.py::test_other", runner)
+
+    assert replay.reason == "not-collected"
+    assert replay.base.outcome == replay.on_head.outcome == "not-collected"
+
+
 def test_a_test_that_passes_on_base_proves_nothing(tmp_path: Path) -> None:
     body = "from app import add\n\n\ndef test_runs():\n    assert callable(add)\n"
     root = _repo(tmp_path, {"tests/test_add.py": body})

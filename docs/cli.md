@@ -73,7 +73,7 @@ store when present.
 - `orchestra repair open "Title" --effort <effort> --observed "What happens" --expected "What should happen"` opens a repair. Use `--area` for a repair scoped to an area.
 - `orchestra repair reproduce <slug> --test tests/test_example.py::test_behavior` records the run at HEAD. Use `--command` to supply a command instead. A failed run becomes the repro.
 - `orchestra repair approve-exception <slug> --reason "Reason"` records an exception.
-- `orchestra repair sign-off <slug> --phase <phase>` records a manual pass at the linked phase's HEAD. A repair with another proof method needs it before the pull request merges.
+- `orchestra repair sign-off <slug> --phase <phase>` records a manual pass at the linked phase's published head. A repair with another proof method needs it before the pull request merges.
 - `orchestra repair prove --phase <phase> [--repair <slug>]` runs the regression test of each open linked repair at HEAD and at `base`, and records one check-run for each. Delivery does the same at `phase-verify`. The command exits with 1 when a proof fails.
 - `orchestra repair resolve <slug> --resolution <resolution> --reason "Reason"` accepts `cannot-reproduce`, `duplicate`, `works-as-intended`, and `wont-fix`. Supply `--duplicate-of` for duplicates.
 

@@ -32,6 +32,7 @@ from orchestra.conductor.phases.progress.attention import (
     NeedsYouItem,
     ideas_needs_items,
     needs_you_items,
+    repair_needs_items,
 )
 from orchestra.conductor.phases.progress.effort_status import EffortStatus, effort_statuses
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
@@ -587,7 +588,14 @@ def _load_snapshot(
         )
     efforts.sort(key=lambda view: view.finished)
     return Snapshot(
-        efforts, token, now, pull_requests, _project_needs(listed.get(IDEA) or [], areas)
+        efforts,
+        token,
+        now,
+        pull_requests,
+        [
+            *_project_needs(listed.get(IDEA) or [], areas),
+            *repair_needs_items(every_record, target.project_root),
+        ],
     )
 
 
@@ -765,4 +773,13 @@ def _load_work_snapshot(
                 },
             )
         )
-    return Snapshot(efforts, token, now, pull_requests, _project_needs(listed[IDEA], areas))
+    return Snapshot(
+        efforts,
+        token,
+        now,
+        pull_requests,
+        [
+            *_project_needs(listed[IDEA], areas),
+            *repair_needs_items(every_record, target.project_root),
+        ],
+    )

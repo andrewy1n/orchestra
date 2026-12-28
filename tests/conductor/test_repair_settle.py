@@ -266,6 +266,20 @@ def test_a_check_run_off_main_does_not_settle_the_repair(landed: Landed, trigger
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
 
 
+def test_a_passing_area_check_on_a_branch_off_main_does_not_settle_the_repair(
+    landed: Landed,
+) -> None:
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    close.close_phase(landed.project, landed.repo, CLOSE_PHASE, _merge(landed))
+    _git(landed.repo, "checkout", "-q", "-b", "another-branch")
+    _check_run(landed, "unit", _commit(landed.repo, "off-main.txt"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+    assert _state(landed, "unit-fails").resolution is None
+
+
 def test_a_check_run_on_a_commit_without_the_merge_does_not_settle_the_repair(
     landed: Landed,
 ) -> None:

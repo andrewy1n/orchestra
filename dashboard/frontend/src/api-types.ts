@@ -1126,7 +1126,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage";
+            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "repair-needs-you";
             /** Phase */
             phase: string;
             /** Prompt */
@@ -1791,7 +1791,7 @@ export interface components {
             /** Detail */
             detail: string;
             /** Kind */
-            kind: ("ci-unreadable" | "ci-missing" | "ci-stale" | "ci-pending" | "ci-failed") | ("head-mismatch" | "pull-request-closed" | "draft" | "phase-gate" | "conflicts" | "mergeability-unavailable" | "base-overlap" | "human-findings" | "visual-evidence" | "trust-surface" | "migration" | "contract-deviation" | "ui" | "human-policy");
+            kind: ("ci-unreadable" | "ci-missing" | "ci-stale" | "ci-pending" | "ci-failed") | ("head-mismatch" | "pull-request-closed" | "draft" | "phase-gate" | "repair-sign-off" | "conflicts" | "mergeability-unavailable" | "base-overlap" | "human-findings" | "visual-evidence" | "trust-surface" | "migration" | "contract-deviation" | "ui" | "human-policy");
         };
         /** ReviewPullRequest */
         ReviewPullRequest: {

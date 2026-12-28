@@ -59,7 +59,6 @@ _RUN_REASONS: dict[Outcome, Reason] = {
 _IMPORT_ERROR = re.compile(
     r"^(?:E\s+)?(?:[\w.]*\.)?\w*(?:ImportError|ModuleNotFoundError)\b", re.MULTILINE
 )
-_NOT_COLLECTED_EXIT_CODES = (4, 5)
 
 
 @dataclass(frozen=True)
@@ -110,10 +109,10 @@ def replay_regression(
         raise ValueError(f"cannot resolve revision {head!r}")
     fork = git.merge_base(base, head_commit)
     with detached_worktree(root, head_commit) as tree:
-        on_head = _classify(run_case(tree, test_id, runner, timeout))
+        on_head = _classify(run_case(tree, test_id, runner, timeout), test_id)
     with base_worktree(root, base, head_commit) as tree:
         _overlay(root, tree, base, head_commit)
-        on_base = _classify(run_case(tree, test_id, runner, timeout))
+        on_base = _classify(run_case(tree, test_id, runner, timeout), test_id)
     return RegressionReplay(test_id, fork, head_commit, on_base, on_head, _reason(on_base, on_head))
 
 
@@ -146,7 +145,7 @@ def _overlay(root: Path, tree: Path, base: str, head: str) -> None:
         target.write_bytes(data)
 
 
-def _classify(run: CaseRun) -> RunResult:
+def _classify(run: CaseRun, test_id: str) -> RunResult:
     output = run.log.strip()[-OUTPUT_ROOM:]
     if run.timed_out:
         return RunResult("timeout", output)
@@ -158,12 +157,22 @@ def _classify(run: CaseRun) -> RunResult:
     if any(case.status == "error" for case in run.cases):
         return RunResult("setup-error", output)
     if not run.cases:
-        if run.exit_code in _NOT_COLLECTED_EXIT_CODES:
+        if run.exit_code == 5 or (
+            run.exit_code == 4
+            and ("ERROR: not found:" in run.log or "ERROR: file or directory not found:" in run.log)
+        ):
             return RunResult("not-collected", output)
         return RunResult("setup-error", output)
     if len(run.cases) > 1:
         return RunResult("ambiguous", output)
-    status = next(iter(run.cases)).status
+    case = next(iter(run.cases))
+    if case.node_id != test_id:
+        return RunResult("not-collected", output)
+    status = case.status
     if status == "skipped":
         return RunResult("skipped", output)
-    return RunResult("failed" if status == "failure" else "passed", output)
+    if status == "failure" and run.exit_code == 1:
+        return RunResult("failed", output)
+    if status == "passed" and run.exit_code == 0:
+        return RunResult("passed", output)
+    return RunResult("setup-error", output)

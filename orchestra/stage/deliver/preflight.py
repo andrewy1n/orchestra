@@ -198,12 +198,7 @@ def _check_repairs(records: Sequence[Record], phase: Phase, place: LandingPlace)
     try:
         problem = _proof_runner_problem(place) if needs_runner else None
     except ValueError as error:
-        named = [
-            f"repair {repair.subject} needs a pytest runner ({error})"
-            for repair in open_repairs
-            if repair.proof == "regression"
-        ]
-        raise Refused("linked repairs cannot be proven:\n" + "\n".join(named)) from error
+        problem = f"a pytest runner ({error})"
     if problems := start_problems(open_repairs, problem):
         raise Refused("linked repairs cannot be proven:\n" + "\n".join(problems))
 

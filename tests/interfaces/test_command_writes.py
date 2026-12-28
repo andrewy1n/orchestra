@@ -207,6 +207,18 @@ def _observe_repair_commands(root: Path) -> dict[str, set[str]]:
     for verb, *args in commands:
         if verb == "sign-off":
             project.update(phase["id"], payload={"repairs": ["broken"]})
+            project.create(
+                record_type="conductor:landing",
+                subject=PHASE,
+                payload={
+                    "phase": PHASE,
+                    "effort": EFFORT,
+                    "number": 1,
+                    "url": "https://github.com/o/r/pull/1",
+                    "head_sha": git_client.head(),
+                    "result": "success",
+                },
+            )
         if verb == "resolve":
             project.update(phase["id"], transition="in_progress")
         before = _snapshot(repo)

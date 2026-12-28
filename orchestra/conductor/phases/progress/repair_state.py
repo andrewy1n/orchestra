@@ -119,7 +119,12 @@ def descent_covers(store: Path) -> CoversFor:
     """The sign-off rule of the merge: the same head, or only base changes after the sign-off."""
 
     def covers_for(phase: Phase, head: str) -> Covers:
-        return sign_off_covers(phase_place(phase, store), head)
+        def covers(revision: str) -> bool:
+            if revision_matches(revision, head):
+                return True
+            return sign_off_covers(phase_place(phase, store), head)(revision)
+
+        return covers
 
     return covers_for
 

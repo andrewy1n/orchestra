@@ -166,17 +166,22 @@ def test_a_closed_repair_is_closed_and_shows_no_proof_failure(project: Project) 
 
 
 def test_a_pending_sign_off_needs_you_until_a_person_signs(project: Project) -> None:
+    from orchestra.conductor.phases.progress.attention import repair_needs_items
+
     repair = _repair(project, proof="visual")
     _phase(project, ["wrong-result"], "in_progress")
     assert _stage(project, repair).stage == "fixing"
     _land(project)
 
     pending = _stage(project, repair)
+    items = repair_needs_items(project.records(), project.project_root)
+    assert [(item.phase, item.text) for item in items] == [("fix", pending.reason)]
     sign_off(project, "wrong-result", phase="fix", revision=HEAD, signed_by="Pat")
     signed = _stage(project, repair)
 
     assert (pending.stage, signed.stage) == ("needs-you", "fixing")
     assert "sign-off" in pending.reason
+    assert repair_needs_items(project.records(), project.project_root) == []
 
 
 def test_a_sign_off_of_an_older_head_does_not_cover_the_new_one(project: Project) -> None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.check_run import read_check_run
@@ -17,6 +18,7 @@ from orchestra.conductor.agents.runs import NO_REASON, STOP_LABELS, StoppedRun, 
 from orchestra.conductor.landing.landing import Landing, latest_pull_request
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, is_draft
+from orchestra.conductor.phases.progress.repair_state import descent_covers, repair_stage
 from orchestra.score.lookups import (
     current_phases,
     live_work_items,
@@ -27,6 +29,7 @@ from orchestra.score.planning.acceptance import read_acceptance
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.effort import record_effort
 from orchestra.score.planning.phase import Phase, read_phase
+from orchestra.score.planning.repair import REPAIR_TYPE, read_repair
 from orchestra.score.workflow.workflow_blockers import HumanGate, HumanGateKind, human_gates
 from orchestra.tools.hash_route import hash_route
 from orchestra.tuner.evidence.record_facts import finding_facts
@@ -38,6 +41,7 @@ NeedKind = Literal[
     "draft-pr-blockers",
     "blueprint-review",
     "ideas-to-triage",
+    "repair-needs-you",
 ]
 
 NEEDS_ORDER: tuple[NeedKind, ...] = (
@@ -260,6 +264,37 @@ def needs_you_items(
         (item for item in found if item is not None),
         key=lambda item: NEEDS_ORDER.index(item.kind),
     )
+
+
+def repair_needs_items(records: Sequence[Record], repo: Path) -> list[NeedsYouItem]:
+    items: list[NeedsYouItem] = []
+    covers_for = descent_covers(repo)
+    with prepare_records(records):
+        phases = current_phases(records)
+        for record in records:
+            if record["record_type"] != REPAIR_TYPE or record["lifecycle_state"] != "active":
+                continue
+            repair = read_repair(record)
+            stage = repair_stage(repair, records, covers_for=covers_for)
+            if stage.stage != "needs-you":
+                continue
+            phase = phases.get(stage.phase or "")
+            effort = record_effort(phase) if phase is not None else repair.effort
+            items.append(
+                NeedsYouItem(
+                    kind="repair-needs-you",
+                    id=f"repair-needs-you:{repair.subject}",
+                    effort=effort or "",
+                    phase=stage.phase or "",
+                    title=repair.title,
+                    text=stage.reason,
+                    prompt=f"Review repair {repair.subject}. {stage.reason}",
+                    href=hash_route("record", record["id"]),
+                    updated_at=_recorded_at(record),
+                    details=(stage.reason, stage.proof_failure) if stage.proof_failure else None,
+                )
+            )
+    return items
 
 
 def ideas_needs_items(untriaged: Sequence[Record]) -> list[NeedsYouItem]:

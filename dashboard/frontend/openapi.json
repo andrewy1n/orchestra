@@ -1956,7 +1956,8 @@
               "merged-awaiting-close",
               "draft-pr-blockers",
               "blueprint-review",
-              "ideas-to-triage"
+              "ideas-to-triage",
+              "repair-needs-you"
             ],
             "title": "Kind",
             "type": "string"
@@ -3943,6 +3944,7 @@
                   "pull-request-closed",
                   "draft",
                   "phase-gate",
+                  "repair-sign-off",
                   "conflicts",
                   "mergeability-unavailable",
                   "base-overlap",

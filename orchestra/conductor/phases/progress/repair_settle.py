@@ -20,6 +20,7 @@ from orchestra.conductor.phases.progress.repair_state import (
     descent_covers,
     linked_phase,
 )
+from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.repair_proof import (
     PROOF_METHOD,
     Covers,
@@ -54,17 +55,21 @@ def _proof_problem(records: Sequence[Record], repair: Repair, phase: Phase, cove
     return "" if status.holds else status.detail
 
 
-def _contains(git: Git, merge_commit: str, revision: str) -> bool:
+def _passed_on_main(git: Git, main: str | None, merge_commit: str, revision: str) -> bool:
     resolved = git.resolve(revision)
-    if resolved is None:
-        return False
-    return git.is_ancestor(merge_commit, resolved)
+    return (
+        main is not None
+        and resolved is not None
+        and git.is_ancestor(merge_commit, resolved)
+        and git.is_ancestor(resolved, main)
+    )
 
 
 def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_commit: str) -> str:
     if not repair.source.startswith(CHECK_SOURCE):
         return ""
     check = repair.source.removeprefix(CHECK_SOURCE)
+    main = git.resolve("refs/remotes/origin/main") or git.resolve("refs/heads/main")
     corrected = corrected_ids(records, snapshot=False)
     for run in read_check_runs(records):
         if (
@@ -72,7 +77,7 @@ def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_co
             and run.check == check
             and run.result == "pass"
             and run.trigger in AREA_TRIGGERS
-            and _contains(git, merge_commit, run.revision)
+            and _passed_on_main(git, main, merge_commit, run.revision)
         ):
             return ""
     return f"waiting for check {check} to pass on main at a commit that contains {merge_commit}"
@@ -87,7 +92,10 @@ def _settle(
     head: str,
     merge_commit: str,
 ) -> Settlement:
-    covers = descent_covers(repo)(phase, head)
+    def exact(revision: str) -> bool:
+        return revision_matches(revision, head)
+
+    covers = exact if repair.proof == PROOF_METHOD else descent_covers(repo)(phase, head)
     reason = _proof_problem(records, repair, phase, covers) or _check_problem(
         records, repair, Git(repo), merge_commit
     )

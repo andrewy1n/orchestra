@@ -55,7 +55,10 @@ def _handle(args: argparse.Namespace, *, action: str) -> int:
     from orchestra.canon.job import inside_job
     from orchestra.canon.types import JsonObject
     from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import landed_head
+    from orchestra.conductor.phases.progress.repair_state import descent_covers, repair_stage
     from orchestra.conductor.verification import repair_records
+    from orchestra.score.planning.repair import read_repair
     from orchestra.tools import Git
     from orchestra.tools.errors import OrchestraError
     from orchestra.tools.slug import title_slug
@@ -99,13 +102,11 @@ def _handle(args: argparse.Namespace, *, action: str) -> int:
                 project, args.repair, args.reason, approver=approver
             )
         else:
-            from orchestra.conductor.landing.repair_round import phase_head_revision
-
             git = Git(root)
             signer = git.text("config", "user.name")
-            revision = phase_head_revision(project.records(), git.primary_checkout(), args.phase)
+            revision = landed_head(project.records(), args.phase)
             if revision is None:
-                raise ValueError(f"cannot resolve HEAD for phase {args.phase!r}")
+                raise ValueError(f"phase {args.phase!r} has no published head to sign off")
             record = repair_records.sign_off(
                 project,
                 args.repair,
@@ -120,6 +121,18 @@ def _handle(args: argparse.Namespace, *, action: str) -> int:
         emit_json(record)
     else:
         print(f"{record['subject']} ({record['id']})")
+        if action in ("open", "approve-exception", "resolve"):
+            try:
+                stage = repair_stage(
+                    read_repair(record), project.records(), covers_for=descent_covers(root)
+                )
+            except (OrchestraError, OSError, ValueError) as error:
+                raise CommandError(str(error)) from error
+            print(stage.stage.replace("-", " "))
+            if stage.reason:
+                print(stage.reason)
+            if stage.proof_failure:
+                print(stage.proof_failure)
     if action == "reproduce" and read_check_run(record).result != "pass":
         return 1
     return 0
