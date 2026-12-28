@@ -300,7 +300,7 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
     assert _state(landed, "unit-fails").resolution == "fixed"
 
 
-def test_a_repair_from_a_check_settles_on_the_landing_base_when_it_is_not_main(
+def test_a_repair_from_a_check_settles_on_the_renamed_default_branch(
     landed: Landed,
 ) -> None:
     phase = landed.project.resolve("score:phase", CLOSE_PHASE)
@@ -311,12 +311,19 @@ def test_a_repair_from_a_check_settles_on_the_landing_base_when_it_is_not_main(
     _prove(landed, "unit-fails")
     _git(landed.repo, "branch", "-m", "main", "trunk")
     _git(landed.repo, "checkout", "-q", "trunk")
-    states = MergedStates("MERGED", landed.head, merge_commit=_commit(landed.repo, "merged.txt"))
+    merge_commit = _commit(landed.repo, "merged.txt")
+    states = MergedStates("MERGED", landed.head, merge_commit=merge_commit)
+    _git(landed.repo, "update-ref", "refs/remotes/origin/trunk", merge_commit)
+    _git(landed.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    _git(landed.repo, "checkout", "-qb", "other")
 
     result = close.close_phase(landed.project, landed.repo, CLOSE_PHASE, states)
     assert "waiting for check unit to pass on trunk" in result.repairs[0]
-    _check_run(landed, "unit", _commit(landed.repo, "after.txt"))
+    check_revision = _commit(landed.repo, "after.txt")
+    _check_run(landed, "unit", check_revision)
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
 
+    _git(landed.repo, "update-ref", "refs/remotes/origin/trunk", check_revision)
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
     assert _state(landed, "unit-fails").resolution == "fixed"
 

@@ -440,14 +440,21 @@ def test_a_missing_before_image_states_the_reason(tmp_path: Path) -> None:
     assert not any((run.ready.place.worktree / ".suite/capture-base").iterdir())
 
 
-def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "omitted", [".suite/capture-head/new-390.png", ".suite/capture-base/changed-390.png"]
+)
+def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
+    tmp_path: Path, omitted: str
+) -> None:
     reviewer = _reviewer()
 
     def behave(call: Call) -> str | AgentResult | None:
         if call.role != "review":
             return reviewer(call)
         text = reviewer(call)
-        opened = [path for path in listed_images(call.prompt) if not path.endswith("new-390.png")]
+        listed = listed_images(call.prompt)
+        assert omitted in listed
+        opened = [path for path in listed if path != omitted]
         return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
 
     project, run, _, _ = _built(tmp_path, behave, _config())

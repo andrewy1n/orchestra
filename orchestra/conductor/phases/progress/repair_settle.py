@@ -2,7 +2,7 @@
 
 `close` and `verify ingest` both call this module and either may run first. A repair becomes
 `fixed` once its phase merged with a valid proof or sign-off, and, for a repair that a check
-opened, once that check passed on a commit that contains the merge commit.
+opened, once that check passed on a commit on the default branch that contains the merge commit.
 """
 
 from __future__ import annotations
@@ -57,14 +57,13 @@ def _proof_problem(records: Sequence[Record], repair: Repair, phase: Phase, cove
 
 def _default_branch(git: Git) -> tuple[str, str | None]:
     """Name and tip of the default branch: origin/HEAD, else the current branch, else main."""
-    if git.resolve("refs/remotes/origin/HEAD") is not None:
-        target = git.symbolic_target("refs/remotes/origin/HEAD") or ""
-        name = target.removeprefix("origin/") if target.startswith("origin/") else target or "HEAD"
-        return name, git.resolve("refs/remotes/origin/HEAD")
-    branch = git.branch_or_none()
-    if branch:
-        return branch, git.resolve(f"refs/heads/{branch}")
-    return "main", git.resolve("refs/heads/main")
+    remote_head = "refs/remotes/origin/HEAD"
+    tip = git.resolve(remote_head)
+    if tip is not None:
+        target = git.symbolic_target(remote_head) or "origin/HEAD"
+        return target.removeprefix("origin/"), tip
+    branch = git.branch_or_none() or "main"
+    return branch, git.resolve(f"refs/heads/{branch}")
 
 
 def _passed_on_default(git: Git, tip: str | None, merge_commit: str, revision: str) -> bool:
@@ -77,10 +76,7 @@ def _passed_on_default(git: Git, tip: str | None, merge_commit: str, revision: s
     )
 
 
-def _check_problem(
-    records: Sequence[Record], repair: Repair, phase: Phase, git: Git, merge_commit: str
-) -> str:
-    del phase
+def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_commit: str) -> str:
     if not repair.source.startswith(CHECK_SOURCE):
         return ""
     check = repair.source.removeprefix(CHECK_SOURCE)
@@ -112,7 +108,7 @@ def _settle(
 
     covers = exact if repair.proof == PROOF_METHOD else descent_covers(repo)(phase, head)
     reason = _proof_problem(records, repair, phase, covers) or _check_problem(
-        records, repair, phase, Git(repo), merge_commit
+        records, repair, Git(repo), merge_commit
     )
     changes: JsonObject = {
         **({"merge_commit": merge_commit} if repair.merge_commit != merge_commit else {}),

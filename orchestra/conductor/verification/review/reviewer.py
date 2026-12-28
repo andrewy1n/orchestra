@@ -8,6 +8,7 @@ these helpers are for the parent session only.
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -553,27 +554,7 @@ def _require_visual_line(visual: str, screens: Collection[str]) -> None:
 
 
 def _opened_key(path: str, work: Path) -> str:
-    text = path.replace("\\", "/")
-    candidate = PurePosixPath(text)
-    if candidate.is_absolute():
-        root = work.as_posix().rstrip("/")
-        prefix = f"{root}/"
-        if text == root:
-            return ""
-        if text.startswith(prefix):
-            text = text[len(prefix) :]
-        else:
-            return text
-    parts: list[str] = []
-    for part in PurePosixPath(text).parts:
-        if part in {"", "."}:
-            continue
-        if part == "..":
-            if parts:
-                parts.pop()
-            continue
-        parts.append(part)
-    return "/".join(parts)
+    return posixpath.normpath(posixpath.join(work.as_posix(), path))
 
 
 def _require_opened_images(
@@ -611,7 +592,8 @@ def validate_reviewer_output(
     """Require a complete, internally consistent host reviewer response.
 
     A visual review passes `screens`, possibly empty. It requires an `integration.visual`
-    line that names each of them. A demonstration review passes `demos` and requires an
+    line that names each of them. Listed `images` require matching `opened_paths`.
+    A demonstration review passes `demos` and requires an
     `integration.demo` line that names each scenario ID.
     """
     raw = _plain_text(text)
@@ -645,10 +627,10 @@ def validate_reviewer_output(
         raise ValueError("reviewer integration must contain exactly one visual: field")
     if screens is not None:
         _require_visual_line(parsed["integration"].get("visual", ""), screens)
-        if images and opened_paths is not None:
-            if work is None:
-                raise ValueError("reviewer opened_paths check needs the phase worktree")
-            _require_opened_images(images, opened_paths, work)
+    if images:
+        if work is None:
+            raise ValueError("reviewer opened_paths check needs the phase worktree")
+        _require_opened_images(images, opened_paths or (), work)
     demo_lines = len(re.findall(r"(?im)^[ \t]*demo:", integration))
     if demo_lines > 1 or (demos is not None and demo_lines != 1):
         raise ValueError("reviewer integration must contain exactly one demo: field")
