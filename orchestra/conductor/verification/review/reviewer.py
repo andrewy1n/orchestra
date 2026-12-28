@@ -61,6 +61,7 @@ class _IntegrationBasis(TypedDict):
 
 class IntegrationFields(_IntegrationBasis, total=False):
     visual: str
+    demo: str
 
 
 class ParsedReviewerOutput(TypedDict):
@@ -143,7 +144,7 @@ _FINDINGS_BLOCK = re.compile(
 
 _FIELD_LINE = re.compile(
     r"[ \t]*(?:-[ \t]+)?(?P<name>task|kind|expected|observed|severity|blocking|requirement|trigger"
-    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual)"
+    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual|demo)"
     r":[ \t]*(?P<value>\S.*?)[ \t]*$"
 )
 _BLOCK_SCALAR = re.compile(r"[|>][+-]?")
@@ -489,6 +490,9 @@ def parse_reviewer_output(
         visual = re.search(r"(?im)^[ \t]*visual:[ \t]*(.*)$", block)
         if visual:
             integration["visual"] = visual.group(1).strip()
+        demo = re.search(r"(?im)^[ \t]*demo:[ \t]*(.*)$", block)
+        if demo:
+            integration["demo"] = demo.group(1).strip()
 
     classified, demoted = classify_findings(findings, rule_names=rule_names)
     if verdict in {"PASS", "NEEDS_WORK"}:
@@ -526,14 +530,18 @@ def canonical_review(
     return parsed, render_reviewer_output(parsed)
 
 
+def _missing_names(text: str, names: Collection[str]) -> list[str]:
+    return [
+        name
+        for name in sorted(names)
+        if re.search(rf"(?<![\w.-]){re.escape(name)}(?![\w-]|\.\w)", text) is None
+    ]
+
+
 def _require_visual_line(visual: str, screens: Collection[str]) -> None:
     if not visual:
         raise ValueError("reviewer integration visual must not be empty")
-    missing = [
-        screen
-        for screen in sorted(screens)
-        if re.search(rf"(?<![\w.-]){re.escape(screen)}(?![\w-]|\.\w)", visual) is None
-    ]
+    missing = _missing_names(visual, screens)
     if missing:
         raise ValueError(
             "reviewer integration visual must name every listed screen; "
@@ -541,13 +549,29 @@ def _require_visual_line(visual: str, screens: Collection[str]) -> None:
         )
 
 
+def _require_demo_line(demo: str, scenarios: Collection[str]) -> None:
+    if not demo:
+        raise ValueError("reviewer integration demo must not be empty")
+    missing = _missing_names(demo, scenarios)
+    if missing:
+        raise ValueError(
+            "reviewer integration demo must name every listed scenario; "
+            f"missing: {', '.join(missing)}"
+        )
+
+
 def validate_reviewer_output(
-    text: str, *, rule_names: Collection[str] | None = None, screens: Collection[str] | None = None
+    text: str,
+    *,
+    rule_names: Collection[str] | None = None,
+    screens: Collection[str] | None = None,
+    demos: Collection[str] | None = None,
 ) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response.
 
     A visual review passes `screens`, possibly empty. It requires an `integration.visual`
-    line that names each of them.
+    line that names each of them. A demonstration review passes `demos` and requires an
+    `integration.demo` line that names each scenario ID.
     """
     raw = _plain_text(text)
     for section in ("verdict", "findings", "integration"):
@@ -580,6 +604,11 @@ def validate_reviewer_output(
         raise ValueError("reviewer integration must contain exactly one visual: field")
     if screens is not None:
         _require_visual_line(parsed["integration"].get("visual", ""), screens)
+    demo_lines = len(re.findall(r"(?im)^[ \t]*demo:", integration))
+    if demo_lines > 1 or (demos is not None and demo_lines != 1):
+        raise ValueError("reviewer integration must contain exactly one demo: field")
+    if demos is not None:
+        _require_demo_line(parsed["integration"].get("demo", ""), demos)
     for finding in parsed["findings"]:
         if "blocking" not in finding:
             raise ValueError("reviewer findings must include blocking: true or false")
@@ -632,6 +661,8 @@ def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
         lines.append(f"  {key}: {integration[key]}")
     if visual := integration.get("visual"):
         lines.append(f"  visual: {visual}")
+    if demo := integration.get("demo"):
+        lines.append(f"  demo: {demo}")
     return "\n".join(lines) + "\n"
 
 

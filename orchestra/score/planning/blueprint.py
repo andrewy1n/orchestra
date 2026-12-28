@@ -5,6 +5,7 @@ import re
 import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import (
@@ -12,7 +13,7 @@ from orchestra.canon.fields import (
     record_required_text,
     record_required_text_list,
 )
-from orchestra.canon.sections import body_sections
+from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record, records_by_field
 from orchestra.score.planning.protected_paths import is_broad
@@ -34,6 +35,61 @@ _REQUIREMENT_LINE = re.compile(
 )
 _SHARED_LINE = re.compile(r"^[ \t]*(?:[-*][ \t]+)?(R\d+(?:[ \t]*,[ \t]*R\d+)+)[ \t]*:[ \t]*(.*)$")
 _REQUIREMENT_ID = re.compile(r"R\d+")
+
+
+@dataclass(frozen=True)
+class DemoSpec:
+    probe: str
+    scenarios: tuple[tuple[str, str], ...]
+
+
+def blueprint_demonstrations(contract_body: str) -> DemoSpec | None:
+    result = parse_demonstrations(contract_body)
+    if isinstance(result, str):
+        raise ValueError(result)
+    return result
+
+
+def parse_demonstrations(contract_body: str) -> DemoSpec | str | None:
+    """Parse the declaration or return a problem for the contract validator."""
+    prefix = "### Demonstrations"
+    if sum(line.rstrip() == prefix for line in contract_body.splitlines()) > 1:
+        return f"{prefix} must appear only once"
+    section = body_subsections(contract_body).get("Demonstrations")
+    if section is None or section.lower() == "none":
+        return None
+    probes: list[str] = []
+    scenarios: dict[str, str] = {}
+    for line in section.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        probe = re.fullmatch(r"- Probe: `([^`]+)`", line)
+        if probe is not None:
+            probes.append(probe[1])
+            continue
+        scenario = re.fullmatch(r"- `([a-z0-9][a-z0-9_-]*)`:[ \t]+(.+)", line)
+        if scenario is None:
+            return f"{prefix} has an invalid Probe or scenario line: {line!r}"
+        identifier, description = scenario[1], scenario[2]
+        if identifier in scenarios:
+            return f"{prefix} has duplicate scenario ID {identifier!r}"
+        scenarios[identifier] = description
+    if len(probes) != 1:
+        return f"{prefix} requires exactly one Probe line"
+    path = probes[0]
+    if (
+        not path.endswith(".py")
+        or path.startswith("/")
+        or "\\" in path
+        or "\x00" in path
+        or ".." in PurePosixPath(path).parts
+        or PurePosixPath(path).as_posix() != path
+    ):
+        return f"{prefix} Probe must be a repo-relative .py path: {path!r}"
+    if not 1 <= len(scenarios) <= 20:
+        return f"{prefix} requires 1 to 20 scenarios"
+    return DemoSpec(path, tuple(scenarios.items()))
 
 
 @dataclass(frozen=True)

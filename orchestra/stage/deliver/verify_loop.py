@@ -17,6 +17,7 @@ from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.composer import idea
 from orchestra.composer.records import IDEA
+from orchestra.conductor.landing.demo_media import DemoManifest, read_demo_media
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
     StartedLane,
@@ -29,9 +30,16 @@ from orchestra.conductor.verification.levels.calibration import phase_calibratio
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.conductor.verification.review.demo_evidence import (
+    DemoEvidenceError,
+    capture_demo_evidence,
+    record_reviewed_demo,
+    reviewed_demo,
+)
 from orchestra.conductor.verification.review.review_brief import (
     VisualBrief,
     build_review_brief,
+    demo_brief,
     stage_evidence,
     visual_applies,
     visual_brief,
@@ -47,6 +55,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     visual_digest,
 )
 from orchestra.score.lookups import corrected_ids
+from orchestra.score.planning.blueprint import DemoSpec, blueprint_demonstrations
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, StopReason, blocker_in
@@ -367,6 +376,40 @@ def _visual_applies(run: Run, head: str) -> bool:
     return visual_applies(place.worktree, config, base=place.base, phase_head=head)
 
 
+def _demo_manifest(run: Run, head: str, spec: DemoSpec) -> tuple[DemoManifest, bool]:
+    """Return the demonstrations at `head` and whether a review already covers them.
+
+    A capture failure stops the run: a demo probe is not a repair-lane check.
+    """
+    place = run.ready.place
+    log_dir = run.progress.directory
+    try:
+        reviewed = reviewed_demo(log_dir, head)
+        existing = read_demo_media(log_dir, head) if reviewed is not None else None
+        if (
+            existing is not None
+            and existing.digest == reviewed
+            and existing.probe == spec.probe
+            and {identifier for identifier, _ in spec.scenarios}
+            <= {scenario.id for scenario in existing.scenarios}
+        ):
+            return existing, True
+        run.progress.event(f"review: capturing demonstrations at {head[:12]}")
+        manifest = capture_demo_evidence(
+            place.worktree, base=place.base, log_dir=log_dir, spec=spec
+        )
+        return manifest, reviewed == manifest.digest
+    except ValueError as error:
+        raise JobFailed(f"demo review at {head[:12]}: {error}") from error
+
+
+def _record_demo(log_dir: Path, head: str, digest: str | None) -> None:
+    try:
+        record_reviewed_demo(log_dir, head, digest)
+    except DemoEvidenceError as error:
+        raise JobFailed(f"demo review at {head[:12]}: {error}") from error
+
+
 def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
     settings = load_project_config(run.ready.place.worktree).review.visual
     tag = settings.runner_tag if settings is not None else None
@@ -399,6 +442,15 @@ def _review(
         if recorded is not None and reviewed_images(log_dir, head) != visual_digest(evidence):
             run.progress.event("review: the recorded pass does not cover the current capture")
             recorded = None
+    spec = blueprint_demonstrations(run.ready.blueprint.contract)
+    manifest: DemoManifest | None = None
+    if spec is not None and (recorded is None or recorded.result == "pass"):
+        manifest, covered = _demo_manifest(run, head, spec)
+        if recorded is not None and not covered:
+            run.progress.event(
+                "review: the recorded pass does not cover the current demonstrations"
+            )
+            recorded = None
     if recorded is None:
         since = _reviewed_since(run, head, check_id, response=response is not None)
         visual: VisualBrief | None = None
@@ -407,6 +459,11 @@ def _review(
             evidence = stage_evidence(place.worktree, evidence)
             digest = visual_digest(evidence)
             visual = visual_brief(place.worktree, evidence)
+        demo = (
+            demo_brief(place.worktree, manifest, spec)
+            if manifest is not None and spec is not None
+            else None
+        )
         brief = build_review_brief(
             run.project,
             place.worktree,
@@ -417,6 +474,7 @@ def _review(
             since=since,
             requested=response.requested if response else (),
             visual=visual,
+            demo=demo,
         )
         prompt = prompts.review_prompt(brief)
         route = _review_route(run, visual)
@@ -432,6 +490,7 @@ def _review(
             since=since,
             delta_only=response is None,
             screens=visual.screens if visual else None,
+            demos=demo.scenarios if demo else None,
         )
         for subject, finding in follow_ups.items():
             if run.project.find(IDEA, subject) is None:
@@ -466,6 +525,8 @@ def _review(
         )
         passed = outcome.passed
         record_reviewed_images(log_dir, head, digest if passed else None)
+        if manifest is not None:
+            _record_demo(log_dir, head, manifest.digest if passed else None)
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
     judged = "" if passed else _judgments(text)

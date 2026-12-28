@@ -50,6 +50,9 @@ canon supersede --type score:phase --id <phase-id> \
    Each proof names a test file under `tests/` (optionally with `::node`) or a
    backticked command. The `On-violation` proof is optional when the requirement
    says `On-violation: none`.
+   For a phase that changes behavior outside a UI, add an optional
+   `### Demonstrations` subsection inside `## Contract` with one probe and 1 to 3
+   scenarios. Omit it for a UI-only phase and for a pure refactor.
    Decide the work items before you create the blueprint. Start with one for the
    whole phase. Split it only for a reason that the template allows, and write
    that reason in `### Local decisions`.

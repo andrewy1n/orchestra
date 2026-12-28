@@ -10,7 +10,7 @@ from itertools import combinations
 
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
-from orchestra.score.planning.blueprint import requirement_entries
+from orchestra.score.planning.blueprint import parse_demonstrations, requirement_entries
 from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 
@@ -85,6 +85,7 @@ def contract_rule_problems(
     if facts is not None:
         _check_touchpoint_paths(touchpoints, facts, touchpoint_problems)
     problems.extend(touchpoint_problems)
+    problems.extend(_demonstration_problems(contract, touchpoints, facts))
     if "Dependents" in plan:
         problems.extend(_dependents_problems(plan["Dependents"], facts))
     problems.extend(_touches_problems(work_items))
@@ -92,6 +93,24 @@ def contract_rule_problems(
     if "Open questions" in plan:
         problems.extend(_open_question_problems(plan["Open questions"]))
     return problems
+
+
+def _demonstration_problems(
+    contract: str, touchpoints: Sequence[tuple[str, str, str]], facts: RepoFacts | None
+) -> list[str]:
+    spec = parse_demonstrations(contract)
+    if isinstance(spec, str):
+        return [f"blueprint: {spec}"]
+    if (
+        spec is not None
+        and facts is not None
+        and spec.probe not in facts.files
+        and not any(kind in {"new", "edit"} and path == spec.probe for _, kind, path in touchpoints)
+    ):
+        return [
+            f"blueprint: ### Demonstrations Probe {spec.probe!r} must be in Touchpoints or at merge base"
+        ]
+    return []
 
 
 def _marker_lines(entry: str) -> dict[str, list[str]]:

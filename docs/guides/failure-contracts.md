@@ -222,3 +222,9 @@ queue runs serially while recovering charged items. Two crashes during
 an item stop that item. Repeated worker restarts without a finished item stop
 the run. Poll returns exit 2 with the report error if publication fails
 and preserves the queue result.
+
+## Deliver lands a Draft when the demonstration seal fails
+
+When the blueprint declares `### Demonstrations`, `finish` checks that the retained demonstration digest matches the reviewed digest before it lands a Ready pull request.
+A missing or mismatched seal becomes the blocker of a Draft pull request, and the deliver worker does not crash.
+`land_phase` for a Ready pull request still raises `DemoEvidenceError` and opens no pull request.
