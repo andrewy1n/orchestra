@@ -1352,3 +1352,107 @@ catches = ["LandingPlaceError"]
 index = 0
 reason = "keeps the stopped item result when the missing Landing section prevents a delivery event"
 contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "proof_summary"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "falls back to a records-only audit and a Notice when summary derivation fails"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "proof_summary"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "returns an empty audit when the records-only fallback cannot read check-runs"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_readable_worktree"
+catches = ["OSError"]
+index = 0
+reason = "treats an unreadable worktree path as missing"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_plan"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "reports the verification plan as unavailable instead of raising"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_review"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "reports reviewer notes as unavailable when the recorded review cannot be parsed"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_deviation_texts"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "keeps explicit deviations when repair-pass records cannot be read"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_trust_diff"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "omits trust-surface diff lines when Git cannot read the range"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_git_paths"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "uses an empty path list when Git cannot list the changed files"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/landing/proof_summary.py"
+function = "_configured_checks"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "builds records-only receipts without check dimensions when project config cannot load"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "dashboard/backend/review.py"
+function = "_demo_fields"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "marks demo_state unavailable when the retained manifest is corrupt or unreadable"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "dashboard/backend/review.py"
+function = "_place_worktree"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "falls back to records-only review fields when the phase worktree cannot be resolved"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "dashboard/backend/review.py"
+function = "_proof_fields"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "returns empty structured proof fields when summary derivation fails"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "dashboard/backend/review.py"
+function = "phase_review"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "leaves head unknown when the worktree HEAD cannot be resolved"
+contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"

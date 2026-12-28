@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -451,3 +452,81 @@ def test_review_decides_with_the_policy_of_the_base_commit(
     data = client.get("/api/phase/review", params=PARAMS).json()
     assert data["merge_decision"]["decision"] == decision
     assert {reason["kind"] for reason in data["merge_decision"]["reasons"]} == kinds
+
+
+def _demo_manifest(head: str) -> dict[str, object]:
+    return {
+        "revision": head,
+        "base": head,
+        "digest": "sha256:demo",
+        "probe": "review",
+        "scenarios": [
+            {
+                "id": "review-tab",
+                "title": "Open review",
+                "short": "Review",
+                "trigger": "GET /api/phase/review",
+                "summary_before": "No demos",
+                "summary_after": "Typed demos",
+                "changed": True,
+                "kind": "text",
+                "before": "before",
+                "after": "after",
+                "files": ["dashboard/backend/review.py"],
+            }
+        ],
+    }
+
+
+def test_review_includes_structured_proof_and_demos(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    directory = phase_deliver_dir(planned.project_root, PHASE) / "demo" / head
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text(json.dumps(_demo_manifest(head)), encoding="utf-8")
+
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["github_state"] == "no-pull-request"
+    assert data["attention"] == [] or isinstance(data["attention"], list)
+    assert isinstance(data["change_map"], list)
+    assert data["audit"] is not None
+    assert data["audit"]["head"] == head
+    assert data["demo_state"] == "available"
+    assert data["demos"]["revision"] == head
+    assert data["demos"]["scenarios"][0]["kind"] == "text"
+
+    shutil.rmtree(_worktree(planned))
+    missing = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+    assert missing.status_code == 200, missing.text
+    body = missing.json()
+    assert body["audit"] is not None
+    assert isinstance(body["attention"], list)
+    assert isinstance(body["change_map"], list)
+
+
+def test_review_marks_corrupt_demo_manifest_unavailable(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    directory = phase_deliver_dir(planned.project_root, PHASE) / "demo" / head
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text("{", encoding="utf-8")
+
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["demo_state"] == "unavailable"
+    assert data["demos"] is None
+    assert data["github_state"] == "no-pull-request"
+
+
+def test_review_defaults_structured_fields_without_a_demo(planned: Project) -> None:
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["attention"] == [] or isinstance(data["attention"], list)
+    assert isinstance(data["change_map"], list)
+    assert "audit" in data
+    assert data["demo_state"] == "no-demo"
+    assert data["demos"] is None

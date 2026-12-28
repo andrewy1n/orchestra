@@ -14,6 +14,7 @@ export const REVIEW_STATES = [
 	"blocked",
 	"merged",
 	"noui",
+	"single-demo",
 ] as const;
 export type ReviewState =
 	| (typeof REVIEW_STATES)[number]

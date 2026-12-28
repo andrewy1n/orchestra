@@ -9,13 +9,21 @@
   {#if view.items.length}
     <div class="list">
       {#each view.items as item, index (index)}
-        <div class="surface find" data-finding data-blocking={item.blocking}>
-          <span class="tag" class:blocks={item.blocking}>{item.tag}</span>
-          <div>
-            <p>{item.text}</p>
-            {#if item.where}<code>{item.where}</code>{/if}
-          </div>
-        </div>
+        <details class="surface find" data-finding data-blocking={item.blocking}>
+          <summary>
+            <span class="tag" class:blocks={item.blocking || item.tone === "bad"}>{item.tag}</span>
+            <span>{item.text}</span>
+          </summary>
+          {#if item.details.length}
+            <ul>
+              {#each item.details as detail, detailIndex (detailIndex)}
+                <li>{detail}</li>
+              {/each}
+            </ul>
+          {:else}
+            <p>No additional details.</p>
+          {/if}
+        </details>
       {/each}
     </div>
   {/if}
@@ -41,17 +49,12 @@
   }
 
   .find {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 4px 14px;
-    padding: 16px 20px;
-  }
-
-  .find p {
-    margin: 0;
+    padding: 14px 18px;
     font-size: var(--text-sm);
     overflow-wrap: anywhere;
   }
+
+  summary { cursor: pointer; }
 
   .tag {
     align-self: start;
@@ -68,10 +71,4 @@
     color: var(--fail);
   }
 
-  code {
-    color: var(--text-muted);
-    font-family: var(--mono);
-    font-size: var(--text-xs);
-    overflow-wrap: anywhere;
-  }
 </style>

@@ -1062,6 +1062,57 @@ class ReviewMergeDecision(Model):
     pending_ci: bool
 
 
+class ReviewAttentionItem(Model):
+    tag: str
+    tone: Literal["warn", "bad"]
+    summary: str
+    details: list[str] = Field(default_factory=list)
+
+
+class ReviewChangeArea(Model):
+    name: str
+    summary: str
+    files: list[str] = Field(default_factory=list)
+
+
+class ReviewAuditReceipt(Model):
+    name: str
+    dimension: str
+    status: str
+    record_id: str
+
+
+class ReviewAudit(Model):
+    passed: int
+    total: int
+    head: str
+    base: str
+    review_verdict: str | None = None
+    receipts: list[ReviewAuditReceipt] = Field(default_factory=list)
+
+
+class ReviewDemoScenario(Model):
+    id: str
+    title: str
+    short: str
+    trigger: str
+    summary_before: str
+    summary_after: str
+    changed: bool
+    kind: Literal["http", "text", "diff", "html"]
+    before: str
+    after: str
+    files: list[str] = Field(default_factory=list)
+
+
+class ReviewDemoManifest(Model):
+    revision: str
+    base: str
+    digest: str
+    probe: str
+    scenarios: list[ReviewDemoScenario] = Field(default_factory=list)
+
+
 class PhaseReviewResponse(Model):
     github_state: Literal["no-pull-request", "loading", "available", "unavailable"]
     github_error: str | None = None
@@ -1076,3 +1127,8 @@ class PhaseReviewResponse(Model):
     request_state: Literal["none", "requested", "stale", "unknown"]
     requested_head: str | None = None
     merge_action: Literal["merge", "cancel"] | None = None
+    attention: list[ReviewAttentionItem] = Field(default_factory=list)
+    change_map: list[ReviewChangeArea] = Field(default_factory=list)
+    audit: ReviewAudit | None = None
+    demo_state: Literal["no-demo", "available", "unavailable"] = "no-demo"
+    demos: ReviewDemoManifest | None = None

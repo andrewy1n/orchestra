@@ -1,7 +1,7 @@
 <h1 align="center">Orchestra</h1>
 
 <p align="center">
-  <strong>Conduct your coding agents, from first idea to finished software.</strong>
+  <strong>The engineering OS for your coding agents.</strong>
 </p>
 
 <p align="center">
@@ -15,25 +15,29 @@
   </picture>
 </p>
 
-Coding agents can plan, write and review code. Orchestra is the layer above them that turns those
-skills into a repeatable process. Each phase of work follows the same path: agree on the plan,
-build it in parallel, and prove that it works before it ships. You keep using the agents you like,
-such as Claude Code, Codex and Cursor.
-
-Think of it as a software factory that runs like an orchestra. You choose the music. The plan is
-the score, your agents are the musicians, and Orchestra conducts.
+Coding agents are good at writing code, but shipping software takes more than diffs. Orchestra is
+the engineering OS above your agents. It manages your ideas, contracts, parallel execution,
+verification, and outcomes across sessions, using the agents you already like such as Claude Code,
+Codex, and Cursor.
 
 ## Why Orchestra
 
-- **The plan outlives the chat.** Plans and results are stored as records, so any session can
-  continue the work.
-- **Work runs in parallel.** Independent tasks run at the same time, each in its own Git worktree.
-- **Every change is proven.** Your checks and a separate reviewer agent must pass on the same
-  commit.
-- **Use the agents you want.** Pick the agent and model for each size of task, and change them
-  later.
-- **You make the decisions.** Read the plan before any code exists. The dashboard shows what is
-  running and what needs you.
+- **Contracts before code.** Every phase starts with a pinned blueprint (requirements, non-goals,
+  design artifacts, and cross-phase `Requires`/`Provides` contracts) so agents build against an
+  agreed spec, not a vague prompt.
+- **Proof that agents cannot game.** Checks only count on the exact clean `HEAD` commit.
+  Meta-verifiers catch weakened lint or type rules, trust-surface edits, and deleted or
+  assertion-less tests, while an independent reviewer agent checks the diff against the contract
+  and seals the result in a Proof Packet.
+- **Detached, multi-phase delivery.** Hand off a phase, a milestone, or a queue to run in the
+  background. Orchestra schedules parallel task waves in isolated Git worktrees, runs repair
+  rounds on failures, waits for CI, and lands Ready PRs or auto-merges milestone branches.
+- **Route work across agents and models.** Define runner pools across Claude Code, Codex, and
+  Cursor with size tiers, tags, quotas, and roles, so fast models handle small tasks and repairs
+  while heavier models handle reviews.
+- **Human attention only where it matters.** Review the contract before code exists, then step in
+  only when Orchestra surfaces a decision, blocker, or ready PR in the dashboard's **Needs you**
+  queue.
 
 ## Quick start
 
@@ -75,24 +79,39 @@ For the Claude Code marketplace, Cursor and other hosts, see the [install guide]
 ## How it works
 
 ```mermaid
-flowchart LR
-    align["align<br/>Agree on the approach"] --> plan["plan<br/>Write the contract"]
-    plan --> deliver["deliver<br/>Build, review, check"]
-    deliver --> ship["You approve<br/>Merge the proven work"]
-    ship --> close["close<br/>Record the outcome"]
-    deliver -- "repair" --> deliver
+flowchart TB
+    you["You<br/>Dashboard, Needs you, Approvals"]
+
+    subgraph os["Orchestra"]
+        direction LR
+        plan["Product & Plans<br/>Ideas, areas, blueprints, contracts"]
+        exec["Execution<br/>Parallel waves, worktrees, repair, PRs"]
+        verify["Verification<br/>Checks, meta-verifiers, review, proof"]
+        upkeep["Upkeep<br/>Outcomes, session analysis, rule checks"]
+    end
+
+    state["Canon & Git<br/>Records, evidence, branches"]
+    agents["Coding Agents<br/>Claude Code, Codex, Cursor"]
+
+    you <--> os
+    os <--> state
+    exec <--> agents
+    verify <--> agents
 ```
+
+Orchestra sits between you and your coding agents. You interact with it through skills in your
+agent chat and through the web dashboard:
 
 | Skill | What it does |
 |---|---|
-| `init` | Sets up a repo and its first goal |
-| `align` | Talks through the approach, then outlines the phases. Optional |
-| `plan` | Writes the contract and tasks for one phase, then stops for your review |
-| `deliver` | Builds, reviews, checks and repairs the phase until it is ready for you |
-| `close` | Records the outcome after the work merges |
-| `triage-ideas` | Sorts the ideas you parked for later |
-| `analyze-sessions` | Suggests workflow fixes from past sessions |
-| `maintain` | Checks that the codebase's rules still help, and proposes a few fixes |
+| `init` | Sets up a repo, its Canon store, and its first goal |
+| `align` | Talks through the approach and outlines milestone phases. Optional |
+| `plan` | Writes the blueprint contract and work items, runs `plan review`, and stops for approval |
+| `deliver` | Runs the detached build, review, verification, repair, and PR landing loop |
+| `close` | Verifies the recorded outcome and `Provides` contracts after merge, then closes the phase |
+| `triage-ideas` | Organizes parked ideas into product areas, kinds, and labels |
+| `analyze-sessions` | Suggests workflow fixes from past session metrics |
+| `maintain` | Checks that the codebase's rules still help, and proposes concrete fixes |
 
 If `deliver` cannot finish, it stops and tells you what is missing. [Concepts](CONCEPTS.md) explains the terms.
 

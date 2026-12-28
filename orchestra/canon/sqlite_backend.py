@@ -506,10 +506,17 @@ class SqliteBackend:
                 connection.execute("PRAGMA busy_timeout=10000")
                 connection.execute("PRAGMA journal_mode=WAL")
                 connection.execute("PRAGMA synchronous=NORMAL")
-                connection.executescript(_SCHEMA)
-                self._migrate_record_refs(connection)
+                self._install_schema(connection)
             finally:
                 connection.close()
+
+    def _install_schema(self, connection: DbConnection) -> None:
+        connection.executescript(_SCHEMA)
+        self._migrate_record_refs(connection)
+
+    def _stored_refs_version(self, connection: DbConnection) -> str | None:
+        row = connection.execute("SELECT value FROM meta WHERE key=?", (_REFS_GATE,)).fetchone()
+        return None if row is None else str(row[0])
 
     def _migrate_record_refs(self, connection: DbConnection) -> None:
         """Install the current reference and change-tracking schema.

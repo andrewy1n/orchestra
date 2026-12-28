@@ -426,20 +426,20 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expectNoHorizontalScroll(page);
 });
 
-test("@r2 the Review tab shows the proof packet without horizontal scroll", async ({
+test("@r2 the Review tab opens the stored proof receipt without horizontal scroll", async ({
 	page,
 	request,
 }) => {
 	await page.setViewportSize({ width: 390, height: 800 });
 	await openPhase(page, request, "bp-merged");
 	await openTab(page, "review");
-	await expect(page.locator("[data-packet-heading]")).toHaveText(
-		"Proof Packet",
-	);
+	const receipt = page.locator("[data-gate-receipt]");
+	await expect(receipt).not.toHaveAttribute("open", "");
+	await receipt.locator(":scope > summary").click();
 	await expect(page.locator("[data-packet-meta]")).toContainText("claims");
 	await expect(page.locator("[data-packet-meta]")).toContainText("base main");
 	const titles = await page
-		.locator("[data-packet-section] h4")
+		.locator("[data-receipt-section] > summary")
 		.allTextContents();
 	expect(titles).toEqual([
 		"Summary",
@@ -449,6 +449,7 @@ test("@r2 the Review tab shows the proof packet without horizontal scroll", asyn
 		"Diff",
 	]);
 	await expect(page.locator("[data-packet-empty]")).toHaveCount(0);
+	await receipt.locator('[data-receipt-section="Diff"] > summary').click();
 	const overflow = await page.evaluate(
 		() =>
 			document.documentElement.scrollWidth -
@@ -463,6 +464,7 @@ test("@r2 the Review tab says when no proof packet exists", async ({
 }) => {
 	await openPhase(page, request, "bp-draft");
 	await openTab(page, "review");
+	await page.locator("[data-gate-receipt] > summary").click();
 	await expect(page.locator("[data-packet-empty]")).toHaveText(
 		"No proof packet yet.",
 	);

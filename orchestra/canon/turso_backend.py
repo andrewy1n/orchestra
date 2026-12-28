@@ -5,17 +5,23 @@ from __future__ import annotations
 import importlib.util
 import sqlite3
 import threading
-from collections.abc import Callable
-from contextlib import AbstractContextManager, closing, suppress
+from collections.abc import Callable, Generator
+from contextlib import AbstractContextManager, closing, contextmanager, suppress
+from contextvars import ContextVar
 from pathlib import Path
 from time import monotonic, sleep
 from typing import Protocol, runtime_checkable
 
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import StoreError, UnmigratedStoreError
 from orchestra.canon.job import inside_job
 from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
 from orchestra.canon.replica_lock import DEFAULT_WAIT, held_descriptor, replica_lock
-from orchestra.canon.replica_process import ReplicaProcess, ReplicaProcessError
+from orchestra.canon.replica_process import (
+    CALL_LIMIT,
+    DOWNLOAD_LIMIT,
+    ReplicaProcess,
+    ReplicaProcessError,
+)
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
 
@@ -33,6 +39,17 @@ TursoConnector = Callable[[Path, str, str], ReplicaConnection]
 
 SYNC_ATTEMPTS = 3
 SYNC_PAUSE = 1.0
+
+_migration_allowed: ContextVar[bool] = ContextVar("migration_allowed", default=False)
+
+
+@contextmanager
+def allow_migration() -> Generator[None]:
+    token = _migration_allowed.set(True)
+    try:
+        yield
+    finally:
+        _migration_allowed.reset(token)
 
 
 class _ReplicaThread(threading.local):
@@ -90,6 +107,7 @@ class TursoBackend(SqliteBackend):
             auth_token,
             lock_descriptor=held_descriptor(self.data_root),
             first_download=self._pending_sync.is_file() or not db_path.is_file(),
+            call_limit=DOWNLOAD_LIMIT if _migration_allowed.get() else CALL_LIMIT,
         )
 
     def _open_connection(self) -> DbConnection:
@@ -131,8 +149,21 @@ class TursoBackend(SqliteBackend):
                 self._pending_sync.unlink(missing_ok=True)
 
     def _prepare_new_database(self, connection: DbConnection) -> None:
-        if self._pending_sync.is_file():
-            self._sync_connection(connection)
+        self._sync_connection(connection)
+        if not _migration_allowed.get():
+            self._refuse_migration(connection)
+
+    def _refuse_migration(self, connection: DbConnection) -> None:
+        populated = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'"
+        ).fetchone()
+        if populated is None or self._tables_current(connection):
+            return
+        self._pending_sync.unlink(missing_ok=True)
+        raise UnmigratedStoreError(
+            f"the shared store has index schema {self._stored_refs_version(connection)}, "
+            "which this code does not write; run `canon sync --migrate` from the main branch"
+        )
 
     def init(self, config: JsonObject, snapshots: dict[str, str] | None = None) -> str:
         self._require_writable()
@@ -174,6 +205,9 @@ class TursoBackend(SqliteBackend):
                 self._initialize_database()
             with self._access(exclusive=True), closing(self._connect()) as connection:
                 self._sync_connection(connection)
+                if _migration_allowed.get() and not self._tables_current(connection):
+                    self._install_schema(connection)
+                    self._sync_connection(connection)
         finally:
             self._thread.deadline = previous
         return True

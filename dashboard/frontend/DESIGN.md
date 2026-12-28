@@ -63,8 +63,12 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 The card is above the tabs of every phase. It shows the logo, the title, the number with its link,
 the checks, the review result and the size. It has one merge control, and the control is absent when
 the phase is blocked or merged, or when GitHub data is unavailable. A merged phase shows the branch
-that joins `main`, with the totals. The Review tab shows CI and Change, Review, Walkthrough and
-Screens in that order. A phase with no UI change has no Walkthrough and no Screens.
+that joins `main`, with the totals. The Review tab starts with CI and Change and puts reviewer
+findings and other attention items in the same expandable list. Demos show a focused Before and
+After comparison with a scenario rail for multiple scenarios. The rail can be hidden to widen
+the comparison. Narrow stages stack the panes automatically. Walkthrough and Screens use the full
+width when UI evidence exists. The Change map summarizes affected areas, and the Gate receipt
+starts collapsed with check and proof details available on demand.
 
 - The card is one `surface`. Its graph, facts and control are not surfaces.
 - Each check bar is a button. A click shows the check name, so no name lives only in a hover.

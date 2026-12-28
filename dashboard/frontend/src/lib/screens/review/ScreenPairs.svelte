@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "./review.css";
   import { onDestroy } from "svelte";
   import { openScreen } from "$lib/state/openScreen.svelte";
   import type { ReviewMedia } from "../../../api-types";
@@ -112,37 +113,6 @@
     font-weight: 660;
   }
 
-  .seg {
-    display: inline-flex;
-    max-width: 100%;
-    min-width: 0;
-    margin: 0;
-    border: 0;
-    padding: 3px;
-    border-radius: var(--pill);
-    background: color-mix(in oklab, var(--foreground) 6%, transparent);
-  }
-
-  .seg button {
-    min-height: 32px;
-    padding: 0 14px;
-    border: 0;
-    border-radius: var(--pill);
-    background: none;
-    color: var(--text-muted);
-    font: inherit;
-    font-size: var(--text-sm);
-    font-weight: 570;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .seg button[aria-pressed="true"] {
-    background: var(--selected);
-    color: var(--ink);
-  }
-
-  .seg button:focus-visible,
   .shot:focus-visible,
   .more:focus-visible {
     outline: 2px solid var(--ring);

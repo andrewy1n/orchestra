@@ -147,7 +147,25 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 						)
 						.first(),
 				).toBeVisible();
+				if (state === "noui" || state === "single-demo") {
+					await expect(page.locator("[data-review-demos]")).toBeVisible();
+					await expect(page.locator("[data-gate-receipt]")).not.toHaveAttribute(
+						"open",
+						"",
+					);
+				}
 				await capture(`phase-review-${state}`);
+				if (state === "noui") {
+					await page
+						.locator("[data-demo-rail]")
+						.getByRole("button", { name: /Updater report/ })
+						.click();
+					await expect(
+						page.locator("[data-review-demos] iframe").last(),
+					).toBeVisible();
+					await page.locator("[data-gate-receipt] > summary").click();
+					await capture("phase-review-demo-html");
+				}
 			}
 			await setReviewState(request, "default");
 			await page.goto(phaseUrl("bp-done"));

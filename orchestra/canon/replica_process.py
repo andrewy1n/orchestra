@@ -151,7 +151,8 @@ class ReplicaProcess:
         return self._process.pid
 
     def _limit(self, call: str) -> float:
-        if self._downloading and call in ("connect", "sync"):
+        # Any sync downloads the full store when the primary starts a new generation.
+        if call == "sync" or (self._downloading and call == "connect"):
             return self._download_limit
         return self._call_limit
 

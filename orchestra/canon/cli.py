@@ -158,6 +158,7 @@ class CanonArgs(argparse.Namespace):
     input: str | None
     keep: int
     limit: int | None
+    migrate: bool
     namespace: str | None
     namespace_map: list[str]
     order_by: str | None
@@ -701,7 +702,7 @@ def cmd_apply(args: CanonArgs) -> int:
 
 
 def cmd_validate(args: CanonArgs) -> int:
-    project = _command_project(args)
+    project = _command_project(args, read_only=_is_read_only(args))
     errors = project.validate()
     count = len(project.records()) if not errors else None
     if args.format == "text":
@@ -732,10 +733,12 @@ def cmd_backup(args: CanonArgs) -> int:
 def cmd_sync(args: CanonArgs) -> int:
     from orchestra.canon.backend import open_backend
     from orchestra.canon.job import refuse_job_write
+    from orchestra.canon.turso_backend import allow_migration
 
     refuse_job_write(Path(args.store or _required(args.root)))
-    project = _command_project(args, allow_missing_replica=True)
-    synced = open_backend(project.store_path).sync()
+    with allow_migration() if args.migrate else contextlib.nullcontext():
+        project = _command_project(args, allow_missing_replica=True)
+        synced = open_backend(project.store_path).sync()
     _emit_json({"ok": True, "synced": synced, "store": str(project.store_path)})
     return EXIT_OK
 
@@ -1119,6 +1122,11 @@ def _configure_backup(p_backup: argparse.ArgumentParser) -> None:
 
 
 def _configure_sync(p_sync: argparse.ArgumentParser) -> None:
+    p_sync.add_argument(
+        "--migrate",
+        action="store_true",
+        help="Change the index schema of the remote store to the version of this code",
+    )
     p_sync.set_defaults(func=cmd_sync)
 
 

@@ -7,7 +7,6 @@ export interface PacketSection {
 }
 
 export interface PacketModel {
-	heading: string;
 	meta: string;
 	sections: PacketSection[];
 }
@@ -35,7 +34,6 @@ export function packetModel(proof: ProofView | null): PacketModel | null {
 	const parts = [proof.kind, revision && `at ${revision}`];
 	if (proof.base) parts.push(`base ${proof.base}`);
 	return {
-		heading: "Proof Packet",
 		meta: parts.filter(Boolean).join(", "),
 		sections: proof.sections.map(({ title, body }) => ({ title, body })),
 	};

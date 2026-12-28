@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Literal
 
 from dashboard.backend.server import schemas
 from dashboard.backend.server.pull_requests import PhaseReviewCache, ReviewRead
@@ -17,6 +18,7 @@ from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.agents.telemetry import phase_deliver_dir, read_run_state
 from orchestra.conductor.landing import gate, land
+from orchestra.conductor.landing.demo_media import DemoManifest, read_demo_media
 from orchestra.conductor.landing.landing import (
     Landing,
     latest_landing,
@@ -31,12 +33,13 @@ from orchestra.conductor.landing.merge_evidence import (
     post_merge_blockers,
 )
 from orchestra.conductor.landing.merge_request import read_merge_request
+from orchestra.conductor.landing.proof_summary import ProofSummary, proof_summary
 from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.conductor.verification.review.reviewer import parse_recorded_review
 from orchestra.score.planning.phase import Phase
-from orchestra.tools import Git
+from orchestra.tools import Git, ToolError
 from orchestra.tools.github import PULL_REQUEST_DETAIL_FIELDS, GitHubGh, GitHubPullRequestDetails
 from orchestra.tools.github_urls import pull_request_coordinates
 from orchestra.tuner.catalog import paths_in_scope
@@ -357,6 +360,123 @@ def _decision(
     )
 
 
+def _demo_fields(
+    directory: Path, head: str | None
+) -> tuple[Literal["no-demo", "available", "unavailable"], schemas.ReviewDemoManifest | None]:
+    if head is None:
+        return "no-demo", None
+    try:
+        manifest = read_demo_media(directory, head)
+    except (ValueError, OSError):
+        return "unavailable", None
+    if manifest is None:
+        return "no-demo", None
+    return "available", _demo_manifest(manifest)
+
+
+def _demo_manifest(manifest: DemoManifest) -> schemas.ReviewDemoManifest:
+    return schemas.ReviewDemoManifest(
+        revision=manifest.revision,
+        base=manifest.base,
+        digest=manifest.digest,
+        probe=manifest.probe,
+        scenarios=[
+            schemas.ReviewDemoScenario(
+                id=scenario.id,
+                title=scenario.title,
+                short=scenario.short,
+                trigger=scenario.trigger,
+                summary_before=scenario.summary_before,
+                summary_after=scenario.summary_after,
+                changed=scenario.changed,
+                kind=scenario.kind,
+                before=scenario.before,
+                after=scenario.after,
+                files=list(scenario.files),
+            )
+            for scenario in manifest.scenarios
+        ],
+    )
+
+
+def _place_worktree(phase: Phase, root: Path) -> tuple[Path | None, str]:
+    try:
+        place = phase_place(phase, root)
+    except (ValueError, OSError, ToolError):
+        return None, "main"
+    worktree = place.worktree if place.worktree.is_dir() else None
+    return worktree, place.base
+
+
+def _proof_fields(
+    project: Project,
+    phase: Phase,
+    records: list[Record],
+    *,
+    head: str | None,
+    gh: GitHubReview | None,
+) -> tuple[
+    list[schemas.ReviewAttentionItem],
+    list[schemas.ReviewChangeArea],
+    schemas.ReviewAudit | None,
+]:
+    worktree, place_base = _place_worktree(phase, project.project_root)
+    merged = gh is not None and gh.details.state != "OPEN"
+    if merged:
+        worktree = None
+    changed = tuple(file.path for file in gh.files) if gh is not None else None
+    base = gh.details.base_sha if gh is not None else place_base
+    try:
+        summary = proof_summary(
+            records,
+            phase,
+            worktree=worktree,
+            head=head or "",
+            base=base,
+            changed_paths=changed,
+            store=project.project_root,
+        )
+    except (ValueError, OSError, ToolError):
+        return [], [], None
+    return _attention(summary), _change_map(summary), _audit(summary)
+
+
+def _attention(summary: ProofSummary) -> list[schemas.ReviewAttentionItem]:
+    return [
+        schemas.ReviewAttentionItem(
+            tag=item.tag, tone=item.tone, summary=item.summary, details=list(item.details)
+        )
+        for item in summary.attention
+    ]
+
+
+def _change_map(summary: ProofSummary) -> list[schemas.ReviewChangeArea]:
+    return [
+        schemas.ReviewChangeArea(name=area.name, summary=area.summary, files=list(area.files))
+        for area in summary.change_map
+    ]
+
+
+def _audit(summary: ProofSummary) -> schemas.ReviewAudit:
+    audit = summary.audit
+    return schemas.ReviewAudit(
+        passed=audit.passed,
+        total=audit.total,
+        head=audit.head,
+        base=audit.base,
+        review_verdict=audit.review_verdict,
+        receipts=[
+            schemas.ReviewAuditReceipt(
+                name=receipt.name,
+                dimension=receipt.dimension,
+                status=receipt.status,
+                record_id=receipt.record_id,
+            )
+            for receipt in audit.receipts
+        ],
+    )
+
+
 def phase_review(
     project: Project,
     phase: Phase,
@@ -383,7 +503,16 @@ def phase_review(
         if review is not None
         else None
     )
+    if head is None:
+        worktree, _base = _place_worktree(phase, root)
+        if worktree is not None:
+            try:
+                head = Git(worktree).head()
+            except (OSError, ToolError, ValueError):
+                head = None
     media = read_media(directory, head) if head is not None else None
+    demo_state, demos = _demo_fields(directory, head)
+    attention, change_map, audit = _proof_fields(project, phase, records, head=head, gh=gh)
     response = schemas.PhaseReviewResponse(
         github_state="no-pull-request",
         review=review,
@@ -396,6 +525,11 @@ def phase_review(
         media_state="available" if media is not None else "no-ui-change",
         requested_head=requested,
         request_state="none" if requested is None else "unknown",
+        attention=attention,
+        change_map=change_map,
+        audit=audit,
+        demo_state=demo_state,
+        demos=demos,
     )
     if landing is None:
         return response

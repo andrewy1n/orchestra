@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img">
+  <title>Orchestra</title>
+  <rect width="32" height="32" rx="6" fill="#1c1e22"/>
+  <path d="M5 10h22M5 16h22M5 22h22" stroke="#9ea0a7" stroke-width="1.7" stroke-linecap="round"/>
+  <rect x="14.2" y="6.5" width="3" height="15.2" fill="#edeef0"/>
+  <ellipse cx="12.8" cy="22.2" rx="4.7" ry="3.35" transform="rotate(-22 12.8 22.2)" fill="#edeef0"/>
+  <path d="M14.2 6.5h3c4.7.35 7.7 2.7 8.15 7.35-1.7-2.55-4.15-4.15-7.15-4.7H14.2z" fill="#edeef0"/>
+</svg>

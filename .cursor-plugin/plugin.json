@@ -1,7 +1,7 @@
 {
   "name": "orchestra",
   "displayName": "orchestra",
-  "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships.",
+  "description": "The engineering OS for your coding agents: shape ideas, agree on contracts, build in parallel, and ship proven code.",
   "version": "0.2.0",
   "author": {
     "name": "andrewy1n",

@@ -32,6 +32,7 @@ from orchestra.conductor.landing.landing import (
     pull_request_title,
 )
 from orchestra.conductor.landing.proof import create_proof_packet, render_proof_body
+from orchestra.conductor.landing.proof_summary import ChangeArea, proof_summary
 from orchestra.conductor.landing.visual_report import landing_visual_section, publish_visual_report
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
@@ -58,6 +59,7 @@ class LandRequest:
     stabilize_log: str = ""
     blocker_section: str = ""
     visual_section: str = ""
+    change_map: tuple[ChangeArea, ...] = ()
     client: GitHubClient | None = None
     wait_for_ci: bool = True
 
@@ -131,6 +133,7 @@ class GitHubPRAdapter:
             stabilize_log=request.stabilize_log,
             blocker_section=request.blocker_section,
             visual_section=request.visual_section,
+            change_map=request.change_map,
             client=request.client,
             wait_for_ci=request.wait_for_ci,
         )
@@ -162,6 +165,7 @@ def dispatch_land(
     stabilize_log: str = "",
     blocker_section: str = "",
     visual_section: str = "",
+    change_map: Sequence[ChangeArea] = (),
     client: GitHubClient | None = None,
     wait_for_ci: bool = True,
 ) -> LandingResult:
@@ -202,6 +206,7 @@ def dispatch_land(
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
             visual_section=visual_section,
+            change_map=tuple(change_map),
             client=client,
             wait_for_ci=wait_for_ci,
         ),
@@ -368,6 +373,15 @@ def land_phase(
     deviations = detect_contract_deviations(
         work, records, phase, passes, contract_deviations, project=project
     )
+    change_map = proof_summary(
+        records,
+        current,
+        worktree=work,
+        head=head,
+        base=base,
+        deviations=deviations,
+        store=project.project_root,
+    ).change_map
 
     packet = proof_packet(records, current, head)
     blueprint = current_blueprint(records, phase)
@@ -405,6 +419,7 @@ def land_phase(
             stabilize_log=stabilize_log,
             blocker_section=blocker_section,
             visual_section=visual_section,
+            change_map=change_map,
             client=client,
         )
         return _record_landing(project, phase, effort, result)
@@ -444,6 +459,7 @@ def land_phase(
         contract_deviations=deviations,
         stabilize_log=stabilize_log,
         visual_section=visual_section,
+        change_map=change_map,
         client=client,
         wait_for_ci=wait_for_ci,
     )

@@ -411,6 +411,9 @@ def test_unmigrated_store_errors_when_read_only_and_migrates_when_writable(
         Workspace.resolve(repo, access=Access.READ)
     with pytest.raises(UnmigratedStoreError, match="canon validate"):
         Workspace.resolve(repo, store=repo, access=Access.READ)
+    read_only = cli("--read-only", "validate")
+    assert read_only.code != 0
+    assert "canon validate" in read_only.out + read_only.err
 
     migrated = Workspace.resolve(repo, access=Access.WRITE).open()
     assert stored_triples(migrated) == expected
