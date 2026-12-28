@@ -293,7 +293,9 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
     _git(landed.repo, "checkout", "-q", "milestone/one")
     milestone_tip = _commit(landed.repo, "on-milestone.txt")
     _check_run(landed, "unit", milestone_tip)
-    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+    (settlement,) = settle_check_repairs(landed.project, landed.repo)
+    assert not settlement.fixed
+    assert "waiting for check unit to pass on main" in settlement.reason
     assert _state(landed, "unit-fails").resolution is None
 
     _git(landed.repo, "update-ref", "refs/remotes/origin/main", milestone_tip)
