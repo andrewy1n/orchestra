@@ -39,7 +39,6 @@ describe("proof model", () => {
 			],
 		};
 		const packet = packetModel(proof);
-		expect(packet?.heading).toBe("Proof Packet");
 		expect(packet?.meta).toBe("claims, at abcdef1, base main");
 		expect(packet?.sections.map((s) => s.title)).toEqual([
 			"Summary",

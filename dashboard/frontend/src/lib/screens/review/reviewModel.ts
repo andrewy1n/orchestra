@@ -125,7 +125,8 @@ export interface Finding {
 	tag: string;
 	blocking: boolean;
 	text: string;
-	where: string;
+	details: string[];
+	tone?: "warn" | "bad";
 }
 
 export interface FindingsView {
@@ -134,7 +135,7 @@ export interface FindingsView {
 	items: Finding[];
 }
 
-export function findingsView(review: PhaseReviewResponse): FindingsView {
+function reviewerFindings(review: PhaseReviewResponse): FindingsView {
 	if (review.review_state === "no-review")
 		return { heading: "No review yet", problems: 0, items: [] };
 	if (review.review_state === "unavailable" || !review.review)
@@ -144,7 +145,16 @@ export function findingsView(review: PhaseReviewResponse): FindingsView {
 		tag: finding.blocking ? "Blocks merge" : sentenceCase(finding.severity),
 		blocking: finding.blocking,
 		text: finding.observed || finding.expected,
-		where: finding.locations?.[0] ?? "",
+		details: [
+			finding.expected,
+			finding.trigger,
+			finding.consequence,
+			finding.escape,
+			...(finding.locations ?? []),
+		].filter(
+			(detail): detail is string =>
+				Boolean(detail) && detail !== finding.observed,
+		),
 	}));
 	const problems = items.filter((item) => item.blocking).length;
 	if (problems > 0)
@@ -157,13 +167,44 @@ export function findingsView(review: PhaseReviewResponse): FindingsView {
 		return { heading: "Needs work", problems, items };
 	return {
 		heading: !items.length
-			? "Passed, nothing to report"
+			? review.attention?.length
+				? "Review passed"
+				: "Passed, nothing to report"
 			: items.length === 1
 				? "Passed with a note"
 				: `Passed with ${items.length} notes`,
 		problems,
 		items,
 	};
+}
+
+export function findingsView(review: PhaseReviewResponse): FindingsView {
+	const findings = reviewerFindings(review);
+	const attention = review.attention ?? [];
+	return {
+		...findings,
+		items: [
+			...findings.items,
+			...attention.map((item) => ({
+				tag: item.tag,
+				tone: item.tone,
+				blocking: false,
+				text: item.summary,
+				details: item.details ?? [],
+			})),
+		],
+	};
+}
+
+export function nextScenario(
+	index: number,
+	count: number,
+	key: string,
+): number {
+	if (count < 2) return index;
+	if (key === "ArrowLeft") return (index + count - 1) % count;
+	if (key === "ArrowRight") return (index + 1) % count;
+	return index;
 }
 
 function reviewFact(review: PhaseReviewResponse): Fact | null {
@@ -174,7 +215,7 @@ function reviewFact(review: PhaseReviewResponse): Fact | null {
 	const head = review.pull_request?.head_sha;
 	if (head && review.review.head !== head)
 		return { icon: "dot", tone: "run", text: "Review is out of date" };
-	const view = findingsView(review);
+	const view = reviewerFindings(review);
 	if (view.problems > 0)
 		return {
 			icon: "x",

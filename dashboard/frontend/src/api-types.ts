@@ -1283,8 +1283,20 @@ export interface components {
         };
         /** PhaseReviewResponse */
         PhaseReviewResponse: {
+            /** Attention */
+            attention?: components["schemas"]["ReviewAttentionItem"][];
+            audit?: components["schemas"]["ReviewAudit"] | null;
+            /** Change Map */
+            change_map?: components["schemas"]["ReviewChangeArea"][];
             /** Checks */
             checks?: components["schemas"]["ReviewCheck"][];
+            /**
+             * Demo State
+             * @default no-demo
+             * @enum {string}
+             */
+            demo_state: "no-demo" | "available" | "unavailable";
+            demos?: components["schemas"]["ReviewDemoManifest"] | null;
             /** Diff */
             diff?: components["schemas"]["ReviewDiffGroup"][];
             /** Github Error */
@@ -1555,6 +1567,55 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** ReviewAttentionItem */
+        ReviewAttentionItem: {
+            /** Details */
+            details?: string[];
+            /** Summary */
+            summary: string;
+            /** Tag */
+            tag: string;
+            /**
+             * Tone
+             * @enum {string}
+             */
+            tone: "warn" | "bad";
+        };
+        /** ReviewAudit */
+        ReviewAudit: {
+            /** Base */
+            base: string;
+            /** Head */
+            head: string;
+            /** Passed */
+            passed: number;
+            /** Receipts */
+            receipts?: components["schemas"]["ReviewAuditReceipt"][];
+            /** Review Verdict */
+            review_verdict?: string | null;
+            /** Total */
+            total: number;
+        };
+        /** ReviewAuditReceipt */
+        ReviewAuditReceipt: {
+            /** Dimension */
+            dimension: string;
+            /** Name */
+            name: string;
+            /** Record Id */
+            record_id: string;
+            /** Status */
+            status: string;
+        };
+        /** ReviewChangeArea */
+        ReviewChangeArea: {
+            /** Files */
+            files?: string[];
+            /** Name */
+            name: string;
+            /** Summary */
+            summary: string;
+        };
         /** ReviewChapter */
         ReviewChapter: {
             /** Screen */
@@ -1581,6 +1642,47 @@ export interface components {
             state: "pass" | "fail" | "pending" | "missing";
             /** Url */
             url: string;
+        };
+        /** ReviewDemoManifest */
+        ReviewDemoManifest: {
+            /** Base */
+            base: string;
+            /** Digest */
+            digest: string;
+            /** Probe */
+            probe: string;
+            /** Revision */
+            revision: string;
+            /** Scenarios */
+            scenarios?: components["schemas"]["ReviewDemoScenario"][];
+        };
+        /** ReviewDemoScenario */
+        ReviewDemoScenario: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Changed */
+            changed: boolean;
+            /** Files */
+            files?: string[];
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "http" | "text" | "diff" | "html";
+            /** Short */
+            short: string;
+            /** Summary After */
+            summary_after: string;
+            /** Summary Before */
+            summary_before: string;
+            /** Title */
+            title: string;
+            /** Trigger */
+            trigger: string;
         };
         /** ReviewDiffGroup */
         ReviewDiffGroup: {
@@ -2342,8 +2444,14 @@ export type RepairProgress = components['schemas']['RepairProgress'];
 export type RepairRound = components['schemas']['RepairRound'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementRow = components['schemas']['RequirementRow'];
+export type ReviewAttentionItem = components['schemas']['ReviewAttentionItem'];
+export type ReviewAudit = components['schemas']['ReviewAudit'];
+export type ReviewAuditReceipt = components['schemas']['ReviewAuditReceipt'];
+export type ReviewChangeArea = components['schemas']['ReviewChangeArea'];
 export type ReviewChapter = components['schemas']['ReviewChapter'];
 export type ReviewCheck = components['schemas']['ReviewCheck'];
+export type ReviewDemoManifest = components['schemas']['ReviewDemoManifest'];
+export type ReviewDemoScenario = components['schemas']['ReviewDemoScenario'];
 export type ReviewDiffGroup = components['schemas']['ReviewDiffGroup'];
 export type ReviewFinding = components['schemas']['ReviewFinding'];
 export type ReviewImagePair = components['schemas']['ReviewImagePair'];

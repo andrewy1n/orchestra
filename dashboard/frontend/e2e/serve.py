@@ -632,7 +632,7 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
 
 REVIEW_HEAD = "e2e1" * 10
 REVIEW_PHASE = BP_BUILD
-REVIEW_STATES = ("ready", "running", "auto", "blocked", "merged", "noui", "refused")
+REVIEW_STATES = ("ready", "running", "auto", "blocked", "merged", "noui", "single-demo", "refused")
 REVIEW_DEFAULTS: dict[str, tuple[str, int]] = {
     BP_DRAFT: ("draft", 12),
     BP_MERGED: ("merged", 14),
@@ -718,7 +718,9 @@ def review_checks(state: str) -> list[JsonObject]:
     rows: list[JsonObject] = []
     for index, (name, seconds) in enumerate(sorted(REVIEW_CHECKS, key=lambda row: row[1])):
         started = REVIEW_PUSHED
-        done = state in ("ready", "noui", "merged") or (state in ("running", "auto") and index < 15)
+        done = state in ("ready", "noui", "single-demo", "merged") or (
+            state in ("running", "auto") and index < 15
+        )
         running = state in ("running", "auto") and 15 <= index < 19
         if done:
             end = started + timedelta(seconds=seconds)
@@ -748,6 +750,42 @@ def review_checks(state: str) -> list[JsonObject]:
     return rows
 
 
+def review_demos(head: str, *, single: bool) -> schemas.ReviewDemoManifest:
+    scenarios = [
+        schemas.ReviewDemoScenario(
+            id="deleted-source",
+            title="Deleted source lookup",
+            short="Deleted source",
+            trigger="GET /api/sources/deleted",
+            summary_before="500 Internal Server Error",
+            summary_after="404 Not Found",
+            changed=True,
+            kind="http",
+            before='HTTP/1.1 500 Internal Server Error\n{"error":"missing file"}',
+            after='HTTP/1.1 404 Not Found\n{"error":"source not found"}',
+        ),
+        schemas.ReviewDemoScenario(
+            id="updater-report",
+            title="Updater report",
+            short="Updater report",
+            trigger="Open the updater report after a refresh.",
+            summary_before="Token missing",
+            summary_after="Refresh complete",
+            changed=True,
+            kind="html",
+            before="<p>Token missing</p>",
+            after="<p>Refresh complete</p>",
+        ),
+    ]
+    return schemas.ReviewDemoManifest(
+        revision=head,
+        base="b" * 40,
+        digest=f"seed-{single}",
+        probe="sources",
+        scenarios=scenarios[:1] if single else scenarios,
+    )
+
+
 def review_response(
     state: str, number: int = 242, *, ui: bool = True
 ) -> schemas.PhaseReviewResponse:
@@ -756,7 +794,7 @@ def review_response(
     merged = state == "merged"
     running = state in ("running", "auto")
     blocked = state == "blocked"
-    plain = state == "noui"
+    plain = state in ("noui", "single-demo")
     diff = DRAFT_DIFF if draft else PLAIN_DIFF if plain else UI_DIFF
     findings: list[JsonObject] = []
     if blocked:
@@ -820,7 +858,7 @@ def review_response(
             ],
         }
     action: str | None = None
-    if state in ("ready", "noui", "running", "refused"):
+    if state in ("ready", "noui", "single-demo", "running", "refused"):
         action = "merge"
     elif state == "auto":
         action = "cancel"
@@ -859,7 +897,7 @@ def review_response(
         "merge_decision": {
             "head": head,
             "decision": "wait-for-human"
-            if state in ("ready", "noui", "auto", "refused")
+            if state in ("ready", "noui", "single-demo", "auto", "refused")
             else "blocked",
             "reasons": reasons,
             "pending_ci": running,
@@ -868,6 +906,41 @@ def review_response(
         "requested_head": head if state == "auto" else None,
         "merge_action": action,
     }
+    if plain:
+        body.update(
+            demo_state="available",
+            demos=review_demos(head, single=state == "single-demo"),
+            attention=[
+                {
+                    "tag": "Notice",
+                    "tone": "warn",
+                    "summary": "Updater token required",
+                    "details": ["The dashboard updater reads the token on startup."],
+                },
+            ],
+            change_map=[
+                {
+                    "name": "Source lookup",
+                    "summary": "Handles deleted sources.",
+                    "files": ["dashboard/backend/sources.py"],
+                },
+            ],
+            audit=schemas.ReviewAudit(
+                passed=21,
+                total=21,
+                head=head,
+                base="b" * 40,
+                review_verdict="PASS",
+                receipts=[
+                    schemas.ReviewAuditReceipt(
+                        name="Deleted source lookup",
+                        dimension="Block",
+                        status="pass",
+                        record_id="check-sources",
+                    )
+                ],
+            ),
+        )
     return schemas.PhaseReviewResponse.model_validate(body)
 
 

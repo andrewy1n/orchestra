@@ -677,14 +677,17 @@ def test_draft_proof_packet_lists_each_check_and_the_review_that_did_not_run(
     )
 
     [(_, _, _, body, _)] = client.created
-    verified = body.split("### Verified (Block)")[1].split("### Surface")[0]
+    verified = body.split("### Verified (Block)", 1)[1]
+    verified = verified.split("### Advisory", 1)[0].split("</details>", 1)[0]
     assert [line.split(" — ")[0] for line in verified.strip().splitlines()] == [
         "- **Not verified:** `check-at-head:tests`",
         "- **Not verified:** `req:R1`",
         "- **Not verified:** `reviewer-pass-at-head`",
     ]
     assert "- **Gate:** `BLOCKED` (draft)" in body
+    assert "<details><summary>Gate receipt...</summary>" in body
     assert "- `check:lint` not-run" in body.split("### Advisory")[1]
+    assert "## What changed" in body
 
 
 def _render(project: Project, worktree: Path, head: str) -> dict[str, str]:

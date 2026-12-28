@@ -143,6 +143,19 @@ export async function recordWalkthrough(
 					`phase-review-${state}`,
 					state === "merged" ? "[data-merged-graph] svg" : "[data-check-bar]",
 				);
+				if (state === "noui") {
+					await page
+						.locator("[data-demo-rail]")
+						.getByRole("button", { name: /Updater report/ })
+						.click({ timeout: 4_000 });
+					await expect(
+						page.locator("[data-review-demos] iframe").last(),
+					).toBeVisible({ timeout: 4_000 });
+					await page
+						.locator("[data-gate-receipt] > summary")
+						.click({ timeout: 4_000 });
+					await chapter("phase-review-demo-html", "[data-review-demos] iframe");
+				}
 			}
 		} finally {
 			await page.request.post(`/__e2e__/review/${REVIEW_PHASE}`, {
