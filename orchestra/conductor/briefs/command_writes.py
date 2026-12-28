@@ -78,7 +78,7 @@ WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE: frozenset[str] = frozenset({"store
 COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "artifact associate": ("score:artifact",),
     "artifact publish": ("score:artifact",),
-    "close": ("score:phase",),
+    "close": ("score:phase", "score:repair"),
     "deliver resolve": ("conductor:repair-pass",),
     "deliver respond": (
         "composer:idea",
@@ -141,6 +141,7 @@ COMMAND_WRITES: dict[str, tuple[str, ...]] = {
     "plan write": ("score:blueprint", "score:phase", "score:work-item"),
     "place": ("composer:placement",),
     "repair open": ("score:repair",),
+    "repair prove": ("tuner:check-run",),
     "repair reproduce": ("score:repair", "tuner:check-run"),
     "repair approve-exception": ("score:repair",),
     "repair sign-off": ("tuner:check-run",),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from orchestra.canon.project_config import (
     load_project_config,
     load_project_config_at_revision,
 )
+from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import (
     Landing,
     LandingPlace,
@@ -28,6 +30,7 @@ from orchestra.conductor.landing.landing import (
 from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_worktree
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
+from orchestra.conductor.verification.repair_proof import runner_problem, start_problems
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.planning.blueprint import (
@@ -36,11 +39,13 @@ from orchestra.score.planning.blueprint import (
     current_blueprint_record,
 )
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.repair import linked_repairs
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
+from orchestra.tuner.meta.runner import meta_runner
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
 from orchestra.tuner.selection.coverage_map_fetch import CoverageMapFetchError, fetch_coverage_map
 from orchestra.tuner.selection.settings import (
@@ -171,6 +176,38 @@ def _ensure_coverage_map(project: Project, worktree: Path) -> None:
         return
 
 
+def _proof_runner_problem(place: LandingPlace) -> str | None:
+    git = Git(place.repo)
+    if place.worktree.is_dir():
+        config = load_project_config(place.worktree)
+    else:
+        revision = place.branch if git.branch_tip(place.branch) else place.base
+        config = load_project_config_at_revision(place.repo, revision)
+    return runner_problem(meta_runner(config))
+
+
+def _check_repairs(records: Sequence[Record], phase: Phase, place: LandingPlace) -> None:
+    if not phase.repairs:
+        return
+    try:
+        repairs = linked_repairs(phase.repairs, records)
+    except (ValueError, RecordShapeError) as error:
+        raise Refused(str(error)) from error
+    open_repairs = [repair for repair in repairs if repair.resolution is None]
+    needs_runner = any(repair.proof == "regression" for repair in open_repairs)
+    try:
+        problem = _proof_runner_problem(place) if needs_runner else None
+    except ValueError as error:
+        named = [
+            f"repair {repair.subject} needs a pytest runner ({error})"
+            for repair in open_repairs
+            if repair.proof == "regression"
+        ]
+        raise Refused("linked repairs cannot be proven:\n" + "\n".join(named)) from error
+    if problems := start_problems(open_repairs, problem):
+        raise Refused("linked repairs cannot be proven:\n" + "\n".join(problems))
+
+
 def check_flags(place: LandingPlace, flags: RunnerFlags) -> None:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise Refused("--runner cannot be used with --prefer or --exclude")
@@ -192,6 +229,7 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
     except LandingPlaceError as error:
         raise Refused(f"{error}; run `align` to add it") from error
     check_flags(place, flags)
+    _check_repairs(records, phase, place)
     _prepare_worktree(place)
     _ensure_coverage_map(project, place.worktree)
     try:

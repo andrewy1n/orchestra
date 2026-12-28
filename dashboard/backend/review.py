@@ -311,7 +311,10 @@ def _decision(
         )
     git = Git(place.worktree)
     local = git.head()
-    terms = gate.gate_terms(project, phase.subject, head_worktree=place.worktree)
+    terms = [
+        *gate.gate_terms(project, phase.subject, head_worktree=place.worktree),
+        *gate.merge_sign_off_terms(project, phase.subject, head),
+    ]
     latest = latest_landing(records, phase.subject)
     run = read_run_state(root, phase.subject)
     if latest is None or not latest.published:

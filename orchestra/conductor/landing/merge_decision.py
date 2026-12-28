@@ -9,16 +9,16 @@ from typing import Literal
 from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.schema import check_migrations
 from orchestra.canon.types import JsonObject, JsonValue
-from orchestra.conductor.landing.gate import Term
+from orchestra.conductor.landing.gate import Term, format_missing, missing_terms
 from orchestra.conductor.landing.landing import is_milestone_branch
 from orchestra.conductor.landing.merge_evidence import (
     CIIssueKind,
     EvidenceSnapshot,
     ci_issues,
     evidence_problem,
-    phase_blockers,
 )
 from orchestra.conductor.verification.path_match import is_protected
+from orchestra.conductor.verification.repair_proof import SIGN_OFF_TERM
 from orchestra.tools.github import GitHubPullRequestDetails
 from orchestra.tuner.catalog import paths_in_scope
 
@@ -30,6 +30,7 @@ ReasonKind = (
         "pull-request-closed",
         "draft",
         "phase-gate",
+        "repair-sign-off",
         "conflicts",
         "mergeability-unavailable",
         "base-overlap",
@@ -62,6 +63,15 @@ class MergeDecision:
             self.decision == "blocked"
             and bool(self.reasons)
             and all(reason.kind == "ci-pending" for reason in self.reasons)
+        )
+
+    @property
+    def awaiting_sign_off(self) -> bool:
+        """True when only a missing repair sign-off blocks the merge, so a person must act."""
+        return (
+            self.decision == "blocked"
+            and bool(self.reasons)
+            and all(reason.kind == "repair-sign-off" for reason in self.reasons)
         )
 
     def event_payload(self, phase: str, effort: str) -> JsonObject:
@@ -115,7 +125,11 @@ def decide_merge(
         blocked.append(MergeReason("conflicts", "pull request has merge conflicts"))
     elif pull_request.mergeable != "MERGEABLE":
         blocked.append(MergeReason("mergeability-unavailable", "mergeability is unavailable"))
-    blocked.extend(MergeReason("phase-gate", detail) for detail in phase_blockers(terms))
+    for term in missing_terms(terms):
+        kind: ReasonKind = (
+            "repair-sign-off" if term.name.startswith(SIGN_OFF_TERM) else "phase-gate"
+        )
+        blocked.append(MergeReason(kind, format_missing([term])[0]))
     blocked.extend(MergeReason("human-findings", finding) for finding in open_human_findings)
     blocked.extend(
         MergeReason("base-overlap", path)

@@ -293,6 +293,45 @@ checkout without recording evidence, point `CANON_STORE` at an empty temporary
 directory. [Skill contract tests](../tests/skills/test_skill_contract_consistency.py)
 check documented Canon invocations against the registered schema modules.
 
+## Repair proof
+
+A phase that links a repair proves it at `phase-verify`. Delivery runs the regression test of
+each open linked repair with the runner of `[verify.meta]`, or `[verify.unit]` when that is
+not set. The runner must be a pytest runner that takes `{tests}` once and writes a JUnit report to
+`{report}`. The run does not use a catalog check, so a quarantined or missing check cannot
+skip it. `orchestra repair prove --phase <phase>` runs the same proof by hand.
+
+One check-run for each repair has the subject `<phase>:repair-<slug>`, the trigger
+`phase-verify`, the method `check` and the field `repair`. Its body names the repair, the test ID,
+the head, the base commit, both outcomes and both outputs. It passes only when the test fails in
+its body on `base` and passes on the head. The `base` run uses the merge base of `base` and the head.
+It holds the test files of the head and the product code of `base`. A test file is any file
+that the phase adds or changes under the pytest `testpaths`, and any `conftest.py`.
+
+The check-run fails with one distinct reason:
+
+| Reason | Meaning |
+| --- | --- |
+| `passes-on-base` | The test passes on `base`, so it does not show the bug. |
+| `fails-on-head` | The test fails on the head. |
+| `not-collected` | The runner did not collect the test. |
+| `skipped` | The test is skipped or marked as an expected failure. |
+| `timeout` | A run exceeded its time limit. |
+| `setup-error` | The run stopped on a setup, teardown or collection error. |
+| `import-error` | An import failed in any place, including a lazy import in the test body. A missing name shows a missing feature, not the bug. |
+| `ambiguous` | The test ID selects more than one case. A parametrized test must name its case. |
+
+A bug that is itself an import error needs another proof method and a sign-off. Delivery runs a
+proof again only when the head, the test ID or the base commit changes.
+
+The phase gate reads each proof through one term, `repair-proof:<slug>`. The term holds only
+for a passing proof of the current test ID at the reviewed head. A repair with another proof
+method (`repeat-run`, `visual`, `performance` or `other`) has no gate term. A person signs it off
+at the published head with `orchestra repair sign-off`, and the merge waits for that sign-off.
+The stage of every repair (needs you, needs a repro, ready to fix, being fixed or closed) comes
+from `orchestra.conductor.phases.progress.repair_state`. A failed latest proof is reported
+beside the stage.
+
 ## Meta-verifiers
 
 Five `tuner.verify` plugins check the checks. Each one reads only `base..head`, so it

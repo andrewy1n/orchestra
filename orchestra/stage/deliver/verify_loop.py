@@ -27,6 +27,7 @@ from orchestra.conductor.verification.levels.calibration import phase_calibratio
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.conductor.verification.repair_proof import prove_repairs
 from orchestra.conductor.verification.review.review_brief import (
     VisualBrief,
     build_review_brief,
@@ -55,6 +56,7 @@ from orchestra.stage.repair_sources import record_review_follow_up
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
+from orchestra.tuner.meta.runner import meta_runner
 
 TRIGGER = "phase-verify"
 OUTPUT_LIMIT = 6000
@@ -478,7 +480,7 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
     blocks: list[str] = []
     for fingerprint in fingerprints:
         source, _, name = fingerprint.partition(":")
-        if source == "check":
+        if source == "check" and name not in runs:
             name = name.partition(":")[0]
         record = None
         if source == "check" and name in runs:
@@ -730,6 +732,40 @@ def _stop(run: Run, blocker: str, reason: StopReason) -> str:
     return blocker
 
 
+def _prove_repairs(run: Run, head: str) -> bool:
+    """Prove each open linked repair that a regression test covers; True when a proof failed."""
+    if not run.ready.phase.repairs:
+        return False
+    place = run.ready.place
+    try:
+        proved = prove_repairs(
+            run.project,
+            run.ready.phase,
+            place.worktree,
+            place.base,
+            head,
+            meta_runner(load_project_config(place.worktree)),
+        )
+    except ValueError as error:
+        raise JobFailed(str(error)) from error
+    for item in proved:
+        summary = (
+            f"{TRIGGER}: proof of repair {item.repair} {'passed' if item.passed else 'failed'}"
+        )
+        if item.reason:
+            summary += f" ({item.reason})"
+        run.progress.event(summary)
+        run.progress.structured_event(
+            "VERIFY",
+            summary,
+            group="repair-proof",
+            scope=run.phase,
+            issue=None if item.passed else "proof-failed",
+            fields=json_object(revision=head, repair=item.repair, passed=item.passed),
+        )
+    return any(not item.passed for item in proved)
+
+
 def _record_surface(run: Run, head: str) -> None:
     """Run surface checks once at the passing head. Their failure does not block."""
     recorded = _runs_at(run, head)
@@ -748,7 +784,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     while True:
         run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
-        if not _blocked(run, head, _last_failed_checks(run)):
+        if not _blocked(run, head, _last_failed_checks(run)) and not _prove_repairs(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             results = [_review(run, head, check_id, response) for check_id in reviews]
             outcomes = [outcome for outcome in results if outcome is not None]

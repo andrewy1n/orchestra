@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections.abc import Callable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
 
 import pytest
 from canon_support import make_project, seed_effort, use_legacy_planning_schema
+from conductor_support import make_landed
 from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeRunner, needs_work, start_run
 from deliver_support import BLUEPRINT_BODY, EFFORT, PHASE, add_blueprint, git, make_world
 from quarantine_support import temporary_key
@@ -24,6 +26,7 @@ from orchestra.conductor.briefs.command_writes import (
     WRITES_ONLY_ON_APPLY_AGAINST_LEGACY_EVIDENCE,
 )
 from orchestra.conductor.landing.repair_round import end_repair_round
+from orchestra.conductor.verification.repair_records import open_repair
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver, plan_write
@@ -182,10 +185,22 @@ def _observe_repair_commands(root: Path) -> dict[str, set[str]]:
     assert phase is not None
     git_client.add_detached_worktree(repo / ".worktrees" / PHASE, git_client.head())
     commands = [
-        ("open", "Broken", "--effort", EFFORT, "--observed", "Zero", "--expected", "One"),
+        (
+            "open",
+            "Broken",
+            "--effort",
+            EFFORT,
+            "--observed",
+            "Zero",
+            "--expected",
+            "One",
+            "--regression-test",
+            "tests/test_broken.py::test_broken",
+        ),
         ("reproduce", "broken", "--command", "false"),
         ("approve-exception", "broken", "--reason", "Timing"),
         ("sign-off", "broken", "--phase", PHASE),
+        ("prove", "--phase", PHASE),
         ("resolve", "broken", "--resolution", "wont-fix", "--reason", "Obsolete"),
     ]
     observed: dict[str, set[str]] = {}
@@ -198,9 +213,47 @@ def _observe_repair_commands(root: Path) -> dict[str, set[str]]:
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr("orchestra.conductor.cli.repair_records._confirm", lambda *_: None)
             result = invoke("orchestra", ["repair", verb, *args], repo)
-        assert result.code == (1 if verb == "reproduce" else 0), result.err
+        assert result.code in ((1,) if verb == "reproduce" else (0, 1) if verb == "prove" else (0,))
         observed[f"repair {verb}"] = _written_types(before, _snapshot(repo))
     return observed
+
+
+def _observe_close_with_repair(root: Path) -> set[str]:
+    landed = make_landed(root, shared_repo=True)
+    open_repair(
+        landed.project,
+        "slow-walk",
+        title="Slow walk",
+        source="manual",
+        observed="Slow",
+        expected="Fast",
+        fields={
+            "effort": "alpha",
+            "proof": "visual",
+            "exception": "No repro",
+            "exception_approved_by": "Pat",
+        },
+    )
+    phase = landed.project.resolve("score:phase", "p1")
+    landed.project.update(phase["id"], payload={"repairs": ["slow-walk"]})
+    merge = git(landed.repo, "rev-parse", "main")
+    gh = landed.repo / "bin" / "gh"
+    gh.parent.mkdir()
+    reply = json.dumps(
+        {"state": "MERGED", "headRefOid": landed.head, "mergeCommit": {"oid": merge}}
+    )
+    gh.write_text(
+        '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "gh version 2.60.0"; exit 0; fi\n'
+        f"echo '{reply}'\n",
+        encoding="utf-8",
+    )
+    gh.chmod(0o755)
+    before = _snapshot(landed.repo)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
+        result = invoke("orchestra", ["close", "--phase", "p1"], landed.repo)
+    assert result.code == 0, result.err
+    return _written_types(before, _snapshot(landed.repo))
 
 
 def _observe_merge(root: Path) -> set[str]:
@@ -294,6 +347,9 @@ def test_every_declared_command_matches_its_writes(
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
     observed.update(_observe_repair_commands(tmp_path_factory.mktemp("repair-records")))
+    observed.setdefault("close", set()).update(
+        _observe_close_with_repair(tmp_path_factory.mktemp("close-repair"))
+    )
     observed["deliver run"].update(_observe_merge(tmp_path_factory.mktemp("deliver-merge")))
     project, repo = world(tmp_path_factory.mktemp("plan-write"))
     outline = (
@@ -525,6 +581,9 @@ def test_read_only_commands_write_no_records_in_any_case(
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
     observed.update(_observe_repair_commands(tmp_path_factory.mktemp("repair-records")))
+    observed.setdefault("close", set()).update(
+        _observe_close_with_repair(tmp_path_factory.mktemp("close-repair"))
+    )
     assert sorted(set(observed) & READ_ONLY) == []
 
 

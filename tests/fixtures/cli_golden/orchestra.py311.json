@@ -650,6 +650,16 @@
   "stderr": "",
   "stdout": "usage: orchestra repair plan [-h] --phase PHASE\n                             [--failures-file FAILURES_FILE]\n                             [--max-rounds MAX_ROUNDS]\n                             [--contract-contradiction] [--json] [--cwd CWD]\n                             [--store DIR]\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         Phase slug\n  --failures-file FAILURES_FILE\n                        JSON file of structured failures\n  --max-rounds MAX_ROUNDS\n                        Circuit breaker max repair rounds (default: 3)\n  --contract-contradiction\n                        Signal that fixing the failure contradicts the Locked\n                        Contract\n  --json                Print one JSON object\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --store DIR           Store repo root (default: $ORCHESTRA_STORE, then\n                        resolve from --cwd). An explicit --store or\n                        $ORCHESTRA_STORE beats $CANON_STORE\n"
  },
+ "help repair prove": {
+  "argv": [
+   "repair",
+   "prove",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra repair prove [-h] --phase PHASE [--repair REPAIR] [--cwd CWD]\n                              [--store STORE] [--json]\n\nRun the regression test of each open linked repair of a phase on the head and\non the base, and record one check-run for each. Delivery does the same at\nphase-verify.\n\noptions:\n  -h, --help       show this help message and exit\n  --phase PHASE    Phase slug\n  --repair REPAIR  Prove only this repair\n  --cwd CWD\n  --store STORE\n  --json\n"
+ },
  "help repair reproduce": {
   "argv": [
    "repair",

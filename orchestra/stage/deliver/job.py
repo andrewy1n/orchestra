@@ -119,7 +119,10 @@ def change_merge_request(
             raise MergeRequestError(
                 "the phase is blocked by post-merge findings: " + ", ".join(findings)
             )
-        terms = gate.gate_terms(project, phase, head_worktree=place.worktree)
+        terms = [
+            *gate.gate_terms(project, phase, head_worktree=place.worktree),
+            *gate.merge_sign_off_terms(project, phase, head),
+        ]
         if missing := gate.missing_terms(terms):
             raise MergeRequestError(
                 "the phase is blocked: " + "; ".join(gate.format_missing(missing))

@@ -143,6 +143,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
         "--source",
         "--store",
     ),
+    "repair prove": ("--cwd", "--json", "--phase", "--repair", "--store"),
     "repair reproduce": ("--command", "--cwd", "--json", "--store", "--test"),
     "repair resolve": ("--cwd", "--duplicate-of", "--json", "--reason", "--resolution", "--store"),
     "repair sign-off": ("--cwd", "--json", "--phase", "--reason", "--store"),

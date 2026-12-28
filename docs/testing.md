@@ -163,8 +163,12 @@ distinct way. Use browser and installed-package tests for behavior that
 depends on those environments.
 
 For a repair, the regression case must fail on the bug and pass with the fix.
-`meta-base-replay` checks this when you run it by hand: it runs the new and changed
-tests at `base`. No local hook, level or task-level gate requires a red run first.
+Delivery proves this for each repair that a phase links: at `phase-verify` it runs the
+test of the repair at the head and at `base`. The `base` run uses the test files of the
+head and the product code of `base`. See [Repair proof](verification.md#repair-proof).
+`meta-base-replay` still reports on all new and changed tests when you run it by hand.
+No local hook, level or task-level gate requires a red run first.
+A parametrized test names its case, because the test ID must select one case.
 In review, ask what could break while the existing tests still pass
 and why the proposed test needs its chosen entry point.
 

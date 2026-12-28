@@ -36,6 +36,7 @@ from orchestra.conductor.verification.repair_pass import (
     RepairPass,
     phase_repair_passes,
 )
+from orchestra.conductor.verification.repair_proof import proof_summary, read_proof
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
@@ -296,6 +297,8 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
     The breaker compares fingerprints, so a new finding must not look like the repaired one.
     """
     name = run.check_name
+    if run.repair and run.runner and run.replay_revision:
+        return [RepairFailure(f"check:{name}", "check", proof_summary(read_proof(run)))]
     observed: dict[str, list[str]] = {}
     if is_review_run(run):
         for finding in parse_recorded_review(run.record.get("body") or "")["findings"]:

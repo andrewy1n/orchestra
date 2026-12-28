@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import IO, Literal
 from xml.etree.ElementTree import Element
 
 from orchestra.tools import CliTool, ToolTimeoutError, pinned_code
@@ -37,7 +38,7 @@ def run_tests(
     """
     fd, report = tempfile.mkstemp(suffix=".xml")
     os.close(fd)
-    timed_out = _execute(worktree, _expand(runner, test_ids, report), timeout)
+    timed_out, _ = _execute(worktree, _expand(runner, test_ids, report), timeout)
     if timed_out:
         return {test_id: "errored" for test_id in test_ids}
     grouped = _read_report(report)
@@ -62,7 +63,7 @@ def run_file_cases(
     fd, report = tempfile.mkstemp(suffix=".xml")
     os.close(fd)
     try:
-        timed_out = _execute(worktree, _expand(runner, [test_file], report), timeout, env)
+        timed_out, _ = _execute(worktree, _expand(runner, [test_file], report), timeout, env)
         written = Path(report).stat().st_size > 0
         grouped = {} if timed_out else _read_cases(report, test_file)
     finally:
@@ -74,23 +75,95 @@ def run_file_cases(
     )
 
 
+@dataclass(frozen=True)
+class CaseReport:
+    node_id: str
+    status: Literal["passed", "failure", "error", "skipped"]
+    text: str
+
+
+@dataclass(frozen=True)
+class CaseRun:
+    cases: tuple[CaseReport, ...]
+    report_written: bool
+    timed_out: bool
+    exit_code: int | None
+    log: str
+
+
+def run_case(
+    worktree: Path | str,
+    test_id: str,
+    runner: Sequence[str],
+    timeout: float | None = None,
+) -> CaseRun:
+    """Run ``runner`` on one test id and return every testcase of its JUnit report.
+
+    ``log`` holds what the runner printed. A node id reads
+    ``<file>::<Class>::<name>``, or the bare file for a collection error.
+    """
+    test_file = test_id.split("::", 1)[0]
+    fd, report = tempfile.mkstemp(suffix=".xml")
+    os.close(fd)
+    fd, log_path = tempfile.mkstemp(suffix=".log")
+    try:
+        with os.fdopen(fd, "wb") as log_file:
+            timed_out, code = _execute(
+                worktree, _expand(runner, [test_id], report), timeout, log=log_file
+            )
+        written = Path(report).stat().st_size > 0
+        cases = () if timed_out or not written else _read_reports(report, test_file)
+        log = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    finally:
+        Path(report).unlink(missing_ok=True)
+        Path(log_path).unlink(missing_ok=True)
+    return CaseRun(cases, written and not timed_out, timed_out, code, log)
+
+
+def _read_reports(path: str, test_file: str) -> tuple[CaseReport, ...]:
+    reports: list[CaseReport] = []
+    for case in ET.parse(path).getroot().iter():
+        if _local(case.tag) != "testcase":
+            continue
+        found = {
+            _local(child.tag): "\n".join(
+                item for item in (child.get("message"), child.text) if item
+            )
+            for child in case
+            if _local(child.tag) in ("failure", "error", "skipped")
+        }
+        status: Literal["passed", "failure", "error", "skipped"] = "passed"
+        for kind in ("error", "failure", "skipped"):
+            if kind in found:
+                status = kind
+                break
+        reports.append(CaseReport(_node_id(case, test_file), status, "\n".join(found.values())))
+    return tuple(reports)
+
+
 def _execute(
     worktree: Path | str,
     argv: Sequence[str],
     timeout: float | None,
     env_overlay: Mapping[str, str] | None = None,
-) -> bool:
+    log: IO[bytes] | None = None,
+) -> tuple[bool, int | None]:
+    """Return whether the run timed out, and its exit code when it finished."""
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
     if env_overlay is not None:
         env.update(env_overlay)
-    handle = CliTool(Path(worktree)).start_process(argv, env=pinned_code.without_pin(env))
+    if log is None:
+        with open(os.devnull, "wb") as sink:
+            return _execute(worktree, argv, timeout, env_overlay, sink)
+    handle = CliTool(Path(worktree)).start_process(
+        argv, env=pinned_code.without_pin(env), stdout=log
+    )
     try:
-        handle.wait(timeout)
-        return False
+        return False, handle.wait(timeout)
     except ToolTimeoutError:
-        return True
+        return True, None
     finally:
         handle.kill_group()
         handle.wait()

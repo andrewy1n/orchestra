@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from orchestra.canon import record_payload
-from orchestra.canon.errors import StoreError
+from orchestra.canon.errors import RecordShapeError, StoreError
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
@@ -26,10 +26,12 @@ from orchestra.conductor.landing.landing import (
     task_branch,
     task_worktree,
 )
+from orchestra.conductor.phases.progress.repair_settle import settle_merged_phase
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.milestone import MilestoneReport, milestone_report
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.phase_contract import ProvidesMark, parse_deviations, parse_provides
+from orchestra.score.planning.repair import Repair, linked_repairs
 from orchestra.score.planning.templates import ARCHITECTURE_SECTION
 from orchestra.tools import Git, ToolError
 from orchestra.tools.errors import OrchestraError
@@ -41,6 +43,11 @@ class CloseError(OrchestraError, RuntimeError):
 
 class PullRequestStates(Protocol):
     def pull_request_state(self, number: int) -> tuple[str, str]: ...
+
+
+@runtime_checkable
+class MergeCommits(Protocol):
+    def merge_commit_sha(self, number: int) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -56,6 +63,7 @@ class CloseResult:
     actions: tuple[str, ...] = ()
     milestone: MilestoneReport | None = None
     provides: tuple[ProvidesMark, ...] = ()
+    repairs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -123,13 +131,46 @@ def close_phase(
     report = milestone_report(project.records(), current)
     refuse_job_write(project.store_path)
     actions = _apply(project, place, current, repo)
+    repairs = _settle_repairs(project, repo, current, states, number, head_sha)
     if actions:
         message = f"pull request {number} is MERGED; phase {phase} closed"
     else:
         message = f"pull request {number} is MERGED; phase {phase} has nothing left to do"
     return CloseResult(
-        phase, number, url, state, head_sha, True, (), message, actions, report, provides
+        phase, number, url, state, head_sha, True, (), message, actions, report, provides, repairs
     )
+
+
+def _open_repairs(project: Project, phase: Phase) -> list[Repair]:
+    records = project.records()
+    return [
+        repair for repair in linked_repairs(phase.repairs, records) if repair.resolution is None
+    ]
+
+
+def _settle_repairs(
+    project: Project,
+    repo: Path,
+    phase: Phase,
+    states: PullRequestStates,
+    number: int,
+    merged_head: str,
+) -> tuple[str, ...]:
+    try:
+        if not _open_repairs(project, phase):
+            return ()
+    except (ValueError, RecordShapeError) as error:
+        raise CloseError(str(error)) from error
+    if not isinstance(states, MergeCommits):
+        raise CloseError("the pull request client cannot read the merge commit for the repairs")
+    settled = settle_merged_phase(
+        project,
+        repo,
+        phase.subject,
+        merged_head=merged_head,
+        merge_commit=states.merge_commit_sha(number),
+    )
+    return tuple(item.line() for item in settled)
 
 
 def landed_phases(project: Project) -> tuple[str, ...]:
@@ -151,6 +192,8 @@ def _current_phase(project: Project, phase: str) -> Phase:
 def pending_close(project: Project, repo: Path, phase: str) -> bool:
     current = _current_phase(project, phase)
     if current.record["lifecycle_state"] != "done":
+        return True
+    if any(repair.merge_commit is None for repair in _open_repairs(project, current)):
         return True
     place = phase_place(current, repo)
     if place.worktree.is_dir() or task_worktrees(place, phase) or repair_worktrees(place, phase):

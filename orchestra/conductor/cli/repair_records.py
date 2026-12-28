@@ -125,7 +125,77 @@ def _handle(args: argparse.Namespace, *, action: str) -> int:
     return 0
 
 
+def _configure_prove(parser: argparse.ArgumentParser) -> None:
+    parser.description = (
+        "Run the regression test of each open linked repair of a phase on the head and on the "
+        "base, and record one check-run for each. Delivery does the same at phase-verify."
+    )
+    parser.add_argument("--phase", required=True, help="Phase slug")
+    parser.add_argument("--repair", default=None, help="Prove only this repair")
+    parser.add_argument("--cwd")
+    parser.add_argument("--store")
+    parser.add_argument("--json", action="store_true")
+
+
+def _prove(args: argparse.Namespace) -> int:
+    from orchestra.canon.job import inside_job
+    from orchestra.canon.project_config import load_project_config
+    from orchestra.canon.workspace import Access
+    from orchestra.conductor.landing.landing import phase_place
+    from orchestra.conductor.verification.repair_proof import prove_repairs
+    from orchestra.score.planning.phase import current_phase_model
+    from orchestra.tools import Git
+    from orchestra.tools.errors import OrchestraError
+    from orchestra.tuner.meta.runner import meta_runner
+
+    if inside_job():
+        raise CommandError("repair record commands are refused inside an agent job")
+    root = work_dir(args).resolve()
+    project = open_project(args, root, Access.WRITE)
+    try:
+        phase = current_phase_model(args.phase, project.records())
+        if phase is None:
+            raise ValueError(f"phase {args.phase!r} not found")
+        place = phase_place(phase, Git(root).primary_checkout())
+        if not place.worktree.is_dir():
+            raise ValueError(f"phase worktree {place.worktree} is missing")
+        head = Git(place.worktree).head()
+        runner = meta_runner(load_project_config(place.worktree))
+        proved = prove_repairs(
+            project, phase, place.worktree, place.base, head, runner, only=args.repair
+        )
+    except (OrchestraError, OSError, ValueError) as error:
+        raise CommandError(str(error)) from error
+    if args.json:
+        emit_json(
+            [
+                {
+                    "repair": item.repair,
+                    "passed": item.passed,
+                    "reason": item.reason,
+                    "reused": item.reused,
+                }
+                for item in proved
+            ]
+        )
+    else:
+        for item in proved:
+            verdict = "proved" if item.passed else f"not proved ({item.reason or 'failed'})"
+            print(f"{item.repair}: {verdict}{' (recorded earlier)' if item.reused else ''}")
+    return 0 if all(item.passed for item in proved) else 1
+
+
 def record_commands() -> tuple[Command, ...]:
+    prove = Command(
+        "prove",
+        "Run the regression proof of the repairs of a phase",
+        configure=_configure_prove,
+        handle=_prove,
+    )
+    return (prove, *_record_commands())
+
+
+def _record_commands() -> tuple[Command, ...]:
     return tuple(
         Command(
             name,

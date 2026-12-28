@@ -103,6 +103,7 @@ def _result_json(result: close.CloseResult) -> JsonObject:
         "message": result.message,
         "milestone": _milestone_json(result.milestone),
         "provides": [{"line": mark.line, "confirmed": mark.confirmed} for mark in result.provides],
+        "repairs": list(result.repairs),
     }
 
 

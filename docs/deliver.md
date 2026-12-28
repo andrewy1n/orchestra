@@ -240,6 +240,30 @@ them becomes a follow-up idea. The review reads the whole phase again after a me
 into the branch or a newer blueprint. A newer blueprint also needs a new review at the
 same head.
 
+## Linked repairs
+
+`deliver start` refuses a phase that links a repair it cannot prove. The refusal names each repair
+and what it lacks, and it comes before any branch or worktree. Each open linked repair needs a
+repro or an approved exception. A repair with the `regression` proof method also needs a
+`regression_test`, and the project needs a pytest runner that writes a JUnit report.
+
+At `phase-verify`, after the blocking checks pass and before the review, delivery runs the
+regression test of each repair at `base` and at the head. A failed proof enters the fix rounds. The
+fix job receives the repair, the test ID, both outcomes and both outputs. The phase gate has
+one term, `repair-proof:<slug>`, for each such repair. It holds only for a passing proof of the
+current test ID at the reviewed head. See [Repair proof](verification.md#repair-proof).
+
+A repair with another proof method does not enter the gate. Delivery publishes the pull request
+as Ready and ends the run as done. Automatic merge, `deliver merge` and the dashboard merge button
+each refuse while the repair has no sign-off, and they name the repair. A person runs
+`orchestra repair sign-off`, then `orchestra deliver merge`. A sign-off names the published head.
+It stays valid when later commits only bring in changes from `base`, by the rule of the review.
+A change to a phase file after the sign-off makes it invalid.
+
+After the merge, `close` sets `fixed` on each repair whose proof or sign-off holds for the merged
+head. A merged phase without a valid proof closes and leaves the repair open. `close` reports the
+reason.
+
 ## Stop events
 
 Deliver records the reason for a BLOCKED event in `fields.reason`.
