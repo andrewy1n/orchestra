@@ -257,6 +257,8 @@ def choose_tests(
                 covering = _covering_tests(root, head, coverage, change.path, roots)
                 if not covering:
                     return FullSuite("unmapped-path", change.path)
+                if not present.issuperset(covering):
+                    return FullSuite("retired-test-path", change.path)
                 selected.update(covering)
                 continue
             nearby = _fixture_tests(change.path, roots, tracked, batches, excluded_dirs)

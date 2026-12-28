@@ -8,13 +8,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from deliver_run_support import Call, FakeRunner, needs_work, start_run, write_tasks
+from deliver_run_support import Call, FakeRunner, listed_images, needs_work, start_run, write_tasks
 from deliver_support import git, make_world
 from PIL import Image
 
 from orchestra import cli
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.verification.review.reviewer import (
@@ -154,7 +155,7 @@ def _write_set(path: Path, screens: dict[str, str]) -> None:
 
 def _built(
     tmp_path: Path,
-    behave: Callable[[Call], str | None],
+    behave: Callable[[Call], str | AgentResult | None],
     config: str,
     *,
     fail_base: bool = False,
@@ -439,6 +440,67 @@ def test_a_missing_before_image_states_the_reason(tmp_path: Path) -> None:
     assert not any((run.ready.place.worktree / ".suite/capture-base").iterdir())
 
 
+@pytest.mark.parametrize(
+    "omitted", [".suite/capture-head/new-390.png", ".suite/capture-base/changed-390.png"]
+)
+def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
+    tmp_path: Path, omitted: str
+) -> None:
+    reviewer = _reviewer()
+
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role != "review":
+            return reviewer(call)
+        text = reviewer(call)
+        listed = listed_images(call.prompt)
+        assert omitted in listed
+        opened = [path for path in listed if path != omitted]
+        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+
+    project, run, _, _ = _built(tmp_path, behave, _config())
+
+    with pytest.raises(ValueError, match=r"opened_paths must include every listed image"):
+        verify(run)
+
+    assert _review_bodies(project) == []
+
+
+def test_a_visual_review_that_opened_every_listed_screen_can_pass(tmp_path: Path) -> None:
+    reviewer = _reviewer()
+
+    def behave(call: Call) -> str | AgentResult | None:
+        text = reviewer(call)
+        if call.role != "review":
+            return text
+        opened = [
+            str(call.cwd / path) if path.startswith(".suite/capture-base/") else path
+            for path in listed_images(call.prompt)
+        ]
+        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+
+    project, run, runner, _ = _built(tmp_path, behave, _config())
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review"]
+    (body,) = _review_bodies(project)
+    visual = parse_recorded_review(body)["integration"].get("visual", "")
+    assert all(screen in visual for screen in SCREENS)
+
+
+def test_a_cached_visual_pass_without_image_open_evidence_is_reviewed_again(tmp_path: Path) -> None:
+    _, run, runner, _ = _built(tmp_path, _reviewer(), _config())
+    assert verify(run) is None
+    marker = run.progress.directory / "visual-review.json"
+    old_marker = json.loads(marker.read_text())
+    del old_marker["opened_images"]
+    marker.write_text(json.dumps(old_marker))
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "review"]
+
+
 def test_a_review_that_omits_a_listed_screen_is_invalid(tmp_path: Path) -> None:
     project, run, _, _ = _built(tmp_path, _reviewer(omit="new-390.png"), _config())
 
@@ -719,6 +781,18 @@ def test_the_visual_line_passes_when_it_names_every_screen() -> None:
     text = PASS + "  visual: changed-1280.png, then new-1280.png.\n"
     parsed = validate_reviewer_output(text, screens=["changed-1280.png", "new-1280.png"])
     assert parsed["integration"].get("visual") == "changed-1280.png, then new-1280.png."
+
+
+@pytest.mark.parametrize("claim", ["I did not open ui-390.png", "ui-390.png was not opened"])
+def test_a_visual_line_that_says_an_image_was_not_opened_is_invalid(
+    tmp_path: Path, claim: str
+) -> None:
+    image = ".suite/capture-head/ui-390.png"
+    text = PASS + f"  visual: {claim}\n"
+    with pytest.raises(ValueError, match="not opened"):
+        validate_reviewer_output(
+            text, screens=["ui-390.png"], images=[image], opened_paths=[image], work=tmp_path
+        )
 
 
 def test_a_visual_line_is_optional_without_listed_screens() -> None:

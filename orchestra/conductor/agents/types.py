@@ -43,6 +43,7 @@ class AgentResult:
     cost_usd: float | None = None
     duration_s: float = 0.0
     transcript: Path | None = None
+    opened_paths: list[str] = field(default_factory=lambda: [])
 
 
 @runtime_checkable

@@ -16,7 +16,7 @@ from typing import ClassVar, TypeGuard
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.errors import classify
 from orchestra.conductor.agents.types import AgentJob, AgentResult, ErrorKind, Status
-from orchestra.tools.cli_tool import Attempt, CliTool
+from orchestra.tools.cli_tool import Attempt, CliTool, read_json
 from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 
 _DETAIL_LIMIT = 2000
@@ -28,6 +28,21 @@ def is_object(value: object) -> TypeGuard[dict[str, object]]:
 
 def is_array(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
+
+
+def json_events(stdout: str) -> list[dict[str, object]]:
+    """JSON objects from a single value, a list, or newline-delimited stream output."""
+    value = read_json(stdout)
+    if is_object(value):
+        return [value]
+    if is_array(value):
+        return [entry for entry in value if is_object(entry)]
+    events: list[dict[str, object]] = []
+    for line in stdout.splitlines():
+        parsed = read_json(line)
+        if is_object(parsed):
+            events.append(parsed)
+    return events
 
 
 def _default_cache_paths(env: Mapping[str, str]) -> list[Path]:
@@ -51,6 +66,7 @@ class Reply:
     failed: bool
     tokens_total: int | None = None
     cost_usd: float | None = None
+    opened_paths: tuple[str, ...] = ()
 
 
 class CliAdapter(ABC):
@@ -61,7 +77,7 @@ class CliAdapter(ABC):
     def arguments(self, job: AgentJob, prompt: str) -> list[str]: ...
 
     @abstractmethod
-    def read(self, stdout: str) -> Reply | None:
+    def read(self, stdout: str, job: AgentJob) -> Reply | None:
         """Return None when the output holds no readable result."""
 
     def environment(self) -> Mapping[str, str]:
@@ -136,7 +152,7 @@ class CliAdapter(ABC):
         if code is None:
             return self._result(job, started, "error", "crash", Reply(stderr, True))
         self._keep(job, stdout, stderr)
-        reply = self.read(stdout)
+        reply = self.read(stdout, job)
         if reply is not None and reply.failed:
             kind = classify(reply.final_text, "none")
             return self._result(job, started, "error", kind, reply)
@@ -176,4 +192,5 @@ class CliAdapter(ABC):
             cost_usd=reply.cost_usd,
             duration_s=time.monotonic() - started,
             transcript=job.transcript_file if job.transcript_file.is_file() else None,
+            opened_paths=list(reply.opened_paths),
         )

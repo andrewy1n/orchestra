@@ -492,6 +492,8 @@ def _review(
             delta_only=response is None,
             screens=visual.screens if visual else None,
             demos=demo.scenarios if demo else None,
+            images=visual.images if visual else None,
+            opened_paths=result.opened_paths if visual else None,
         )
         for subject, finding in follow_ups.items():
             record_review_follow_up(

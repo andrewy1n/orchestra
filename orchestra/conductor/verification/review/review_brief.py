@@ -251,6 +251,7 @@ def _blueprint_review_brief(
 class VisualBrief:
     section: str
     screens: tuple[str, ...]
+    images: tuple[str, ...] = ()
 
 
 def visual_applies(work: Path, config: ProjectConfig, *, base: str, phase_head: str) -> bool:
@@ -291,7 +292,7 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
             "No rendered screen differs from the merge base. Add one `visual:` line under "
             "`integration:` that says so."
         )
-        return VisualBrief(section, ())
+        return VisualBrief(section, (), ())
     reason = " ".join((evidence.before_reason or "").split())[:_REASON_LIMIT]
     lines = ["## Visual evidence", ""]
     if evidence.pairs:
@@ -318,21 +319,28 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
     if reason:
         lines += [f"No before image exists for any screen. The reason: {reason}", ""]
     screens: list[str] = []
+    images: list[str] = []
     for pair in evidence.pairs:
         screens.append(pair.after.name)
+        after = pair.after.relative_to(work).as_posix()
+        images.append(after)
         lines.append(f"- `{pair.after.name}`")
-        lines.append(f"  - after: `{pair.after.relative_to(work).as_posix()}`")
+        lines.append(f"  - after: `{after}`")
         if pair.before is None:
             note = "see the reason above" if reason else "new screen, the merge base has no image"
             lines.append(f"  - before: none, {note}")
         else:
-            lines.append(f"  - before: `{pair.before.relative_to(work).as_posix()}`")
+            before = pair.before.relative_to(work).as_posix()
+            images.append(before)
+            lines.append(f"  - before: `{before}`")
     for path in evidence.removed:
         screens.append(path.name)
+        before = path.relative_to(work).as_posix()
+        images.append(before)
         lines.append(f"- `{path.name}`")
-        lines.append(f"  - before: `{path.relative_to(work).as_posix()}`")
+        lines.append(f"  - before: `{before}`")
         lines.append("  - after: none, the head capture has no image")
-    return VisualBrief("\n".join(lines), tuple(screens))
+    return VisualBrief("\n".join(lines), tuple(screens), tuple(images))
 
 
 @dataclass(frozen=True)

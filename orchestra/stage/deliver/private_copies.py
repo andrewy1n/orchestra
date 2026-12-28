@@ -89,4 +89,5 @@ class Workplaces:
             result,
             final_text=real(result.final_text),
             files_changed=[real(path) for path in result.files_changed],
+            opened_paths=[real(path) for path in result.opened_paths],
         )

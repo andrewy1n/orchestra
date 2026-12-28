@@ -83,7 +83,10 @@ def record_reviewed_images(log_dir: Path, revision: str, digest: str | None) -> 
     if digest is None:
         path.unlink(missing_ok=True)
         return
-    path.write_text(json.dumps({"revision": revision, "digest": digest}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"revision": revision, "digest": digest, "opened_images": True}),
+        encoding="utf-8",
+    )
 
 
 def reviewed_images(log_dir: Path, revision: str) -> str | None:
@@ -98,7 +101,11 @@ def reviewed_images(log_dir: Path, revision: str) -> str | None:
     if not is_string_mapping(data):
         raise VisualEvidenceError(f"{path}: expected a JSON object")
     digest: object = data.get("digest")
-    if not isinstance(digest, str) or data.get("revision") != revision:
+    if (
+        not isinstance(digest, str)
+        or data.get("revision") != revision
+        or data.get("opened_images") is not True
+    ):
         return None
     return digest
 

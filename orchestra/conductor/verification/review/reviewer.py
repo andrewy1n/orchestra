@@ -8,6 +8,7 @@ these helpers are for the parent session only.
 from __future__ import annotations
 
 import hashlib
+import posixpath
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -541,11 +542,29 @@ def _missing_names(text: str, names: Collection[str]) -> list[str]:
 def _require_visual_line(visual: str, screens: Collection[str]) -> None:
     if not visual:
         raise ValueError("reviewer integration visual must not be empty")
+    lowered = visual.lower()
+    if "did not open" in lowered or "not opened" in lowered:
+        raise ValueError("reviewer integration visual reports a listed image that was not opened")
     missing = _missing_names(visual, screens)
     if missing:
         raise ValueError(
             "reviewer integration visual must name every listed screen; "
             f"missing: {', '.join(missing)}"
+        )
+
+
+def _opened_key(path: str, work: Path) -> str:
+    return posixpath.normpath(posixpath.join(work.as_posix(), path))
+
+
+def _require_opened_images(
+    images: Collection[str], opened_paths: Collection[str], work: Path
+) -> None:
+    opened = {_opened_key(path, work) for path in opened_paths}
+    missing = [image for image in images if _opened_key(image, work) not in opened]
+    if missing:
+        raise ValueError(
+            f"reviewer opened_paths must include every listed image; missing: {', '.join(missing)}"
         )
 
 
@@ -566,11 +585,15 @@ def validate_reviewer_output(
     rule_names: Collection[str] | None = None,
     screens: Collection[str] | None = None,
     demos: Collection[str] | None = None,
+    images: Collection[str] | None = None,
+    opened_paths: Collection[str] | None = None,
+    work: Path | None = None,
 ) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response.
 
     A visual review passes `screens`, possibly empty. It requires an `integration.visual`
-    line that names each of them. A demonstration review passes `demos` and requires an
+    line that names each of them. Listed `images` require matching `opened_paths`.
+    A demonstration review passes `demos` and requires an
     `integration.demo` line that names each scenario ID.
     """
     raw = _plain_text(text)
@@ -604,6 +627,10 @@ def validate_reviewer_output(
         raise ValueError("reviewer integration must contain exactly one visual: field")
     if screens is not None:
         _require_visual_line(parsed["integration"].get("visual", ""), screens)
+    if images:
+        if work is None:
+            raise ValueError("reviewer opened_paths check needs the phase worktree")
+        _require_opened_images(images, opened_paths or (), work)
     demo_lines = len(re.findall(r"(?im)^[ \t]*demo:", integration))
     if demo_lines > 1 or (demos is not None and demo_lines != 1):
         raise ValueError("reviewer integration must contain exactly one demo: field")
