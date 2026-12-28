@@ -46,6 +46,7 @@
      "href": "#/phase/alpha/p-one",
      "step": "build",
      "area": "",
+     "origins": [],
      "progress": {
       "weight": "light",
       "current": "build",
@@ -213,7 +214,8 @@
     "milestone": "",
     "milestone_title": "",
     "proof": null,
-    "blueprint": null
+    "blueprint": null,
+    "origins": []
    },
    "progress": {
     "weight": "light",

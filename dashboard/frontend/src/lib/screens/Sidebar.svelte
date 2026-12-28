@@ -8,6 +8,7 @@
   import PackageCheck from "@lucide/svelte/icons/package-check";
   import Search from "@lucide/svelte/icons/search";
   import Sun from "@lucide/svelte/icons/sun";
+  import Wrench from "@lucide/svelte/icons/wrench";
   import { hub } from "$lib/state/hub.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import type { RouteName } from "../../router";
@@ -29,6 +30,7 @@
     { tab: "shipped", label: "Shipped", href: "#/shipped", icon: PackageCheck },
     { tab: "product", label: "Areas", href: "#/areas", icon: Layers },
     { tab: "ideas", label: "Ideas", href: "#/ideas", icon: Lightbulb },
+    { tab: "repairs", label: "Repairs", href: "#/repairs", icon: Wrench },
     { tab: "artifacts", label: "Artifacts", href: "#/artifacts", icon: Archive },
   ];
   const TAB_OF_ROUTE: Partial<Record<RouteName, string>> = {
@@ -36,6 +38,7 @@
     runs: "runs",
     shipped: "shipped",
     ideas: "ideas",
+    repairs: "repairs",
     artifacts: "artifacts",
   };
 
@@ -363,6 +366,13 @@
     .side-count {
       top: 2px;
       left: calc(50% + 4px);
+    }
+  }
+
+  @media (width <= 22rem) {
+    .side-nav {
+      grid-auto-columns: minmax(44px, auto);
+      padding-inline: 0;
     }
   }
 

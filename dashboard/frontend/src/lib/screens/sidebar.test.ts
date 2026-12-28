@@ -138,6 +138,7 @@ describe("sidebar", () => {
 			{ label: "Shipped", href: "#/shipped" },
 			{ label: "Areas", href: "#/areas" },
 			{ label: "Ideas", href: "#/ideas" },
+			{ label: "Repairs", href: "#/repairs" },
 			{ label: "Artifacts", href: "#/artifacts" },
 		]);
 	});

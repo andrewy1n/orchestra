@@ -99,6 +99,7 @@
 					"effort_kind": "deliver",
 					"href": "#/phase/alpha/p-one",
 					"kind": "phase",
+					"origins": [],
 					"progress": {
 						"available": true,
 						"blockers": {
@@ -278,6 +279,7 @@
 				},
 				"milestone": "",
 				"milestone_title": "",
+				"origins": [],
 				"proof": null,
 				"spec_body": "",
 				"state": "in_progress",

@@ -120,9 +120,14 @@ If a personal shell function wraps `canon` and forces
 calls. Prefer `command canon`, or pass `--store` from the resolved
 target.
 
-The only dashboard write is idea promote and dismiss. The dashboard does not
-clear a finding or sign a manual check. Ask a session to do it. The session
-runs these commands:
+The dashboard supports idea promotion and dismissal, phase merge actions, and
+repair sign-off. Open Repairs to browse by stage, open or closed state, and area.
+A repair awaiting sign-off shows the action on its detail page and in Work’s
+Needs you list. Sign-off uses the same authorization as the merge action and
+applies to the published phase head.
+
+To clear a finding or correct a manual acceptance check, a session runs these
+commands:
 
 ```bash
 canon update --type tuner:finding --id <finding-id> \

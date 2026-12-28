@@ -109,6 +109,12 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
 				["ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
 				[
+					"repairs",
+					"/#/repairs",
+					'[data-repairs-index] section[aria-label="Needs you"] .surface',
+				],
+				["repair", "/#/repairs/walkthrough-limit", "[data-repair-page] .term"],
+				[
 					"artifact-gallery",
 					"/#/artifacts",
 					'main a:has-text("gallery-live draft")',

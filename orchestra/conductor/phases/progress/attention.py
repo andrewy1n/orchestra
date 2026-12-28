@@ -42,6 +42,7 @@ NeedKind = Literal[
     "blueprint-review",
     "ideas-to-triage",
     "repair-needs-you",
+    "repair-sign-off",
 ]
 
 NEEDS_ORDER: tuple[NeedKind, ...] = (
@@ -280,16 +281,24 @@ def repair_needs_items(records: Sequence[Record], repo: Path) -> list[NeedsYouIt
                 continue
             phase = phases.get(stage.phase or "")
             effort = record_effort(phase) if phase is not None else repair.effort
+            kind: NeedKind = (
+                "repair-sign-off"
+                if phase is not None
+                and phase["lifecycle_state"] == "in_progress"
+                and repair.proof != "regression"
+                and (repair.exception is None or repair.exception_approved_by is not None)
+                else "repair-needs-you"
+            )
             items.append(
                 NeedsYouItem(
-                    kind="repair-needs-you",
-                    id=f"repair-needs-you:{repair.subject}",
+                    kind=kind,
+                    id=f"{kind}:{repair.subject}",
                     effort=effort or "",
                     phase=stage.phase or "",
                     title=repair.title,
                     text=stage.reason,
                     prompt=f"Review repair {repair.subject}. {stage.reason}",
-                    href=hash_route("record", record["id"]),
+                    href=hash_route("repairs", repair.subject),
                     updated_at=_recorded_at(record),
                     details=(stage.reason, stage.proof_failure) if stage.proof_failure else None,
                 )

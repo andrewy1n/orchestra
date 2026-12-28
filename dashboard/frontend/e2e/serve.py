@@ -360,7 +360,101 @@ def seed(
         )
         transition("score:phase", "e2e-beta-phase", "in_progress")
 
+    if work_walkthrough:
+        seed_repairs(project, git.head())
+
     seed_visual_report(project, store_root)
+
+
+def seed_repairs(project: Project, head: str) -> None:
+    for slug, title in (
+        ("walkthrough-limit", "The walkthrough stops a delivery on a busy host"),
+        ("gate-descent-read", "Read commands succeed when a gate descent read fails"),
+        ("store-lock-label", "The Runs page labels a store lock as a crash"),
+        ("timed-out-job", "A timed-out job leaves a test run alive"),
+        ("refused-start", "A refused start leaves a branch for a merged phase"),
+    ):
+        effort = ARTIFACT_EFFORT if slug == "gate-descent-read" else EFFORT
+        fields: JsonObject = {"effort": effort, "title": title, "source": "Delivery"}
+        if slug == "walkthrough-limit":
+            finding = project.create(
+                record_type="tuner:finding",
+                subject="walkthrough-budget",
+                payload={
+                    "claim": "The walkthrough records every screen before it checks the time budget.",
+                    "basis": "A recorded walkthrough on a busy host",
+                    "invalidated_when": "The recorder finishes within the budget on a busy host",
+                    "effort": EFFORT,
+                    "needs": "none",
+                },
+                body="## Evidence\n\nThe last screen starts after the time limit.\n\n## Consequence\n\nDelivery stops.\n\n## Follow-up\n\nShorten the walkthrough.",
+            )
+            fields.update(proof="visual", cause=finding["id"])
+        elif slug == "refused-start":
+            fields.update(
+                resolution="works-as-intended",
+                resolution_reason="The branch is retained for audit.",
+            )
+        repair = project.create(
+            record_type="score:repair",
+            subject=slug,
+            payload=fields,
+            body=f"## Observed\n\n{title}.\n\n## Expected\n\nThe workflow completes successfully.",
+        )
+        if slug not in {"gate-descent-read", "refused-start"}:
+            run = project.create(
+                record_type="tuner:check-run",
+                subject=f"repair:{slug}",
+                body="The command exits early.",
+                payload={
+                    "criterion_id": f"repair:{slug}",
+                    "revision": head,
+                    "effort": EFFORT,
+                    "method": "check",
+                    "signed_by": "e2e",
+                    "result": "fail",
+                    "repair": slug,
+                    "runner": "uv run pytest tests/conductor/test_attention.py",
+                },
+            )
+            project.update(
+                repair["id"], payload={"repro": run["id"]}, expected_revision=repair["revision"]
+            )
+
+    for ordinal, slug, title in (
+        (5, "walkthrough-limit", "Shorten the walkthrough"),
+        (6, "timed-out-job", "Stop the whole job on a timeout"),
+    ):
+        phase = project.create(
+            record_type="score:phase",
+            subject=f"fix-{slug}",
+            payload={"title": title, "ordinal": ordinal, "effort": EFFORT, "repairs": [slug]},
+            body="## Problem\n\nDelivery stops.\n\n## Approach\n\nCorrect the failure.\n\n## Exit criteria\n\nDelivery completes.",
+        )
+        project.update(phase["id"], transition="in_progress")
+    project.create(
+        record_type="composer:idea",
+        subject="stop-the-job",
+        payload={
+            "effort": EFFORT,
+            "phase": "fix-timed-out-job",
+            "status": "promoted",
+            "kind": "deliver",
+        },
+        body="Stop every process when a job times out.",
+    )
+    project.create(
+        record_type="conductor:landing",
+        subject="fix-walkthrough-limit",
+        payload={
+            "phase": "fix-walkthrough-limit",
+            "effort": EFFORT,
+            "number": 17,
+            "url": "https://github.com/e2e/dashboard/pull/17",
+            "head_sha": head,
+            "result": "success",
+        },
+    )
 
 
 _WALKTHROUGH_WEBM = base64.b64decode(

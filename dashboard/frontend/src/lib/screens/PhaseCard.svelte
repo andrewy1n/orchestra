@@ -5,6 +5,7 @@
   import StageDots from "$lib/parts/StageDots.svelte";
   import type { HubItem } from "../../api-types";
   import { firstSentence, relativeTime } from "../../hubText";
+  import PhaseOrigins from "./PhaseOrigins.svelte";
   import { plainReasons, stageNote } from "./work/blockers";
   import PhaseStatus from "./work/PhaseStatus.svelte";
   import RequirementRing from "./work/RequirementRing.svelte";
@@ -78,6 +79,7 @@
         {:else}
           <a class="pc-title" href={item.href} title={item.title} data-title>{heading}</a>
         {/if}
+        <PhaseOrigins origins={item.origins} />
         <div class="pc-meta">
           {#if progress}
             <Peek>

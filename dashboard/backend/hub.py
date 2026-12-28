@@ -8,7 +8,7 @@ from orchestra.canon.sections import body_section
 from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.tools.hash_route import hash_route
 from orchestra.views.read.phase import PhaseRow
-from orchestra.views.read.snapshot import EffortView, Snapshot
+from orchestra.views.read.snapshot import EffortView, PhaseOrigin, Snapshot
 
 WORK_NEXT_LIMIT = 5
 _EPOCH = datetime.min.replace(tzinfo=UTC)
@@ -63,6 +63,7 @@ class HubItem:
     preview: PhasePreview
     step: str = ""
     progress: Progress | None = None
+    origins: list[PhaseOrigin] = field(default_factory=list)
 
 
 @dataclass
@@ -163,8 +164,15 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     step=progress.current,
                     progress=progress,
                     preview=_preview(effort, phase),
+                    origins=snapshot.origins.get((effort.effort, phase.subject), []),
                 )
             )
+    signing = {(item.effort, item.phase) for item in needs if item.kind == "repair-sign-off"}
+    needs = [
+        item
+        for item in needs
+        if item.kind != "pr-awaiting-merge" or (item.effort, item.phase) not in signing
+    ]
     needs.sort(key=_need_order)
     return HubView(
         work_next=needs[:WORK_NEXT_LIMIT],

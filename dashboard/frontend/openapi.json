@@ -1602,6 +1602,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
           "preview": {
             "$ref": "#/components/schemas/PhasePreview"
           },
@@ -1957,7 +1964,8 @@
               "draft-pr-blockers",
               "blueprint-review",
               "ideas-to-triage",
-              "repair-needs-you"
+              "repair-needs-you",
+              "repair-sign-off"
             ],
             "title": "Kind",
             "type": "string"
@@ -2225,6 +2233,13 @@
             "title": "Milestone Title",
             "type": "string"
           },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
           "proof": {
             "anyOf": [
               {
@@ -2367,6 +2382,40 @@
           "ok"
         ],
         "title": "PhaseMergeResponse",
+        "type": "object"
+      },
+      "PhaseOrigin": {
+        "properties": {
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "kind": {
+            "enum": [
+              "repair",
+              "idea"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "href"
+        ],
+        "title": "PhaseOrigin",
         "type": "object"
       },
       "PhaseOutcome": {
@@ -3198,6 +3247,277 @@
         "title": "RelatedRecord",
         "type": "object"
       },
+      "RepairDetail": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepairEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "area_title": {
+            "title": "Area Title",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepairEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "observed": {
+            "title": "Observed",
+            "type": "string"
+          },
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepairPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "proof": {
+            "title": "Proof",
+            "type": "string"
+          },
+          "proof_failure": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proof Failure"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "regression_test": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regression Test"
+          },
+          "repro": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepairEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sign_off_head": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign Off Head"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "needs-you",
+              "needs-repro",
+              "ready",
+              "fixing",
+              "closed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "area",
+          "area_title",
+          "source",
+          "recorded_at",
+          "stage",
+          "reason",
+          "observed",
+          "expected",
+          "proof"
+        ],
+        "title": "RepairDetail",
+        "type": "object"
+      },
+      "RepairEvidence": {
+        "properties": {
+          "command": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "signed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed By"
+          }
+        },
+        "required": [
+          "revision",
+          "result",
+          "output"
+        ],
+        "title": "RepairEvidence",
+        "type": "object"
+      },
+      "RepairGroup": {
+        "properties": {
+          "repairs": {
+            "items": {
+              "$ref": "#/components/schemas/RepairDetail"
+            },
+            "title": "Repairs",
+            "type": "array"
+          },
+          "stage": {
+            "enum": [
+              "needs-you",
+              "needs-repro",
+              "ready",
+              "fixing",
+              "closed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "title",
+          "repairs"
+        ],
+        "title": "RepairGroup",
+        "type": "object"
+      },
+      "RepairPhase": {
+        "properties": {
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "state",
+          "href"
+        ],
+        "title": "RepairPhase",
+        "type": "object"
+      },
       "RepairProgress": {
         "properties": {
           "label": {
@@ -3283,6 +3603,22 @@
           "after"
         ],
         "title": "RepairRound",
+        "type": "object"
+      },
+      "RepairsResponse": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RepairGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          }
+        },
+        "required": [
+          "groups"
+        ],
+        "title": "RepairsResponse",
         "type": "object"
       },
       "RequirementProgress": {
@@ -7190,6 +7526,262 @@
           }
         },
         "summary": "Record"
+      }
+    },
+    "/api/repairs": {
+      "get": {
+        "operationId": "repairs_api_repairs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Repairs"
+      }
+    },
+    "/api/repairs/{slug}": {
+      "get": {
+        "operationId": "repair_api_repairs__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepairDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Repair"
+      }
+    },
+    "/api/repairs/{slug}/sign-off": {
+      "post": {
+        "operationId": "sign_off_api_repairs__slug__sign_off_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "head": {
+                    "title": "Head",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "head"
+                ],
+                "title": "RepairSignOffRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Sign Off"
       }
     },
     "/api/runners": {
