@@ -683,6 +683,30 @@ class CliTool:
             ) from error
         return ProcessHandle(process, owner_marker)
 
+    def replace_process(
+        self,
+        argv: Sequence[str],
+        *,
+        env: Mapping[str, str] | None = None,
+    ) -> None:
+        """Replace this process with `argv`, keeping the current pid and process group."""
+        command = list(argv)
+        if not command:
+            raise ToolError(
+                "cannot replace the current process with an empty command",
+                command,
+                None,
+                "",
+            )
+        source = env if env is not None else self._env
+        launch_env = dict(os.environ if source is None else source)
+        try:
+            os.execvpe(command[0], command, launch_env)
+        except OSError as error:
+            raise ToolNotFoundError(
+                f"cannot start {command[0]}: {error}", command, None, ""
+            ) from error
+
     def _text(self, *args: str, input: str | None = None) -> str:
         self._check_version()
         return self._execute(args, input).stdout.strip()

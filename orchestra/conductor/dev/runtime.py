@@ -212,6 +212,7 @@ class DevRuntime:
                 raise DevError(prepare_error)
             snapshot = metadata
             self._request_stop(root)
+        self._wait_for_owned_exit(snapshot)
         unresolved = self._stop_owned(root, snapshot, request_stop=False)
         if unresolved:
             raise DevError("unresolved cleanup: " + "; ".join(unresolved))
@@ -258,6 +259,7 @@ class DevRuntime:
             self._assert_owner(root, worktree, metadata)
             snapshot = metadata
             self._request_stop(root)
+        self._wait_for_owned_exit(snapshot)
         unresolved = self._stop_owned(root, snapshot, request_stop=False)
         with self._lock(root):
             current = read_metadata(root) or snapshot
@@ -498,14 +500,52 @@ class DevRuntime:
             self._request_stop(root)
         return tuple(unresolved)
 
+    def _owned_identities(self, metadata: JsonObject | None) -> tuple[ProcessIdentity, ...]:
+        if metadata is None:
+            return ()
+        found: list[ProcessIdentity] = []
+        supervisor = parse_identity(metadata.get("supervisor"))
+        if supervisor is not None:
+            found.append(supervisor)
+        services = metadata.get("services")
+        if isinstance(services, dict):
+            for item in services.values():
+                if not isinstance(item, dict):
+                    continue
+                identity = parse_identity(item.get("identity"))
+                if identity is not None:
+                    found.append(identity)
+        return tuple(found)
+
+    def _wait_for_owned_exit(self, metadata: JsonObject | None) -> None:
+        identities = self._owned_identities(metadata)
+        if not identities:
+            return
+        deadline = time.time() + _STOP_WAIT
+        while time.time() < deadline:
+            if all(self._identity_gone(identity) for identity in identities):
+                return
+            time.sleep(0.05)
+
+    def _identity_gone(self, identity: ProcessIdentity) -> bool:
+        if identity_matches(identity):
+            return False
+        if not process_alive(identity.pid):
+            reap_process(identity.pid)
+            return True
+        return process_start_time(identity.pid) != identity.start_time
+
     def _stop_identity(self, identity: ProcessIdentity | None, label: str) -> str | None:
         if identity is None:
             return None
         if not identity_matches(identity):
-            if process_alive(identity.pid):
-                return f"{label} pid {identity.pid} is not the owned process"
-            reap_process(identity.pid)
-            return None
+            deadline = time.time() + 0.5
+            while not identity_matches(identity):
+                if self._identity_gone(identity):
+                    return None
+                if time.time() >= deadline:
+                    return f"{label} pid {identity.pid} is not the owned process"
+                time.sleep(0.05)
         problem = try_signal_owned_group(identity, 15)
         if problem:
             return f"{label}: {problem}"

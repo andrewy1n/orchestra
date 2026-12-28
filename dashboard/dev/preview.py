@@ -8,6 +8,8 @@ import uvicorn
 from dashboard.dev.errors import DashboardDevError
 from dashboard.dev.prepare import frontend_root, worktree_root
 from dashboard.dev.store import isolate_store_environment
+from orchestra.tools.cli_tool import CliTool
+from orchestra.tools.errors import ToolError
 
 
 def bind_port(host: str, port: int) -> None:
@@ -40,6 +42,7 @@ def serve_api() -> None:
 
 
 def serve_web() -> None:
+    owner = os.environ.get("ORCHESTRA_PROCESS_OWNER")
     isolate_store_environment()
     host = os.environ.get("ORCHESTRA_DEV_HOST", "127.0.0.1")
     port = _required_port()
@@ -55,19 +58,23 @@ def serve_web() -> None:
         raise DashboardDevError("frontend dependencies are missing")
     env = dict(os.environ)
     env["DASHBOARD_API_TARGET"] = target.rstrip("/")
+    if owner:
+        env["ORCHESTRA_PROCESS_OWNER"] = owner
     os.chdir(frontend)
-    os.execvpe(
-        str(vite),
-        [
-            str(vite),
-            "--host",
-            host,
-            "--port",
-            str(port),
-            "--strictPort",
-        ],
-        env,
-    )
+    try:
+        CliTool(frontend).replace_process(
+            [
+                str(vite),
+                "--host",
+                host,
+                "--port",
+                str(port),
+                "--strictPort",
+            ],
+            env=env,
+        )
+    except ToolError as error:
+        raise DashboardDevError(str(error)) from error
 
 
 def _required_port() -> int:

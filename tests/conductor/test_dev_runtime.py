@@ -254,6 +254,49 @@ def test_stale_record_does_not_kill_unrelated_process(tmp_path: Path, state_home
         metadata["state"] = "healthy"
         metadata["supervisor"] = {
             "pid": victim.pid,
+            "start_time": start,
+            "marker": "stale-marker",
+            "pgid": victim.pid,
+        }
+        metadata["services"] = {
+            "web": {
+                "health": "healthy",
+                "url": "http://127.0.0.1:9/",
+                "port": 9,
+                "log": "x",
+                "identity": {
+                    "pid": victim.pid,
+                    "start_time": start,
+                    "marker": "stale-marker",
+                    "pgid": victim.pid,
+                },
+            }
+        }
+        write_metadata(env_dir, metadata)
+        with pytest.raises(Exception, match="unresolved cleanup"):
+            runtime.down()
+        assert victim.poll() is None
+        assert identify_process(victim.pid, "stale-marker") is None
+    finally:
+        victim.kill()
+        victim.wait(timeout=5)
+    _ = state_home
+
+
+def test_reused_pid_does_not_block_cleanup(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    runtime.down()
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        env_dir = environment_dir(root.resolve())
+        metadata = read_metadata(env_dir) or {}
+        start = process_start_time(victim.pid)
+        assert start is not None
+        metadata["state"] = "healthy"
+        metadata["supervisor"] = {
+            "pid": victim.pid,
             "start_time": start + 99,
             "marker": "stale-marker",
             "pgid": victim.pid,
@@ -273,8 +316,8 @@ def test_stale_record_does_not_kill_unrelated_process(tmp_path: Path, state_home
             }
         }
         write_metadata(env_dir, metadata)
-        with pytest.raises(Exception, match="unresolved cleanup"):
-            runtime.down()
+        stopped = runtime.down()
+        assert stopped.state == "stopped"
         assert victim.poll() is None
         assert identify_process(victim.pid, "stale-marker") is None
     finally:

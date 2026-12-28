@@ -19,11 +19,15 @@ from dashboard.dev.app import create_fixture_app
 from dashboard.dev.clock import FixedDatetime, seed_clock
 from dashboard.dev.fakes import write_fake_gh
 from dashboard.dev.seeds import (
+    CHAIN_PHASE,
     LIVE_SUBJECTS,
+    PHASE,
     REPO_ROOT,
     REVIEW_STATE,
     REVIEW_STATES,
     SERVED_AT,
+    TASK,
+    WIDE_PHASE,
     seed,
     seed_runs,
 )
@@ -33,6 +37,24 @@ from orchestra.tools.cli_tool import CliTool, ProcessHandle
 from orchestra.tools.errors import ToolTimeoutError
 
 SERVE_FILE = Path(__file__).resolve()
+
+__all__ = [
+    "CHAIN_PHASE",
+    "PHASE",
+    "REPO_ROOT",
+    "TASK",
+    "WIDE_PHASE",
+    "main",
+    "run",
+    "seed",
+]
+
+
+def run(command: list[str], cwd: Path, env: dict[str, str]) -> None:
+    result = CliTool(cwd, timeout=None, env=env).capture_group(command)
+    if result.returncode != 0:
+        sys.stderr.write((result.stdout or "") + (result.stderr or ""))
+        raise SystemExit(result.returncode)
 
 
 def free_port() -> int:
