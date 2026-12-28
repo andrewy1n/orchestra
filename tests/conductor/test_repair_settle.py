@@ -277,6 +277,8 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
     _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
     _link(landed, "unit-fails")
     _prove(landed, "unit-fails")
+    _git(landed.repo, "update-ref", "refs/remotes/origin/main", "main")
+    _git(landed.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     _git(landed.repo, "branch", "milestone/one")
     _git(landed.repo, "checkout", "-q", "milestone/one")
     merge_commit = _commit(landed.repo, "merged.txt")
@@ -290,12 +292,11 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
 
     _git(landed.repo, "checkout", "-q", "milestone/one")
     milestone_tip = _commit(landed.repo, "on-milestone.txt")
-    _git(landed.repo, "checkout", "-q", "main")
     _check_run(landed, "unit", milestone_tip)
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
     assert _state(landed, "unit-fails").resolution is None
 
-    _git(landed.repo, "merge", "-q", "--no-edit", "milestone/one")
+    _git(landed.repo, "update-ref", "refs/remotes/origin/main", milestone_tip)
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
     assert _state(landed, "unit-fails").resolution == "fixed"
 

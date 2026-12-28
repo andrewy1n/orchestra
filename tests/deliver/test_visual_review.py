@@ -466,7 +466,19 @@ def test_a_visual_review_that_names_a_screen_without_opening_it_is_invalid(
 
 
 def test_a_visual_review_that_opened_every_listed_screen_can_pass(tmp_path: Path) -> None:
-    project, run, runner, _ = _built(tmp_path, _reviewer(), _config())
+    reviewer = _reviewer()
+
+    def behave(call: Call) -> str | AgentResult | None:
+        text = reviewer(call)
+        if call.role != "review":
+            return text
+        opened = [
+            str(call.cwd / path) if path.startswith(".suite/capture-base/") else path
+            for path in listed_images(call.prompt)
+        ]
+        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+
+    project, run, runner, _ = _built(tmp_path, behave, _config())
 
     assert verify(run) is None
 
@@ -474,6 +486,19 @@ def test_a_visual_review_that_opened_every_listed_screen_can_pass(tmp_path: Path
     (body,) = _review_bodies(project)
     visual = parse_recorded_review(body)["integration"].get("visual", "")
     assert all(screen in visual for screen in SCREENS)
+
+
+def test_a_cached_visual_pass_without_image_open_evidence_is_reviewed_again(tmp_path: Path) -> None:
+    _, run, runner, _ = _built(tmp_path, _reviewer(), _config())
+    assert verify(run) is None
+    marker = run.progress.directory / "visual-review.json"
+    old_marker = json.loads(marker.read_text())
+    del old_marker["opened_images"]
+    marker.write_text(json.dumps(old_marker))
+
+    assert verify(run) is None
+
+    assert runner.roles() == ["build", "review", "review"]
 
 
 def test_a_review_that_omits_a_listed_screen_is_invalid(tmp_path: Path) -> None:

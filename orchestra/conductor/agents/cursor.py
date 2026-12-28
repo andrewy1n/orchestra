@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool
 
@@ -56,41 +56,33 @@ class CursorAdapter(CliAdapter):
 
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
         del job
-        opened = _cursor_opened_paths(stdout)
-        for entry in reversed(json_events(stdout)):
+        events = json_events(stdout)
+        for entry in reversed(events):
             if entry.get("type") != "result":
                 continue
             text = entry.get("result")
             return Reply(
                 text if isinstance(text, str) else str(entry.get("subtype", "")),
                 entry.get("is_error") is not False,
-                opened_paths=opened,
+                opened_paths=_cursor_opened_paths(events),
             )
         return None
 
 
-def _cursor_opened_paths(stdout: str) -> tuple[str, ...]:
+def _cursor_opened_paths(events: Sequence[dict[str, object]]) -> tuple[str, ...]:
     found: list[str] = []
-    for event in json_events(stdout):
+    for event in events:
+        if event.get("type") != "tool_call" or event.get("subtype") != "completed":
+            continue
         tool_call = event.get("tool_call")
         read = tool_call.get("readToolCall") if is_object(tool_call) else None
-        args = read.get("args") if is_object(read) else None
+        if not is_object(read):
+            continue
+        result = read.get("result")
+        if not is_object(result) or "success" not in result:
+            continue
+        args = read.get("args")
         path = args.get("path") if is_object(args) else None
         if isinstance(path, str) and path and path not in found:
             found.append(path)
-        message = event.get("message")
-        content = message.get("content") if is_object(message) else None
-        if not is_array(content):
-            continue
-        for block in content:
-            if (
-                not is_object(block)
-                or block.get("type") != "tool_use"
-                or block.get("name") != "Read"
-            ):
-                continue
-            tool_input = block.get("input")
-            named = tool_input.get("file_path") if is_object(tool_input) else None
-            if isinstance(named, str) and named and named not in found:
-                found.append(named)
     return tuple(found)

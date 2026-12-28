@@ -686,13 +686,33 @@ def test_claude_review_records_read_paths_and_ignores_bash(stub: Stub) -> None:
                         "content": [
                             {
                                 "type": "tool_use",
+                                "id": "read-after",
                                 "name": "Read",
                                 "input": {"file_path": ".suite/capture-head/ui-390.png"},
                             },
                             {
                                 "type": "tool_use",
+                                "id": "read-before",
+                                "name": "Read",
+                                "input": {"file_path": ".suite/capture-base/ui-390.png"},
+                            },
+                            {
+                                "type": "tool_use",
                                 "name": "Bash",
                                 "input": {"command": "cat .suite/capture-base/ui-390.png"},
+                            },
+                        ]
+                    },
+                },
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "tool_result", "tool_use_id": "read-after"},
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "read-before",
+                                "is_error": True,
                             },
                         ]
                     },
@@ -715,9 +735,19 @@ def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
             _stream(
                 {
                     "type": "tool_call",
+                    "subtype": "completed",
+                    "tool_call": {
+                        "readToolCall": {
+                            "args": {"path": ".suite/capture-head/ui-390.png"},
+                            "result": {"success": {}},
+                        }
+                    },
+                },
+                {
+                    "type": "tool_call",
                     "subtype": "started",
                     "tool_call": {
-                        "readToolCall": {"args": {"path": ".suite/capture-head/ui-390.png"}}
+                        "readToolCall": {"args": {"path": ".suite/capture-base/ui-390.png"}}
                     },
                 },
                 {
@@ -756,6 +786,9 @@ def test_codex_records_view_image_paths_and_ignores_shell(stub: Stub) -> None:
                     "item": {
                         "type": "command_execution",
                         "command": "cat .suite/capture-base/ui-390.png",
+                        "input": """cat <<'EOF'
+view_image({path: ".suite/capture-base/ui-390.png"})
+EOF""",
                         "exit_code": 0,
                         "status": "completed",
                     },

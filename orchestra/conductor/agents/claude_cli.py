@@ -111,8 +111,8 @@ class ClaudeCliAdapter(CliAdapter):
 
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
         del job
-        opened = _claude_opened_paths(stdout)
-        for entry in reversed(json_events(stdout)):
+        events = json_events(stdout)
+        for entry in reversed(events):
             if entry.get("type") == "result":
                 text = entry.get("result")
                 cost = entry.get("total_cost_usd")
@@ -121,28 +121,32 @@ class ClaudeCliAdapter(CliAdapter):
                     entry.get("is_error") is not False,
                     _tokens(entry.get("usage")),
                     float(cost) if isinstance(cost, (int, float)) else None,
-                    opened,
+                    _claude_opened_paths(events),
                 )
         return None
 
 
-def _claude_opened_paths(stdout: str) -> tuple[str, ...]:
+def _claude_opened_paths(events: Sequence[dict[str, object]]) -> tuple[str, ...]:
     found: list[str] = []
-    for event in json_events(stdout):
+    reads: dict[str, str] = {}
+    for event in events:
         message = event.get("message")
         content = message.get("content") if is_object(message) else None
         blocks = content if is_array(content) else []
         if event.get("type") == "tool_use":
             blocks = [event]
         for block in blocks:
-            if (
-                not is_object(block)
-                or block.get("type") != "tool_use"
-                or block.get("name") != "Read"
-            ):
+            if not is_object(block):
                 continue
-            tool_input = block.get("input")
-            path = tool_input.get("file_path") if is_object(tool_input) else None
-            if isinstance(path, str) and path and path not in found:
-                found.append(path)
+            if block.get("type") == "tool_use" and block.get("name") == "Read":
+                tool_id = block.get("id")
+                tool_input = block.get("input")
+                path = tool_input.get("file_path") if is_object(tool_input) else None
+                if isinstance(tool_id, str) and isinstance(path, str) and path:
+                    reads[tool_id] = path
+            elif block.get("type") == "tool_result" and block.get("is_error") is not True:
+                tool_id = block.get("tool_use_id")
+                path = reads.get(tool_id) if isinstance(tool_id, str) else None
+                if path is not None and path not in found:
+                    found.append(path)
     return tuple(found)

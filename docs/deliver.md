@@ -432,10 +432,11 @@ The reviewer records that judgment in the visual line. A removal is not a
 finding and does not block delivery. A review that omits a listed screen is
 invalid. The review job must open each listed after and before image with
 the Read tool. A path counts as opened when the job result lists it in
-`opened_paths`. A shell read does not count. A review that names every
-listed screen and did not open a listed image is invalid. A visual line
-that contains `did not open` or `not opened` is invalid. When no screen
-changed and none was removed, the line says so.
+`opened_paths` as an absolute path or relative to the phase worktree. A shell
+read does not count. Missing image opens and visual lines containing
+`did not open` or `not opened` invalidate the review. Continuing delivery
+with a cached pass from before this check requires a fresh visual review.
+When no screen changed and none was removed, the line says so.
 Without `runner_tag`, any runner can take the review. With it, a pool in which
 no runner has the tag stops the review with an error that names the tag. Tag a
 runner only after it has read one image successfully. With no `[agents]` table,

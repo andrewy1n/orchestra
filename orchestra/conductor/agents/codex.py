@@ -110,7 +110,7 @@ class CodexAdapter(CliAdapter):
                 completed, error = False, _message(event.get("error"))
             elif kind == "error":
                 error = _message(event)
-        if thread_id:
+        if thread_id and job.role == "review":
             _collect_codex_session_paths(job, thread_id, opened)
         paths = tuple(opened)
         if error is not None:
@@ -135,21 +135,28 @@ def _arguments_path(value: object) -> object:
 
 
 def _collect_codex_paths(event: dict[str, object], found: list[str]) -> None:
-    item = event.get("item")
-    fields = item if is_object(item) else event
+    match event:
+        case {"type": "item.completed", "item": fields}:
+            pass
+        case {"type": "response_item", "payload": fields}:
+            pass
+        case _:
+            return
+    if not is_object(fields) or fields.get("status") in ("failed", "in_progress"):
+        return
     kind = str(fields.get("type") or "")
     tool = str(fields.get("tool") or fields.get("name") or "")
-    if kind in {"image_view", "imageView", "file_read"} or tool in _READ_TOOLS:
+    if kind in {"image_view", "imageView", "file_read"} or (
+        kind in {"function_call", "mcp_tool_call"} and tool in _READ_TOOLS
+    ):
         _remember(fields.get("path"), found)
         _remember(_arguments_path(fields.get("arguments")), found)
         _remember(_arguments_path(fields.get("input")), found)
-    text = fields.get("input")
-    if isinstance(text, str):
-        for match in _VIEW_IMAGE_PATH.finditer(text):
-            _remember(match.group(1), found)
-    for value in event.values():
-        if is_object(value) and value is not fields:
-            _collect_codex_paths(value, found)
+    if kind == "custom_tool_call" and tool == "exec":
+        code = fields.get("input")
+        if isinstance(code, str):
+            for match in _VIEW_IMAGE_PATH.finditer(code):
+                _remember(match.group(1), found)
 
 
 def _collect_codex_session_paths(job: AgentJob, thread_id: str, found: list[str]) -> None:

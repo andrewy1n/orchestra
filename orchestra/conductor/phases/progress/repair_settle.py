@@ -58,10 +58,10 @@ def _proof_problem(records: Sequence[Record], repair: Repair, phase: Phase, cove
 def _default_branch(git: Git) -> tuple[str, str | None]:
     """Name and tip of the default branch: origin/HEAD, else the current branch, else main."""
     remote_head = "refs/remotes/origin/HEAD"
+    target = git.symbolic_target(remote_head)
     tip = git.resolve(remote_head)
-    if tip is not None:
-        target = git.symbolic_target(remote_head) or "origin/HEAD"
-        return target.removeprefix("origin/"), tip
+    if target is not None or tip is not None:
+        return (target or "origin/HEAD").removeprefix("origin/"), tip
     branch = git.branch_or_none() or "main"
     return branch, git.resolve(f"refs/heads/{branch}")
 
