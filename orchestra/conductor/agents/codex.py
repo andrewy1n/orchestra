@@ -15,11 +15,56 @@ from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool, read_json
 
-_VIEW_IMAGE_PATH = re.compile(
-    r"""view_image\(\s*\{[^}]*?path\s*:\s*['"]([^'"]+)['"]""",
-    re.DOTALL,
+_JS_TOKEN = re.compile(
+    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
+    r"`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]"
 )
 _READ_TOOLS = frozenset({"view_image", "Read", "read", "read_file"})
+
+
+def _string_expression(
+    tokens: list[str], start: int, constants: Mapping[str, str]
+) -> tuple[str | None, int]:
+    parts: list[str] = []
+    for index in range(start, len(tokens), 2):
+        token = tokens[index]
+        if token.startswith(("'", '"', "`")) and "\\" not in token and "${" not in token:
+            part = token[1:-1]
+        else:
+            part = constants.get(token)
+        if part is None:
+            return None, index
+        parts.append(part)
+        end = index + 1
+        if end == len(tokens) or tokens[end] != "+":
+            return "".join(parts), end
+    return None, len(tokens)
+
+
+def _exec_image_paths(code: str) -> Generator[str]:
+    # Resolve string constants and concatenation without executing session input.
+    matches = [match for match in _JS_TOKEN.finditer(code) if not match[0].startswith(("//", "/*"))]
+    tokens = [match[0] for match in matches]
+    constants: dict[str, str] = {}
+    for index, token in enumerate(tokens):
+        if token == "const" and tokens[index + 2 : index + 3] == ["="]:
+            name = tokens[index + 1]
+            value, end = _string_expression(tokens, index + 3, constants)
+            if value is not None and (
+                end == len(tokens)
+                or tokens[end] in {";", ","}
+                or (
+                    tokens[end] in {"await", "const"}
+                    and "\n" in code[matches[end - 1].end() : matches[end].start()]
+                )
+            ):
+                constants[name] = value
+            else:
+                constants.pop(name, None)
+        if tokens[index : index + 7] == ["tools", ".", "view_image", "(", "{", "path", ":"]:
+            value, end = _string_expression(tokens, index + 7, constants)
+            if value and tokens[end : end + 2] in (["}", ")"], [",", "}"]):
+                yield value
 
 
 def _cache_directory() -> Path:
@@ -111,7 +156,7 @@ class CodexAdapter(CliAdapter):
             elif kind == "error":
                 error = _message(event)
         if thread_id and job.role == "review":
-            _collect_codex_session_paths(job, thread_id, opened)
+            _collect_codex_session_paths(thread_id, opened)
         paths = tuple(opened)
         if error is not None:
             return Reply(error, True, opened_paths=paths)
@@ -155,11 +200,11 @@ def _collect_codex_paths(event: dict[str, object], found: list[str]) -> None:
     if kind == "custom_tool_call" and tool == "exec":
         code = fields.get("input")
         if isinstance(code, str):
-            for match in _VIEW_IMAGE_PATH.finditer(code):
-                _remember(match.group(1), found)
+            for path in _exec_image_paths(code):
+                _remember(path, found)
 
 
-def _collect_codex_session_paths(job: AgentJob, thread_id: str, found: list[str]) -> None:
+def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
     home = (
         Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else Path.home() / ".codex"
     )

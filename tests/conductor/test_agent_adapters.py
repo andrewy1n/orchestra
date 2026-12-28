@@ -769,26 +769,51 @@ def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
 
 
 @CODEX_ONLY
-def test_codex_records_view_image_paths_and_ignores_shell(stub: Stub) -> None:
+def test_codex_records_view_image_paths_and_ignores_shell(
+    stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = stub.root / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sessions = home / "sessions" / "2026" / "12" / "28"
+    sessions.mkdir(parents=True)
+    calls = (
+        'const shot = await tools.view_image({path: ".suite/capture-head/ui-390.png"});',
+        'const base = ".suite/capture-base/"\n'
+        'const name = "ui-390.png"\n'
+        "await tools.view_image({path:base+name})",
+        "await tools.exec_command({cmd: `cat .suite/capture-base/shell.png\n"
+        'tools.view_image({path: ".suite/capture-base/shell.png"})`});',
+    )
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
+        _jsonl(
+            *(
+                {
+                    "type": "response_item",
+                    "payload": {
+                        "type": "custom_tool_call",
+                        "name": "exec",
+                        "call_id": f"call-{index}",
+                        "input": code,
+                    },
+                }
+                for index, code in enumerate(calls)
+            )
+        ),
+        encoding="utf-8",
+    )
     stub.install(
         Output(
             _jsonl(
                 *_CODEX_STARTED,
-                {
-                    "type": "item.completed",
-                    "item": {
-                        "type": "image_view",
-                        "path": ".suite/capture-head/ui-390.png",
-                    },
-                },
+                *(
+                    {"type": "item.completed", "item": {"id": f"item_{index}", "type": "tool_call"}}
+                    for index in range(len(calls))
+                ),
                 {
                     "type": "item.completed",
                     "item": {
                         "type": "command_execution",
-                        "command": "cat .suite/capture-base/ui-390.png",
-                        "input": """cat <<'EOF'
-view_image({path: ".suite/capture-base/ui-390.png"})
-EOF""",
+                        "command": "cat .suite/capture-base/shell.png",
                         "exit_code": 0,
                         "status": "completed",
                     },
@@ -801,5 +826,8 @@ EOF""",
 
     result = stub.run(stub.job("read-only"))
 
-    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.opened_paths == [
+        ".suite/capture-head/ui-390.png",
+        ".suite/capture-base/ui-390.png",
+    ]
     assert result.final_text == "done"
