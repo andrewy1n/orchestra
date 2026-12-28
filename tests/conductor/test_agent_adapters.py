@@ -776,35 +776,67 @@ def test_codex_records_view_image_paths_and_ignores_shell(
     monkeypatch.setenv("CODEX_HOME", str(home))
     sessions = home / "sessions" / "2026" / "12" / "28"
     sessions.mkdir(parents=True)
+    emit = "image((await tools.view_image({path: PATH})).image_url)"
     calls = (
-        'const shot = await tools.view_image({path: ".suite/capture-head/ui-390.png"});',
-        'const base = ".suite/capture-base/"\n'
-        'const name = "ui-390.png"\n'
-        "await tools.view_image({path:base+name})",
-        'const base = ".suite/capture-head/";\n'
-        'for (const name of ["loop-390.png"]) {\n'
-        "  await tools.view_image({path:base+name});\n"
-        "}",
-        "await tools.exec_command({cmd: `cat .suite/capture-base/shell.png\n"
-        'tools.view_image({path: ".suite/capture-base/shell.png"})`});',
+        (emit.replace("PATH", '".suite/capture-head/ui-390.png"'), 1),
+        (
+            'const name = "ui-390.png"\n'
+            'const names = ["loop-390.png", "loop-1280.png"]\n'
+            "for (const name of names) {\n"
+            + emit.replace("PATH", '".suite/capture-head/" + name')
+            + "\n}\n"
+            + emit.replace("PATH", '".suite/capture-base/" + name'),
+            3,
+        ),
+        (emit.replace("PATH", '".suite/capture-base/no-result.png"'), None),
+        (emit.replace("PATH", '".suite/capture-base/failed.png"'), 0),
+        (
+            'for (const name of ["first.png", "unreached.png"]) {\n'
+            + emit.replace("PATH", '".suite/capture-base/" + name')
+            + "; break;\n}",
+            1,
+        ),
+        ("if (false) " + emit.replace("PATH", '".suite/capture-base/unreached.png"'), 0),
+        (
+            'for (const name of ["first.png", "missing.png"]) {\n'
+            + emit.replace("PATH", '".suite/capture-base/" + name')
+            + "\n}",
+            1,
+        ),
+        ('await tools.exec_command({cmd: "cat .suite/capture-base/shell.png"})', 0),
     )
-    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
-        _jsonl(
-            *(
+    events: list[dict[str, object]] = []
+    for index, (code, images) in enumerate(calls):
+        call_id = f"call-{index}"
+        events.append(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "name": "exec",
+                    "call_id": call_id,
+                    "input": code,
+                },
+            }
+        )
+        if images is not None:
+            events.append(
                 {
                     "type": "response_item",
                     "payload": {
-                        "type": "custom_tool_call",
-                        "name": "exec",
-                        "call_id": f"call-{index}",
-                        "input": code,
+                        "type": "custom_tool_call_output",
+                        "call_id": call_id,
+                        "output": [
+                            {"type": "input_text", "text": "Script completed\n"},
+                            *[
+                                {"type": "input_image", "image_url": "data:image/png;base64,AA=="}
+                                for _ in range(images)
+                            ],
+                        ],
                     },
                 }
-                for index, code in enumerate(calls)
             )
-        ),
-        encoding="utf-8",
-    )
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(_jsonl(*events), encoding="utf-8")
     stub.install(
         Output(
             _jsonl(
@@ -832,7 +864,9 @@ def test_codex_records_view_image_paths_and_ignores_shell(
 
     assert result.opened_paths == [
         ".suite/capture-head/ui-390.png",
-        ".suite/capture-base/ui-390.png",
         ".suite/capture-head/loop-390.png",
+        ".suite/capture-head/loop-1280.png",
+        ".suite/capture-base/ui-390.png",
+        ".suite/capture-base/first.png",
     ]
     assert result.final_text == "done"

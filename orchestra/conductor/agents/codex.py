@@ -15,128 +15,89 @@ from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool, read_json
 
-_JS_TOKEN = re.compile(
-    r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|"""
-    r"`(?:\\.|[^`\\])*`|[A-Za-z_$][\w$]*|[^\s]"
+_IDENTIFIER = r"[A-Za-z_$][\w$]*"
+_LITERAL = r"""(?:"[^"\\\r\n]*"|\x27[^\x27\\\r\n]*\x27)"""
+_ARRAY = rf"\[\s*(?:{_LITERAL}\s*(?:,\s*{_LITERAL}\s*)*,?\s*)?\]"
+_TERM = rf"(?:{_LITERAL}|{_IDENTIFIER})"
+_END = r"(?:[ \t]*;|[ \t]*(?=\r?\n|$))"
+_CONST = re.compile(rf"const\s+({_IDENTIFIER})\s*=\s*({_ARRAY}|{_TERM}(?:\s*\+\s*{_TERM})*){_END}")
+_LOOP = re.compile(
+    rf"for\s*\(\s*const\s+({_IDENTIFIER})\s+of\s+({_ARRAY}|{_IDENTIFIER})\s*\)\s*\{{"
 )
+_BREAK = re.compile(r"break\b\s*;?\s*}")
+_EMIT = re.compile(
+    rf"image\s*\(\s*\(\s*await\s+tools\.view_image\s*\(\s*\{{\s*path\s*:\s*"
+    rf"({_TERM}(?:\s*\+\s*{_TERM})*)\s*,?\s*\}}\s*\)\s*\)\.image_url\s*\){_END}"
+)
+_TERMS = re.compile(_TERM)
+_LITERALS = re.compile(_LITERAL)
 _READ_TOOLS = frozenset({"view_image", "Read", "read", "read_file"})
 
 
-def _literal(token: str) -> str | None:
-    if token.startswith(("'", '"', "`")) and "\\" not in token and "${" not in token:
-        return token[1:-1]
-    return None
+def _expression(expression: str, bindings: Mapping[str, str | tuple[str, ...]]) -> str:
+    parts: list[str] = []
+    for term in _TERMS.findall(expression):
+        value = term[1:-1] if term.startswith(('"', "'")) else bindings.get(term)
+        if not isinstance(value, str):
+            raise ValueError("Unresolved image path")
+        parts.append(value)
+    return "".join(parts)
 
 
-def _string_list(tokens: list[str], start: int) -> tuple[tuple[str, ...] | None, int]:
-    if start >= len(tokens) or tokens[start] != "[":
-        return None, start
-    values: list[str] = []
-    index = start + 1
-    while index < len(tokens):
-        if tokens[index] == "]":
-            return tuple(values), index + 1
-        value = _literal(tokens[index])
-        if value is None:
-            return None, start
-        values.append(value)
-        index += 1
-        if index < len(tokens) and tokens[index] == ",":
-            index += 1
-            continue
-        if index < len(tokens) and tokens[index] == "]":
-            return tuple(values), index + 1
-        return None, start
-    return None, start
+def _array(expression: str) -> tuple[str, ...]:
+    return tuple(literal[1:-1] for literal in _LITERALS.findall(expression))
 
 
-def _string_expression(
-    tokens: list[str],
-    start: int,
-    constants: Mapping[str, str],
-    loops: Mapping[str, tuple[str, ...]] | None = None,
-) -> tuple[str | None, int]:
-    values, end = _path_values(tokens, start, constants, loops or {})
-    if len(values) == 1:
-        return values[0], end
-    return None, end
+def _exec_image_paths(code: str, image_count: int) -> list[str]:
+    # The rollout records images in emission order without their source paths.
+    paths: list[str] = []
 
-
-def _path_values(
-    tokens: list[str],
-    start: int,
-    constants: Mapping[str, str],
-    loops: Mapping[str, tuple[str, ...]],
-) -> tuple[tuple[str, ...], int]:
-    parts: list[tuple[str, ...]] = []
-    for index in range(start, len(tokens), 2):
-        token = tokens[index]
-        literal = _literal(token)
-        if literal is not None:
-            part: tuple[str, ...] | None = (literal,)
-        elif token in loops:
-            part = loops[token]
-        else:
-            found = constants.get(token)
-            part = (found,) if found is not None else None
-        if part is None:
-            return (), index
-        parts.append(part)
-        end = index + 1
-        if end == len(tokens) or tokens[end] != "+":
-            values: tuple[str, ...] = ("",)
-            for choices in parts:
-                values = tuple(prefix + choice for prefix in values for choice in choices)
-            return values, end
-    return (), len(tokens)
-
-
-def _exec_image_paths(code: str) -> Generator[str]:
-    # Resolve string constants and concatenation without executing session input.
-    matches = [match for match in _JS_TOKEN.finditer(code) if not match[0].startswith(("//", "/*"))]
-    tokens = [match[0] for match in matches]
-    constants: dict[str, str] = {}
-    arrays: dict[str, tuple[str, ...]] = {}
-    loops: dict[str, tuple[str, ...]] = {}
-    for index, token in enumerate(tokens):
-        if token == "const" and tokens[index + 2 : index + 3] == ["="]:
-            name = tokens[index + 1]
-            listed, list_end = _string_list(tokens, index + 3)
-            if listed is not None and (
-                list_end == len(tokens) or tokens[list_end] in {";", ",", ")", "}"}
-            ):
-                arrays[name] = listed
-                constants.pop(name, None)
+    def block(
+        source: str, bindings: dict[str, str | tuple[str, ...]], *, loop: bool
+    ) -> tuple[str, bool]:
+        declared: set[str] = set()
+        while source := source.lstrip():
+            if loop and source.startswith("}"):
+                return source[1:], False
+            if loop and (stop := _BREAK.match(source)):
+                return source[stop.end() :], True
+            if match := _CONST.match(source):
+                name, value = match[1], match[2]
+                if name in declared:
+                    raise ValueError("Duplicate constant")
+                declared.add(name)
+                bindings[name] = (
+                    _array(value) if value.startswith("[") else _expression(value, bindings)
+                )
+            elif match := _EMIT.match(source):
+                paths.append(_expression(match[1], bindings))
+                if len(paths) > image_count:
+                    raise ValueError("Missing image output")
+            elif not loop and (match := _LOOP.match(source)):
+                name, iterable = match[1], match[2]
+                values = _array(iterable) if iterable.startswith("[") else bindings.get(iterable)
+                if not isinstance(values, tuple) or not values:
+                    raise ValueError("Unresolved or empty image loop")
+                body = source[match.end() :]
+                remaining = body
+                for value in values:
+                    remaining, stopped = block(body, {**bindings, name: value}, loop=True)
+                    if stopped:
+                        break
+                source = remaining
+                continue
             else:
-                value, end = _string_expression(tokens, index + 3, constants)
-                if value is not None and (
-                    end == len(tokens)
-                    or tokens[end] in {";", ","}
-                    or (
-                        tokens[end] in {"await", "const", "for"}
-                        and "\n" in code[matches[end - 1].end() : matches[end].start()]
-                    )
-                ):
-                    constants[name] = value
-                    arrays.pop(name, None)
-                else:
-                    constants.pop(name, None)
-                    arrays.pop(name, None)
-        if (
-            index + 4 < len(tokens)
-            and tokens[index : index + 3] == ["for", "(", "const"]
-            and tokens[index + 4] == "of"
-        ):
-            name = tokens[index + 3]
-            listed, _end = _string_list(tokens, index + 5)
-            if listed is None and index + 5 < len(tokens):
-                listed = arrays.get(tokens[index + 5])
-            if listed:
-                loops[name] = listed
-        if tokens[index : index + 7] == ["tools", ".", "view_image", "(", "{", "path", ":"]:
-            values, end = _path_values(tokens, index + 7, constants, loops)
-            if values and tokens[end : end + 2] in (["}", ")"], [",", "}"]):
-                yield from values
+                raise ValueError("Unsupported image script")
+            source = source[match.end() :]
+        if loop:
+            raise ValueError("Unclosed image loop")
+        return source, False
+
+    try:
+        block(code, {}, loop=False)
+    except ValueError:
+        return []
+    return paths if len(paths) == image_count else []
 
 
 def _cache_directory() -> Path:
@@ -252,28 +213,21 @@ def _arguments_path(value: object) -> object:
 
 
 def _collect_codex_paths(event: dict[str, object], found: list[str]) -> None:
-    match event:
-        case {"type": "item.completed", "item": fields}:
-            pass
-        case {"type": "response_item", "payload": fields}:
-            pass
-        case _:
-            return
-    if not is_object(fields) or fields.get("status") in ("failed", "in_progress"):
+    fields = event.get("item")
+    if (
+        event.get("type") != "item.completed"
+        or not is_object(fields)
+        or fields.get("status") in ("failed", "in_progress")
+    ):
         return
-    kind = str(fields.get("type") or "")
-    tool = str(fields.get("tool") or fields.get("name") or "")
-    if kind in {"image_view", "imageView", "file_read"} or (
-        kind in {"function_call", "mcp_tool_call"} and tool in _READ_TOOLS
+    kind = fields.get("type")
+    tool = fields.get("tool") or fields.get("name")
+    if kind in ("image_view", "imageView", "file_read") or (
+        kind == "mcp_tool_call" and tool in _READ_TOOLS and fields.get("status") == "completed"
     ):
         _remember(fields.get("path"), found)
         _remember(_arguments_path(fields.get("arguments")), found)
         _remember(_arguments_path(fields.get("input")), found)
-    if kind == "custom_tool_call" and tool == "exec":
-        code = fields.get("input")
-        if isinstance(code, str):
-            for path in _exec_image_paths(code):
-                _remember(path, found)
 
 
 def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
@@ -284,7 +238,57 @@ def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
     if not sessions.is_dir():
         return
     for path in sessions.glob(f"**/rollout-*-{thread_id}.jsonl"):
+        pending: dict[str, dict[str, object]] = {}
         for line in path.read_text(encoding="utf-8").splitlines():
             event = read_json(line)
-            if is_object(event):
-                _collect_codex_paths(event, found)
+            if not is_object(event) or event.get("type") != "response_item":
+                continue
+            fields = event.get("payload")
+            if not is_object(fields) or not isinstance(call_id := fields.get("call_id"), str):
+                continue
+            kind = fields.get("type")
+            if kind in ("function_call", "custom_tool_call"):
+                pending[call_id] = fields
+                continue
+            if kind not in ("function_call_output", "custom_tool_call_output"):
+                continue
+            call = pending.pop(call_id, None)
+            output = fields.get("output")
+            if (
+                call is None
+                or call.get("status") in ("failed", "in_progress")
+                or fields.get("status") == "failed"
+                or not isinstance(output, list)
+            ):
+                continue
+            images = sum(
+                1
+                for item in output
+                if is_object(item)
+                and item.get("type") == "input_image"
+                and isinstance(url := item.get("image_url"), str)
+                and url.startswith("data:")
+            )
+            if not images:
+                continue
+            if (
+                kind == "function_call_output"
+                and call.get("type") == "function_call"
+                and call.get("name") == "view_image"
+            ):
+                _remember(_arguments_path(call.get("arguments")), found)
+            if (
+                kind == "custom_tool_call_output"
+                and call.get("type") == "custom_tool_call"
+                and call.get("name") == "exec"
+                and isinstance(code := call.get("input"), str)
+                and any(
+                    is_object(item)
+                    and item.get("type") == "input_text"
+                    and isinstance(message := item.get("text"), str)
+                    and message.startswith("Script completed\n")
+                    for item in output
+                )
+            ):
+                for opened_path in _exec_image_paths(code, images):
+                    _remember(opened_path, found)
