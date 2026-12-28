@@ -161,6 +161,7 @@ integration:
   invariants: <invariant checks performed and outcome>
   conflicts: <conflicts or empty>
   visual: <only when the brief has Visual evidence: each screen file name and what you saw>
+  demo: <only when the brief has Captured demonstrations: each scenario ID and what you saw>
 ```
 
 Rules:
@@ -193,4 +194,12 @@ Rules:
   listed screen. Do not describe an image that you did not open. When the
   section lists no screen, the line says that no screen changed. Without that
   section, write no `visual:` line.
+- When `## Captured demonstrations` is present, open the probe with the Read
+  tool. Verify that the probe exercises real production code, that its output is
+  deterministic (no timestamps, random IDs or hardcoded fake values), and that it
+  matches the planned scenarios. Compare each before and after output with the
+  contract. Report a probe that fails these checks as a finding. Write one
+  `demo:` line that names every listed scenario ID and states what you saw.
+  Orchestra rejects a review that omits a listed scenario. Without that section,
+  write no `demo:` line.
 - Do not invent check-run or store record IDs. Do not write records yourself.

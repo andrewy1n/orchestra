@@ -1456,3 +1456,11 @@ catches = ["OSError", "ToolError", "ValueError"]
 index = 0
 reason = "leaves head unknown when the worktree HEAD cannot be resolved"
 contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
+
+[[handler]]
+path = "orchestra/stage/deliver/finish.py"
+function = "_demo_seal_blocker"
+catches = ["DemoEvidenceError"]
+index = 0
+reason = "returns the failed demonstration seal as a blocker so deliver lands a Draft pull request"
+contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"

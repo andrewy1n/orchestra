@@ -15,7 +15,9 @@ CONDUCTOR_ORDER: tuple[frozenset[str], ...] = (
     frozenset({"phases/progress"}),
     frozenset({"phases/workflow"}),
 )
-CYCLE_ALLOWED = frozenset({("tasks", "tasks/close"), ("tasks/close", "tasks")})
+CYCLE_ALLOWED = frozenset(
+    {("tasks", "tasks/close"), ("tasks/close", "tasks"), ("verification/review", "landing")}
+)
 CONDUCTOR_ROOT = ("orchestra", "conductor")
 RELATIVE = "."
 RANKS = {name: rank for rank, names in enumerate(CONDUCTOR_ORDER) for name in names}

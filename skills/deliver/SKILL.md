@@ -35,6 +35,11 @@ blocker with a Draft pull request. If the worker reports `reason: crashed`,
 poll again with `--wait 300` to restart it. For other errors, use the error
 and worker log to diagnose the failure before starting it again.
 
+When the blueprint declares `### Demonstrations`, the run captures the probe
+output at the merge base and at HEAD during review. A read-only reviewer audits
+the probe and the output. A change to that output makes the review run again.
+A Ready pull request needs the reviewed output, or the run lands a Draft.
+
 Use `orchestra deliver run <phase-slug>` to run the same workflow in the
 foreground. Starting either mode again continues from the first unfinished
 step. If the blueprint or work items are missing, use `plan`. If the phase
