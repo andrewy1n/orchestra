@@ -6,22 +6,34 @@ import json
 import sqlite3
 import sys
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from contextvars import copy_context
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from orchestra.canon import turso_backend
 from orchestra.canon.backend import open_backend
 from orchestra.canon.config import new_config
-from orchestra.canon.errors import JobWriteError, ReadOnlyStoreError, StoreError
+from orchestra.canon.errors import (
+    JobWriteError,
+    ReadOnlyStoreError,
+    StoreError,
+    UnmigratedStoreError,
+)
 from orchestra.canon.project import Project
 from orchestra.canon.query import RecordQuery
+from orchestra.canon.remote import PENDING_SYNC_NAME
 from orchestra.canon.replica_process import ReplicaProcessError
 from orchestra.canon.sqlite_backend import SqliteBackend
-from orchestra.canon.turso_backend import TursoBackend
+from orchestra.canon.turso_backend import TursoBackend, allow_migration
 from orchestra.canon.types import JsonValue, Record
+
+if TYPE_CHECKING:
+    from conftest import Cli
 
 TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
 
@@ -74,6 +86,9 @@ class FakeReplica:
     def sync(self) -> None:
         self._world.statements.append("sync")
         self._world.syncs += 1
+        if self._world.on_sync is not None:
+            hook, self._world.on_sync = self._world.on_sync, None
+            hook()
         error = self._world.sync_error
         if error is not None and self._world.sync_failures != 0:
             if self._world.sync_failures is not None:
@@ -91,6 +106,7 @@ class FakeWorld:
         self.sync_failures: int | None = None
         self.pauses: list[float] = []
         self.fail_commit = False
+        self.on_sync: Callable[[], None] | None = None
         self.connect_error: Exception | None = None
 
     def connect(self, path: Path, sync_url: str, auth_token: str) -> FakeReplica:
@@ -211,18 +227,113 @@ def test_turso_connect_errors_are_not_retried(store: Path, world: FakeWorld, mes
     assert len(world.connects) == 1
 
 
-def test_writable_open_only_connects_to_migrate_old_tables(store: Path, world: FakeWorld) -> None:
+def _set_refs_version(store: Path, version: str) -> None:
+    with sqlite3.connect(store / "canon.db") as connection:
+        connection.execute("UPDATE meta SET value=? WHERE key='record_refs_schema'", (version,))
+
+
+def _refs_version(store: Path) -> str:
+    with sqlite3.connect(store / "canon.db") as connection:
+        row = connection.execute("SELECT value FROM meta WHERE key='record_refs_schema'").fetchone()
+    return str(row[0])
+
+
+def _epoch(store: Path) -> str:
+    with sqlite3.connect(store / "canon.db") as connection:
+        row = connection.execute("SELECT value FROM meta WHERE key='change_epoch'").fetchone()
+    return str(row[0])
+
+
+def test_open_of_a_current_store_does_not_connect(store: Path, world: FakeWorld) -> None:
     _initialized(store)
     world.connects.clear()
     _opened(store)
     assert world.connects == []
 
-    with sqlite3.connect(store / "canon.db") as connection:
-        connection.execute("UPDATE meta SET value='4' WHERE key='record_refs_schema'")
+
+@pytest.mark.parametrize("version", ["4", "999"], ids=["older", "newer"])
+@pytest.mark.parametrize("new_replica", [False, True], ids=["replica", "new-replica"])
+def test_writable_open_refuses_to_migrate_the_shared_store(
+    store: Path, world: FakeWorld, version: str, new_replica: bool
+) -> None:
+    _initialized(store)
+    _set_refs_version(store, version)
+    if new_replica:
+        (store / PENDING_SYNC_NAME).touch()
+    world.statements.clear()
+
+    with pytest.raises(UnmigratedStoreError, match=f"schema {version}, .*canon sync --migrate"):
+        _opened(store)
+
+    assert _refs_version(store) == version
+    assert not {"SCRIPT", "BEGIN IMMEDIATE"} & set(world.statements)
+    assert not (store / PENDING_SYNC_NAME).exists()
+
+
+@pytest.mark.parametrize("version", ["4", "999"], ids=["older", "newer"])
+def test_sync_migrate_changes_the_shared_store_after_a_sync(
+    store: Path, world: FakeWorld, cli: Cli, version: str
+) -> None:
+    current = _initialized(store)
+    created = current.create_record(_record("kept"))
+    expected = _refs_version(store)
+    _set_refs_version(store, version)
+    world.statements.clear()
+
+    assert cli("--store", str(store), "sync", "--migrate").json["synced"] is True
+
+    assert world.statements.index("sync") < world.statements.index("SCRIPT")
+    assert _refs_version(store) == expected
+    assert _matching(_opened(store), "kept") == [created["id"]]
+
+
+def test_open_of_a_stale_replica_syncs_before_it_checks_the_schema(
+    store: Path, world: FakeWorld
+) -> None:
+    _initialized(store)
+    current = _refs_version(store)
+    _set_refs_version(store, "999")
+    epoch = _epoch(store)
+    world.on_sync = lambda: _set_refs_version(store, current)
+
     _opened(store)
-    assert len(world.connects) == 1
-    _opened(store)
-    assert len(world.connects) == 1
+
+    assert _refs_version(store) == current
+    assert _epoch(store) == epoch
+
+
+@pytest.mark.parametrize("migrate", [False, True], ids=["normal", "migrate"])
+def test_only_a_migration_gets_the_long_limit_for_every_call(
+    store: Path, monkeypatch: pytest.MonkeyPatch, migrate: bool
+) -> None:
+    limits: list[object] = []
+
+    def start(path: Path, _url: str, _token: str, **options: object) -> FakeReplica:
+        limits.append(options["call_limit"])
+        return FakeReplica(str(path), FakeWorld())
+
+    monkeypatch.setattr(turso_backend, "ReplicaProcess", start)
+    monkeypatch.setattr(TursoBackend, "_require_libsql", lambda _backend: None)
+    monkeypatch.setenv(TOKEN_ENV, "secret-token")
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+    with allow_migration() if migrate else nullcontext():
+        _initialized(store)
+
+    assert set(limits) == {600.0 if migrate else 60.0}
+
+
+def test_sync_migrate_covers_a_version_that_arrives_with_the_sync(
+    store: Path, world: FakeWorld, cli: Cli
+) -> None:
+    _initialized(store)
+    expected = _refs_version(store)
+    world.on_sync = lambda: _set_refs_version(store, "999")
+    world.statements.clear()
+
+    cli.ok("--store", str(store), "sync", "--migrate")
+
+    assert "SCRIPT" in world.statements
+    assert _refs_version(store) == expected
 
 
 def test_turso_backend_embedded_replica_contract(
