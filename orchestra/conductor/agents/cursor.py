@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object, json_events
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool
 
@@ -80,7 +80,7 @@ def _cursor_opened_paths(stdout: str) -> tuple[str, ...]:
             found.append(path)
         message = event.get("message")
         content = message.get("content") if is_object(message) else None
-        if not isinstance(content, list):
+        if not is_array(content):
             continue
         for block in content:
             if (
