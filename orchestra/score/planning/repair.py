@@ -82,8 +82,13 @@ def repair_errors(
     for name in ("Observed", "Expected"):
         if not sections.get(name):
             errors.append(f"missing required section {name!r}")
-    for field in ("title", "source", "exception", "exception_approved_by", "resolution_reason"):
-        value = field_value(record, field)
+    for field, value in (
+        ("title", field_value(record, "title")),
+        ("source", field_value(record, "source")),
+        ("exception", field_value(record, "exception")),
+        ("exception_approved_by", field_value(record, "exception_approved_by")),
+        ("resolution_reason", field_value(record, "resolution_reason")),
+    ):
         if isinstance(value, str) and not value.strip():
             errors.append(f"{field} must be non-empty")
     if bool(field_value(record, "effort")) == bool(field_value(record, "area")):
@@ -101,8 +106,11 @@ def repair_errors(
     if resolution in NO_FIX_RESOLUTIONS and not field_value(record, "resolution_reason"):
         errors.append("resolution needs resolution_reason")
     subject = record.get("subject")
-    for field in ("duplicate_of", "recurrence_of"):
-        if subject and field_value(record, field) == subject:
+    for field, link in (
+        ("duplicate_of", field_value(record, "duplicate_of")),
+        ("recurrence_of", field_value(record, "recurrence_of")),
+    ):
+        if subject and link == subject:
             errors.append(f"{field} must name another repair")
     repro = field_value(record, "repro")
     if isinstance(repro, str) and get_record is not None:

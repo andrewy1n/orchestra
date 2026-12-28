@@ -183,12 +183,12 @@ def test_r18_each_idea_carries_its_kind_and_labels(store, cli):
         cli,
         "composer:idea",
         "tagged",
-        {"status": "open", "area": "billing", "kind": "repair", "labels": ["docs", "tooling"]},
+        {"status": "open", "area": "billing", "kind": "evaluate", "labels": ["docs", "tooling"]},
         "Tagged idea\n",
     )
     _idea(cli, "plain", area="billing")
     ideas = _by_subject(_areas(store)[0]["ideas"])
-    assert ideas["tagged"]["kind"] == "repair"
+    assert ideas["tagged"]["kind"] == "evaluate"
     assert ideas["tagged"]["labels"] == ["docs", "tooling"]
     assert ideas["plain"]["kind"] == "deliver"
     assert ideas["plain"]["labels"] == []

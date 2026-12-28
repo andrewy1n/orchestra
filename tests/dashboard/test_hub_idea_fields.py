@@ -38,7 +38,7 @@ def _seed(cli) -> dict:
         cli,
         "composer:idea",
         "refund-flow",
-        {"effort": "alpha", "status": "open", "kind": "repair", "labels": ["docs", "security"]},
+        {"effort": "alpha", "status": "open", "kind": "evaluate", "labels": ["docs", "security"]},
         "refund flow is broken\n",
     )
 
@@ -61,7 +61,7 @@ def test_fields_on_summary_and_item(store, cli):
     detail = client.get("/api/backlog", params={"effort": "alpha", "id": idea["id"]})
     assert detail.status_code == 200, detail.text
     for row in (summary, detail.json()["item"]):
-        assert row["kind"] == "repair"
+        assert row["kind"] == "evaluate"
         assert row["labels"] == ["docs", "security"]
         assert row["area"] == "billing"
         assert row["state"] == "open"
