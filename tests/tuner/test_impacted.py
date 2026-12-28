@@ -359,6 +359,24 @@ def test_a_deleted_source_file_with_a_retired_test_behind_its_reader_runs_the_fu
     assert calls == _FULL_SUITE
 
 
+def test_an_unmapped_source_with_a_retired_test_behind_its_reader_runs_the_full_suite(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _reader_of_fresh(repo)
+    _git(repo.root, "rm", "-q", "tests/test_app.py")
+    _git(repo.root, "commit", "-qm", "retire test")
+    head = _commit(repo.root, "update-fresh", lambda root: _write(root / "pkg/fresh.py", "x = 2\n"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert (result.output["reason"], result.output["detail"]) == (
+        "retired-test-path",
+        "pkg/fresh.py",
+    )
+    assert calls == _FULL_SUITE
+
+
 def test_a_deleted_source_file_whose_only_covering_test_is_deleted_runs_the_full_suite(
     tmp_path: Path,
 ) -> None:
