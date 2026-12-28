@@ -781,6 +781,10 @@ def test_codex_records_view_image_paths_and_ignores_shell(
         'const base = ".suite/capture-base/"\n'
         'const name = "ui-390.png"\n'
         "await tools.view_image({path:base+name})",
+        'const base = ".suite/capture-head/";\n'
+        'for (const name of ["loop-390.png"]) {\n'
+        "  await tools.view_image({path:base+name});\n"
+        "}",
         "await tools.exec_command({cmd: `cat .suite/capture-base/shell.png\n"
         'tools.view_image({path: ".suite/capture-base/shell.png"})`});',
     )
@@ -829,5 +833,6 @@ def test_codex_records_view_image_paths_and_ignores_shell(
     assert result.opened_paths == [
         ".suite/capture-head/ui-390.png",
         ".suite/capture-base/ui-390.png",
+        ".suite/capture-head/loop-390.png",
     ]
     assert result.final_text == "done"

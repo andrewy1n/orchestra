@@ -22,23 +22,73 @@ _JS_TOKEN = re.compile(
 _READ_TOOLS = frozenset({"view_image", "Read", "read", "read_file"})
 
 
+def _literal(token: str) -> str | None:
+    if token.startswith(("'", '"', "`")) and "\\" not in token and "${" not in token:
+        return token[1:-1]
+    return None
+
+
+def _string_list(tokens: list[str], start: int) -> tuple[tuple[str, ...] | None, int]:
+    if start >= len(tokens) or tokens[start] != "[":
+        return None, start
+    values: list[str] = []
+    index = start + 1
+    while index < len(tokens):
+        if tokens[index] == "]":
+            return tuple(values), index + 1
+        value = _literal(tokens[index])
+        if value is None:
+            return None, start
+        values.append(value)
+        index += 1
+        if index < len(tokens) and tokens[index] == ",":
+            index += 1
+            continue
+        if index < len(tokens) and tokens[index] == "]":
+            return tuple(values), index + 1
+        return None, start
+    return None, start
+
+
 def _string_expression(
-    tokens: list[str], start: int, constants: Mapping[str, str]
+    tokens: list[str],
+    start: int,
+    constants: Mapping[str, str],
+    loops: Mapping[str, tuple[str, ...]] | None = None,
 ) -> tuple[str | None, int]:
-    parts: list[str] = []
+    values, end = _path_values(tokens, start, constants, loops or {})
+    if len(values) == 1:
+        return values[0], end
+    return None, end
+
+
+def _path_values(
+    tokens: list[str],
+    start: int,
+    constants: Mapping[str, str],
+    loops: Mapping[str, tuple[str, ...]],
+) -> tuple[tuple[str, ...], int]:
+    parts: list[tuple[str, ...]] = []
     for index in range(start, len(tokens), 2):
         token = tokens[index]
-        if token.startswith(("'", '"', "`")) and "\\" not in token and "${" not in token:
-            part = token[1:-1]
+        literal = _literal(token)
+        if literal is not None:
+            part: tuple[str, ...] | None = (literal,)
+        elif token in loops:
+            part = loops[token]
         else:
-            part = constants.get(token)
+            found = constants.get(token)
+            part = (found,) if found is not None else None
         if part is None:
-            return None, index
+            return (), index
         parts.append(part)
         end = index + 1
         if end == len(tokens) or tokens[end] != "+":
-            return "".join(parts), end
-    return None, len(tokens)
+            values: tuple[str, ...] = ("",)
+            for choices in parts:
+                values = tuple(prefix + choice for prefix in values for choice in choices)
+            return values, end
+    return (), len(tokens)
 
 
 def _exec_image_paths(code: str) -> Generator[str]:
@@ -46,25 +96,47 @@ def _exec_image_paths(code: str) -> Generator[str]:
     matches = [match for match in _JS_TOKEN.finditer(code) if not match[0].startswith(("//", "/*"))]
     tokens = [match[0] for match in matches]
     constants: dict[str, str] = {}
+    arrays: dict[str, tuple[str, ...]] = {}
+    loops: dict[str, tuple[str, ...]] = {}
     for index, token in enumerate(tokens):
         if token == "const" and tokens[index + 2 : index + 3] == ["="]:
             name = tokens[index + 1]
-            value, end = _string_expression(tokens, index + 3, constants)
-            if value is not None and (
-                end == len(tokens)
-                or tokens[end] in {";", ","}
-                or (
-                    tokens[end] in {"await", "const"}
-                    and "\n" in code[matches[end - 1].end() : matches[end].start()]
-                )
+            listed, list_end = _string_list(tokens, index + 3)
+            if listed is not None and (
+                list_end == len(tokens) or tokens[list_end] in {";", ",", ")", "}"}
             ):
-                constants[name] = value
-            else:
+                arrays[name] = listed
                 constants.pop(name, None)
+            else:
+                value, end = _string_expression(tokens, index + 3, constants)
+                if value is not None and (
+                    end == len(tokens)
+                    or tokens[end] in {";", ","}
+                    or (
+                        tokens[end] in {"await", "const", "for"}
+                        and "\n" in code[matches[end - 1].end() : matches[end].start()]
+                    )
+                ):
+                    constants[name] = value
+                    arrays.pop(name, None)
+                else:
+                    constants.pop(name, None)
+                    arrays.pop(name, None)
+        if (
+            index + 4 < len(tokens)
+            and tokens[index : index + 3] == ["for", "(", "const"]
+            and tokens[index + 4] == "of"
+        ):
+            name = tokens[index + 3]
+            listed, _end = _string_list(tokens, index + 5)
+            if listed is None and index + 5 < len(tokens):
+                listed = arrays.get(tokens[index + 5])
+            if listed:
+                loops[name] = listed
         if tokens[index : index + 7] == ["tools", ".", "view_image", "(", "{", "path", ":"]:
-            value, end = _string_expression(tokens, index + 7, constants)
-            if value and tokens[end : end + 2] in (["}", ")"], [",", "}"]):
-                yield value
+            values, end = _path_values(tokens, index + 7, constants, loops)
+            if values and tokens[end : end + 2] in (["}", ")"], [",", "}"]):
+                yield from values
 
 
 def _cache_directory() -> Path:
