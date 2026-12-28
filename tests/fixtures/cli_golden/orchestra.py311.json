@@ -5,7 +5,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\n\norchestra CLI: checks, levels, reviewer briefs, and store access through the artifact library.\n\npositional arguments:\n  {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n    handoff             Print the handoff markdown\n    view                Print a derived view as markdown\n    brief               Print one work-item's brief\n    deliver             Build, verify and land a planned phase\n    install             Install orchestra payload for one or more agent hosts\n    hook-start          SessionStart hook: inject the handoff\n    hook-stop           Stop hook: block on validation errors new this session\n    hook-edit           PostToolUse hook: run the edit checks\n    status              Print running, ready, and needs-you counts per effort\n    metrics             Measure done phases from the store\n    verify              Verdict, attestation, claims, audit, and evidence\n                        binding\n    plugins             List installed plugins\n    sessions            Summarize Claude Code session transcripts\n    workflow            Print the brief for a skill\n    blueprint           Blueprint tools\n    task                Manage one task\n    land                Run the phase gate and publish the pull request\n    merge-evidence      Refresh the CI evidence and show the merge\n                        recommendation\n    close               After the pull request merges, remove the phase\n                        worktrees and branches and close the phase\n    coverage-map        Build or fetch the source-to-test coverage map\n    review-brief        Build the phase-end reviewer brief from allowed store\n                        records and git diff <base>..<phase-head>\n    repair-brief        Build a lane repair brief from the Locked Contract,\n                        failures, and prior repair passes\n    gate                Check the phase gate; exit 1 and name each missing\n                        term when it does not hold\n    levels              Level checks and CI parity\n    artifact            Publish and retrieve planning artifacts\n    plan                Planning templates\n    blueprint-hash      Print the contract_sha256 of a blueprint body\n    effort              Effort settings\n    store               Open the bound store and read or write it through the\n                        library\n    project             Register the projects that the dashboard can switch\n                        between\n    idea                Capture an open composer idea from a title\n    place               Place an effort in a composer area\n\noptions:\n  -h, --help            show this help message and exit\n\nPlumbing:\n    wave               Start and end the waves of a phase\n    task land          Commit a task worktree, record its evidence, run its\n                       checks, close it\n    repair             Manage repair records and run delivery fix rounds\n"
+  "stdout": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\n\norchestra CLI: checks, levels, reviewer briefs, and store access through the artifact library.\n\npositional arguments:\n  {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n    handoff             Print the handoff markdown\n    view                Print a derived view as markdown\n    brief               Print one work-item's brief\n    dev                 Start and supervise worktree development services\n    deliver             Build, verify and land a planned phase\n    install             Install orchestra payload for one or more agent hosts\n    hook-start          SessionStart hook: inject the handoff\n    hook-stop           Stop hook: block on validation errors new this session\n    hook-edit           PostToolUse hook: run the edit checks\n    status              Print running, ready, and needs-you counts per effort\n    metrics             Measure done phases from the store\n    verify              Verdict, attestation, claims, audit, and evidence\n                        binding\n    plugins             List installed plugins\n    sessions            Summarize Claude Code session transcripts\n    workflow            Print the brief for a skill\n    blueprint           Blueprint tools\n    task                Manage one task\n    land                Run the phase gate and publish the pull request\n    merge-evidence      Refresh the CI evidence and show the merge\n                        recommendation\n    close               After the pull request merges, remove the phase\n                        worktrees and branches and close the phase\n    coverage-map        Build or fetch the source-to-test coverage map\n    review-brief        Build the phase-end reviewer brief from allowed store\n                        records and git diff <base>..<phase-head>\n    repair-brief        Build a lane repair brief from the Locked Contract,\n                        failures, and prior repair passes\n    gate                Check the phase gate; exit 1 and name each missing\n                        term when it does not hold\n    levels              Level checks and CI parity\n    artifact            Publish and retrieve planning artifacts\n    plan                Planning templates\n    blueprint-hash      Print the contract_sha256 of a blueprint body\n    effort              Effort settings\n    store               Open the bound store and read or write it through the\n                        library\n    project             Register the projects that the dashboard can switch\n                        between\n    idea                Capture an open composer idea from a title\n    place               Place an effort in a composer area\n\noptions:\n  -h, --help            show this help message and exit\n\nPlumbing:\n    wave               Start and end the waves of a phase\n    task land          Commit a task worktree, record its evidence, run its\n                       checks, close it\n    repair             Manage repair records and run delivery fix rounds\n"
  },
  "help artifact associate": {
   "argv": [
@@ -259,6 +259,66 @@
   "exit_code": 0,
   "stderr": "",
   "stdout": "usage: orchestra deliver start [-h] [--cwd CWD] [--prefer RUNNER]\n                               [--exclude RUNNER] [--runner RUNNER]\n                               phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
+ },
+ "help dev doctor": {
+  "argv": [
+   "dev",
+   "doctor",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev doctor [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
+ },
+ "help dev down": {
+  "argv": [
+   "dev",
+   "down",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev down [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
+ },
+ "help dev logs": {
+  "argv": [
+   "dev",
+   "logs",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev logs [-h] [--cwd CWD] [--json] [service]\n\npositional arguments:\n  service     Service name\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
+ },
+ "help dev reset": {
+  "argv": [
+   "dev",
+   "reset",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev reset [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
+ },
+ "help dev status": {
+  "argv": [
+   "dev",
+   "status",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev status [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
+ },
+ "help dev up": {
+  "argv": [
+   "dev",
+   "up",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra dev up [-h] [--cwd CWD] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --cwd CWD   Directory inside the worktree (default: cwd)\n  --json      Print JSON\n"
  },
  "help effort autonomy": {
   "argv": [
@@ -1035,7 +1095,7 @@
  "no-argument": {
   "argv": [],
   "exit_code": 2,
-  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: the following arguments are required: command\n",
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: the following arguments are required: command\n",
   "stdout": ""
  },
  "unknown-command": {
@@ -1043,7 +1103,7 @@
    "no-such-command"
   ],
   "exit_code": 2,
-  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: argument command: invalid choice: 'no-such-command' (choose from 'handoff', 'view', 'brief', 'deliver', 'install', 'hook-start', 'hook-stop', 'hook-edit', 'status', 'metrics', 'verify', 'plugins', 'sessions', 'workflow', 'blueprint', 'wave', 'task', 'land', 'merge-evidence', 'close', 'coverage-map', 'review-brief', 'repair-brief', 'gate', 'repair', 'levels', 'artifact', 'plan', 'blueprint-hash', 'effort', 'store', 'project', 'idea', 'place')\n",
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: argument command: invalid choice: 'no-such-command' (choose from 'handoff', 'view', 'brief', 'dev', 'deliver', 'install', 'hook-start', 'hook-stop', 'hook-edit', 'status', 'metrics', 'verify', 'plugins', 'sessions', 'workflow', 'blueprint', 'wave', 'task', 'land', 'merge-evidence', 'close', 'coverage-map', 'review-brief', 'repair-brief', 'gate', 'repair', 'levels', 'artifact', 'plan', 'blueprint-hash', 'effort', 'store', 'project', 'idea', 'place')\n",
   "stdout": ""
  },
  "unknown-option": {
@@ -1051,7 +1111,7 @@
    "--no-such-option"
   ],
   "exit_code": 2,
-  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: the following arguments are required: command\n",
+  "stderr": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\norchestra: error: the following arguments are required: command\n",
   "stdout": ""
  }
 }

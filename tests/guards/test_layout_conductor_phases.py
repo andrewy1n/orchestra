@@ -27,4 +27,5 @@ def test_conductor_root_holds_only_shared_types_and_the_operation_packages():
         "landing",
         "tasks",
         "phases",
+        "dev",
     }

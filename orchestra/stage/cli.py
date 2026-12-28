@@ -871,8 +871,99 @@ def verify_commands() -> tuple[Command, ...]:
     )
 
 
+def _resolve_dev_cwd(args: argparse.Namespace) -> None:
+    if args.cwd is None:
+        args.cwd = str(Path.cwd())
+
+
+def _dev_handle(args: argparse.Namespace, action: str) -> int:
+    from orchestra.conductor.dev import DevError
+    from orchestra.stage import dev
+
+    _resolve_dev_cwd(args)
+    try:
+        if action == "up":
+            return dev.run_up(args)
+        if action == "status":
+            return dev.run_status(args)
+        if action == "logs":
+            return dev.run_logs(args)
+        if action == "reset":
+            return dev.run_reset(args)
+        if action == "down":
+            return dev.run_down(args)
+        return dev.run_doctor(args)
+    except DevError as error:
+        if args.json:
+            emit_json({"ok": False, "error": str(error)})
+            return 1
+        raise CommandError(str(error), 1) from error
+
+
+def _dev_up(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "up")
+
+
+def _dev_status(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "status")
+
+
+def _dev_logs(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "logs")
+
+
+def _dev_reset(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "reset")
+
+
+def _dev_down(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "down")
+
+
+def _dev_doctor(args: argparse.Namespace) -> int:
+    return _dev_handle(args, "doctor")
+
+
 def commands() -> list[Command]:
+    from orchestra.stage import dev
+
     return [
+        Command(
+            "dev",
+            "Start and supervise worktree development services",
+            children=(
+                Command(
+                    "up",
+                    "Start or reuse a healthy worktree environment",
+                    configure=dev.configure_common,
+                    handle=_dev_up,
+                ),
+                Command(
+                    "status",
+                    "Show the worktree environment",
+                    configure=dev.configure_common,
+                    handle=_dev_status,
+                ),
+                Command(
+                    "logs", "Show service logs", configure=dev.configure_logs, handle=_dev_logs
+                ),
+                Command(
+                    "reset",
+                    "Reset disposable data and restart",
+                    configure=dev.configure_common,
+                    handle=_dev_reset,
+                ),
+                Command(
+                    "down", "Stop owned services", configure=dev.configure_common, handle=_dev_down
+                ),
+                Command(
+                    "doctor",
+                    "Check development prerequisites",
+                    configure=dev.configure_common,
+                    handle=_dev_doctor,
+                ),
+            ),
+        ),
         Command(
             "deliver",
             "Build, verify and land a planned phase",

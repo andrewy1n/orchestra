@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import signal
+import socket
 import subprocess
 import uuid
 from collections.abc import Generator, Mapping, Sequence
@@ -17,6 +18,18 @@ from orchestra.tools.version import Version
 from orchestra.tools.version import parse_version as _parse_version
 
 JsonValue: TypeAlias = None | bool | int | float | str | list["JsonValue"] | dict[str, "JsonValue"]
+
+OWNER_ENV = "ORCHESTRA_PROCESS_OWNER"
+
+
+@dataclass(frozen=True)
+class ProcessIdentity:
+    """Stable identity for a process this runtime started."""
+
+    pid: int
+    start_time: int
+    marker: str
+    pgid: int
 
 
 class RunFn(Protocol):
@@ -75,13 +88,167 @@ class ProcessLock:
         return True
 
 
+def _process_stat(pid: int) -> tuple[str, int] | None:
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    close = text.rfind(")")
+    if close < 0:
+        return None
+    fields = text[close + 2 :].split()
+    if len(fields) < 20:
+        return None
+    try:
+        return fields[0], int(fields[19])
+    except ValueError:
+        return None
+
+
+def process_start_time(pid: int) -> int | None:
+    """Return the kernel start time for `pid`, or None when the process is gone."""
+    found = _process_stat(pid)
+    return None if found is None else found[1]
+
+
+def process_alive(pid: int) -> bool:
+    found = _process_stat(pid)
+    return found is not None and found[0] != "Z"
+
+
+def process_group_id(pid: int) -> int | None:
+    try:
+        return os.getpgid(pid)
+    except OSError:
+        return None
+
+
+def process_marker(pid: int) -> str | None:
+    try:
+        environ = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return None
+    prefix = f"{OWNER_ENV}=".encode()
+    for entry in environ.split(b"\0"):
+        if entry.startswith(prefix):
+            return entry[len(prefix) :].decode("utf-8", errors="replace")
+    return None
+
+
+def identify_process(pid: int, marker: str) -> ProcessIdentity | None:
+    if not process_alive(pid):
+        return None
+    start_time = process_start_time(pid)
+    pgid = process_group_id(pid)
+    found = process_marker(pid)
+    if start_time is None or pgid is None or found != marker:
+        return None
+    return ProcessIdentity(pid, start_time, marker, pgid)
+
+
+def identity_matches(identity: ProcessIdentity) -> bool:
+    return identify_process(identity.pid, identity.marker) == identity
+
+
+def signal_owned_group(identity: ProcessIdentity, signum: int) -> None:
+    """Signal a process group only after identity matches. Never signal on PID alone."""
+    if os.name != "posix":
+        raise ToolError("process-group signals require a Unix host", [], None, "")
+    if not identity_matches(identity):
+        if not process_alive(identity.pid):
+            _reap(identity.pid)
+            return
+        raise ToolError(
+            f"refusing to signal pid {identity.pid} without a matching owner identity",
+            [],
+            None,
+            "",
+        )
+    try:
+        os.killpg(identity.pgid, signum)
+    except ProcessLookupError:
+        return
+    except OSError as error:
+        raise ToolError(f"cannot signal process group: {error}", [], None, "") from error
+
+
+def try_signal_owned_group(identity: ProcessIdentity, signum: int) -> str | None:
+    """Signal an owned group, or return why the signal was refused."""
+    if os.name != "posix":
+        return "process-group signals require a Unix host"
+    if not identity_matches(identity):
+        if not process_alive(identity.pid):
+            _reap(identity.pid)
+            return None
+        return f"refusing to signal pid {identity.pid} without a matching owner identity"
+    try:
+        os.killpg(identity.pgid, signum)
+    except ProcessLookupError:
+        return None
+    except OSError as error:
+        return f"cannot signal process group: {error}"
+    return None
+
+
+def loopback_tcp_ready(port: int, timeout: float = 0.2) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def loopback_http_ready(port: int, path: str, timeout: float = 0.3) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        if sock.connect_ex(("127.0.0.1", port)) != 0:
+            return False
+        request = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+        sock.sendall(request.encode("ascii"))
+        data = sock.recv(64)
+    except OSError:
+        return False
+    finally:
+        sock.close()
+    line = data.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+    parts = line.split()
+    if len(parts) < 2 or not parts[1].isdigit():
+        return False
+    status = int(parts[1])
+    return 200 <= status < 300
+
+
+def reap_process(pid: int) -> None:
+    _reap(pid)
+
+
+def _reap(pid: int) -> None:
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return
+    except OSError:
+        return
+
+
 class ProcessHandle:
-    def __init__(self, process: subprocess.Popen[bytes]) -> None:
+    def __init__(self, process: subprocess.Popen[bytes], marker: str | None = None) -> None:
         self._process: subprocess.Popen[bytes] = process
+        self._marker = marker
 
     @property
     def pid(self) -> int:
         return self._process.pid
+
+    @property
+    def identity(self) -> ProcessIdentity | None:
+        if self._marker is None:
+            return None
+        return identify_process(self._process.pid, self._marker)
 
     @staticmethod
     def pid_exists(pid: int) -> bool:
@@ -486,15 +653,23 @@ class CliTool:
         stdout: int | IO[bytes] | None = subprocess.DEVNULL,
         stderr: int | IO[bytes] | None = subprocess.STDOUT,
         pass_fds: Sequence[int] = (),
+        owner_marker: str | None = None,
     ) -> ProcessHandle:
         command = list(argv)
         if os.name != "posix":
             raise ToolError("detached process launch requires a Unix host", command, None, "")
+        source = env if env is not None else self._env
+        launch_env: Mapping[str, str] | None
+        if owner_marker is None:
+            launch_env = source
+        else:
+            launch_env = dict(os.environ if source is None else source)
+            launch_env[OWNER_ENV] = owner_marker
         try:
             process = subprocess.Popen(
                 command,
                 cwd=cwd or self._cwd,
-                env=env if env is not None else self._env,
+                env=launch_env,
                 stdin=stdin,
                 stdout=stdout,
                 stderr=stderr,
@@ -506,7 +681,7 @@ class CliTool:
             raise ToolNotFoundError(
                 f"cannot start {command[0]}: {error}", command, None, ""
             ) from error
-        return ProcessHandle(process)
+        return ProcessHandle(process, owner_marker)
 
     def _text(self, *args: str, input: str | None = None) -> str:
         self._check_version()

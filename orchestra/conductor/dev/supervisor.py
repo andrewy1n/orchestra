@@ -1,0 +1,390 @@
+from __future__ import annotations
+
+import os
+import signal
+import sys
+import time
+from collections.abc import Mapping
+from pathlib import Path
+
+from orchestra.canon.project_config import DevConfig, DevService, load_project_config
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.dev.paths import service_cwd
+from orchestra.conductor.dev.runtime import (
+    allocate_port,
+    expand_argv,
+    service_environment,
+)
+from orchestra.conductor.dev.store import (
+    DATA_DIR,
+    LOG_DIR,
+    STOP_NAME,
+    TMP_DIR,
+    identity_json,
+    open_private_log,
+    read_log_tail,
+    read_metadata,
+    write_metadata,
+)
+from orchestra.tools.cli_tool import (
+    CliTool,
+    ProcessHandle,
+    identity_matches,
+    loopback_http_ready,
+    loopback_tcp_ready,
+    try_signal_owned_group,
+)
+
+_PORT_ATTEMPTS = 5
+_POLL = 0.1
+_LOG_CONTEXT = 40
+
+
+class Supervisor:
+    def __init__(self, root: Path) -> None:
+        self._root = root
+        self._handles: dict[str, ProcessHandle] = {}
+        self._stopping = False
+
+    def run(self) -> int:
+        signal.signal(signal.SIGTERM, self._request_stop)
+        signal.signal(signal.SIGINT, self._request_stop)
+        metadata = read_metadata(self._root)
+        if metadata is None:
+            return 1
+        worktree = Path(str(metadata["worktree"]))
+        config = load_project_config(worktree).dev
+        if config is None:
+            self._fail(metadata, "missing [dev] configuration")
+            return 1
+        error = self._start_services(worktree, config, metadata)
+        if error:
+            current = read_metadata(self._root) or metadata
+            self._rollback(current, error)
+            return 1
+        self._monitor(config)
+        current = read_metadata(self._root) or metadata
+        self._shutdown(current)
+        return 0
+
+    def _request_stop(self, _signum: int, _frame: object) -> None:
+        self._stopping = True
+
+    def _start_services(self, worktree: Path, config: DevConfig, metadata: JsonObject) -> str:
+        marker = str(metadata.get("marker", ""))
+        seed = str(metadata.get("seed", config.seed))
+        urls: dict[str, str] = {}
+        started: dict[str, JsonValue] = {}
+        for name in _order(config):
+            service = config.services[name]
+            prepare_error = self._prepare(worktree, service, seed)
+            if prepare_error:
+                return prepare_error
+            last_error = ""
+            handle: ProcessHandle | None = None
+            port = 0
+            url = ""
+            for _attempt in range(_PORT_ATTEMPTS):
+                port = allocate_port()
+                url = f"http://127.0.0.1:{port}/"
+                env = service_environment(
+                    worktree=worktree,
+                    root=self._root,
+                    service=service,
+                    port=port,
+                    seed=seed,
+                    urls=urls,
+                )
+                child_env = _child_env(env)
+                argv = expand_argv(
+                    service.argv,
+                    {
+                        "host": "127.0.0.1",
+                        "port": str(port),
+                        "url": url,
+                        "data": str(self._root / DATA_DIR),
+                        "tmp": str(self._root / TMP_DIR),
+                        "cwd": str(service_cwd(worktree, service.cwd)),
+                        "seed": seed,
+                    },
+                )
+                log_path = self._root / LOG_DIR / f"{name}.log"
+                log_fd = open_private_log(log_path)
+                try:
+                    handle = CliTool(worktree).start_process(
+                        argv,
+                        cwd=service_cwd(worktree, service.cwd),
+                        env=child_env,
+                        stdout=log_fd,
+                        stderr=log_fd,
+                        owner_marker=f"{marker}:{name}",
+                    )
+                finally:
+                    os.close(log_fd)
+                ready_error = self._wait_ready(worktree, service, handle, port, log_path)
+                if ready_error:
+                    last_error = ready_error
+                    self._stop_handle(handle)
+                    handle = None
+                    tail = read_log_tail(log_path, limit=_LOG_CONTEXT).lower()
+                    bind_race = (
+                        "address already in use" in last_error.lower()
+                        or "address already in use" in tail
+                        or "errno 98" in tail
+                    )
+                    if not bind_race:
+                        break
+                    continue
+                break
+            if handle is None:
+                started[name] = {
+                    "health": "failed",
+                    "url": url,
+                    "port": port,
+                    "log": str(self._root / LOG_DIR / f"{name}.log"),
+                }
+                self._write_progress(started, urls, config, state="starting")
+                return f"service {name} failed: {last_error}"
+            identity = handle.identity
+            if identity is None:
+                self._stop_handle(handle)
+                return f"service {name} started without a verified identity"
+            self._handles[name] = handle
+            urls[name] = url
+            started[name] = {
+                "health": "healthy",
+                "url": url,
+                "port": port,
+                "log": str(self._root / LOG_DIR / f"{name}.log"),
+                "identity": identity_json(identity),
+            }
+            self._write_progress(started, urls, config, state="starting")
+        preview = _preview_url(config, urls)
+        current = read_metadata(self._root) or metadata
+        updated = dict(current)
+        updated["state"] = "healthy"
+        updated["preview_url"] = preview
+        updated["services"] = started
+        updated["error"] = ""
+        updated["last_activity"] = time.time()
+        write_metadata(self._root, updated)
+        return ""
+
+    def _prepare(self, worktree: Path, service: DevService, seed: str) -> str:
+        if not service.prepare:
+            return ""
+        env = _child_env(
+            {
+                "ORCHESTRA_DEV_WORKTREE": str(worktree),
+                "ORCHESTRA_DEV_SERVICE": service.name,
+                "ORCHESTRA_DEV_DATA": str(self._root / DATA_DIR),
+                "ORCHESTRA_DEV_TMP": str(self._root / TMP_DIR),
+                "ORCHESTRA_DEV_SEED": seed,
+            }
+        )
+        argv = expand_argv(
+            service.prepare,
+            {
+                "data": str(self._root / DATA_DIR),
+                "tmp": str(self._root / TMP_DIR),
+                "cwd": str(service_cwd(worktree, service.cwd)),
+                "seed": seed,
+            },
+        )
+        result = CliTool(worktree, timeout=60.0, env=env).capture_group(argv)
+        if result.returncode != 0:
+            detail = (result.stderr or result.stdout).strip()
+            return f"service {service.name} preparation failed: {detail}"
+        return ""
+
+    def _wait_ready(
+        self,
+        worktree: Path,
+        service: DevService,
+        handle: ProcessHandle,
+        port: int,
+        log_path: Path,
+    ) -> str:
+        deadline = time.time() + service.readiness.timeout
+        while time.time() < deadline:
+            if handle.returncode is not None:
+                tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+                return f"service {service.name} exited with {handle.returncode}: {tail}"
+            if _ready(worktree, service, port):
+                return ""
+            time.sleep(0.05)
+        tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+        return f"service {service.name} readiness timed out: {tail}"
+
+    def _monitor(self, config: DevConfig) -> None:
+        while not self._stopping:
+            if (self._root / STOP_NAME).exists():
+                return
+            metadata = read_metadata(self._root)
+            if metadata is None:
+                return
+            idle = metadata.get("idle_timeout")
+            last = metadata.get("last_activity")
+            if (
+                type(idle) is int
+                and isinstance(last, (int, float))
+                and time.time() - float(last) >= idle
+            ):
+                return
+            services = metadata.get("services")
+            if isinstance(services, dict):
+                changed = False
+                service_records = dict(services)
+                for name, handle in self._handles.items():
+                    if handle.returncode is not None:
+                        item = service_records.get(name)
+                        if isinstance(item, dict) and item.get("health") != "failed":
+                            updated = dict(item)
+                            updated["health"] = "failed"
+                            service_records[name] = updated
+                            changed = True
+                if changed:
+                    updated_metadata = dict(metadata)
+                    updated_metadata["services"] = service_records
+                    updated_metadata["state"] = "failed"
+                    updated_metadata["error"] = "a service exited"
+                    write_metadata(self._root, updated_metadata)
+            time.sleep(_POLL)
+        _ = config
+
+    def _rollback(self, metadata: JsonObject, error: str) -> None:
+        self._stop_handles()
+        updated = dict(metadata)
+        updated["state"] = "failed"
+        updated["error"] = error
+        write_metadata(self._root, updated)
+
+    def _shutdown(self, metadata: JsonObject) -> None:
+        self._stop_handles()
+        updated = dict(metadata)
+        updated["state"] = "stopped"
+        updated["supervisor"] = None
+        services = updated.get("services")
+        if isinstance(services, dict):
+            cleared: dict[str, JsonValue] = {}
+            for name, item in services.items():
+                if isinstance(item, dict):
+                    stopped = dict(item)
+                    stopped["health"] = "stopped"
+                    cleared[name] = stopped
+            updated["services"] = cleared
+        write_metadata(self._root, updated)
+        stop = self._root / STOP_NAME
+        if stop.exists():
+            stop.unlink()
+
+    def _stop_handles(self) -> None:
+        for handle in self._handles.values():
+            self._stop_handle(handle)
+        self._handles.clear()
+
+    def _stop_handle(self, handle: ProcessHandle) -> None:
+        identity = handle.identity
+        if identity is not None and identity_matches(identity):
+            problem = try_signal_owned_group(identity, signal.SIGTERM)
+            if problem:
+                handle.terminate_group()
+        else:
+            handle.terminate_group()
+        deadline = time.time() + 3
+        while time.time() < deadline and handle.returncode is None:
+            time.sleep(0.05)
+        if handle.returncode is None:
+            if identity is not None and identity_matches(identity):
+                problem = try_signal_owned_group(identity, signal.SIGKILL)
+                if problem:
+                    handle.kill_group()
+            else:
+                handle.kill_group()
+            handle.wait(timeout=2)
+
+    def _write_progress(
+        self,
+        started: Mapping[str, JsonValue],
+        urls: Mapping[str, str],
+        config: DevConfig,
+        *,
+        state: str,
+    ) -> None:
+        current = read_metadata(self._root) or {}
+        updated = dict(current)
+        updated["state"] = state
+        updated["services"] = dict(started)
+        updated["preview_url"] = _preview_url(config, urls)
+        write_metadata(self._root, updated)
+
+    def _fail(self, metadata: JsonObject, error: str) -> None:
+        updated = dict(metadata)
+        updated["state"] = "failed"
+        updated["error"] = error
+        write_metadata(self._root, updated)
+
+
+def _order(config: DevConfig) -> tuple[str, ...]:
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    def walk(name: str) -> None:
+        if name in seen:
+            return
+        for dependency in config.services[name].depends_on:
+            walk(dependency)
+        seen.add(name)
+        ordered.append(name)
+
+    for name in config.services:
+        walk(name)
+    return tuple(ordered)
+
+
+def _preview_url(config: DevConfig, urls: Mapping[str, str]) -> str:
+    if config.preview is not None:
+        return urls.get(config.preview, "")
+    if not urls:
+        return ""
+    return next(iter(urls.values()))
+
+
+def _ready(worktree: Path, service: DevService, port: int) -> bool:
+    if service.readiness.kind == "tcp":
+        return loopback_tcp_ready(port)
+    if service.readiness.kind == "http":
+        return loopback_http_ready(port, service.readiness.path)
+    result = CliTool(
+        service_cwd(worktree, service.cwd), timeout=float(service.readiness.timeout)
+    ).capture_group(list(service.readiness.argv))
+    return result.returncode == 0
+
+
+def _child_env(extra: Mapping[str, str]) -> dict[str, str]:
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("CANON_")
+        and key
+        not in {
+            "ORCHESTRA_JOB",
+            "ORCHESTRA_PINNED_CODE",
+            "ORCHESTRA_PROCESS_TREE",
+            "ORCHESTRA_PROCESS_OWNER",
+        }
+    }
+    env.update(extra)
+    return env
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 1:
+        print("usage: python -m orchestra.conductor.dev.supervisor ENV_DIR", file=sys.stderr)
+        return 2
+    return Supervisor(Path(args[0])).run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

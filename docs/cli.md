@@ -31,6 +31,22 @@ subcommands and shells to `canon` for store reads/writes:
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
 | `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
+| `dev` | `up`, `status`, `logs`, `reset`, `down` and `doctor` for named worktree services. `--json` prints machine output. `--cwd` selects the worktree. |
+
+## Development runtime
+
+A project declares `[dev]` in `orchestra.toml`. `idle_timeout` is a positive
+integer number of seconds and defaults to 1800. Each named service under
+`[dev.services]` sets `argv`, `cwd`, `depends_on`, `readiness` and optional
+`prepare`. Readiness is `tcp`, `http`, or a command table. Optional `seed` and
+`preview` name the disposable seed and the preview service.
+
+`orchestra dev up` starts one healthy environment per resolved worktree.
+Competing `up` calls converge on that environment. `status` reports identity,
+owner, service health, preview URL and seed. `doctor` checks prerequisites
+without starting services. Runtime metadata and logs live under
+`$XDG_STATE_HOME/orchestra/dev/<environment-id>/` (default
+`~/.local/state/orchestra/dev/<environment-id>/`) with parent-only permissions.
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each

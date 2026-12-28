@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TypeGuard
+
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.dev.paths import ensure_private_dir
+from orchestra.tools.cli_tool import ProcessIdentity
+
+METADATA_NAME = "metadata.json"
+LOCK_NAME = "lock"
+LOG_DIR = "logs"
+DATA_DIR = "data"
+TMP_DIR = "tmp"
+STOP_NAME = "stop"
+
+
+def metadata_path(root: Path) -> Path:
+    return root / METADATA_NAME
+
+
+def read_metadata(root: Path) -> JsonObject | None:
+    path = metadata_path(root)
+    if not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"cannot read runtime metadata: {error}") from error
+    parsed = _json_object(loaded)
+    if parsed is None:
+        raise ValueError("runtime metadata must be a JSON object")
+    return parsed
+
+
+def write_metadata(root: Path, payload: Mapping[str, JsonValue]) -> None:
+    ensure_private_dir(root)
+    path = metadata_path(root)
+    temporary = root / f".{METADATA_NAME}.tmp"
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(temporary, path)
+    path.chmod(0o600)
+
+
+def identity_json(identity: ProcessIdentity) -> dict[str, JsonValue]:
+    return {
+        "pid": identity.pid,
+        "start_time": identity.start_time,
+        "marker": identity.marker,
+        "pgid": identity.pgid,
+    }
+
+
+def _json_object(value: object) -> JsonObject | None:
+    if not isinstance(value, dict):
+        return None
+    parsed: JsonObject = {}
+    for key, item in value.items():  # pyright: ignore[reportUnknownVariableType]  # json.loads keys and values stay unknown until validated.
+        if not isinstance(key, str) or not _is_json_value(item):  # pyright: ignore[reportUnknownArgumentType]  # json.loads values stay unknown until validated.
+            return None
+        parsed[key] = item
+    return parsed
+
+
+def _is_json_value(value: object) -> TypeGuard[JsonValue]:
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return True
+    if isinstance(value, list):
+        return all(
+            _is_json_value(item)  # pyright: ignore[reportUnknownArgumentType]  # json.loads list items stay unknown until validated.
+            for item in value  # pyright: ignore[reportUnknownVariableType]  # json.loads list items stay unknown until validated.
+        )
+    if isinstance(value, dict):
+        return _json_object(value) is not None  # pyright: ignore[reportUnknownArgumentType]  # json.loads objects stay unknown until validated.
+    return False
+
+
+def parse_identity(value: object) -> ProcessIdentity | None:
+    parsed = _json_object(value)
+    if parsed is None:
+        return None
+    pid = parsed.get("pid")
+    start_time = parsed.get("start_time")
+    marker = parsed.get("marker")
+    pgid = parsed.get("pgid")
+    if (
+        type(pid) is not int
+        or type(start_time) is not int
+        or not isinstance(marker, str)
+        or type(pgid) is not int
+    ):
+        return None
+    return ProcessIdentity(pid, start_time, marker, pgid)
+
+
+def open_private_log(path: Path) -> int:
+    ensure_private_dir(path.parent)
+    return os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+
+
+def read_log_tail(path: Path, *, limit: int = 40) -> str:
+    if not path.is_file():
+        return ""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(lines[-limit:])

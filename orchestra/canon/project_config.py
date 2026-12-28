@@ -20,6 +20,10 @@ AFTER_IMAGES = ".suite/capture-head"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 DEFAULT_JOB_TIMEOUT_SECONDS = 900
+DEFAULT_DEV_IDLE_TIMEOUT = 1800
+DEFAULT_DEV_SEED = "default"
+DEFAULT_DEV_READINESS_TIMEOUT = 10
+DEV_READINESS_KINDS = ("tcp", "http", "command")
 DEFAULT_AGENT_ADAPTER = "claude-cli"
 DEFAULT_FIX_RETRIES = 2
 DEFAULT_POLL_INTERVAL_SECONDS = 10
@@ -110,9 +114,36 @@ class ExecutorSettings:
 DEFAULT_EXECUTOR_SETTINGS = ExecutorSettings()
 
 
+DevReadinessKind = Literal["tcp", "http", "command"]
 SandboxMode = Literal["required", "off"]
 SANDBOX_MODES: tuple[SandboxMode, ...] = ("required", "off")
 DEFAULT_SANDBOX_MODE: SandboxMode = "required"
+
+
+@dataclass(frozen=True)
+class DevReadiness:
+    kind: DevReadinessKind
+    timeout: int = DEFAULT_DEV_READINESS_TIMEOUT
+    path: str = "/"
+    argv: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DevService:
+    name: str
+    argv: tuple[str, ...]
+    cwd: str
+    depends_on: tuple[str, ...]
+    readiness: DevReadiness
+    prepare: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DevConfig:
+    idle_timeout: int = DEFAULT_DEV_IDLE_TIMEOUT
+    seed: str = DEFAULT_DEV_SEED
+    preview: str | None = None
+    services: Mapping[str, DevService] = field(default_factory=lambda: {})
 
 
 @dataclass(frozen=True)
@@ -246,6 +277,7 @@ class ProjectConfig:
     review: ReviewSettings = field(default_factory=ReviewSettings)
     ui_policy: Literal["human", "auto"] = "human"
     milestone_policy: Literal["human", "auto"] = "human"
+    dev: DevConfig | None = None
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -344,6 +376,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         verification=_parse_verification(root.get("verification")),
         deliver=_parse_deliver(root.get("deliver"), checks),
         review=review,
+        dev=_parse_dev(root.get("dev")),
     )
 
 
@@ -413,6 +446,146 @@ def _parse_deliver(value: object, checks: Mapping[str, CheckSpec]) -> DeliverSet
         worktree_setup=optional_string(raw, "worktree_setup", "deliver"),
         builder_checks=_parse_builder_checks(raw.get("builder_checks", []), checks),
     )
+
+
+def _parse_dev(value: object) -> DevConfig | None:
+    if value is None:
+        return None
+    raw = toml_table(value, "dev")
+    allowed = {"idle_timeout", "seed", "preview", "services"}
+    for key in raw:
+        if key not in allowed:
+            raise ProjectConfigError(
+                f"dev has an unknown key: {key}; use idle_timeout, seed, preview or services"
+            )
+    idle_timeout = positive_int(
+        raw.get("idle_timeout", DEFAULT_DEV_IDLE_TIMEOUT), "dev.idle_timeout"
+    )
+    seed = raw.get("seed", DEFAULT_DEV_SEED)
+    if not isinstance(seed, str) or not seed.strip():
+        raise ProjectConfigError("dev.seed must be a non-empty string")
+    preview = optional_string(raw, "preview", "dev")
+    services_value = raw.get("services")
+    if services_value is None:
+        raise ProjectConfigError("dev.services is required")
+    services_table = toml_table(services_value, "dev.services")
+    if not services_table:
+        raise ProjectConfigError("dev.services must declare at least one service")
+    services = {name: _parse_dev_service(name, item) for name, item in services_table.items()}
+    _validate_dev_graph(services, preview)
+    return DevConfig(
+        idle_timeout=idle_timeout,
+        seed=seed,
+        preview=preview,
+        services=services,
+    )
+
+
+def _parse_dev_service(name: str, value: object) -> DevService:
+    if not name.strip() or "/" in name or name in {".", ".."}:
+        raise ProjectConfigError(f"dev.services name is invalid: {name!r}")
+    label = f"dev.services.{name}"
+    raw = toml_table(value, label)
+    allowed = {"argv", "cwd", "depends_on", "readiness", "prepare"}
+    for key in raw:
+        if key not in allowed:
+            raise ProjectConfigError(
+                f"{label} has an unknown key: {key}; use argv, cwd, depends_on, readiness or prepare"
+            )
+    argv = string_list(raw.get("argv"), f"{label}.argv")
+    if not argv or not all(item.strip() for item in argv):
+        raise ProjectConfigError(f"{label}.argv must be a non-empty argv list")
+    cwd = raw.get("cwd", ".")
+    if not isinstance(cwd, str) or not cwd.strip():
+        raise ProjectConfigError(f"{label}.cwd must be a non-empty relative path")
+    _validate_relative_path(cwd, f"{label}.cwd")
+    depends_on = string_list(raw.get("depends_on", []), f"{label}.depends_on")
+    prepare = string_list(raw.get("prepare", []), f"{label}.prepare")
+    if prepare and not all(item.strip() for item in prepare):
+        raise ProjectConfigError(f"{label}.prepare must not contain empty strings")
+    return DevService(
+        name=name,
+        argv=argv,
+        cwd=cwd,
+        depends_on=depends_on,
+        readiness=_parse_dev_readiness(raw.get("readiness"), label),
+        prepare=prepare,
+    )
+
+
+def _parse_dev_readiness(value: object, label: str) -> DevReadiness:
+    if value is None:
+        raise ProjectConfigError(f"{label}.readiness is required")
+    if isinstance(value, str):
+        if value not in DEV_READINESS_KINDS:
+            raise ProjectConfigError(f"{label}.readiness must be tcp, http or command")
+        if value == "command":
+            raise ProjectConfigError(f"{label}.readiness command requires argv")
+        string_kind: DevReadinessKind = "tcp" if value == "tcp" else "http"
+        return DevReadiness(string_kind)
+    raw = toml_table(value, f"{label}.readiness")
+    allowed = {"kind", "timeout", "path", "argv"}
+    for key in raw:
+        if key not in allowed:
+            raise ProjectConfigError(
+                f"{label}.readiness has an unknown key: {key}; use kind, timeout, path or argv"
+            )
+    kind_value = raw.get("kind")
+    if kind_value == "tcp":
+        kind: DevReadinessKind = "tcp"
+    elif kind_value == "http":
+        kind = "http"
+    elif kind_value == "command":
+        kind = "command"
+    else:
+        raise ProjectConfigError(f"{label}.readiness.kind must be tcp, http or command")
+    timeout = positive_int(
+        raw.get("timeout", DEFAULT_DEV_READINESS_TIMEOUT), f"{label}.readiness.timeout"
+    )
+    path = raw.get("path", "/")
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ProjectConfigError(f"{label}.readiness.path must be an absolute URL path")
+    argv = string_list(raw.get("argv", []), f"{label}.readiness.argv")
+    if kind == "command" and (not argv or not all(item.strip() for item in argv)):
+        raise ProjectConfigError(f"{label}.readiness.argv is required for command readiness")
+    if kind != "command" and argv:
+        raise ProjectConfigError(f"{label}.readiness.argv is only valid for command readiness")
+    return DevReadiness(kind, timeout, path, argv)
+
+
+def _validate_relative_path(value: str, label: str) -> None:
+    path = Path(value)
+    if path.is_absolute() or ".." in path.parts:
+        raise ProjectConfigError(f"{label} must be a relative path inside the worktree")
+
+
+def _validate_dev_graph(services: Mapping[str, DevService], preview: str | None) -> None:
+    if preview is not None and preview not in services:
+        raise ProjectConfigError(f"dev.preview names an unknown service: {preview}")
+    for service in services.values():
+        for dependency in service.depends_on:
+            if dependency not in services:
+                raise ProjectConfigError(
+                    f"dev.services.{service.name}.depends_on names an unknown service: {dependency}"
+                )
+            if dependency == service.name:
+                raise ProjectConfigError(f"dev.services.{service.name} cannot depend on itself")
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def walk(name: str) -> None:
+        if name in visited:
+            return
+        if name in visiting:
+            raise ProjectConfigError(f"dev.services has a dependency cycle at {name}")
+        visiting.add(name)
+        for dependency in services[name].depends_on:
+            walk(dependency)
+        visiting.remove(name)
+        visited.add(name)
+
+    for name in services:
+        walk(name)
 
 
 def _parse_review(value: object) -> ReviewSettings:
