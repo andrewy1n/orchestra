@@ -783,10 +783,16 @@ def test_the_visual_line_passes_when_it_names_every_screen() -> None:
     assert parsed["integration"].get("visual") == "changed-1280.png, then new-1280.png."
 
 
-def test_a_visual_line_that_says_an_image_was_not_opened_is_invalid() -> None:
-    text = PASS + "  visual: ui-390.png is listed, but I did not open it\n"
+@pytest.mark.parametrize("claim", ["I did not open ui-390.png", "ui-390.png was not opened"])
+def test_a_visual_line_that_says_an_image_was_not_opened_is_invalid(
+    tmp_path: Path, claim: str
+) -> None:
+    image = ".suite/capture-head/ui-390.png"
+    text = PASS + f"  visual: {claim}\n"
     with pytest.raises(ValueError, match="not opened"):
-        validate_reviewer_output(text, screens=["ui-390.png"])
+        validate_reviewer_output(
+            text, screens=["ui-390.png"], images=[image], opened_paths=[image], work=tmp_path
+        )
 
 
 def test_a_visual_line_is_optional_without_listed_screens() -> None:

@@ -267,7 +267,7 @@ def test_a_check_run_off_main_does_not_settle_the_repair(landed: Landed, trigger
 
 
 def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_milestone(
-    landed: Landed,
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     phase = landed.project.resolve("score:phase", CLOSE_PHASE)
     body = str(phase.get("body") or "").replace(
@@ -293,13 +293,21 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
     _git(landed.repo, "checkout", "-q", "milestone/one")
     milestone_tip = _commit(landed.repo, "on-milestone.txt")
     _check_run(landed, "unit", milestone_tip)
-    (settlement,) = settle_check_repairs(landed.project, landed.repo)
+    monkeypatch.setattr(ingest, "ingest_bundles", lambda *args: [])
+    monkeypatch.setattr(ingest, "bundle_check_runs", lambda *args: [])
+    bundle = tmp_path / "bundle.json"
+    bundle.write_text("[]", encoding="utf-8")
+    (settlement,) = ingest_results(landed.project, landed.repo, bundle).repairs
     assert not settlement.fixed
-    assert "waiting for check unit to pass on main" in settlement.reason
+    assert settlement.line() == (
+        f"repair unit-fails: left open, waiting for check unit to pass on main at a commit "
+        f"that contains {merge_commit}"
+    )
     assert _state(landed, "unit-fails").resolution is None
 
     _git(landed.repo, "update-ref", "refs/remotes/origin/main", milestone_tip)
-    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+    (settlement,) = ingest_results(landed.project, landed.repo, bundle).repairs
+    assert settlement.fixed
     assert _state(landed, "unit-fails").resolution == "fixed"
 
 
