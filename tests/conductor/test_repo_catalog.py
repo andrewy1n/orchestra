@@ -154,7 +154,7 @@ def test_frontend_e2e_runs_after_build_at_phase_verify() -> None:
 def test_canon_validate_runs_only_at_phase_verify() -> None:
     config = load_project_config(ROOT)
     check = config.checks["canon-validate"]
-    assert check.command == "uv run --extra turso canon validate"
+    assert check.command == "uv run --extra turso canon --read-only validate"
     assert check.scope == (".canon/**", "orchestra/canon/**", "orchestra/*/schemas/**")
     assert [level.trigger for level in config.levels.values() if check.id in level.checks] == [
         "phase-verify"

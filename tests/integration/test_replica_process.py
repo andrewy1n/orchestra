@@ -218,3 +218,24 @@ def test_write_transaction_reads_through_the_worker_and_preserves_commit_error(
             assert isinstance(connection, ReplicaProcess)
             os.kill(connection.pid, signal.SIGKILL)
             backend.read_chain(record_id)
+
+
+def test_sync_of_an_existing_replica_uses_the_download_limit(tmp_path: Path) -> None:
+    store = tmp_path / "replica"
+    store.mkdir()
+    with serve_primary(tmp_path) as (_, url):
+        (primary,) = multiprocessing.active_children()
+        assert primary.pid is not None
+        connection = ReplicaProcess(
+            store / "canon.db", url, "token", call_limit=60.0, download_limit=2.0
+        )
+        try:
+            connection.sync()
+            os.kill(primary.pid, signal.SIGSTOP)
+            try:
+                with pytest.raises(StoreError, match=r"libsql sync .*limit 2 seconds"):
+                    connection.sync()
+            finally:
+                os.kill(primary.pid, signal.SIGCONT)
+        finally:
+            connection.close()

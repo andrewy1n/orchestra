@@ -12,8 +12,8 @@ checks, `test-impacted`, and meta-verifiers on the task diff.
 
 The `frontend-e2e` check runs after the frontend build and Playwright Chromium
 installation at phase verification. The `canon-validate` check runs at
-phase verification against the repository's bound store. CI runners lack that
-store.
+phase verification against the repository's bound store. It opens that store read-only.
+CI runners lack that store.
 
 `test-impacted` reads the coverage map and runs the test files that cover each
 changed or deleted source file, plus each test file the task diff or the phase branch adds

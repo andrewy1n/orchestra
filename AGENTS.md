@@ -16,6 +16,8 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - Worktrees share `~/.canon/<repo-name>/canon.db`. Run `canon` from any worktree.
   Never commit database changes. Commit relevant changes to versioned metadata
   under `.canon/` with the code they affect. Run `canon backup` before database maintenance.
+- Only `canon sync --migrate` changes the index schema of a remote store. Run it from `main`
+  after a change to `_REFS_VERSION` merges.
 - Tests use temporary stores. Keep test writes away from the real store.
 
 ## Code
