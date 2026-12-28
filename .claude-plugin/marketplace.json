@@ -4,12 +4,12 @@
     "name": "andrewy1n",
     "email": "andrewyingo@gmail.com"
   },
-  "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships.",
+  "description": "The engineering OS for your coding agents: shape ideas, agree on contracts, build in parallel, and ship proven code.",
   "plugins": [
     {
       "name": "orchestra",
       "source": "./",
-      "description": "Conduct your coding agents like an orchestra: agree on the score, build the parts in parallel, and prove it works before it ships."
+      "description": "The engineering OS for your coding agents: shape ideas, agree on contracts, build in parallel, and ship proven code."
     }
   ]
 }
