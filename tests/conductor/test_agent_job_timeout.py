@@ -73,8 +73,33 @@ def _alive(pid: int) -> bool:
         return False
     stat = Path(f"/proc/{pid}/stat")
     if stat.is_file():
-        return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        try:
+            status = stat.read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        return status.rsplit(")", 1)[1].split()[0] != "Z"
     return True
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError])
+def test_alive_treats_a_vanished_proc_stat_as_gone(
+    monkeypatch: pytest.MonkeyPatch, error: type[OSError]
+) -> None:
+    pid = os.getpid()
+    stat = Path(f"/proc/{pid}/stat")
+
+    def is_file(path: Path) -> bool:
+        assert path == stat
+        return True
+
+    def read_text(path: Path) -> str:
+        assert path == stat
+        raise error(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "is_file", is_file)
+        patch.setattr(Path, "read_text", read_text)
+        assert not _alive(pid)
 
 
 def _read_pids(pid_dir: Path) -> dict[str, int]:
