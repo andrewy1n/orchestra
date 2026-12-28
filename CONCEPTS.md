@@ -104,6 +104,7 @@ reports which Provides entries hold.
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |
 | **Idea** | A proposal that can be organized in the backlog or promoted into work. |
+| **Repair** | One observed behavior that differs from what should happen. A phase can link open repairs through `score:phase.repairs`. |
 | **Landed** | The landing operation published the phase commit. With GitHub, a Ready PR holds it. The record says `success`, or `pending` when nothing waited for CI or judged it. When landing evaluates CI, `success` also requires acceptable check results. |
 | **Milestone** | An optional grouping of phases within an effort around one time-bounded outcome. |
 | **Phase** | A scoped outcome within an effort. Its blueprint and work-items hold the plan. |

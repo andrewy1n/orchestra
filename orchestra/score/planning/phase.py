@@ -7,7 +7,7 @@ from typing import Literal
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
-from orchestra.canon.fields import optional_text, required_int, required_text
+from orchestra.canon.fields import optional_text, optional_text_list, required_int, required_text
 from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.types import JsonObject, Record
 from orchestra.score.lookups import current_phase, current_phases
@@ -25,6 +25,7 @@ class Phase:
     oracle_policy: Literal["none", "frozen"] | None
     body: str
     record: Record
+    repairs: tuple[str, ...] = ()
 
 
 def _weight(record: Record, payload: JsonObject) -> Literal["light", "full"] | None:
@@ -66,6 +67,7 @@ def read_phase(record: Record) -> Phase:
         oracle_policy=_oracle_policy(record, payload),
         body=_body(record),
         record=record,
+        repairs=optional_text_list(record, payload, "repairs"),
     )
 
 

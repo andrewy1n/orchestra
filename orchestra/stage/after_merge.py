@@ -16,12 +16,11 @@ from orchestra.canon.project_config import (
     load_project_config_at_revision,
 )
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.composer.idea import IdeaError
 from orchestra.composer.records import current_area
 from orchestra.conductor.landing.landing import LANDING, Landing, read_landing
 from orchestra.score.lookups import corrected_ids, current_phases
 from orchestra.score.planning.phase import read_phase
-from orchestra.stage.repair_ideas import open_repair_ideas
+from orchestra.stage.repair_sources import RepairSourceError, open_check_repairs
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.github import GitHubGh
@@ -220,8 +219,8 @@ def failure_findings(project: Project, root: Path, check_runs: Sequence[Record])
     """
     written = retry_on_stale_store(lambda: _write_findings(project, root, check_runs))
     try:
-        open_repair_ideas(project, written.blocking)
-    except IdeaError as error:
+        open_check_repairs(project, written.blocking)
+    except RepairSourceError as error:
         raise AfterMergeError(str(error)) from error
     if written.problems:
         raise AfterMergeError("; ".join(written.problems))

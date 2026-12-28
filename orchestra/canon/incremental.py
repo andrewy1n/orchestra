@@ -121,8 +121,9 @@ class SqlIndex:
     def referrers(self, record_type: str, field: str, value: str) -> list[Record]:
         records = [
             record
+            for depth in (0, 1)
             for record in self.select(
-                RecordQuery(record_types=(record_type,), payload_reference=(field, (value,), 0))
+                RecordQuery(record_types=(record_type,), payload_reference=(field, (value,), depth))
             ).values()
             if record.get("lifecycle_state") != SUPERSEDED
         ]

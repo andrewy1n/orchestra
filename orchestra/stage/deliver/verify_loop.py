@@ -15,8 +15,6 @@ from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
-from orchestra.composer import idea
-from orchestra.composer.records import IDEA
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
     StartedLane,
@@ -53,6 +51,7 @@ from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, Stop
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute
+from orchestra.stage.repair_sources import record_review_follow_up
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
@@ -434,23 +433,9 @@ def _review(
             screens=visual.screens if visual else None,
         )
         for subject, finding in follow_ups.items():
-            if run.project.find(IDEA, subject) is None:
-                idea.capture(
-                    run.project,
-                    subject,
-                    kind="repair",
-                    effort=run.ready.phase.effort,
-                    phase=run.phase,
-                    source=f"review:{run.phase}",
-                    body=(
-                        f"Task: {finding['task']}\n\n"
-                        f"Kind: {finding['kind']}\n\n"
-                        f"Requirement: {finding.get('requirement', '')}\n\n"
-                        f"Expected: {finding['expected']}\n\n"
-                        f"Observed: {finding['observed']}\n\n"
-                        f"Locations: {', '.join(finding.get('locations', []))}"
-                    ),
-                )
+            record_review_follow_up(
+                run.project, subject, finding, phase=run.phase, effort=run.ready.phase.effort
+            )
             run.progress.event(
                 f"review: late finding {finding['task']} ({finding['kind']}) is follow-up {subject}"
             )

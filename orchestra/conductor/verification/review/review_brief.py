@@ -43,6 +43,7 @@ from orchestra.score.planning.artifacts import (
 )
 from orchestra.score.planning.blueprint import Blueprint, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
+from orchestra.score.planning.repair import linked_repairs, repair_section
 from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.planning.work_item import readable_work_items
 from orchestra.tools import Git
@@ -53,7 +54,7 @@ _REASON_LIMIT = 500
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
     "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, "
-    "and prior reviewer findings on repeat reviews. "
+    "linked repairs, and prior reviewer findings on repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
@@ -87,11 +88,17 @@ def build_review_brief(
     requested: Sequence[JsonValue] = (),
     visual: VisualBrief | None = None,
 ) -> str:
+    repairs = ""
     if phase is not None:
         records = project.records()
+        model = current_phase_model(phase, records)
+        if model is not None:
+            repairs = repair_section(linked_repairs(model.repairs, records), records)
+        if repairs:
+            repairs += "\n\nJudge whether each regression test exercises the reported behavior."
         blueprint = current_blueprint(records, phase)
         if blueprint is not None:
-            return _blueprint_review_brief(
+            brief = _blueprint_review_brief(
                 project,
                 work,
                 records,
@@ -104,6 +111,7 @@ def build_review_brief(
                 requested=requested,
                 visual=visual,
             )
+            return f"{brief.rstrip()}\n\n{repairs}\n" if repairs else brief
     records = load_review_records(project)
     diff_base = _changes(work, since or base, phase_head).fork
     prior = (
@@ -136,6 +144,8 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{visual.section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
+    if repairs:
+        brief = f"{brief.rstrip()}\n\n{repairs}\n"
     if prior is None:
         return brief
     repeat = _repeat_sections(work, prior, phase_head=phase_head)

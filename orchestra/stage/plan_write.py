@@ -41,6 +41,12 @@ from orchestra.score.planning.blueprint import (
 from orchestra.score.planning.milestone import current_milestone, milestone_goal
 from orchestra.score.planning.phase import Phase, current_phase_model, landing_base_ref, read_phase
 from orchestra.score.planning.phase_contract import outline_problems, required_phase_slugs
+from orchestra.score.planning.repair import (
+    Repair,
+    linked_repair_evidence,
+    linked_repairs,
+    repair_section,
+)
 from orchestra.score.planning.standing_constraint import RECORD_TYPE as STANDING_CONSTRAINT_TYPE
 from orchestra.score.planning.templates import (
     blueprint_brief,
@@ -122,11 +128,19 @@ class _PlanningRecords:
     later: tuple[Phase, ...]
     context: tuple[Record, ...]
     required: tuple[Phase, ...]
+    repairs: tuple[Repair, ...]
+    repair_evidence: tuple[Record, ...]
 
     def used(self) -> list[Record]:
         phases = (self.phase, *self.earlier, *self.later, *self.required)
         milestones = [self.milestone] if self.milestone is not None else []
-        return [*(phase.record for phase in phases), *milestones, *self.context]
+        return [
+            *(phase.record for phase in phases),
+            *milestones,
+            *self.context,
+            *(repair.record for repair in self.repairs),
+            *self.repair_evidence,
+        ]
 
     def concerns(self, record: Record) -> bool:
         """Report whether an added record would change what the planner reads."""
@@ -175,8 +189,16 @@ def _gather(phase: Phase, records: Sequence[Record]) -> _PlanningRecords:
         for record in records
         if record["record_type"] in CONTEXT_TYPES and record["lifecycle_state"] == "active"
     )
+    repairs = linked_repairs(phase.repairs, records)
     return _PlanningRecords(
-        phase, milestone, tuple(earlier), tuple(later), context, tuple(required)
+        phase,
+        milestone,
+        tuple(earlier),
+        tuple(later),
+        context,
+        tuple(required),
+        repairs,
+        linked_repair_evidence(repairs, records),
     )
 
 
@@ -201,6 +223,8 @@ def _prompt(inputs: _PlanningRecords, revision: str) -> str:
         "including a design artifact or image you need before planning.\n\n" + plan_answer.FORM,
         "## Current phase\n" + _record_text(phase.record, phase.body),
     ]
+    if section := repair_section(inputs.repairs, inputs.repair_evidence):
+        parts.append(section)
     if inputs.milestone is not None:
         parts.append(
             "## Milestone\n" + _record_text(inputs.milestone, inputs.milestone.get("body", ""))

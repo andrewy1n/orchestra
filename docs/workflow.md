@@ -151,6 +151,13 @@ canon supersede --type composer:idea --id <id> \
   --payload '{"status":"dismissed","dismissed_reason":"<reason>","effort":"<effort-slug>"}'
 ```
 
+## Repair phases
+
+Use `orchestra repair open` for wrong behavior or a flaky test. Link open
+repairs through `score:phase.repairs`. Planning, build and review briefs
+include the linked repair evidence. Capture other work as `deliver` or
+`evaluate` ideas.
+
 ## Skills in this pack
 
 - `align`

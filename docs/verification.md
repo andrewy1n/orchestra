@@ -180,12 +180,12 @@ The command exits 1 when it cannot write a finding, for example when the area
 record does not exist or GitHub fails. The check-runs stay written. Fix the
 cause and run the command again to write the missing findings.
 
-For each failing check, `verify ingest` also opens one `composer:idea` of kind
-`repair` with source `check:<check id>`. The idea carries the effort of the
-finding, or its area when the effort is empty. A later failure of the same check
-adds a line to the open idea and changes nothing else. After you promote or
-dismiss the idea, the next failure opens a new one. Run the command again to
-open an idea that is missing for an existing finding.
+For each failed blocking check, `verify ingest` opens a `score:repair` with
+source `check:<check id>` and pins the failed check-run as its repro. The repair
+carries the finding's effort or area. New failures of the same check add
+evidence to its open repair. A failure after a fix opens a new repair with
+`recurrence_of` set to the earlier repair. Repeat ingest skips recorded
+evidence and completes writes that failed on earlier attempts.
 
 When a `post-merge` failure belongs to a phase, `verify ingest` also writes a
 `tuner:escape` if every earlier level passed. It reads the check-runs of the

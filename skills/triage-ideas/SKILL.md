@@ -78,11 +78,11 @@ canon supersede --type composer:idea --id <id> \
 ```
 
 7. When the user picks set kind and labels, show the label definitions
-   and supersede the idea. `kind` is `deliver`, `repair`, or `evaluate`.
+   and supersede the idea. `kind` is `deliver` or `evaluate`.
+   Use `orchestra repair open` for wrong behavior or a flaky test.
    `labels` is optional:
 
    - `performance`: speed, size, or resource use.
-   - `flake`: a nondeterministic failure. It needs kind `repair`.
    - `refactor`: changes structure, not behavior.
    - `tooling`: CI, lint, build, or dev scripts.
    - `security`: a vulnerability, hardening, or an audit.

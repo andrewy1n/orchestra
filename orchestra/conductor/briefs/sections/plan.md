@@ -9,3 +9,5 @@ Write one `score:blueprint` and the initial `score:work-item` records from the b
 After `orchestra blueprint check --phase {phase}` passes, run `orchestra plan review {phase}` once. It runs one read-only job and prints the gaps as JSON with the verdict `PASS` or `NEEDS_WORK`. Correct each gap that the code or a record proves, and run `orchestra blueprint check --phase {phase}` again. The review does not block `deliver`. When the review run fails, report the failure and go on. The plan does not stop.
 
 Print a review summary that lists the review gaps that you did not correct, and stop. Build nothing. Running `deliver` is the approval of the plan.
+
+For a repair phase, link its open repairs in `score:phase.repairs` and read each linked repair before planning.

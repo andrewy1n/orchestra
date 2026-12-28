@@ -151,7 +151,7 @@ def test_raw_create_open_idea_without_kind_fails(
     assert accepted.returncode == 0, _output(accepted)
 
 
-def test_flake_label_needs_repair_kind(store: Path, idea_rules_env: dict[str, str]) -> None:
+def test_open_ideas_refuse_flake_and_repair(store: Path, idea_rules_env: dict[str, str]) -> None:
     wrong = _create_idea(
         store,
         idea_rules_env,
@@ -160,13 +160,16 @@ def test_flake_label_needs_repair_kind(store: Path, idea_rules_env: dict[str, st
     )
     assert wrong.returncode != 0, _output(wrong)
     assert "flake" in _output(wrong)
+    assert "orchestra repair open" in _output(wrong)
     right = _create_idea(
         store,
         idea_rules_env,
         "flaky-repair",
         {"status": "open", "kind": "repair", "labels": ["flake"]},
     )
-    assert right.returncode == 0, _output(right)
+    assert right.returncode != 0, _output(right)
+    assert "kind repair" in _output(right)
+    assert "orchestra repair open" in _output(right)
     other = _create_idea(
         store,
         idea_rules_env,
@@ -174,6 +177,17 @@ def test_flake_label_needs_repair_kind(store: Path, idea_rules_env: dict[str, st
         {"status": "open", "kind": "deliver", "labels": ["performance"]},
     )
     assert other.returncode == 0, _output(other)
+
+
+@pytest.mark.parametrize("status", ["promoted", "dismissed"])
+def test_legacy_repair_ideas_keep_kind_and_labels(
+    store: Path, idea_rules_env: dict[str, str], status: str
+) -> None:
+    payload = {"status": status, "kind": "repair", "labels": ["flake"]}
+    if status == "dismissed":
+        payload["dismissed_reason"] = "wont-do"
+    result = _create_idea(store, idea_rules_env, "historical", payload)
+    assert result.returncode == 0, _output(result)
 
 
 def test_raising_rule_plugin_is_a_validation_error(store: Path, tmp_path: Path) -> None:

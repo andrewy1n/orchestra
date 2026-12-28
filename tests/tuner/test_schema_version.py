@@ -23,5 +23,5 @@ def test_tuner_module_snapshot_and_pin_are_at_1_4_0() -> None:
         "pin": pins["tuner"],
     }
 
-    assert versions == {"module": "1.4.0", "snapshot": "1.4.0", "pin": "1.4.0"}
+    assert versions == {"module": "1.5.0", "snapshot": "1.5.0", "pin": "1.5.0"}
     assert snapshot == text

@@ -80,8 +80,8 @@ gh pr list --state merged --limit 20 --json number,title,mergedAt,url
    sets the priority. Then record each answer, with the last pull request you
    read in `source`:
 
-   For yes, record an open idea. Use kind `repair` when behavior is wrong now
-   and `deliver` otherwise:
+   For yes, use `orchestra repair open` for wrong behavior or flaky tests.
+   For other work, record a `deliver` idea or an `evaluate` idea for a question:
 
 ```bash
 canon create --type composer:idea \

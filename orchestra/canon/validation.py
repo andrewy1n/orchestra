@@ -295,6 +295,7 @@ class _RulePlugin(NamedTuple):
     positional_count: int
     accepts_for_write: bool
     signature_error: BaseException | None
+    accepts_get_record: bool = False
 
 
 def _prepare_rule(plugin_id: str, plugin: object, distribution: str) -> _RulePlugin:
@@ -310,7 +311,13 @@ def _prepare_rule(plugin_id: str, plugin: object, distribution: str) -> _RulePlu
         for param in parameters.values()
     )
     return _RulePlugin(
-        plugin_id, plugin, copy_inputs, positional_count, "for_write" in parameters, None
+        plugin_id,
+        plugin,
+        copy_inputs,
+        positional_count,
+        "for_write" in parameters,
+        None,
+        "get_record" in parameters,
     )
 
 
@@ -373,6 +380,9 @@ def rule_errors(
             resolvers[copy_inputs] = pair
         return pair
 
+    def copy_record(record_id: str) -> Record | None:
+        return copy.deepcopy(index.get_record(record_id)) if index is not None else None
+
     errors: list[str] = []
     for prepared in plugins:
         plugin = prepared.plugin
@@ -388,7 +398,11 @@ def rule_errors(
                 if prepared.positional_count >= 3
                 else (resolve_subject,)
             )
-            kwargs: dict[str, bool] = {"for_write": for_write} if prepared.accepts_for_write else {}
+            kwargs: dict[str, object] = (
+                {"for_write": for_write} if prepared.accepts_for_write else {}
+            )
+            if prepared.accepts_get_record and index is not None:
+                kwargs["get_record"] = copy_record if prepared.copy_inputs else index.get_record
             result = plugin(
                 copy.deepcopy(record) if prepared.copy_inputs else record, *args, **kwargs
             )

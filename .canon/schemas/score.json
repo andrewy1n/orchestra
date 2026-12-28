@@ -1,6 +1,6 @@
 {
   "namespace": "score",
-  "version": "2.14.0",
+  "version": "2.15.0",
   "retired_types": [
     "acceptance",
     "constraint",
@@ -105,6 +105,88 @@
       ],
       "superseded_section_aliases": {"Goal": "Outcome"}
     },
+    "repair": {
+      "purpose": "One observed behavior that differs from what is expected",
+      "lifecycle": "current",
+      "fields": {
+        "title": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "regression_test": {
+          "type": "string",
+          "optional": true
+        },
+        "exception": {
+          "type": "string",
+          "optional": true
+        },
+        "exception_approved_by": {
+          "type": "string",
+          "optional": true
+        },
+        "resolution_reason": {
+          "type": "string",
+          "optional": true
+        },
+        "merge_commit": {
+          "type": "string",
+          "optional": true
+        },
+        "effort": {
+          "ref": "score:effort",
+          "optional": true
+        },
+        "area": {
+          "ref": "composer:area",
+          "optional": true
+        },
+        "repro": {
+          "ref": "tuner:check-run",
+          "pin": true,
+          "optional": true
+        },
+        "cause": {
+          "ref": "tuner:finding",
+          "pin": true,
+          "optional": true
+        },
+        "duplicate_of": {
+          "ref": "score:repair",
+          "optional": true
+        },
+        "recurrence_of": {
+          "ref": "score:repair",
+          "optional": true
+        },
+        "proof": {
+          "enum": [
+            "regression",
+            "repeat-run",
+            "visual",
+            "performance",
+            "other"
+          ],
+          "optional": true
+        },
+        "resolution": {
+          "enum": [
+            "fixed",
+            "cannot-reproduce",
+            "duplicate",
+            "works-as-intended",
+            "wont-fix"
+          ],
+          "optional": true
+        }
+      },
+      "sections": [
+        "Observed",
+        "Expected"
+      ]
+    },
     "phase": {
       "purpose": "The plan for one phase of the project: problem, approach, and exit criteria",
       "lifecycle": "staged",
@@ -120,6 +202,12 @@
         },
         "milestone": {
           "ref": "score:milestone",
+          "optional": true
+        },
+        "repairs": {
+          "list": {
+            "ref": "score:repair"
+          },
           "optional": true
         },
         "weight": {

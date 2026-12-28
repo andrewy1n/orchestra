@@ -15,14 +15,14 @@ def _configure_idea(idea: argparse.ArgumentParser) -> None:
     idea.add_argument("--source", default=None, help="Idea source text")
     idea.add_argument(
         "--kind",
-        choices=("deliver", "repair", "evaluate"),
+        choices=("deliver", "evaluate"),
         required=True,
         help="Kind of work the idea asks for",
     )
     idea.add_argument(
         "--label",
         action="append",
-        choices=("performance", "flake", "refactor", "tooling", "security", "docs"),
+        choices=("performance", "refactor", "tooling", "security", "docs"),
         default=[],
         help="Idea label; repeat for several",
     )

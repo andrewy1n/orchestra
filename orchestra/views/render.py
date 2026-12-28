@@ -95,6 +95,7 @@ from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.milestone import latest_outcomes, open_milestones
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.phase_contract import parse_deviations
+from orchestra.score.planning.repair import linked_repairs, repair_section
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.standing_constraint import (
     read_standing_constraint,
@@ -1349,9 +1350,14 @@ def render_brief(
     work_item = _brief_work_item(subject, records)
     phase = record_scope(work_item).phase
     blueprint = current_blueprint(records, phase) if phase else None
-    if blueprint is None:
-        return _render_legacy_brief(subject, work_item, records)
-    return _render_blueprint_brief(subject, work_item, records, blueprint, root, project)
+    model = current_phase_model(phase, records) if phase else None
+    repairs = repair_section(linked_repairs(model.repairs, records), records) if model else ""
+    brief = (
+        _render_legacy_brief(subject, work_item, records)
+        if blueprint is None
+        else _render_blueprint_brief(subject, work_item, records, blueprint, root, project)
+    )
+    return f"{brief.rstrip()}\n\n{repairs}\n" if repairs else brief
 
 
 def load_records(project: Project) -> list[Record]:

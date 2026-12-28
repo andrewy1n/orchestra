@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import ParamSpec, TypeVar
 
@@ -16,11 +16,12 @@ from deliver_run_support import (
 )
 from deliver_support import EFFORT, PHASE, make_world
 
+from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
-from orchestra.canon.types import Record
-from orchestra.composer import idea
+from orchestra.canon.types import JsonObject, Record
 from orchestra.composer.records import IDEA
 from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
+from orchestra.score.planning.repair import REPAIR_TYPE
 from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import Run
@@ -70,7 +71,7 @@ def _review_at_head(project: Project, run: Run) -> list[Record]:
     ]
 
 
-def test_a_late_finding_becomes_an_idea_and_review_passes(tmp_path: Path) -> None:
+def test_a_late_finding_becomes_a_repair_and_review_passes(tmp_path: Path) -> None:
     project, run, runner = _built(tmp_path, _late())
 
     assert verify_loop.verify(run) is None
@@ -88,13 +89,11 @@ def test_a_late_finding_becomes_an_idea_and_review_passes(tmp_path: Path) -> Non
     assert parsed["verdict"] == "PASS"
     (finding,) = parsed["findings"]
     assert finding.get("blocking") is False
-    (follow_up,) = project.list(IDEA)
+    (follow_up,) = project.list("score:repair")
     assert follow_up["subject"] == finding.get("follow_up")
     assert follow_up["payload"] == {
-        "status": "open",
-        "kind": "repair",
+        "title": finding["observed"],
         "effort": EFFORT,
-        "phase": PHASE,
         "source": f"review:{PHASE}",
     }
     assert "a is silent" in (follow_up.get("body") or "")
@@ -123,12 +122,12 @@ def test_an_unfixed_finding_still_blocks(tmp_path: Path) -> None:
     assert project.list(IDEA) == []
 
 
-def test_retry_reuses_the_written_idea(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retry_reuses_the_written_repair(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project, run, _ = _built(tmp_path, _late())
 
     def stop_at_pass(record: Callable[P, T]) -> Callable[P, T]:
         def wrapped(*args: P.args, **kwargs: P.kwargs) -> T:
-            if project.list(IDEA):
+            if project.list(REPAIR_TYPE):
                 raise RuntimeError("could not record the review")
             return record(*args, **kwargs)
 
@@ -141,24 +140,31 @@ def test_retry_reuses_the_written_idea(tmp_path: Path, monkeypatch: pytest.Monke
         with pytest.raises(RuntimeError, match="could not record the review"):
             verify_loop.verify(run)
 
-    (first,) = project.list(IDEA)
+    (first,) = project.list(REPAIR_TYPE)
     assert _review_at_head(project, run) == []
     retry = start_run(project, run.ready.place.repo, FakeRunner(lambda call: _late()))
     assert verify_loop.verify(retry) is None
-    assert project.list(IDEA) == [first]
+    assert project.list(REPAIR_TYPE) == [first]
 
 
-def test_a_failed_idea_write_records_no_review(
+def test_a_failed_repair_write_records_no_review(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project, run, _ = _built(tmp_path, _late())
 
-    def fail_capture(*args: object, **kwargs: object) -> None:
-        raise idea.IdeaError("could not write idea")
+    apply_at_snapshot = Project.apply_at_snapshot
 
-    monkeypatch.setattr(idea, "capture", fail_capture)
-    with pytest.raises(idea.IdeaError, match="could not write idea"):
+    def fail_repair(
+        self: Project, operations: Iterable[JsonObject], token: str
+    ) -> tuple[Record, ...]:
+        ops = list(operations)
+        if any(op.get("type") == REPAIR_TYPE for op in ops):
+            raise StoreError("could not write repair")
+        return apply_at_snapshot(self, ops, token)
+
+    monkeypatch.setattr(Project, "apply_at_snapshot", fail_repair)
+    with pytest.raises(StoreError, match="could not write repair"):
         verify_loop.verify(run)
 
-    assert project.list(IDEA) == []
+    assert project.list(REPAIR_TYPE) == []
     assert _review_at_head(project, run) == []

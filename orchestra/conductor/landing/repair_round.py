@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeGuard
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_repair, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
@@ -226,6 +226,15 @@ def _failing_phase_check_run(
             if failing and (head is None or revision_matches(review.revision, head))
             else None
         )
+    if check_run_repair(record):
+        run = read_check_run(record)
+        if (
+            run.phase != phase
+            or run.result != "fail"
+            or (head is not None and not revision_matches(run.revision, head))
+        ):
+            return None
+        return run
     subject = record["subject"]
     if subject != phase and not subject.startswith((f"{phase}:", f"{phase}-")):
         return None

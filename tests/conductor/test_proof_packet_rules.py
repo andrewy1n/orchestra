@@ -31,4 +31,7 @@ def test_a_new_proof_packet_needs_every_section(tmp_path: Path, missing: str) ->
 def test_a_stored_packet_of_the_older_shape_still_validates() -> None:
     record: JsonObject = {"record_type": "conductor:proof-packet", "body": "## Look\n\nl\n"}
 
-    assert conductor_rules(record, lambda _type, _subject: None) == []
+    assert (
+        conductor_rules(record, lambda _type, _subject: None, lambda _type, _field, _value: [])
+        == []
+    )

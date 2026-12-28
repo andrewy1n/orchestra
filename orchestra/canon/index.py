@@ -55,7 +55,10 @@ class RecordIndex:
             for item in self.of_type(record_type)
             if item.get("lifecycle_state") != SUPERSEDED
             and item["id"] not in self.corrected
-            and field_value(item, field) == value
+            and (
+                (found := field_value(item, field)) == value
+                or (isinstance(found, list) and value in found)
+            )
         ]
 
     def of_type(self, record_type: str) -> list[Record]:

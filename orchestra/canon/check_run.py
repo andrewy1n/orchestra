@@ -12,6 +12,7 @@ from orchestra.canon.fields import (
     optional_blank_text,
     optional_bool,
     optional_text_list,
+    record_optional_text,
     required_text,
 )
 from orchestra.canon.typed_cache import cache_typed_record
@@ -58,6 +59,7 @@ class CheckRun:
     write_order: int
     record: Record
     replay_revision: str | None = None
+    repair: str | None = None
 
     @property
     def check_name(self) -> str:
@@ -129,12 +131,14 @@ def read_check_run(record: Record, write_order: int | None = None) -> CheckRun:
 @cache_typed_record(CheckRun)
 def _read_check_run(record: Record) -> CheckRun:
     payload = record_payload(record)
+    repair = optional_blank_text(record, payload, "repair")
     return CheckRun(
         id=record["id"],
         criterion_id=required_text(record, payload, "criterion_id"),
         result=_result(record, payload),
         revision=required_text(record, payload, "revision"),
         effort=required_text(record, payload, "effort"),
+        repair=repair,
         phase=optional_blank_text(record, payload, "phase"),
         method=_method(record, payload),
         signed_by=required_text(record, payload, "signed_by"),
@@ -163,6 +167,10 @@ def _read_check_run(record: Record) -> CheckRun:
         write_order=record.get("derived", {}).get("write_order", 0),
         record=record,
     )
+
+
+def check_run_repair(record: Record) -> str | None:
+    return record_optional_text(record, "repair")
 
 
 def check_run_effort(record: Record) -> str:
