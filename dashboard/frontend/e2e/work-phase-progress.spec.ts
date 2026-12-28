@@ -112,6 +112,12 @@ async function openWork(page: Page, data: HubResponse = hub) {
 	await page.goto("/#/");
 }
 
+function workPhaseCard(page: Page, effort: string, subject: string) {
+	return page.locator("[data-phase-card]").filter({
+		has: page.locator(`a[data-title][href="#/phase/${effort}/${subject}"]`),
+	});
+}
+
 test("@r1 needs you follows phases, copies a prompt, and links to its target", async ({
 	context,
 	page,
@@ -426,7 +432,9 @@ for (const width of [390, 1280]) {
 			await page.screenshot({ path: info.outputPath("phase.png") });
 			await page.locator('.side-tab[data-tab="work"]').click();
 			await expect(
-				page.locator('[data-work-effort="e2e-alpha"] [data-phase-progress]'),
+				workPhaseCard(page, "e2e-alpha", "e2e-phase").locator(
+					"[data-phase-progress]",
+				),
 			).toBeVisible();
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
@@ -445,8 +453,7 @@ for (const width of [390, 1280]) {
 						url.searchParams.get("phase") === subject
 					);
 				});
-				await page
-					.locator(`[data-work-effort="${effort}"]`)
+				await workPhaseCard(page, effort, subject)
 					.getByRole("link", { name: first.title, exact: true })
 					.click();
 				await expect(page).toHaveURL(`/#/phase/${effort}/${subject}`);
