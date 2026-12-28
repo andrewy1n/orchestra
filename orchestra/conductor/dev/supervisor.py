@@ -7,9 +7,16 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from orchestra.canon.project_config import DevConfig, DevService, load_project_config
+from orchestra.canon.project_config import (
+    DevConfig,
+    DevReadiness,
+    DevReadinessKind,
+    DevService,
+    load_project_config,
+)
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
+from orchestra.conductor.dev.confine import service_policy, wrap_service
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.runtime import (
     allocate_port,
@@ -25,6 +32,7 @@ from orchestra.conductor.dev.store import (
     open_private_log,
     read_log_tail,
     read_metadata,
+    read_policy,
     write_metadata,
 )
 from orchestra.tools.cli_tool import (
@@ -35,6 +43,7 @@ from orchestra.tools.cli_tool import (
     loopback_tcp_ready,
     try_signal_owned_group,
 )
+from orchestra.tools.sandbox import SandboxPolicy
 
 _PORT_ATTEMPTS = 5
 _POLL = 0.1
@@ -46,6 +55,8 @@ class Supervisor:
         self._root = root
         self._handles: dict[str, ProcessHandle] = {}
         self._stopping = False
+        self._confine = False
+        self._policy: SandboxPolicy | None = None
 
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self._request_stop)
@@ -54,10 +65,11 @@ class Supervisor:
         if metadata is None:
             return 1
         worktree = Path(str(metadata["worktree"]))
-        config = load_project_config(worktree).dev
+        config = _load_config(self._root, worktree)
         if config is None:
             self._fail(metadata, "missing [dev] configuration")
             return 1
+        self._confine = metadata.get("confine") is True
         error = self._start_services(worktree, config, metadata)
         if error:
             current = read_metadata(self._root) or metadata
@@ -76,6 +88,8 @@ class Supervisor:
         seed = str(metadata.get("seed", config.seed))
         urls: dict[str, str] = {}
         started: dict[str, JsonValue] = {}
+        if self._confine:
+            self._policy = service_policy(worktree, self._root, config)
         for name in _order(config):
             service = config.services[name]
             prepare_error = self._prepare(worktree, service, seed)
@@ -109,6 +123,9 @@ class Supervisor:
                         "seed": seed,
                     },
                 )
+                if self._policy is not None:
+                    argv = wrap_service(argv, self._policy)
+                    child_env = {**child_env, **self._policy.env}
                 log_path = self._root / LOG_DIR / f"{name}.log"
                 log_fd = open_private_log(log_path)
                 try:
@@ -192,7 +209,11 @@ class Supervisor:
                 "seed": seed,
             },
         )
-        result = CliTool(worktree, timeout=1800.0, env=env).capture_group(argv)
+        command = argv
+        if self._policy is not None:
+            command = wrap_service(argv, self._policy)
+            env = {**env, **self._policy.env}
+        result = CliTool(worktree, timeout=1800.0, env=env).capture_group(command)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
             return f"service {service.name} preparation failed: {detail}"
@@ -211,7 +232,7 @@ class Supervisor:
             if handle.returncode is not None:
                 tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
                 return f"service {service.name} exited with {handle.returncode}: {tail}"
-            if _ready(worktree, service, port):
+            if _ready(worktree, service, port, self._policy):
                 return ""
             time.sleep(0.05)
         tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
@@ -351,15 +372,97 @@ def _preview_url(config: DevConfig, urls: Mapping[str, str]) -> str:
     return next(iter(urls.values()))
 
 
-def _ready(worktree: Path, service: DevService, port: int) -> bool:
+def _ready(worktree: Path, service: DevService, port: int, policy: SandboxPolicy | None) -> bool:
     if service.readiness.kind == "tcp":
         return loopback_tcp_ready(port)
     if service.readiness.kind == "http":
         return loopback_http_ready(port, service.readiness.path)
+    argv = list(service.readiness.argv)
+    env = None
+    if policy is not None:
+        argv = wrap_service(argv, policy)
+        env = dict(policy.env)
     result = CliTool(
-        service_cwd(worktree, service.cwd), timeout=float(service.readiness.timeout)
-    ).capture_group(list(service.readiness.argv))
+        service_cwd(worktree, service.cwd),
+        timeout=float(service.readiness.timeout),
+        env=env,
+    ).capture_group(argv)
     return result.returncode == 0
+
+
+def _readiness_kind(value: object) -> DevReadinessKind | None:
+    if value == "tcp":
+        return "tcp"
+    if value == "http":
+        return "http"
+    if value == "command":
+        return "command"
+    return None
+
+
+def _load_config(root: Path, worktree: Path) -> DevConfig | None:
+    policy = read_policy(root)
+    if policy is not None:
+        return _config_from_policy(policy)
+    return load_project_config(worktree).dev
+
+
+def _config_from_policy(policy: JsonObject) -> DevConfig | None:
+    services_value = policy.get("services")
+    if not isinstance(services_value, dict) or not services_value:
+        return None
+    services: dict[str, DevService] = {}
+    for name, item in services_value.items():
+        if not isinstance(item, dict):
+            return None
+        argv = item.get("argv")
+        cwd = item.get("cwd")
+        depends = item.get("depends_on")
+        prepare = item.get("prepare")
+        readiness = item.get("readiness")
+        if (
+            not isinstance(argv, list)
+            or not all(isinstance(part, str) for part in argv)
+            or not isinstance(cwd, str)
+            or not isinstance(depends, list)
+            or not all(isinstance(part, str) for part in depends)
+            or not isinstance(prepare, list)
+            or not all(isinstance(part, str) for part in prepare)
+            or not isinstance(readiness, dict)
+        ):
+            return None
+        kind = readiness.get("kind")
+        timeout = readiness.get("timeout")
+        path = readiness.get("path")
+        ready_argv = readiness.get("argv")
+        ready_kind = _readiness_kind(kind)
+        if ready_kind is None or type(timeout) is not int:
+            return None
+        if not isinstance(path, str) or not isinstance(ready_argv, list):
+            return None
+        if not all(isinstance(part, str) for part in ready_argv):
+            return None
+        services[name] = DevService(
+            name,
+            tuple(str(part) for part in argv),
+            cwd,
+            tuple(str(part) for part in depends),
+            DevReadiness(
+                ready_kind,
+                timeout,
+                path,
+                tuple(str(part) for part in ready_argv),
+            ),
+            tuple(str(part) for part in prepare),
+        )
+    idle = policy.get("idle_timeout")
+    seed = policy.get("seed")
+    preview = policy.get("preview")
+    if type(idle) is not int or not isinstance(seed, str):
+        return None
+    if preview is not None and not isinstance(preview, str):
+        return None
+    return DevConfig(idle, seed, preview, services)
 
 
 def _child_env(extra: Mapping[str, str]) -> dict[str, str]:

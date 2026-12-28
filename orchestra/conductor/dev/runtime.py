@@ -19,6 +19,12 @@ from orchestra.canon.project_config import (
 )
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
+from orchestra.conductor.dev.confine import (
+    ConfineError,
+    require_sandbox,
+    service_policy,
+    wrap_service,
+)
 from orchestra.conductor.dev.paths import (
     PathError,
     ensure_private_dir,
@@ -41,6 +47,7 @@ from orchestra.conductor.dev.store import (
     read_log_tail,
     read_metadata,
     write_metadata,
+    write_policy,
 )
 from orchestra.conductor.dev.types import (
     DoctorReport,
@@ -81,11 +88,26 @@ class DevError(OrchestraError):
 
 
 class DevRuntime:
-    def __init__(self, cwd: Path) -> None:
+    def __init__(
+        self,
+        cwd: Path,
+        *,
+        owner: str = "human",
+        confine: bool = False,
+        config: DevConfig | None = None,
+    ) -> None:
         self._cwd = cwd
+        self._owner = owner
+        self._confine = confine
+        self._config = config
 
     def up(self) -> EnvironmentStatus:
         worktree, config = self._load()
+        if self._confine:
+            try:
+                require_sandbox()
+            except ConfineError as error:
+                raise DevError(str(error)) from error
         root = self._prepare_root(worktree)
         deadline = time.time() + _START_WAIT
         while True:
@@ -106,16 +128,18 @@ class DevRuntime:
                         stop.unlink()
                     generation = uuid.uuid4().hex
                     marker = f"{environment_id(worktree)}:{generation}"
+                    write_policy(root, config_json(config))
                     write_metadata(
                         root,
                         {
                             "environment_id": environment_id(worktree),
                             "worktree": str(worktree),
-                            "owner": "human",
+                            "owner": self._owner,
                             "seed": config.seed,
                             "state": "starting",
                             "generation": generation,
                             "marker": marker,
+                            "confine": self._confine,
                             "idle_timeout": config.idle_timeout,
                             "last_activity": time.time(),
                             "preview_url": "",
@@ -142,6 +166,7 @@ class DevRuntime:
             metadata = self._reconcile(root, worktree, config)
             if metadata is None:
                 return self._stopped_status(worktree, config)
+            self._assert_owner(root, worktree, metadata)
             if metadata.get("state") == "healthy":
                 self._touch(root, metadata)
             return self._status_from(metadata)
@@ -159,6 +184,7 @@ class DevRuntime:
         if root.exists():
             with self._lock(root):
                 metadata = read_metadata(root)
+                self._assert_owner(root, worktree, metadata)
                 if metadata is not None and metadata.get("state") == "healthy":
                     self._touch(root, metadata)
         return tuple(chunks)
@@ -166,6 +192,11 @@ class DevRuntime:
     def reset(self) -> EnvironmentStatus:
         worktree, config = self._load()
         root = self._prepare_root(worktree)
+        if self._confine:
+            try:
+                require_sandbox()
+            except ConfineError as error:
+                raise DevError(str(error)) from error
         with self._lock(root):
             metadata = self._reconcile(root, worktree, config)
             self._assert_owner(root, worktree, metadata)
@@ -189,7 +220,7 @@ class DevRuntime:
         if not root.exists():
             return EnvironmentStatus(
                 environment_id(worktree),
-                "human",
+                self._owner,
                 "stopped",
                 str(worktree),
                 "",
@@ -205,7 +236,7 @@ class DevRuntime:
                     if config
                     else EnvironmentStatus(
                         environment_id(worktree),
-                        "human",
+                        self._owner,
                         "stopped",
                         str(worktree),
                         "",
@@ -233,6 +264,22 @@ class DevRuntime:
             status = self._status_from(updated)
         if status.unresolved:
             raise DevError("unresolved cleanup: " + "; ".join(status.unresolved))
+        return status
+
+    def release(self) -> EnvironmentStatus:
+        worktree, _config = self._load_optional()
+        root = environment_dir(worktree)
+        if root.exists():
+            metadata = read_metadata(root)
+            recorded = None if metadata is None else metadata.get("owner")
+            if isinstance(recorded, str) and recorded not in {self._owner, "human"}:
+                raise DevError("refusing to release an environment owned by another job")
+        status = self.down()
+        if root.exists():
+            with self._lock(root):
+                metadata = read_metadata(root)
+                self._assert_owner(root, worktree, metadata)
+                self._wipe_disposable(root)
         return status
 
     def doctor(self) -> DoctorReport:
@@ -279,6 +326,8 @@ class DevRuntime:
             worktree = resolve_worktree(self._cwd)
         except PathError as error:
             raise DevError(str(error)) from error
+        if self._config is not None:
+            return worktree, self._config
         try:
             loaded = load_project_config(worktree)
         except ProjectConfigError as error:
@@ -286,18 +335,22 @@ class DevRuntime:
         return worktree, loaded.dev
 
     def _require_dev(self, worktree: Path) -> DevConfig:
-        try:
-            loaded = load_project_config(worktree)
-        except ProjectConfigError as error:
-            raise DevError(str(error)) from error
-        if loaded.dev is None:
-            raise DevError("missing [dev] configuration")
-        for service in loaded.dev.services.values():
+        if self._config is not None:
+            config = self._config
+        else:
+            try:
+                loaded = load_project_config(worktree)
+            except ProjectConfigError as error:
+                raise DevError(str(error)) from error
+            if loaded.dev is None:
+                raise DevError("missing [dev] configuration")
+            config = loaded.dev
+        for service in config.services.values():
             try:
                 service_cwd(worktree, service.cwd)
             except PathError as error:
                 raise DevError(str(error)) from error
-        return loaded.dev
+        return config
 
     def _prepare_root(self, worktree: Path) -> Path:
         ensure_private_dir(state_root())
@@ -326,6 +379,10 @@ class DevRuntime:
         finally:
             os.close(log)
         identity = handle.identity
+        deadline = time.time() + 1.0
+        while identity is None and time.time() < deadline and handle.returncode is None:
+            time.sleep(0.02)
+            identity = handle.identity
         if identity is None:
             handle.terminate_group()
             raise DevError("supervisor started without a verified identity")
@@ -353,6 +410,7 @@ class DevRuntime:
         recorded = metadata.get("worktree")
         if recorded != str(worktree):
             raise DevError("runtime metadata belongs to a different worktree")
+        self._assert_owner(root, worktree, metadata)
         state = metadata.get("state")
         supervisor = parse_identity(metadata.get("supervisor"))
         supervisor_alive = supervisor is not None and identity_matches(supervisor)
@@ -456,6 +514,10 @@ class DevRuntime:
             raise DevError("runtime metadata belongs to a different worktree")
         if metadata.get("environment_id") != environment_id(worktree):
             raise DevError("runtime metadata identity does not match this worktree")
+        recorded = metadata.get("owner")
+        owner = recorded if isinstance(recorded, str) and recorded else "human"
+        if owner != self._owner:
+            raise DevError("refusing to control an environment owned by another job")
 
     def _wipe_disposable(self, root: Path) -> None:
         for name in (DATA_DIR, TMP_DIR):
@@ -487,7 +549,15 @@ class DevRuntime:
                     "seed": seed,
                 },
             )
-            result = CliTool(worktree, timeout=_PREPARE_TIMEOUT, env=env).capture_group(argv)
+            command = argv
+            if self._confine:
+                try:
+                    policy = service_policy(worktree, root, config)
+                    command = wrap_service(argv, policy)
+                    env = {**env, **policy.env}
+                except ConfineError as error:
+                    raise DevError(str(error)) from error
+            result = CliTool(worktree, timeout=_PREPARE_TIMEOUT, env=env).capture_group(command)
             if result.returncode != 0:
                 detail = (result.stderr or result.stdout).strip()
                 return f"service {service.name} preparation failed: {detail}"
@@ -536,7 +606,7 @@ class DevRuntime:
         seed = config.seed if config is not None else "default"
         return EnvironmentStatus(
             environment_id(worktree),
-            "human",
+            self._owner,
             "stopped",
             str(worktree),
             "",
@@ -595,6 +665,30 @@ def allocate_port() -> int:
     if not isinstance(port, int):
         raise DevError("cannot allocate a loopback port")
     return port
+
+
+def config_json(config: DevConfig) -> dict[str, JsonValue]:
+    services: dict[str, JsonValue] = {}
+    for name, service in config.services.items():
+        services[name] = {
+            "name": service.name,
+            "argv": list(service.argv),
+            "cwd": service.cwd,
+            "depends_on": list(service.depends_on),
+            "prepare": list(service.prepare),
+            "readiness": {
+                "kind": service.readiness.kind,
+                "timeout": service.readiness.timeout,
+                "path": service.readiness.path,
+                "argv": list(service.readiness.argv),
+            },
+        }
+    return {
+        "idle_timeout": config.idle_timeout,
+        "seed": config.seed,
+        "preview": config.preview,
+        "services": services,
+    }
 
 
 def expand_argv(argv: Sequence[str], values: Mapping[str, str]) -> list[str]:

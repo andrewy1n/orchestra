@@ -1,0 +1,190 @@
+"""Parent-owned preview sessions for sandboxed edit jobs."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from orchestra.canon.project_config import (
+    DevConfig,
+    ProjectConfigError,
+    load_project_config,
+    load_project_config_at_revision,
+)
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.conductor.agents.types import ToolMode
+from orchestra.conductor.dev.channel import (
+    ChannelError,
+    JobChannel,
+    env_for,
+    issue_client,
+    prompt_text,
+)
+from orchestra.conductor.dev.runtime import DevError, DevRuntime
+from orchestra.tools.errors import OrchestraError
+from orchestra.tools.sandbox import probe_sandbox
+
+
+class SessionError(OrchestraError, RuntimeError):
+    """A delivery preview session cannot start or serve a request."""
+
+
+class JobDevSession:
+    def __init__(
+        self,
+        job_id: str,
+        trees: Sequence[Path],
+        *,
+        tools: ToolMode,
+        trusted_base: str | None,
+        require_confine: bool,
+    ) -> None:
+        self._job_id = job_id
+        self._trees = tuple(path.resolve() for path in trees)
+        self._tools = tools
+        self._trusted_base = trusted_base
+        self._require_confine = require_confine
+        self._configs: dict[Path, DevConfig] = {}
+        self._directory: Path | None = None
+        self._channel: JobChannel | None = None
+        self._client: Path | None = None
+        self._token = ""
+        self._started: set[Path] = set()
+
+    @property
+    def active(self) -> bool:
+        return self._client is not None
+
+    def open(self) -> None:
+        if self._tools != "edit":
+            return
+        try:
+            configs = self._load_configs()
+        except ProjectConfigError as error:
+            raise SessionError(str(error)) from error
+        if not configs:
+            return
+        if self._require_confine:
+            probe = probe_sandbox()
+            if not probe.available:
+                raise SessionError(probe.reason or "required preview confinement is unavailable")
+        self._configs = configs
+        directory = Path(tempfile.mkdtemp(prefix="odv-"))
+        socket_path = directory / "dev.sock"
+        token = secrets.token_hex(16)
+        client = issue_client(directory, socket_path, token)
+        channel = JobChannel(socket_path, token, self._handle)
+        channel.start()
+        self._directory = directory
+        self._channel = channel
+        self._client = client
+        self._token = token
+
+    def prompt(self, prompt: str) -> str:
+        if self._client is None:
+            return prompt
+        return prompt.rstrip() + "\n\n" + prompt_text(self._client) + "\n"
+
+    def environment(self) -> Mapping[str, str]:
+        if self._client is None or self._directory is None:
+            return {}
+        return env_for(self._client, self._directory / "dev.sock")
+
+    def writable_paths(self) -> tuple[Path, ...]:
+        if self._directory is None:
+            return ()
+        return (self._directory,)
+
+    def close(self) -> tuple[str, ...]:
+        failures: list[str] = []
+        if self._channel is not None:
+            self._channel.close()
+            self._channel = None
+        for tree in self._trees:
+            if tree not in self._started and tree not in self._configs:
+                continue
+            if tree not in self._configs:
+                continue
+            try:
+                self._runtime(tree).release()
+            except DevError as error:
+                failures.append(f"{tree}: {error}")
+        if self._directory is not None:
+            for child in self._directory.iterdir():
+                child.unlink(missing_ok=True)
+            self._directory.rmdir()
+            self._directory = None
+        self._client = None
+        return tuple(failures)
+
+    def reject_read_only(self) -> None:
+        if self._tools == "read-only":
+            raise ChannelError("read-only jobs cannot start a preview")
+
+    def _handle(self, op: str, service: str | None) -> JsonObject:
+        if self._tools != "edit":
+            raise ChannelError("read-only jobs cannot control a preview")
+        results: list[JsonValue] = []
+        for tree in self._trees:
+            if tree not in self._configs:
+                continue
+            runtime = self._runtime(tree)
+            if op == "up":
+                status = runtime.up()
+                self._started.add(tree)
+                results.append(_json_object(status.as_json()))
+            elif op == "status":
+                results.append(_json_object(runtime.status().as_json()))
+            elif op == "logs":
+                chunks = runtime.logs(service)
+                results.append(_json_object({"logs": [chunk.as_json() for chunk in chunks]}))
+            elif op == "reset":
+                status = runtime.reset()
+                self._started.add(tree)
+                results.append(_json_object(status.as_json()))
+            elif op == "down":
+                results.append(_json_object(runtime.down().as_json()))
+            else:
+                raise ChannelError("unsupported preview operation")
+        if not results:
+            raise ChannelError("this job has no assigned preview")
+        payload: JsonObject = {"ok": True, "results": results}
+        if len(results) == 1:
+            payload["result"] = results[0]
+        return payload
+
+    def _runtime(self, tree: Path) -> DevRuntime:
+        return DevRuntime(
+            tree,
+            owner=f"job:{self._job_id}",
+            confine=True,
+            config=self._configs[tree],
+        )
+
+    def _load_configs(self) -> dict[Path, DevConfig]:
+        found: dict[Path, DevConfig] = {}
+        for tree in self._trees:
+            config = _trusted_dev(tree, self._trusted_base)
+            if config is not None:
+                found[tree] = config
+        return found
+
+
+def _json_object(value: object) -> JsonObject:
+    loaded = json.loads(json.dumps(value))
+    if not isinstance(loaded, dict):
+        raise SessionError("preview result must be a JSON object")
+    parsed: JsonObject = {}
+    for key, item in loaded.items():  # pyright: ignore[reportUnknownVariableType]  # json.loads keys and values stay unknown until validated.
+        if not isinstance(key, str):
+            raise SessionError("preview result must be a JSON object")
+        parsed[key] = item
+    return parsed
+
+
+def _trusted_dev(tree: Path, base: str | None) -> DevConfig | None:
+    loaded = load_project_config_at_revision(tree, base) if base else load_project_config(tree)
+    return loaded.dev

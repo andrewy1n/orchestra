@@ -123,7 +123,7 @@ class CliAdapter(ABC):
                 )
 
     def run(self, job: AgentJob) -> AgentResult:
-        env = self.environment()
+        env = {**self.environment(), **job.extra_env}
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
         done = self._run_attempt(job, self.arguments(job, prompt), self.stdin(prompt), env)

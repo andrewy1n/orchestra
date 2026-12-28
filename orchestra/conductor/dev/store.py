@@ -11,6 +11,7 @@ from orchestra.conductor.dev.paths import ensure_private_dir
 from orchestra.tools.cli_tool import ProcessIdentity
 
 METADATA_NAME = "metadata.json"
+POLICY_NAME = "policy.json"
 LOCK_NAME = "lock"
 LOG_DIR = "logs"
 DATA_DIR = "data"
@@ -34,6 +35,39 @@ def read_metadata(root: Path) -> JsonObject | None:
     if parsed is None:
         raise ValueError("runtime metadata must be a JSON object")
     return parsed
+
+
+def policy_path(root: Path) -> Path:
+    return root / POLICY_NAME
+
+
+def read_policy(root: Path) -> JsonObject | None:
+    path = policy_path(root)
+    if not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"cannot read runtime policy: {error}") from error
+    parsed = _json_object(loaded)
+    if parsed is None:
+        raise ValueError("runtime policy must be a JSON object")
+    return parsed
+
+
+def write_policy(root: Path, payload: Mapping[str, JsonValue]) -> None:
+    ensure_private_dir(root)
+    path = policy_path(root)
+    temporary = root / f".{POLICY_NAME}.tmp"
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, text.encode("utf-8"))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(temporary, path)
+    path.chmod(0o600)
 
 
 def write_metadata(root: Path, payload: Mapping[str, JsonValue]) -> None:

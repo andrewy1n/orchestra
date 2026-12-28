@@ -191,3 +191,13 @@ def attempt_sandboxed(
         return tool.attempt_tree(_landlock_args(argv, policy), input)
     tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
     return tool.attempt_tree(_seatbelt_args(argv, policy), input)
+
+
+def confined_argv(
+    argv: Sequence[str],
+    policy: SandboxPolicy,
+    *,
+    backend: SandboxBackend | None = None,
+) -> list[str]:
+    """Return argv that starts `argv` already wrapped in the host write sandbox."""
+    return wrap_command(argv, policy, backend=backend)

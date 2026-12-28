@@ -201,6 +201,29 @@ The driver also checks after each job that its owned root did not move HEAD or
 switch branches, that read-only jobs changed no files, and that no record of the
 phase changed.
 
+## Delivery previews
+
+When the trusted base `orchestra.toml` declares `[dev]`, an edit job receives a
+parent-issued `ORCHESTRA_DEV_CLIENT` in its prompt and environment. The client
+lives in per-job scratch and talks to a job-scoped Unix socket. It accepts only
+`up`, `status`, `logs`, `reset` and `down`. The parent binds those operations to
+the assigned job and worktree, loads service commands from the trusted base, and
+runs preparation and services under the host write sandbox. Writable paths are
+the environment `data/` and `tmp/` directories plus ignored worktree build
+outputs. Live stores, sibling trees and supervisor metadata stay outside that
+set.
+
+Read-only jobs receive no client. A request that names another environment,
+adds argv, or arrives with the wrong token is rejected. Delivery refuses to
+start a preview when the required sandbox is unavailable. Adapter denials of
+`canon` and `orchestra` stay in place, and `ORCHESTRA_JOB=1` still blocks store
+writes.
+
+Ending, cancelling or timing out a job releases that job's services and
+disposable data. A sibling preview keeps running. Independent checks still run
+after cleanup. A crashed owner leaves metadata that the next delivery recovers.
+Cleanup failures are reported and do not stop unrelated services.
+
 Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
 post-hoc guard instead: parallel jobs run in private temporary clones and the
 driver fails the group if any unowned run worktree (including the primary

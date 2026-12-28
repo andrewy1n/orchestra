@@ -655,7 +655,15 @@ def _locked_run(
             flags=flags,
             progress=progress,
         )
-        loop = JobLoop(router, settings, progress, slug, attempt_limit=1, include_ignored=True)
+        loop = JobLoop(
+            router,
+            settings,
+            progress,
+            slug,
+            attempt_limit=1,
+            include_ignored=True,
+            trusted_base=revision,
+        )
         fields: JsonObject = {
             "phase": slug,
             "base": place.base,

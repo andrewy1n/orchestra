@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -29,6 +30,7 @@ class AgentJob:
     transcript_file: Path
     sandbox: bool = False
     sandbox_writable_paths: tuple[Path, ...] = ()
+    extra_env: Mapping[str, str] = field(default_factory=lambda: {})
 
 
 @dataclass(frozen=True)
