@@ -20,7 +20,9 @@ export async function allocateLoopbackPort(): Promise<number> {
 	});
 }
 
-export async function e2ePort(): Promise<number> {
+let pending: Promise<number> | undefined;
+
+async function resolveE2ePort(): Promise<number> {
 	const explicit = process.env.E2E_PORT;
 	if (explicit !== undefined && explicit !== "") {
 		const port = Number(explicit);
@@ -29,5 +31,12 @@ export async function e2ePort(): Promise<number> {
 		}
 		return port;
 	}
-	return await allocateLoopbackPort();
+	const port = await allocateLoopbackPort();
+	process.env.E2E_PORT = String(port);
+	return port;
+}
+
+export async function e2ePort(): Promise<number> {
+	pending ??= resolveE2ePort();
+	return await pending;
 }

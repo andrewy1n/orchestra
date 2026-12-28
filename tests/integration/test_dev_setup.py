@@ -125,6 +125,57 @@ console.log(JSON.stringify({ first, second }));
     assert "reuseExistingServer: false" in capture
 
 
+def test_capture_uses_the_same_port_as_the_imported_playwright_config() -> None:
+    script = """
+import e2e from "./playwright.config.ts";
+import capture from "./playwright.capture.config.ts";
+const captureServer = Array.isArray(capture.webServer) ? capture.webServer[0] : capture.webServer;
+console.log(JSON.stringify({
+  e2eUrl: e2e.use?.baseURL ?? null,
+  captureBase: capture.use?.baseURL ?? null,
+  captureUrl: captureServer?.url ?? null,
+  published: process.env.E2E_PORT ?? null,
+}));
+"""
+    unset = {key: value for key, value in os.environ.items() if key != "E2E_PORT"}
+    result = subprocess.run(
+        ["node", "--experimental-strip-types", "-e", script],
+        cwd=FRONTEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        env=unset,
+    )
+    if result.returncode != 0:
+        result = subprocess.run(
+            ["npx", "tsx", "-e", script],
+            cwd=FRONTEND,
+            capture_output=True,
+            text=True,
+            check=False,
+            env=unset,
+        )
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["e2eUrl"]
+    assert payload["captureBase"] == payload["e2eUrl"]
+    assert payload["captureUrl"] == payload["e2eUrl"]
+    assert payload["published"]
+    assert payload["e2eUrl"].endswith(f":{payload['published']}")
+    reloaded = subprocess.run(
+        ["node", "--experimental-strip-types", "-e", script],
+        cwd=FRONTEND,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**unset, "E2E_PORT": payload["published"]},
+    )
+    assert reloaded.returncode == 0, reloaded.stdout + reloaded.stderr
+    worker = json.loads(reloaded.stdout.strip().splitlines()[-1])
+    assert worker["captureBase"] == payload["e2eUrl"]
+    assert worker["captureUrl"] == payload["e2eUrl"]
+
+
 def test_explicit_e2e_port_binds_strictly() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
