@@ -36,8 +36,9 @@ from orchestra.conductor.landing.proof_summary import ChangeArea, proof_summary
 from orchestra.conductor.landing.visual_report import landing_visual_section, publish_visual_report
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.conductor.verification.review.demo_evidence import verify_demo_seal
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
-from orchestra.score.planning.blueprint import current_blueprint
+from orchestra.score.planning.blueprint import blueprint_demonstrations, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.errors import OrchestraError
@@ -329,6 +330,15 @@ def detect_contract_deviations(
     return tuple(dict.fromkeys(deviations))
 
 
+def verify_phase_demo_seal(
+    records: Sequence[Record], phase: str, reviewed: str, log_dir: Path
+) -> None:
+    """Raise DemoEvidenceError when the blueprint declares demonstrations that the review does not seal."""
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None and blueprint_demonstrations(blueprint.contract) is not None:
+        verify_demo_seal(log_dir, reviewed)
+
+
 def land_phase(
     workspace: Workspace,
     phase: str,
@@ -359,12 +369,15 @@ def land_phase(
         raise StoreError(f"unknown record: no score:phase with subject {phase!r}")
     head = Git(work).head()
     reviewed, _ = gate.evidence_head(EvidenceIndex(records), current, work, base)
+    log_dir = visual_log if visual_log is not None else phase_deliver_dir(work, phase)
+    if not draft:
+        verify_phase_demo_seal(records, phase, reviewed, log_dir)
     report = publish_visual_report(
         project,
         work,
         phase,
         base,
-        visual_log if visual_log is not None else phase_deliver_dir(work, phase),
+        log_dir,
         reviewed=None if draft else reviewed,
     )
     visual_section = landing_visual_section(work, report)

@@ -23,6 +23,7 @@ from orchestra.canon.project_config import (
     load_toml,
 )
 from orchestra.canon.types import JsonValue, Record
+from orchestra.conductor.landing.demo_media import DemoManifest
 from orchestra.conductor.verification.check_run_detail import (
     blocking_meta_gaps,
     obligation_detail_lines,
@@ -41,7 +42,7 @@ from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
     render_pinned_artifacts,
 )
-from orchestra.score.planning.blueprint import Blueprint, current_blueprint
+from orchestra.score.planning.blueprint import Blueprint, DemoSpec, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.standing_constraint import render_standing_constraint
 from orchestra.score.planning.work_item import readable_work_items
@@ -49,10 +50,11 @@ from orchestra.tools import Git
 from orchestra.tuner.catalog.scope import paths_in_scope
 
 _REASON_LIMIT = 500
+_DEMO_EXCERPT_LIMIT = 1500
 
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
-    "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, "
+    "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, captured demonstrations, "
     "and prior reviewer findings on repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
@@ -86,6 +88,7 @@ def build_review_brief(
     since: str | None = None,
     requested: Sequence[JsonValue] = (),
     visual: VisualBrief | None = None,
+    demo: DemoBrief | None = None,
 ) -> str:
     if phase is not None:
         records = project.records()
@@ -103,6 +106,7 @@ def build_review_brief(
                 since=since,
                 requested=requested,
                 visual=visual,
+                demo=demo,
             )
     records = load_review_records(project)
     diff_base = _changes(work, since or base, phase_head).fork
@@ -134,6 +138,8 @@ def build_review_brief(
             brief = f"{brief.rstrip()}\n\n{section}\n"
     if visual is not None:
         brief = f"{brief.rstrip()}\n\n{visual.section}\n"
+    if demo is not None:
+        brief = f"{brief.rstrip()}\n\n{demo.section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if prior is None:
@@ -155,6 +161,7 @@ def _blueprint_review_brief(
     since: str | None,
     requested: Sequence[JsonValue],
     visual: VisualBrief | None,
+    demo: DemoBrief | None,
 ) -> str:
     blocks = [
         "\n".join(["# Reviewer brief", "", _BLUEPRINT_NOTE]),
@@ -221,6 +228,8 @@ def _blueprint_review_brief(
         )
     if visual is not None:
         blocks.append(visual.section)
+    if demo is not None:
+        blocks.append(demo.section)
     if requested:
         blocks.append(_requested_section(requested))
     if prior is not None:
@@ -314,6 +323,69 @@ def visual_brief(work: Path, evidence: VisualEvidence) -> VisualBrief:
         lines.append(f"  - before: `{path.relative_to(work).as_posix()}`")
         lines.append("  - after: none, the head capture has no image")
     return VisualBrief("\n".join(lines), tuple(screens))
+
+
+@dataclass(frozen=True)
+class DemoBrief:
+    section: str
+    scenarios: tuple[str, ...]
+
+
+def _excerpt(text: str) -> str:
+    if len(text) <= _DEMO_EXCERPT_LIMIT:
+        return text
+    return f"{text[:_DEMO_EXCERPT_LIMIT]}\n... (truncated)"
+
+
+def _fenced(text: str) -> str:
+    fence = "```"
+    while fence in text:
+        fence += "`"
+    return f"{fence}text\n{text.rstrip()}\n{fence}"
+
+
+def demo_brief(work: Path, manifest: DemoManifest, spec: DemoSpec) -> DemoBrief:
+    """Describe the planned scenarios and the captured before and after outputs."""
+    probe = (work / manifest.probe).resolve().relative_to(work.resolve()).as_posix()
+    lines = [
+        "## Captured demonstrations",
+        "",
+        f"Probe: `{probe}`",
+        "",
+        "Open the probe with the Read tool. Check that it exercises real production code, that "
+        "its output is deterministic, and that it matches the planned scenarios below. A "
+        "timestamp, a random ID or a hardcoded fake value in the output is a defect.",
+        "",
+        "Add one `demo:` line under `integration:`. Name every scenario ID below and say what "
+        "you saw. A review that omits a listed scenario is invalid.",
+        "",
+        "Planned scenarios:",
+        "",
+    ]
+    lines.extend(f"- `{identifier}`: {description}" for identifier, description in spec.scenarios)
+    scenarios: list[str] = []
+    for scenario in manifest.scenarios:
+        scenarios.append(scenario.id)
+        files = ", ".join(f"`{name}`" for name in scenario.files) or "none"
+        lines += [
+            "",
+            f"### `{scenario.id}`: {scenario.title}",
+            "",
+            f"- trigger: {scenario.trigger}",
+            f"- changed: {'yes' if scenario.changed else 'no'}",
+            f"- files: {files}",
+            f"- before: {scenario.summary_before}",
+            f"- after: {scenario.summary_after}",
+            "",
+            "Before output:",
+            "",
+            _fenced(_excerpt(scenario.before)),
+            "",
+            "After output:",
+            "",
+            _fenced(_excerpt(scenario.after)),
+        ]
+    return DemoBrief("\n".join(lines), tuple(scenarios))
 
 
 def repo_rules_section(work: Path, configured_path: str | None) -> str:
