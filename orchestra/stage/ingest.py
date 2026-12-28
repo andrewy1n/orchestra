@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.types import Record
+from orchestra.conductor.phases.progress.repair_settle import settle_check_repairs
 from orchestra.stage.after_merge import failure_findings
 from orchestra.tools.cli_tool import RunFn, run_subprocess
 from orchestra.tools.errors import OrchestraError, ToolError
@@ -44,6 +45,7 @@ def ingest_results(project: Project, root: Path, source: Path | Commit) -> Inges
     with _bundle_files(root, source) as bundles:
         written = ingest_bundles(project, root, bundles, revision)
         runs = {run["id"]: run for path in bundles for run in bundle_check_runs(project, path)}
+        settle_check_repairs(project, root)
         return Ingested(written, failure_findings(project, root, list(runs.values())))
 
 

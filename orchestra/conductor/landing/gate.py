@@ -20,11 +20,24 @@ from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.landing.work_commit import is_unversioned_store_path
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
+from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation
+from orchestra.conductor.verification.repair_proof import (
+    PROOF_TERM,
+    SIGN_OFF_TERM,
+    Covers,
+    proof_runs,
+    proof_status,
+    regression_repairs,
+    sign_off_repairs,
+    sign_off_status,
+    sign_offs,
+)
 from orchestra.score.lookups import corrected_ids, live_work_items
 from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.repair import linked_repairs
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
@@ -57,13 +70,17 @@ def _paths_needing_review(
 
 
 def _descent_term(
-    worktree: Path, reviewed: str, base: str, git_at: Callable[[Path], Git] = Git
+    worktree: Path,
+    reviewed: str,
+    base: str,
+    git_at: Callable[[Path], Git] = Git,
+    head: str | None = None,
 ) -> Term:
     name = "head-descends-from-review"
     if not reviewed:
         return Term(name, False, "no review check-run")
     try:
-        head = git_at(worktree).head()
+        head = head or git_at(worktree).head()
     except (OSError, RuntimeError) as exc:
         return Term(name, False, f"cannot resolve the worktree HEAD: {exc}")
     git = git_at(worktree)
@@ -271,7 +288,86 @@ def gate_terms_for(
             )
         )
     terms.append(_reviewer_term(records, index, phase, effective_head, descent_detail))
+    terms.extend(repair_proof_terms(records, phase, effective_head))
     return terms
+
+
+def repair_proof_terms(records: Sequence[Record], phase: Phase, head: str) -> list[Term]:
+    """One term for each open linked repair that a regression test proves.
+
+    A linked repair or proof that cannot be read raises an error that names the record.
+    """
+    if not phase.repairs:
+        return []
+    repairs = regression_repairs(linked_repairs(phase.repairs, records))
+    proofs = proof_runs(records, phase.subject)
+    terms: list[Term] = []
+    for repair in repairs:
+        if repair.resolution is not None:
+            continue
+        name = f"{PROOF_TERM}:{repair.subject}"
+        if not head:
+            terms.append(Term(name, False, "no review check-run"))
+            continue
+        status = proof_status(repair, proofs, lambda revision: revision_matches(revision, head))
+        terms.append(Term(name, status.holds, status.detail))
+    return terms
+
+
+def sign_off_covers(place: LandingPlace, head: str, git_at: Callable[[Path], Git] = Git) -> Covers:
+    """Whether a revision covers `head`: the same, or only base changes came after it.
+
+    This is the rule of the review. It reads `place.repo`, so a removed worktree changes nothing.
+    """
+    git = git_at(place.repo)
+
+    def covers(revision: str) -> bool:
+        if revision_matches(revision, head):
+            return True
+        resolved = git.resolve(revision)
+        return (
+            resolved is not None
+            and _descent_term(place.repo, resolved, place.base, git_at, head).holds
+        )
+
+    return covers
+
+
+def sign_off_terms(
+    records: Sequence[Record],
+    phase: Phase,
+    covers: Covers,
+) -> list[Term]:
+    """One merge term for each open linked repair that another proof method covers."""
+    if not phase.repairs:
+        return []
+    repairs = sign_off_repairs(linked_repairs(phase.repairs, records))
+    terms: list[Term] = []
+    for repair in repairs:
+        if repair.resolution is not None:
+            continue
+        status = sign_off_status(repair, sign_offs(records, phase.subject, repair.subject), covers)
+        terms.append(Term(f"{SIGN_OFF_TERM}:{repair.subject}", status.holds, status.detail))
+    return terms
+
+
+def merge_sign_off_terms(
+    project: Project,
+    phase_slug: str,
+    head: str,
+    *,
+    base: str | None = None,
+) -> list[Term]:
+    """The sign-off terms that block a merge, but not the Ready pull request.
+
+    Raises LookupError when the store has no such phase.
+    """
+    records = project.records()
+    phase = current_phase_model(phase_slug, records)
+    if phase is None:
+        raise LookupError(f"phase {phase_slug!r} not found")
+    place = phase_place(phase, project.project_root, base=base)
+    return sign_off_terms(records, phase, sign_off_covers(place, head))
 
 
 def missing_terms(terms: Sequence[Term]) -> list[Term]:

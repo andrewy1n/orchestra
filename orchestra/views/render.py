@@ -10,7 +10,7 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_run, readable_records
 from orchestra.canon.field_values import field_value, integer_field, named_fields
-from orchestra.canon.fields import with_fields
+from orchestra.canon.fields import record_optional_text_list, with_fields
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import (
@@ -74,6 +74,7 @@ from orchestra.score.facts.work_item_facts import (
 from orchestra.score.facts.workspace_facts import DESIGN_TYPE
 from orchestra.score.lookups import (
     corrected_ids,
+    current_phase,
     current_phases,
     live_work_items,
     prepare_records,
@@ -95,6 +96,7 @@ from orchestra.score.planning.executor import task_executor
 from orchestra.score.planning.milestone import latest_outcomes, open_milestones
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.phase_contract import parse_deviations
+from orchestra.score.planning.repair import linked_repairs, repair_section
 from orchestra.score.planning.requirements import phase_requirements, requirement_lines
 from orchestra.score.planning.standing_constraint import (
     read_standing_constraint,
@@ -1349,9 +1351,15 @@ def render_brief(
     work_item = _brief_work_item(subject, records)
     phase = record_scope(work_item).phase
     blueprint = current_blueprint(records, phase) if phase else None
-    if blueprint is None:
-        return _render_legacy_brief(subject, work_item, records)
-    return _render_blueprint_brief(subject, work_item, records, blueprint, root, project)
+    phase_record = current_phase(phase, records) if phase else None
+    slugs = record_optional_text_list(phase_record, "repairs") if phase_record else ()
+    repairs = repair_section(linked_repairs(slugs, records), records)
+    brief = (
+        _render_legacy_brief(subject, work_item, records)
+        if blueprint is None
+        else _render_blueprint_brief(subject, work_item, records, blueprint, root, project)
+    )
+    return f"{brief.rstrip()}\n\n{repairs}\n" if repairs else brief
 
 
 def load_records(project: Project) -> list[Record]:

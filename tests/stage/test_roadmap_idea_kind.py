@@ -23,7 +23,7 @@ def _idea(cli, subject: str, area: str, kind: str, labels: list[str]) -> None:
 def _seed(cli) -> None:
     _create_area(cli, "dashboard")
     _create_area(cli, "cli")
-    _idea(cli, "slow-query", "dashboard", "repair", ["performance"])
+    _idea(cli, "slow-query", "dashboard", "evaluate", ["performance"])
     _idea(cli, "new-panel", "dashboard", "deliver", ["docs"])
     _idea(cli, "compare-runs", "cli", "evaluate", ["performance", "tooling"])
 
@@ -39,7 +39,7 @@ def test_roadmap_shows_idea_kind(store, cli):
     text = _view(store)
     dash = _section(text, "dashboard")
     line = next(row for row in dash.splitlines() if "**slow-query**" in row)
-    assert "repair" in line
+    assert "evaluate" in line
     line = next(row for row in dash.splitlines() if "**new-panel**" in row)
     assert "deliver" in line
     cli_block = _section(text, "cli")
@@ -49,10 +49,10 @@ def test_roadmap_shows_idea_kind(store, cli):
 
 def test_roadmap_filters_by_kind(store, cli):
     _seed(cli)
-    text = _view(store, "--kind", "repair")
+    text = _view(store, "--kind", "evaluate")
     assert "**slow-query**" in _section(text, "dashboard")
     assert "**new-panel**" not in text
-    assert "**compare-runs**" not in text
+    assert "**compare-runs**" in _section(text, "cli")
     assert "## cli" in text
     empty = _view(store, "--kind", "nonexistent-kind")
     assert "## dashboard" in empty

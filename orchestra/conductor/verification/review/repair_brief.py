@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_repair, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
@@ -196,6 +196,9 @@ def _failing_phase_check_run(record: Record, phase: str, reviews: set[str]) -> b
         return False
     if record["id"] in reviews:
         return True
+    if check_run_repair(record):
+        run = read_check_run(record)
+        return run.phase == phase and not is_review_run(run) and run.result == "fail"
     subject = record["subject"]
     if subject != phase and not subject.startswith(f"{phase}:"):
         return False

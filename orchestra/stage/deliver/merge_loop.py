@@ -162,7 +162,10 @@ def _decision_at(
     )
     return decide_merge(
         head=head,
-        terms=gate.gate_terms(run.project, run.phase, head_worktree=tree),
+        terms=[
+            *gate.gate_terms(run.project, run.phase, head_worktree=tree),
+            *gate.merge_sign_off_terms(run.project, run.phase, head),
+        ],
         snapshot=snapshot,
         pull_request=pull,
         changed_paths=changed,
@@ -579,6 +582,10 @@ class _MergeLoop:
                     "the phase worktree must be clean before merging",
                 )
             _record(run, decision)
+            if decision.awaiting_sign_off:
+                with merge_handoff(run.progress.directory):
+                    run.progress.finish_run("done")
+                return self.delivered
             if decision.decision == "blocked":
                 return Delivered(
                     landing.url,

@@ -26,7 +26,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `plan migrate-artifacts` | Inventory historical artifact pins, or import them after a backup with `--apply`. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
-| `repair` | Plan, start, and conclude parallel repair rounds with convergence circuit-breaking. |
+| `repair` | Open, reproduce, approve, sign off, and resolve repair records. Also plan, start, and end delivery fix rounds. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
@@ -67,3 +67,20 @@ subcommand's `--help`:
 `verdict` does not read a workflow store for its gate answer.
 `trail`, `bind`, `unbind` and `recheck` use the work repo's `.canon/`
 store when present.
+
+## Repair records
+
+- `orchestra repair open "Title" --effort <effort> --observed "What happens" --expected "What should happen"` opens a repair. Use `--area` for a repair scoped to an area.
+- `orchestra repair reproduce <slug> --test tests/test_example.py::test_behavior` records the run at HEAD. Use `--command` to supply a command instead. A failed run becomes the repro.
+- `orchestra repair approve-exception <slug> --reason "Reason"` records an exception.
+- `orchestra repair sign-off <slug> --phase <phase>` records a manual pass at the linked phase's published head. A repair with another proof method needs it before the pull request merges.
+- `orchestra repair prove --phase <phase> [--repair <slug>]` runs the regression test of each open linked repair at HEAD and at `base`, and records one check-run for each. Delivery does the same at `phase-verify`. The command exits with 1 when a proof fails.
+- `orchestra repair resolve <slug> --resolution <resolution> --reason "Reason"` accepts `cannot-reproduce`, `duplicate`, `works-as-intended`, and `wont-fix`. Supply `--duplicate-of` for duplicates.
+
+Exception approval and sign-off require typing the repair slug in a terminal.
+Both record the Git user name.
+
+`orchestra close` stores the merge commit on each linked repair and sets `fixed` when the proof
+or sign-off holds for the merged head. A repair that a check opened also waits for that check to
+pass on `main` at a commit that contains the merge commit. `orchestra verify ingest` sets
+`fixed` when that result arrives. Either command can run first, and a repeat run changes nothing.

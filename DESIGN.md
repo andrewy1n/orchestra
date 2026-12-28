@@ -42,7 +42,8 @@ trust-surface edits (`meta-trust-surface`), test churn (`meta-test-churn`), repl
 (`meta-sensitivity`). `meta-trust-surface` and `meta-test-churn`
 run at `phase-verify` and at task close. The other three run by hand. A local edit or commit hook can be skipped or
 edited away by the agent it polices. A check-run that the gate reads at the exact clean
-`HEAD`, and CI on the PR head SHA, cannot. No gate requires red-first TDD. A diff-only scope keeps
+`HEAD`, and CI on the PR head SHA, cannot. No gate requires red-first TDD. Delivery proves a linked
+repair instead: it runs the regression test of the repair at `base` and at the head. A diff-only scope keeps
 old debt out of the report. Only unruled policy weakenings block. [Calibration matrix](docs/verification.md#meta-verifiers) · [Plugins](orchestra/tuner/meta)
 
 **Trade-off.** `meta-base-replay`, `meta-diff-coverage` and `meta-sensitivity` were advisory

@@ -163,7 +163,11 @@ def _lookup_content(connection: DbConnection, digest: str) -> bytes | str:
 
 _REFS_GATE = "record_refs_schema"
 # Bump this version whenever _SCHEMA changes.
-_REFS_VERSION = "6"
+_REFS_VERSION = "7"
+_PRE_REPAIR_REFS_VERSION = "6"
+_REPAIR_REFERENCE_FIELDS = frozenset(
+    {"repair", "repairs", "repro", "cause", "duplicate_of", "recurrence_of"}
+)
 _PRE_CONTENT_REFS_VERSION = "4"
 _CONTENT_REFERENCE_FIELDS = frozenset({"artifact_pins", "artifact", "idea"})
 _TREE_REFERENCE_FIELDS = (
@@ -177,6 +181,7 @@ _TREE_REFERENCE_FIELDS = (
     "targets",
     "phases",
     "artifact_pins",
+    "repairs",
 )
 _TEXT_REFERENCE_FIELDS = (
     "area",
@@ -188,6 +193,11 @@ _TEXT_REFERENCE_FIELDS = (
     "reviewed_artifact",
     "artifact",
     "idea",
+    "repair",
+    "repro",
+    "cause",
+    "duplicate_of",
+    "recurrence_of",
 )
 INDEXED_REFERENCE_FIELDS = frozenset(
     (*SCALAR_REFERENCE_FIELDS, "depends_on", *_TREE_REFERENCE_FIELDS, *_TEXT_REFERENCE_FIELDS)
@@ -629,7 +639,11 @@ class SqliteBackend:
                     row = connection.execute(
                         "SELECT value FROM meta WHERE key=?", (_REFS_GATE,)
                     ).fetchone()
-                    if row is None or row[0] not in (_REFS_VERSION, _PRE_CONTENT_REFS_VERSION):
+                    if row is None or row[0] not in (
+                        _REFS_VERSION,
+                        _PRE_REPAIR_REFS_VERSION,
+                        _PRE_CONTENT_REFS_VERSION,
+                    ):
                         raise UnmigratedStoreError(_UNMIGRATED_MESSAGE)
                     self._refs_version = str(row[0])
             except BaseException:
@@ -1480,6 +1494,11 @@ class SqliteBackend:
             self._append_ref_error(record_id, set(), actual, bucket(record_id))
 
     def _reference_is_indexed(self, field: str) -> bool:
+        if (
+            self._refs_version in (_PRE_REPAIR_REFS_VERSION, _PRE_CONTENT_REFS_VERSION)
+            and field in _REPAIR_REFERENCE_FIELDS
+        ):
+            return False
         return (
             self._refs_version != _PRE_CONTENT_REFS_VERSION
             or field not in _CONTENT_REFERENCE_FIELDS
@@ -1492,7 +1511,7 @@ class SqliteBackend:
         actual: set[tuple[str, str]],
         errors: list[str],
     ) -> None:
-        if self._refs_version == _PRE_CONTENT_REFS_VERSION:
+        if self._refs_version in (_PRE_REPAIR_REFS_VERSION, _PRE_CONTENT_REFS_VERSION):
             expected = {row for row in expected if self._reference_is_indexed(row[0])}
             actual = {row for row in actual if self._reference_is_indexed(row[0])}
         if actual != expected:

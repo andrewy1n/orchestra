@@ -11,9 +11,9 @@ targets have no errors to recompute.
 | Envelope and sections | All top-level key names. Required keys are `id`, `record_type`, `subject`, `lifecycle_state`, `payload`, `relationships`, `recorded_at`, `revision`. Optional keys are `body`, `time`, `provenance`. Type, subject, state and section contents are validated against the schema. | Owning row. |
 | Payload | Every key and value in `payload`, including nested list members. The installed schema determines required/optional fields, value forms, enums, retired values, and allowable target types. | Owning row plus targets for every schema `ref` form, including list elements and union targets. Subject references use existence of any sibling. Pinned references use literal record ID and target type. |
 | Relationship shape and targets | `id`, `record_type`, all `relationships` keys and values. Allowed keys are `supersedes` and `corrects`, depending on lifecycle. Target existence is by ID. | Owning row and relationship targets, with reverse lookup when a target changes or disappears. |
-| Subject resolver and rule referrers | `id`, `record_type`, `subject`, `lifecycle_state`, `recorded_at`, `relationships.corrects`, and the requested payload field. | All siblings for the resolved key and incoming correctors for candidate IDs. Resolution prefers uncorrected, unsuperseded rows, falls back to all siblings, and orders by timestamp then ID. Referrers exclude corrected and superseded rows. |
+| Subject resolver and rule referrers | `id`, `record_type`, `subject`, `lifecycle_state`, `recorded_at`, `relationships.corrects`, and the requested payload field. | All siblings for the resolved key and incoming correctors for candidate IDs. Resolution prefers uncorrected, unsuperseded rows, falls back to all siblings, and orders by timestamp then ID. Referrers match scalar fields and list entries, and exclude corrected and superseded rows. |
 | Composer | `record_type`, `lifecycle_state`, `subject`, `payload.status`, `replaced_by`, `area`, `kind`, `labels`, `dismissed_reason`, `effort`. Retired-area checks read the resolved area's status and replacement. Area retirement also reads the types and subjects of placements, product items and open ideas that use the area, including idea status. Area replacements resolve another area's status. | Owner plus outgoing area and replacement targets and incoming area/replacement users. Recompute both ends when a source moves away, since the old area can lose a use. |
-| Conductor | `record_type`, `body` for required proof-packet sections. | Owner. Write-only. |
+| Conductor | `record_type`, `body` for proof packets and repair sections. Repairs read `title`, `source`, `effort`, `area`, `regression_test`, `exception`, `exception_approved_by`, `resolution`, `resolution_reason`, `duplicate_of`, `recurrence_of`, `repro`, and the pinned run’s `result`. Phase links read `repairs`, `id`, `subject`, `lifecycle_state`, and `relationships.supersedes`. | Owner, linked repairs, phases referring to those repairs, and pinned repro runs. |
 | Tuner | `record_type`, `payload.criterion_id`, `payload.phase` for requirement check-runs. | Owner. Write-only. |
 | Current lifecycle | `record_type`, `subject`, `lifecycle_state`, `id`. | Complete old and new same-type subject groups. Preserve full validation's ordering of IDs in the group error. |
 | Supersession | `relationships.supersedes`, `id`, `record_type`, `subject`, `lifecycle_state` of source and target. Counts all successors per superseded ID. | Old and new targets and all incoming successors for IDs whose count or target checks are recomputed. |
@@ -47,9 +47,10 @@ targets have no errors to recompute.
   triggers on `revisions`. The hook baseline stores the history mark next to the
   token. A baseline without a mark takes a full validation. Incremental
   validation adds every ID whose history changed to the recomputed set.
-- The index schema is version 4. A store at an older version migrates when a
-  writer opens it. A read-only open of an unmigrated store fails and names
-  `canon validate` as the fix. A migration starts a new change epoch, so a
+- The index schema is version 7. A store at an older version migrates when a
+  writer opens it. Read-only opens of versions 4 and 6 scan fields added to
+  the index later. Other older versions fail and name `canon validate` as the
+  fix. A migration starts a new change epoch, so a
   saved session baseline falls back to a full validation once. The external
   rules caveat holds: with external rules installed, a changed token requires
   full validation.

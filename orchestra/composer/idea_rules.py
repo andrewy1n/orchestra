@@ -81,8 +81,11 @@ def composer_rules(
     if field_value(record, "status") == "open" and not kind:
         errors.append("an open idea needs a kind")
     labels = field_value(record, "labels")
-    if isinstance(labels, list) and "flake" in labels and kind != "repair":
-        errors.append("an idea with the flake label needs kind repair")
+    if field_value(record, "status") == "open":
+        if kind == "repair":
+            errors.append("open idea kind repair is refused; use orchestra repair open")
+        if isinstance(labels, list) and "flake" in labels:
+            errors.append("open idea label flake is refused; use orchestra repair open")
     status = field_value(record, "status")
     reason = field_value(record, "dismissed_reason")
     if status == "dismissed" and not _filled(reason):

@@ -12,7 +12,7 @@ bugs, one-offs, or evals.
 | Kind | Unknown | Done | Records |
 |---|---|---|---|
 | `deliver` | how | change + binary check | work-item + check-run |
-| `repair` | what is wrong | cause + repro gone | those, plus a finding |
+| `repair` | why behavior differs | repaired behavior verified | linked repair + check-run |
 | `evaluate` | whether it holds / which is better | campaign result | check-run if binary; finding if comparative or inconclusive |
 | `incidental` | usually nothing | change landed | none, or one work-item (see below) |
 
@@ -35,6 +35,9 @@ only. `orchestra.toml` `[land]` configures the adapter and `[checks]` and
 after required CI passes. Report the result `deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
+
+Capture ideas with kind `deliver` or `evaluate`. Use `orchestra repair open`
+for wrong behavior or a flaky test.
 
 ## Focus
 

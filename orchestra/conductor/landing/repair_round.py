@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeGuard
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_repair, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
@@ -36,6 +36,7 @@ from orchestra.conductor.verification.repair_pass import (
     RepairPass,
     phase_repair_passes,
 )
+from orchestra.conductor.verification.repair_proof import proof_summary, read_proof
 from orchestra.conductor.verification.review.repair_brief import (
     ArchitectureContext,
     build_repair_brief,
@@ -226,6 +227,15 @@ def _failing_phase_check_run(
             if failing and (head is None or revision_matches(review.revision, head))
             else None
         )
+    if check_run_repair(record):
+        run = read_check_run(record)
+        if (
+            run.phase != phase
+            or run.result != "fail"
+            or (head is not None and not revision_matches(run.revision, head))
+        ):
+            return None
+        return run
     subject = record["subject"]
     if subject != phase and not subject.startswith((f"{phase}:", f"{phase}-")):
         return None
@@ -287,6 +297,8 @@ def _check_failures(run: CheckRun) -> list[RepairFailure]:
     The breaker compares fingerprints, so a new finding must not look like the repaired one.
     """
     name = run.check_name
+    if run.repair and run.runner and run.replay_revision:
+        return [RepairFailure(f"check:{name}", "check", proof_summary(read_proof(run)))]
     observed: dict[str, list[str]] = {}
     if is_review_run(run):
         for finding in parse_recorded_review(run.record.get("body") or "")["findings"]:

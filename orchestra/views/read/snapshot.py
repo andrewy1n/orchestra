@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
@@ -32,6 +33,7 @@ from orchestra.conductor.phases.progress.attention import (
     NeedsYouItem,
     ideas_needs_items,
     needs_you_items,
+    repair_needs_items,
 )
 from orchestra.conductor.phases.progress.effort_status import EffortStatus, effort_statuses
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
@@ -61,9 +63,11 @@ from orchestra.score.facts.workspace_facts import (
 )
 from orchestra.score.lookups import subject_owners
 from orchestra.score.planning.effort import EFFORT, current_efforts
-from orchestra.score.planning.phase import structured_phases
+from orchestra.score.planning.phase import current_phase_model, structured_phases
+from orchestra.score.planning.repair import REPAIR_TYPE, read_repair
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.hash_route import hash_route
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.blueprint import blueprint_requirement_texts
 from orchestra.views.read.landing import RefReader
@@ -178,6 +182,52 @@ class EffortView:
         return self.status == "dormant"
 
 
+@dataclass(frozen=True)
+class PhaseOrigin:
+    kind: Literal["repair", "idea"]
+    title: str
+    href: str | None
+
+
+def phase_origins(records: Sequence[Record]) -> dict[tuple[str, str], list[PhaseOrigin]]:
+    repairs = {
+        record["subject"]: read_repair(record).title
+        for record in records
+        if record["record_type"] == REPAIR_TYPE and record["lifecycle_state"] == "active"
+    }
+    origins: dict[tuple[str, str], list[PhaseOrigin]] = {}
+    phases = records_by_effort(
+        [record for record in records if record["record_type"] == PHASE_TYPE]
+    )
+    for group in phases.values():
+        for phase in current_phase_models(group):
+            if phase.record["lifecycle_state"] not in LIVE_STAGED_STATES or not phase.repairs:
+                continue
+            try:
+                origins[phase.effort, phase.subject] = [
+                    PhaseOrigin("repair", repairs[slug], hash_route("repairs", slug))
+                    for slug in phase.repairs
+                ]
+            except KeyError as exc:
+                raise store.ModelError(
+                    f"Cannot read linked repair {exc} for phase {phase.subject!r}"
+                ) from exc
+    for idea in sorted(
+        promoted_ideas([record for record in records if record["record_type"] == IDEA]),
+        key=lambda idea: (idea.record["recorded_at"], idea.subject),
+    ):
+        if not idea.phase:
+            continue
+        effort = idea.effort
+        if not effort:
+            phase = current_phase_model(idea.phase, records)
+            if phase is None:
+                continue
+            effort = phase.effort
+        origins.setdefault((effort, idea.phase), []).append(PhaseOrigin("idea", idea.text, None))
+    return origins
+
+
 @dataclass
 class Snapshot:
     efforts: list[EffortView]
@@ -185,6 +235,7 @@ class Snapshot:
     generated_at: datetime
     pull_requests: PullRequestListing = ()
     project_needs: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
+    origins: dict[tuple[str, str], list[PhaseOrigin]] = field(default_factory=dict)
 
 
 _SNAPSHOT_TYPES = (
@@ -587,7 +638,15 @@ def _load_snapshot(
         )
     efforts.sort(key=lambda view: view.finished)
     return Snapshot(
-        efforts, token, now, pull_requests, _project_needs(listed.get(IDEA) or [], areas)
+        efforts,
+        token,
+        now,
+        pull_requests,
+        [
+            *_project_needs(listed.get(IDEA) or [], areas),
+            *repair_needs_items(every_record, target.project_root),
+        ],
+        phase_origins(every_record),
     )
 
 
@@ -765,4 +824,14 @@ def _load_work_snapshot(
                 },
             )
         )
-    return Snapshot(efforts, token, now, pull_requests, _project_needs(listed[IDEA], areas))
+    return Snapshot(
+        efforts,
+        token,
+        now,
+        pull_requests,
+        [
+            *_project_needs(listed[IDEA], areas),
+            *repair_needs_items(every_record, target.project_root),
+        ],
+        phase_origins(every_record),
+    )

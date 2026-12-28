@@ -10,6 +10,8 @@
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
   import PhasePage from "$lib/screens/PhasePage.svelte";
+  import RepairPage from "$lib/screens/RepairPage.svelte";
+  import Repairs from "$lib/screens/Repairs.svelte";
   import Runs from "$lib/screens/runs/Runs.svelte";
   import Sidebar from "$lib/screens/Sidebar.svelte";
   import StatusBar from "$lib/screens/StatusBar.svelte";
@@ -92,6 +94,14 @@
       <Shipped />
     {:else if navigation.route.name === "ideas"}
       <Ideas />
+    {:else if navigation.route.name === "repairs"}
+      {#if navigation.route.parts[1]}
+        {#key navigation.route.parts[1]}
+          <RepairPage slug={navigation.route.parts[1]} />
+        {/key}
+      {:else}
+        <Repairs />
+      {/if}
     {:else if onArtifacts}
       <Artifacts />
     {:else if onAreas}

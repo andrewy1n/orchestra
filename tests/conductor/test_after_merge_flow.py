@@ -26,10 +26,10 @@ IDEA_TYPE = "composer:idea"
 ESCAPE_TYPE = "tuner:escape"
 
 
-def _ideas(world: World, prefix: str) -> list[Record]:
+def _records(world: World, prefix: str, *, record_type: str = IDEA_TYPE) -> list[Record]:
     return [
         idea
-        for idea in world.records(IDEA_TYPE)
+        for idea in world.records(record_type)
         if str(idea["payload"].get("source", "")).startswith(prefix)
     ]
 
@@ -75,15 +75,14 @@ def _configure(world: World) -> None:
 
 
 @pytest.mark.usefixtures("areas")
-def test_failing_post_merge_level_writes_one_finding_and_one_updated_repair_idea(
+def test_failing_post_merge_level_writes_one_finding_and_one_updated_repair(
     world: World,
 ) -> None:
     head = world.landed_head()
     world.produce(PHASE_AREA_LEVEL)
     world.ingested()
     world.assert_on_phase("p1", "alpha")
-    (idea,) = _ideas(world, "check:smoke")
-    assert idea["payload"]["kind"] == "repair"
+    (idea,) = _records(world, "check:smoke", record_type="score:repair")
     assert idea["payload"]["effort"] == "alpha"
     assert head in (idea.get("body") or "")
     (world.repo / "next.txt").write_text("next\n", encoding="utf-8")
@@ -91,7 +90,7 @@ def test_failing_post_merge_level_writes_one_finding_and_one_updated_repair_idea
     _git(world.repo, "commit", "-qm", "next")
     world.produce(PHASE_AREA_LEVEL)
     world.ingested()
-    (again,) = _ideas(world, "check:smoke")
+    (again,) = _records(world, "check:smoke", record_type="score:repair")
     assert again["id"] == idea["id"]
     assert (again.get("body") or "").startswith(idea.get("body") or "")
     assert again["revision"] != idea["revision"]
@@ -140,8 +139,8 @@ def test_stats_and_tune_read_history_and_leave_the_catalog_bytes_unchanged(world
     proposals = tuned["proposals"]
     assert isinstance(proposals, list) and len(proposals) == 1
     assert catalog.read_bytes() == before
-    (idea,) = _ideas(world, "tune:good")
+    (idea,) = _records(world, "tune:good")
     assert idea["payload"]["kind"] == "deliver"
     _stdout(world, "levels", "tune")
     assert catalog.read_bytes() == before
-    assert len(_ideas(world, "tune:good")) == 1
+    assert len(_records(world, "tune:good")) == 1

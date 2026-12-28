@@ -61,6 +61,7 @@ The brief holds:
 - Configured repository rules when present
 - A `## Visual evidence` section when the phase touches the UI scope: the
   path of each changed or new image after the change, with its before image
+- Linked repairs. Judge whether each regression test exercises the reported behavior.
 - Prior findings and the repair diff, on a repeat review
 
 For a phase with no blueprint, the brief holds work-item descriptions, recorded

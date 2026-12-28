@@ -137,3 +137,5 @@ orchestra plan review <phase-slug>
 - Create acceptances or step-reviews
 - Write a second blueprint for the phase
 - Spawn subagents that call `canon`
+
+For a repair phase, link the open repair slugs in `score:phase.repairs` and read each linked repair.

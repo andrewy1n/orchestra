@@ -9,6 +9,7 @@ from canon_support import create
 
 from orchestra.canon.project import open_store
 from orchestra.canon.types import JsonObject, Record
+from orchestra.stage.repair_sources import record_review_follow_up
 from orchestra.tools import Git
 from orchestra.tuner.evidence.bundle import write_bundle
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
@@ -27,7 +28,7 @@ from tests.conductor.test_after_merge_findings import (
 
 __all__ = ["areas", "world"]
 
-IDEA_TYPE = "composer:idea"
+REPAIR_TYPE = "score:repair"
 LONG_CHECK = "smoke-" + "x" * 70
 
 
@@ -69,22 +70,22 @@ def _combined(world: World, *levels: str) -> None:
     write_bundle(world.bundle, results)
 
 
-def _ideas(world: World, check: str = "smoke") -> list[Record]:
+def _repairs(world: World, check: str = "smoke") -> list[Record]:
     return [
-        idea
-        for idea in world.records(IDEA_TYPE)
-        if idea["payload"].get("source") == f"check:{check}"
+        repair
+        for repair in world.records(REPAIR_TYPE)
+        if repair["payload"].get("source") == f"check:{check}"
     ]
 
 
-def _only_idea(world: World, check: str = "smoke") -> Record:
-    found = _ideas(world, check)
+def _only_repair(world: World, check: str = "smoke") -> Record:
+    found = _repairs(world, check)
     assert len(found) == 1, found
     return found[0]
 
 
-def _open_idea(world: World, check: str = "smoke") -> Record:
-    found = [idea for idea in _ideas(world, check) if idea["payload"]["status"] == "open"]
+def _open_repair(world: World, check: str = "smoke") -> Record:
+    found = [repair for repair in _repairs(world, check) if "resolution" not in repair["payload"]]
     assert len(found) == 1, found
     return found[0]
 
@@ -100,8 +101,8 @@ def _finding_at(world: World, revision: str, check: str = "smoke") -> Record:
     return found[0]
 
 
-def _assert_names(idea: Record, *words: str) -> None:
-    body = idea.get("body") or ""
+def _assert_names(repair: Record, *words: str) -> None:
+    body = repair.get("body") or ""
     for word in words:
         assert word in body, body
 
@@ -110,54 +111,53 @@ def _assert_valid(world: World) -> None:
     assert open_store(world.store).validate() == []
 
 
-def _close(world: World, idea: Record, status: str) -> None:
-    payload: JsonObject = {"status": status}
-    if status == "dismissed":
-        payload["dismissed_reason"] = "wont-do"
-    open_store(world.store).update(idea["id"], payload=payload)
+def _close(world: World, repair: Record, status: str) -> None:
+    payload: JsonObject = {"resolution": status, "resolution_reason": "Test closure"}
+    open_store(world.store).update(repair["id"], payload=payload)
 
 
 def _snapshot(world: World) -> list[tuple[str, str]]:
-    return sorted((idea["id"], idea["revision"]) for idea in world.records(IDEA_TYPE))
+    return sorted((repair["id"], repair["revision"]) for repair in world.records(REPAIR_TYPE))
 
 
 @pytest.mark.usefixtures("areas")
-def test_attributed_failure_opens_a_repair_idea_on_the_effort(world: World) -> None:
+def test_attributed_failure_opens_a_repair_on_the_effort(world: World) -> None:
     head = world.landed_head()
     _fail(world, PHASE_AREA_LEVEL)
-    idea = _only_idea(world)
-    assert world.records(IDEA_TYPE) == [idea]
-    assert idea["payload"]["status"] == "open"
-    assert idea["payload"]["kind"] == "repair"
-    assert idea["payload"]["effort"] == "alpha"
-    assert not idea["payload"].get("area")
-    _assert_names(idea, "smoke", PHASE_AREA_LEVEL, head, _finding_at(world, head)["id"])
+    repair = _only_repair(world)
+    assert world.records(REPAIR_TYPE) == [repair]
+    assert repair["payload"]["effort"] == "alpha"
+    assert repair["payload"]["cause"] == _finding_at(world, head)["id"]
+    assert (
+        open_store(world.store).get(str(repair["payload"]["repro"]))["payload"]["result"] == "fail"
+    )
+    assert not repair["payload"].get("area")
+    _assert_names(repair, "smoke", PHASE_AREA_LEVEL, head, _finding_at(world, head)["id"])
     _assert_valid(world)
 
 
 @pytest.mark.usefixtures("areas")
-def test_unattributed_failure_opens_a_repair_idea_on_the_area(world: World) -> None:
+def test_unattributed_failure_opens_a_repair_on_the_area(world: World) -> None:
     _fail(world, SCHEDULE_LEVEL)
-    idea = _only_idea(world)
-    assert idea["payload"]["kind"] == "repair"
-    assert idea["payload"]["area"] == NIGHTLY_AREA
-    assert not idea["payload"].get("effort")
+    repair = _only_repair(world)
+    assert repair["payload"]["area"] == NIGHTLY_AREA
+    assert not repair["payload"].get("effort")
     head = _head(world)
-    _assert_names(idea, "smoke", SCHEDULE_LEVEL, head, _finding_at(world, head)["id"])
+    _assert_names(repair, "smoke", SCHEDULE_LEVEL, head, _finding_at(world, head)["id"])
     _assert_valid(world)
 
 
 @pytest.mark.usefixtures("areas")
-def test_each_failing_check_opens_its_own_repair_idea(world: World) -> None:
+def test_each_failing_check_opens_its_own_repair(world: World) -> None:
     _fail(world, "double")
     head = _head(world)
     for check in ("smoke", "audit"):
-        _assert_names(_only_idea(world, check), check, _finding_at(world, head, check)["id"])
-    assert len(world.records(IDEA_TYPE)) == 2
+        _assert_names(_only_repair(world, check), check, _finding_at(world, head, check)["id"])
+    assert len(world.records(REPAIR_TYPE)) == 2
 
 
 @pytest.mark.usefixtures("areas")
-def test_sarif_failure_opens_a_repair_idea_naming_the_new_fingerprints(
+def test_sarif_failure_opens_a_repair_naming_the_new_fingerprints(
     world: World, tmp_path: Path
 ) -> None:
     results = [
@@ -190,10 +190,10 @@ def test_sarif_failure_opens_a_repair_idea_naming_the_new_fingerprints(
     _fail(world, "linted")
     fingerprints = [finding.fingerprint for finding in parse_sarif(report)]
     assert len(fingerprints) == 2
-    _assert_names(_only_idea(world, "lint"), *fingerprints)
+    _assert_names(_only_repair(world, "lint"), *fingerprints)
 
 
-def test_missing_area_for_one_failure_still_opens_ideas_for_written_findings(
+def test_missing_area_for_one_failure_still_opens_repairs_for_written_findings(
     world: World,
 ) -> None:
     world.area(MERGED_AREA)
@@ -202,45 +202,46 @@ def test_missing_area_for_one_failure_still_opens_ideas_for_written_findings(
     assert code != 0
     assert NIGHTLY_AREA in err
     assert len(world.findings()) == 2
-    _only_idea(world, "smoke")
-    _only_idea(world, "audit")
+    _only_repair(world, "smoke")
+    _only_repair(world, "audit")
 
 
 @pytest.mark.usefixtures("areas")
 @pytest.mark.parametrize("check", ["smoke", LONG_CHECK], ids=["short-id", "long-id"])
-@pytest.mark.parametrize("status", ["promoted", "dismissed"])
-def test_failure_after_a_closed_idea_opens_a_new_idea_with_a_distinct_subject(
+@pytest.mark.parametrize("status", ["fixed", "wont-fix"])
+def test_failure_after_a_closed_repair_opens_a_new_repair_with_a_distinct_subject(
     world: World, status: str, check: str
 ) -> None:
     if check != "smoke":
         _configure(world, CONFIG.replace("smoke", check))
     _fail(world, SCHEDULE_LEVEL)
-    first = _only_idea(world, check)
+    first = _only_repair(world, check)
     _close(world, first, status)
-    closed = _only_idea(world, check)
+    closed = _only_repair(world, check)
     head = _advance(world, "next.txt")
     _fail(world, SCHEDULE_LEVEL)
-    new = _open_idea(world, check)
+    new = _open_repair(world, check)
     assert new["subject"] != first["subject"]
-    assert len(_ideas(world, check)) == 2
-    assert closed in _ideas(world, check)
+    assert new["payload"].get("recurrence_of") == (first["subject"] if status == "fixed" else None)
+    assert len(_repairs(world, check)) == 2
+    assert closed in _repairs(world, check)
     _assert_names(new, head, _finding_at(world, head, check)["id"])
     _assert_valid(world)
 
 
 @pytest.mark.usefixtures("areas")
-def test_repeat_failure_updates_the_existing_repair_idea(world: World) -> None:
+def test_repeat_failure_updates_the_existing_repair(world: World) -> None:
     first_head = _head(world)
     _fail(world, SCHEDULE_LEVEL)
-    first = _only_idea(world)
+    first = _only_repair(world)
     second_head = _advance(world, "next.txt")
     _fail(world, SCHEDULE_LEVEL)
-    idea = _only_idea(world)
-    assert idea["id"] == first["id"]
-    assert idea["payload"] == first["payload"]
-    assert (idea.get("body") or "").startswith(first.get("body") or "")
+    repair = _only_repair(world)
+    assert repair["id"] == first["id"]
+    assert repair["payload"] == first["payload"]
+    assert (repair.get("body") or "").startswith(first.get("body") or "")
     _assert_names(
-        idea,
+        repair,
         first_head,
         _finding_at(world, first_head)["id"],
         second_head,
@@ -250,20 +251,20 @@ def test_repeat_failure_updates_the_existing_repair_idea(world: World) -> None:
 
 
 @pytest.mark.usefixtures("areas")
-def test_repeat_failure_from_another_level_in_one_bundle_keeps_one_idea(world: World) -> None:
+def test_repeat_failure_from_another_level_in_one_bundle_keeps_one_repair(world: World) -> None:
     world.landed_head()
     _combined(world, PHASE_AREA_LEVEL, SCHEDULE_LEVEL)
     world.ingested()
     assert len(world.findings()) == 2
-    idea = _only_idea(world)
-    _assert_names(idea, PHASE_AREA_LEVEL, SCHEDULE_LEVEL, *(f["id"] for f in world.findings()))
+    repair = _only_repair(world)
+    _assert_names(repair, PHASE_AREA_LEVEL, SCHEDULE_LEVEL, *(f["id"] for f in world.findings()))
     _assert_valid(world)
 
 
 @pytest.mark.usefixtures("areas")
 def test_repeat_ingest_of_the_same_check_run_changes_nothing(world: World) -> None:
     _fail(world, SCHEDULE_LEVEL)
-    _only_idea(world)
+    _only_repair(world)
     before = _snapshot(world)
     world.ingested()
     assert _snapshot(world) == before
@@ -275,7 +276,7 @@ def test_repeat_ingest_of_an_older_check_run_changes_nothing(world: World) -> No
     older = world.bundle.read_text(encoding="utf-8")
     _advance(world, "next.txt")
     _fail(world, SCHEDULE_LEVEL)
-    _only_idea(world)
+    _only_repair(world)
     before = _snapshot(world)
     world.bundle.write_text(older, encoding="utf-8")
     world.ingested()
@@ -283,36 +284,36 @@ def test_repeat_ingest_of_an_older_check_run_changes_nothing(world: World) -> No
 
 
 @pytest.mark.usefixtures("areas")
-@pytest.mark.parametrize("status", ["promoted", "dismissed"])
-def test_repeat_ingest_of_a_check_run_on_a_closed_idea_changes_nothing(
+@pytest.mark.parametrize("status", ["fixed", "wont-fix"])
+def test_repeat_ingest_of_a_check_run_on_a_closed_repair_changes_nothing(
     world: World, status: str
 ) -> None:
     _fail(world, SCHEDULE_LEVEL)
-    _close(world, _only_idea(world), status)
+    _close(world, _only_repair(world), status)
     before = _snapshot(world)
     world.ingested()
     assert _snapshot(world) == before
 
 
 @pytest.mark.usefixtures("areas")
-def test_repeat_failure_after_a_dismissal_updates_only_the_new_idea(world: World) -> None:
+def test_repeat_failure_after_a_dismissal_updates_only_the_new_repair(world: World) -> None:
     _fail(world, SCHEDULE_LEVEL)
-    _close(world, _only_idea(world), "dismissed")
-    dismissed = _only_idea(world)
+    _close(world, _only_repair(world), "wont-fix")
+    dismissed = _only_repair(world)
     _advance(world, "second.txt")
     _fail(world, SCHEDULE_LEVEL)
-    new = _open_idea(world)
+    new = _open_repair(world)
     third = _advance(world, "third.txt")
     _fail(world, SCHEDULE_LEVEL)
-    updated = _open_idea(world)
+    updated = _open_repair(world)
     assert updated["id"] == new["id"]
-    assert len(_ideas(world)) == 2
-    assert dismissed in _ideas(world)
+    assert len(_repairs(world)) == 2
+    assert dismissed in _repairs(world)
     _assert_names(updated, third)
 
 
 @pytest.mark.usefixtures("areas")
-def test_repeat_ingest_repairs_a_missing_idea_for_an_existing_finding(world: World) -> None:
+def test_repeat_ingest_repairs_a_missing_repair_for_an_existing_finding(world: World) -> None:
     world.produce(SCHEDULE_LEVEL)
     project = open_store(world.store)
     written = ingest_bundles(project, world.repo, [world.bundle])
@@ -332,9 +333,54 @@ def test_repeat_ingest_repairs_a_missing_idea_for_an_existing_finding(world: Wor
     )
     world.ingested()
     assert world.only_finding()["id"] == finding["id"]
-    idea = _only_idea(world)
-    assert idea["payload"]["area"] == NIGHTLY_AREA
-    _assert_names(idea, "smoke", SCHEDULE_LEVEL, _head(world), finding["id"])
+    repair = _only_repair(world)
+    assert repair["payload"]["area"] == NIGHTLY_AREA
+    _assert_names(repair, "smoke", SCHEDULE_LEVEL, _head(world), finding["id"])
     before = _snapshot(world)
     world.ingested()
     assert _snapshot(world) == before
+
+
+@pytest.mark.parametrize(
+    ("kind", "record_type"),
+    [
+        ("behavior-bug", REPAIR_TYPE),
+        ("invariant-violation", REPAIR_TYPE),
+        ("data-loss", REPAIR_TYPE),
+        ("visual-defect", REPAIR_TYPE),
+        ("missing-test", "composer:idea"),
+        ("spec-gap", "composer:idea"),
+        ("repo-rule", "composer:idea"),
+    ],
+)
+def test_late_findings_route_once(world: World, kind: str, record_type: str) -> None:
+    project = open_store(world.store)
+    subject = "review-follow-up-example"
+
+    def follow_up() -> None:
+        record_review_follow_up(
+            project,
+            subject,
+            {
+                "kind": kind,
+                "observed": "Zero",
+                "expected": "One",
+                "task": "work",
+                "severity": "major",
+            },
+            phase="p1",
+            effort="alpha",
+        )
+
+    follow_up()
+    token = project.change_token()
+    follow_up()
+    assert project.change_token() == token
+    (record,) = project.list(record_type)
+    assert record["subject"] == subject
+    if record_type == REPAIR_TYPE:
+        assert "repro" not in record["payload"]
+        assert "## Observed" in record.get("body", "")
+    else:
+        assert record["payload"]["kind"] == "deliver"
+    assert project.validate() == []

@@ -66,6 +66,11 @@ def is_test_path(path: str, roots: Sequence[str]) -> bool:
     return pure.suffix == ".py" and any(_under(pure, root) for root in roots)
 
 
+def is_test_file(path: str, roots: Sequence[str]) -> bool:
+    """Return whether ``path`` is any file under a test root: a module, a conftest or a fixture."""
+    return any(_under(PurePosixPath(path), root) for root in roots)
+
+
 def is_test_module(path: str, roots: Sequence[str]) -> bool:
     """Return whether pytest collects ``path``: a ``test_*.py`` or ``*_test.py`` under a test root."""
     name = PurePosixPath(path).name

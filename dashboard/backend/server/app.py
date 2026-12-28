@@ -36,6 +36,7 @@ from dashboard.backend.server.routes_phase import (
     MEDIA_PATH as MEDIA_PATH,
 )
 from dashboard.backend.server.routes_phase import register_phase_routes
+from dashboard.backend.server.routes_repairs import register_repair_routes
 from dashboard.backend.server.routes_work import register_work_routes
 from dashboard.backend.server.service import (
     Reader,
@@ -118,6 +119,7 @@ def create_app(
         monotonic_fn=lambda: monotonic(),
     )
     register_work_routes(app, reader)
+    register_repair_routes(app, reader)
     register_phase_routes(
         app,
         reader,

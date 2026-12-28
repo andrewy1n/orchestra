@@ -82,3 +82,5 @@ orchestra artifact publish <phase-slug>-design <phase-artifact.md>
   continuity-question, position, or run records
 - Start `deliver` before go
 - Spawn subagents that call `canon`
+
+For a repair phase, link the open repair slugs in `score:phase.repairs` and read each linked repair.

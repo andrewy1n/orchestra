@@ -22,6 +22,7 @@ from dashboard.backend import (
     hub,
     ideas,
     product,
+    repairs,
 )
 from dashboard.backend.artifact import ServedArtifact, load_artifact, load_artifact_revision
 from dashboard.backend.phase import load_phase_detail
@@ -73,6 +74,8 @@ if TYPE_CHECKING:
 CachedResponse = (
     schemas.AreasResponse
     | schemas.IdeasResponse
+    | schemas.RepairsResponse
+    | schemas.RepairDetail
     | schemas.ProductResponse
     | schemas.PhaseResponse
     | schemas.TaskResponse
@@ -541,6 +544,32 @@ class Reader:
                 ),
                 schemas.AreasResponse,
             )
+
+    def repairs(self) -> schemas.RepairsResponse:
+        with self.cache.request():
+            self.cache.sync_refs()
+            return self.cache.remember(
+                ("repairs",),
+                lambda: schemas.RepairsResponse(groups=repairs.load_repairs(self.read_target)),
+                schemas.RepairsResponse,
+            )
+
+    def repair(self, slug: str) -> schemas.RepairDetail:
+        with self.cache.request():
+            self.cache.sync_refs()
+            return self.cache.remember(
+                ("repair", slug),
+                lambda: repairs.load_repair(self.read_target, slug),
+                schemas.RepairDetail,
+            )
+
+    def sign_off_repair(self, slug: str, head: str, signer: str) -> schemas.OkResponse:
+        try:
+            repairs.sign_off_repair(self.target, slug, head, signer)
+        except ValueError as exc:
+            raise WriteError(str(exc), 409) from exc
+        self.cache.drop()
+        return schemas.OkResponse(ok=True)
 
     def ideas(self) -> schemas.IdeasResponse:
         with self.cache.request():

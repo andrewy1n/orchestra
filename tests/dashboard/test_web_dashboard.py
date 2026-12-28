@@ -326,7 +326,7 @@ def test_hub_idea_fields_through_the_web_entry(tmp_path, store, cli):
         (
             "composer:idea",
             "refund-flow",
-            {"effort": "alpha", "status": "open", "kind": "repair", "labels": ["docs"]},
+            {"effort": "alpha", "status": "open", "kind": "evaluate", "labels": ["docs"]},
             "refund flow is broken\n",
         ),
     ):
@@ -361,7 +361,7 @@ def test_hub_idea_fields_through_the_web_entry(tmp_path, store, cli):
             _stop(proc)
     for item in (row, detail["item"]):
         assert (item["kind"], item["labels"], item["area"], item["state"]) == (
-            "repair",
+            "evaluate",
             ["docs"],
             "billing",
             "open",

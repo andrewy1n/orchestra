@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from collections.abc import Sequence
 
 from orchestra.canon.errors import StoreError
@@ -11,6 +9,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.tools.errors import OrchestraError
+from orchestra.tools.slug import title_slug
 
 
 class IdeaError(OrchestraError):
@@ -18,11 +17,7 @@ class IdeaError(OrchestraError):
 
 
 def slugify(title: str) -> str:
-    normalized = unicodedata.normalize("NFKD", title)
-    ascii_text = normalized.encode("ascii", "ignore").decode("ascii")
-    slug = re.sub(r"[^a-zA-Z0-9]+", "-", ascii_text).strip("-").lower()
-    if len(slug) > 60:
-        slug = slug[:60].rstrip("-")
+    slug = title_slug(title)
     if not slug:
         raise IdeaError("title does not produce a valid subject")
     return slug

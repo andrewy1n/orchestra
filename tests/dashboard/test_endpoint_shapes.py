@@ -647,6 +647,14 @@ def test_every_route_is_covered(seeded):
             ("POST", "/api/phase/merge"),
         }
     )
+    # test_repairs_endpoint.py checks these responses against seeded repairs.
+    covered.update(
+        {
+            ("GET", "/api/repairs"),
+            ("GET", "/api/repairs/{slug}"),
+            ("POST", "/api/repairs/{slug}/sign-off"),
+        }
+    )
     assert routes <= covered | needs_project_config
 
 

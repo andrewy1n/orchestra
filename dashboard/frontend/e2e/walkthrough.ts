@@ -173,6 +173,10 @@ export async function recordWalkthrough(
 		await click("a.idea-title");
 		await chapter("idea-detail", '[data-detail="backlog"]');
 		await click('[data-act="close-detail"]');
+		await openSection("repairs");
+		await chapter("repairs", "[data-repairs-index] .surface");
+		await click('main a[href="#/repairs/walkthrough-limit"]');
+		await chapter("repair", "[data-repair-page] .surface");
 		await openSection("artifacts");
 		await chapter("artifact-gallery", 'main a:has-text("gallery-live draft")');
 		await click('main a[href="#/artifacts/history-live"]');

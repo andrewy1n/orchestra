@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from orchestra.conductor.cli.options import open_project, work_dir
+from orchestra.conductor.cli.repair_records import record_commands
 from orchestra.conductor.verification.repair_outcomes import REPAIR_OUTCOMES
 from orchestra.tools.command_kit import Command, CommandError, emit_json
 
@@ -329,9 +330,10 @@ def commands(architecture_context: ArchitectureContext) -> list[Command]:
     return [
         Command(
             "repair",
-            "Cluster failures into parallel repair lanes, check convergence, and record repair passes",
+            "Manage repair records and run delivery fix rounds",
             plumbing=True,
             children=(
+                *record_commands(),
                 Command(
                     "plan",
                     "Evaluate the convergence circuit breaker and cluster failures into parallel lanes",

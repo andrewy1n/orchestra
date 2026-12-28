@@ -7,6 +7,8 @@ export const NEED_KIND_LABELS: Record<NeedsYouItem["kind"], string> = {
 	"draft-pr-blockers": "Fix blockers",
 	"blueprint-review": "Review plan",
 	"ideas-to-triage": "Triage ideas",
+	"repair-sign-off": "Sign off repair",
+	"repair-needs-you": "Review repair",
 };
 
 export function needTitle(title: string): string {

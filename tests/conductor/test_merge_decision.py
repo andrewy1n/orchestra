@@ -352,3 +352,50 @@ def test_actions_check_ids_match_the_pr_repository() -> None:
     )
     assert actions_check_ids(check, PULL.url) == (42, 43)
     assert actions_check_ids(check, PULL.url.replace("/repo/", "/other/")) is None
+
+
+def _decide_with(tmp_path: Path, terms: Sequence[Term]) -> MergeDecision:
+    base = _config(tmp_path, 'merge = "auto"\nui = "auto"', name="base", trust='["x/**"]')
+    return decide_merge(
+        head=HEAD,
+        terms=terms,
+        snapshot=PASS,
+        pull_request=PULL,
+        changed_paths=[PATH],
+        open_human_findings=[],
+        config=base,
+        base_config=base,
+        base_changed_paths=[],
+        contract_deviations=[],
+        visual_report_head=HEAD,
+    )
+
+
+def test_a_repair_that_needs_a_sign_off_blocks_the_merge_and_names_the_repair(
+    tmp_path: Path,
+) -> None:
+    decision = _decide_with(
+        tmp_path,
+        [
+            Term("repair-sign-off:slow-walk", False, "repair slow-walk needs a sign-off"),
+            Term("repair-sign-off:signed", True),
+        ],
+    )
+
+    assert decision.decision == "blocked"
+    (reason,) = decision.reasons
+    assert reason.kind == "repair-sign-off"
+    assert "slow-walk" in reason.detail
+    assert "signed" not in reason.detail
+
+
+def test_a_missing_gate_term_is_still_a_phase_gate_reason(tmp_path: Path) -> None:
+    decision = _decide_with(tmp_path, [Term("repair-proof:slow-walk", False, "no proof")])
+
+    assert [reason.kind for reason in decision.reasons] == ["phase-gate"]
+
+
+def test_a_valid_sign_off_leaves_the_merge_to_the_policy(tmp_path: Path) -> None:
+    decision = _decide_with(tmp_path, [Term("repair-sign-off:slow-walk", True)])
+
+    assert decision.decision == "merge"

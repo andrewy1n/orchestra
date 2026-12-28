@@ -10,7 +10,9 @@ from types import FunctionType, ModuleType
 
 from orchestra.canon.validation import _rule_plugins
 
-READ_PRIMITIVES = frozenset({"field_value", "referrers", "resolve_subject", "record_payload"})
+READ_PRIMITIVES = frozenset(
+    {"field_value", "referrers", "resolve_subject", "record_payload", "get_record"}
+)
 
 
 def _literal_key(node: ast.expr) -> str:
@@ -49,6 +51,7 @@ def _reads(source: ModuleType | FunctionType) -> set[tuple[str, ...]]:
                 "Callable",
                 "list",
                 "Sequence",
+                "set",
             }:
                 continue
             reads.add(("record", _literal_key(node.slice)))
@@ -58,6 +61,8 @@ def _reads(source: ModuleType | FunctionType) -> set[tuple[str, ...]]:
             if isinstance(node.func.value, ast.Name) and node.func.value.id == "sections":
                 continue  # A section name is a lookup in the parsed body.
             reads.add(("record", _literal_key(node.args[0])))
+        if isinstance(node.func, ast.Name) and node.func.id == "get_record":
+            reads.add(("get_record",))
         if isinstance(node.func, ast.Name) and node.func.id == "field_value":
             reads.add((node.func.id, _literal_key(node.args[1])))
         if isinstance(node.func, ast.Name) and node.func.id == "referrers":
@@ -149,7 +154,32 @@ def test_builtin_rule_reads_match_the_reach_audit() -> None:
             ("referrers", "composer:product-item", "area"),
             ("resolve_subject", "composer:area"),
         },
-        "conductor.rules": {("record", "record_type"), ("record", "body")},
+        "conductor.rules": {
+            ("field_value", "area"),
+            ("field_value", "duplicate_of"),
+            ("field_value", "effort"),
+            ("field_value", "exception"),
+            ("field_value", "exception_approved_by"),
+            ("field_value", "recurrence_of"),
+            ("field_value", "regression_test"),
+            ("field_value", "repairs"),
+            ("field_value", "repro"),
+            ("field_value", "resolution"),
+            ("field_value", "resolution_reason"),
+            ("field_value", "result"),
+            ("field_value", "source"),
+            ("field_value", "title"),
+            ("record", "body"),
+            ("record", "id"),
+            ("record", "lifecycle_state"),
+            ("record", "record_type"),
+            ("record", "relationships"),
+            ("record", "subject"),
+            ("record", "supersedes"),
+            ("get_record",),
+            ("referrers", "score:phase", "repairs"),
+            ("resolve_subject", "score:repair"),
+        },
         "tuner.rules": {
             ("record", "record_type"),
             ("field_value", "criterion_id"),

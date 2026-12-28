@@ -40,13 +40,13 @@ def test_idea_cannot_be_captured_without_a_kind(store, cli):
 
 
 def test_captured_idea_is_listed_by_kind_in_the_roadmap(store):
-    created = _orchestra(store, "idea", "Flaky Test", "--kind", "repair", "--label", "flake")
+    created = _orchestra(store, "idea", "Research Test", "--kind", "evaluate")
     assert created.returncode == 0, created.stdout + created.stderr
-    shown = _orchestra(store, "view", "roadmap", "--kind", "repair")
+    shown = _orchestra(store, "view", "roadmap", "--kind", "evaluate")
     assert shown.returncode == 0, shown.stdout + shown.stderr
-    assert "flaky-test" in shown.stdout
+    assert "research-test" in shown.stdout
     hidden = _orchestra(store, "view", "roadmap", "--kind", "deliver")
-    assert "flaky-test" not in hidden.stdout
+    assert "research-test" not in hidden.stdout
 
 
 def test_raw_create_of_an_open_idea_without_a_kind_is_rejected(store, idea_rules_env):

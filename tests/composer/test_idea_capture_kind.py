@@ -37,15 +37,17 @@ def test_idea_requires_kind(store, cli):
 
 
 def test_idea_writes_kind(store, cli):
-    result = _run_idea(store, "Fix It", "--kind", "repair")
+    result = _run_idea(store, "Research It", "--kind", "evaluate")
     assert result.returncode == 0, result.stdout + result.stderr
     (idea,) = _ideas(cli)
-    assert idea["payload"]["kind"] == "repair"
+    assert idea["payload"]["kind"] == "evaluate"
     assert "labels" not in idea["payload"]
-    flaky = _run_idea(store, "Flaky", "--kind", "repair", "--label", "flake")
-    assert flaky.returncode == 0, flaky.stdout + flaky.stderr
-    flaky_idea = next(i for i in _ideas(cli) if i["subject"] == "flaky")
-    assert flaky_idea["payload"]["kind"] == "repair"
+
+
+def test_idea_capture_rejects_repair_kind_and_flake_label(store, cli):
+    assert _run_idea(store, "Bug", "--kind", "repair").returncode != 0
+    assert _run_idea(store, "Flaky", "--kind", "deliver", "--label", "flake").returncode != 0
+    assert _ideas(cli) == []
 
 
 def test_idea_writes_repeated_labels(store, cli):

@@ -14,6 +14,7 @@ from orchestra.conductor.landing.merge_decision import DecisionKind, ReasonKind
 from orchestra.conductor.landing.merge_evidence import CheckState
 from orchestra.conductor.phases.progress.attention import NeedKind
 from orchestra.conductor.phases.progress.phase_progress import PullRequestState
+from orchestra.conductor.phases.progress.repair_state import Stage as RepairStage
 from orchestra.views.read.artifacts import CompareMode, LineKind
 from orchestra.views.read.runs import RunPhaseState
 
@@ -218,6 +219,12 @@ class PhaseSummary(Model):
     release_ready: bool
     in_progress: list[str]
     pull_request: PullRequest | None = None
+
+
+class PhaseOrigin(Model):
+    kind: Literal["repair", "idea"]
+    title: str
+    href: str | None
 
 
 class NeedsYouItem(Model):
@@ -462,6 +469,7 @@ class HubItem(Model):
     preview: PhasePreview
     area_title: str
     effort_kind: str
+    origins: list[PhaseOrigin] = Field(default_factory=list)
 
 
 class HubResponse(Model):
@@ -721,6 +729,7 @@ class PhaseDetail(Model):
     milestone_title: str
     proof: ProofView | None
     blueprint: PhaseBlueprint | None
+    origins: list[PhaseOrigin] = Field(default_factory=list)
 
 
 class PhaseResponse(Model):
@@ -1132,3 +1141,55 @@ class PhaseReviewResponse(Model):
     audit: ReviewAudit | None = None
     demo_state: Literal["no-demo", "available", "unavailable"] = "no-demo"
     demos: ReviewDemoManifest | None = None
+
+
+class RepairEvidence(Model):
+    revision: str
+    result: str
+    output: str
+    command: str | None = None
+    signed_by: str | None = None
+
+
+class RepairPhase(Model):
+    subject: str
+    title: str
+    state: str
+    href: str
+
+
+class RepairDetail(Model):
+    slug: str
+    title: str
+    area: str
+    area_title: str
+    source: str
+    recorded_at: str
+    stage: RepairStage
+    reason: str
+    observed: str
+    expected: str
+    repro: RepairEvidence | None = None
+    cause: str | None = None
+    phase: RepairPhase | None = None
+    proof: str
+    regression_test: str | None = None
+    before: RepairEvidence | None = None
+    after: RepairEvidence | None = None
+    proof_failure: str | None = None
+    sign_off_head: str | None = None
+    prompt: str | None = None
+
+
+class RepairGroup(Model):
+    stage: RepairStage
+    title: str
+    repairs: list[RepairDetail]
+
+
+class RepairsResponse(Model):
+    groups: list[RepairGroup]
+
+
+class RepairSignOffRequest(Model):
+    head: str

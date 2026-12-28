@@ -49,6 +49,7 @@
       },
       "milestone": "m-first",
       "milestone_title": "first milestone",
+      "origins": [],
       "proof": {
         "base": "def456",
         "id": "<conductor:proof-packet:p-work-proof>",

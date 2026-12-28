@@ -29,6 +29,7 @@ def test_phase_record_does_not_gain_size():
         "ordinal",
         "effort",
         "milestone",
+        "repairs",
         "weight",
         "oracle_policy",
     ]

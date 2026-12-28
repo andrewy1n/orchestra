@@ -23,7 +23,6 @@ from deliver_support import EFFORT, PHASE, git, make_world
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonValue
-from orchestra.composer.records import IDEA
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.landing import gate
@@ -34,6 +33,7 @@ from orchestra.conductor.landing.repair_round import (
 )
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.score.planning.repair import REPAIR_TYPE
 from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
@@ -278,7 +278,7 @@ def test_a_finding_outside_a_check_repair_does_not_reopen_the_reviewed_code(
     assert verify(run) is None
 
     assert runner.roles() == ["build", "review", "repair", "review"]
-    (follow_up,) = project.list(IDEA)
+    (follow_up,) = project.list(REPAIR_TYPE)
     assert "a is silent" in (follow_up.get("body") or "")
 
 

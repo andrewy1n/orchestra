@@ -4,6 +4,7 @@
   import { phase } from "$lib/state/phase.svelte";
   import { md } from "$lib/state/refs";
   import { review } from "$lib/state/review.svelte";
+  import PhaseOrigins from "./PhaseOrigins.svelte";
   import BuildTab from "./phase/BuildTab.svelte";
   import ContractTab from "./phase/ContractTab.svelte";
   import PhaseBlockers from "./phase/PhaseBlockers.svelte";
@@ -29,6 +30,7 @@
     <header class="phase-head">
       <h1 data-phase-title>{phase.chrome.title}</h1>
       <Status tone={phase.chrome.stateTone} data-phase-state>{phase.chrome.state}</Status>
+      <PhaseOrigins origins={detail.origins} />
       {#if phase.chrome.lead}
         <div class="phase-lead md" data-phase-lead>{@html md(phase.chrome.lead, phase.linkCtx)}</div>
       {/if}

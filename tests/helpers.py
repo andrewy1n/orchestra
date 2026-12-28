@@ -302,6 +302,8 @@ def create_generic_record(
         payload[field] = _generic_value(cli, defs, field, form, target_cache)
     if record_type in KIND_BEARING_TYPES:
         payload.setdefault("kind", "deliver")
+    if record_type == "score:repair" and not {"area", "effort"}.intersection(extra_payload or {}):
+        payload["effort"] = generic_effort(cli, defs)
     if extra_payload:
         payload.update(extra_payload)
         ensure_refs(cli, defs, record_def, extra_payload)

@@ -150,8 +150,9 @@ class Project:
     def get_with_write_order(self, record_id: str, record_type: str | None = None) -> Record:
         """Return the stored record with `derived.write_order` attached."""
         store, schemas = self._session()
-        record = _read_record(store, schemas, record_id, record_type)
-        return with_write_order(record, store.write_order(record["id"]))
+        with store.read_transaction():
+            record = _read_record(store, schemas, record_id, record_type)
+            return with_write_order(record, store.write_order(record["id"]))
 
     def list(self, record_type: str) -> list[Record]:
         """Return every stored record of this type."""

@@ -15,8 +15,6 @@ from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
-from orchestra.composer import idea
-from orchestra.composer.records import IDEA
 from orchestra.conductor.landing.demo_media import DemoManifest, read_demo_media
 from orchestra.conductor.landing.repair_round import (
     RepairFailure,
@@ -30,6 +28,7 @@ from orchestra.conductor.verification.levels.calibration import phase_calibratio
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.record_input import record_input_check
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.conductor.verification.repair_proof import prove_repairs
 from orchestra.conductor.verification.review.demo_evidence import (
     DemoEvidenceError,
     capture_demo_evidence,
@@ -62,9 +61,11 @@ from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, Stop
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute
+from orchestra.stage.repair_sources import record_review_follow_up
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
+from orchestra.tuner.meta.runner import meta_runner
 
 TRIGGER = "phase-verify"
 OUTPUT_LIMIT = 6000
@@ -493,23 +494,9 @@ def _review(
             demos=demo.scenarios if demo else None,
         )
         for subject, finding in follow_ups.items():
-            if run.project.find(IDEA, subject) is None:
-                idea.capture(
-                    run.project,
-                    subject,
-                    kind="repair",
-                    effort=run.ready.phase.effort,
-                    phase=run.phase,
-                    source=f"review:{run.phase}",
-                    body=(
-                        f"Task: {finding['task']}\n\n"
-                        f"Kind: {finding['kind']}\n\n"
-                        f"Requirement: {finding.get('requirement', '')}\n\n"
-                        f"Expected: {finding['expected']}\n\n"
-                        f"Observed: {finding['observed']}\n\n"
-                        f"Locations: {', '.join(finding.get('locations', []))}"
-                    ),
-                )
+            record_review_follow_up(
+                run.project, subject, finding, phase=run.phase, effort=run.ready.phase.effort
+            )
             run.progress.event(
                 f"review: late finding {finding['task']} ({finding['kind']}) is follow-up {subject}"
             )
@@ -554,7 +541,7 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
     blocks: list[str] = []
     for fingerprint in fingerprints:
         source, _, name = fingerprint.partition(":")
-        if source == "check":
+        if source == "check" and name not in runs:
             name = name.partition(":")[0]
         record = None
         if source == "check" and name in runs:
@@ -806,6 +793,40 @@ def _stop(run: Run, blocker: str, reason: StopReason) -> str:
     return blocker
 
 
+def _prove_repairs(run: Run, head: str) -> bool:
+    """Prove each open linked repair that a regression test covers; True when a proof failed."""
+    if not run.ready.phase.repairs:
+        return False
+    place = run.ready.place
+    try:
+        proved = prove_repairs(
+            run.project,
+            run.ready.phase,
+            place.worktree,
+            place.base,
+            head,
+            meta_runner(load_project_config(place.worktree)),
+        )
+    except ValueError as error:
+        raise JobFailed(str(error)) from error
+    for item in proved:
+        summary = (
+            f"{TRIGGER}: proof of repair {item.repair} {'passed' if item.passed else 'failed'}"
+        )
+        if item.reason:
+            summary += f" ({item.reason})"
+        run.progress.event(summary)
+        run.progress.structured_event(
+            "VERIFY",
+            summary,
+            group="repair-proof",
+            scope=run.phase,
+            issue=None if item.passed else "proof-failed",
+            fields=json_object(revision=head, repair=item.repair, passed=item.passed),
+        )
+    return any(not item.passed for item in proved)
+
+
 def _record_surface(run: Run, head: str) -> None:
     """Run surface checks once at the passing head. Their failure does not block."""
     recorded = _runs_at(run, head)
@@ -824,7 +845,7 @@ def verify(run: Run, response: ResponseScope | None = None) -> str | None:
     while True:
         run.progress.update_run(stage="verify")
         head = Git(run.ready.place.worktree).head()
-        if not _blocked(run, head, _last_failed_checks(run)):
+        if not _blocked(run, head, _last_failed_checks(run)) and not _prove_repairs(run, head):
             reviews = [item.check.id for item in _selected(run) if item.check.kind == "review"]
             results = [_review(run, head, check_id, response) for check_id in reviews]
             outcomes = [outcome for outcome in results if outcome is not None]

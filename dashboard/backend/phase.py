@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dashboard.backend.progress import Progress, build_progress
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
@@ -50,7 +50,7 @@ from orchestra.views.read.records import (
     newest_record,
     records_by_effort,
 )
-from orchestra.views.read.snapshot import progress_needs
+from orchestra.views.read.snapshot import PhaseOrigin, phase_origins, progress_needs
 from orchestra.views.read.stages import load_phase_progress
 from orchestra.views.read.store import ModelNotFoundError, catalog_records, current_token
 from orchestra.views.read.task import (
@@ -96,6 +96,7 @@ class PhaseDetail:
     proof: ProofView | None = None
     progress: Progress | None = None
     blueprint: PhaseBlueprint | None = None
+    origins: list[PhaseOrigin] = field(default_factory=list)
 
 
 def load_phase_detail(
@@ -236,6 +237,7 @@ def load_phase_detail(
         milestone=milestone_slug,
         milestone_title=milestone_title,
         proof=proof,
+        origins=phase_origins(catalog_records(target)).get((effort, phase_subject), []),
         progress=progress,
         blueprint=phase_blueprint(
             target, catalog_records(target), phase, phase_tasks, stage_progress

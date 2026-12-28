@@ -345,6 +345,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repairs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repairs */
+        get: operations["repairs_api_repairs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repairs/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Repair */
+        get: operations["repair_api_repairs__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repairs/{slug}/sign-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Off */
+        post: operations["sign_off_api_repairs__slug__sign_off_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runners": {
         parameters: {
             query?: never;
@@ -1005,6 +1056,8 @@ export interface components {
             href: string;
             /** Kind */
             kind: string;
+            /** Origins */
+            origins?: components["schemas"]["PhaseOrigin"][];
             preview: components["schemas"]["PhasePreview"];
             progress?: components["schemas"]["Progress"] | null;
             /** Reason */
@@ -1126,7 +1179,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage";
+            kind: "run-stopped" | "pr-awaiting-merge" | "merged-awaiting-close" | "draft-pr-blockers" | "blueprint-review" | "ideas-to-triage" | "repair-needs-you" | "repair-sign-off";
             /** Phase */
             phase: string;
             /** Prompt */
@@ -1206,6 +1259,8 @@ export interface components {
             milestone: string;
             /** Milestone Title */
             milestone_title: string;
+            /** Origins */
+            origins?: components["schemas"]["PhaseOrigin"][];
             proof: components["schemas"]["ProofView"] | null;
             /** Spec Body */
             spec_body: string;
@@ -1249,6 +1304,18 @@ export interface components {
              * @constant
              */
             ok: true;
+        };
+        /** PhaseOrigin */
+        PhaseOrigin: {
+            /** Href */
+            href: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "repair" | "idea";
+            /** Title */
+            title: string;
         };
         /** PhaseOutcome */
         PhaseOutcome: {
@@ -1506,6 +1573,84 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** RepairDetail */
+        RepairDetail: {
+            after?: components["schemas"]["RepairEvidence"] | null;
+            /** Area */
+            area: string;
+            /** Area Title */
+            area_title: string;
+            before?: components["schemas"]["RepairEvidence"] | null;
+            /** Cause */
+            cause?: string | null;
+            /** Expected */
+            expected: string;
+            /** Observed */
+            observed: string;
+            phase?: components["schemas"]["RepairPhase"] | null;
+            /** Prompt */
+            prompt?: string | null;
+            /** Proof */
+            proof: string;
+            /** Proof Failure */
+            proof_failure?: string | null;
+            /** Reason */
+            reason: string;
+            /** Recorded At */
+            recorded_at: string;
+            /** Regression Test */
+            regression_test?: string | null;
+            repro?: components["schemas"]["RepairEvidence"] | null;
+            /** Sign Off Head */
+            sign_off_head?: string | null;
+            /** Slug */
+            slug: string;
+            /** Source */
+            source: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "needs-you" | "needs-repro" | "ready" | "fixing" | "closed";
+            /** Title */
+            title: string;
+        };
+        /** RepairEvidence */
+        RepairEvidence: {
+            /** Command */
+            command?: string | null;
+            /** Output */
+            output: string;
+            /** Result */
+            result: string;
+            /** Revision */
+            revision: string;
+            /** Signed By */
+            signed_by?: string | null;
+        };
+        /** RepairGroup */
+        RepairGroup: {
+            /** Repairs */
+            repairs: components["schemas"]["RepairDetail"][];
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "needs-you" | "needs-repro" | "ready" | "fixing" | "closed";
+            /** Title */
+            title: string;
+        };
+        /** RepairPhase */
+        RepairPhase: {
+            /** Href */
+            href: string;
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
+        };
         /** RepairProgress */
         RepairProgress: {
             /** Label */
@@ -1533,6 +1678,11 @@ export interface components {
             result_revision: string;
             /** Round */
             round: number;
+        };
+        /** RepairsResponse */
+        RepairsResponse: {
+            /** Groups */
+            groups: components["schemas"]["RepairGroup"][];
         };
         /** RequirementProgress */
         RequirementProgress: {
@@ -1791,7 +1941,7 @@ export interface components {
             /** Detail */
             detail: string;
             /** Kind */
-            kind: ("ci-unreadable" | "ci-missing" | "ci-stale" | "ci-pending" | "ci-failed") | ("head-mismatch" | "pull-request-closed" | "draft" | "phase-gate" | "conflicts" | "mergeability-unavailable" | "base-overlap" | "human-findings" | "visual-evidence" | "trust-surface" | "migration" | "contract-deviation" | "ui" | "human-policy");
+            kind: ("ci-unreadable" | "ci-missing" | "ci-stale" | "ci-pending" | "ci-failed") | ("head-mismatch" | "pull-request-closed" | "draft" | "phase-gate" | "repair-sign-off" | "conflicts" | "mergeability-unavailable" | "base-overlap" | "human-findings" | "visual-evidence" | "trust-surface" | "migration" | "contract-deviation" | "ui" | "human-policy");
         };
         /** ReviewPullRequest */
         ReviewPullRequest: {
@@ -2422,6 +2572,7 @@ export type PhaseBlueprint = components['schemas']['PhaseBlueprint'];
 export type PhaseDetail = components['schemas']['PhaseDetail'];
 export type PhaseEvidence = components['schemas']['PhaseEvidence'];
 export type PhaseMergeResponse = components['schemas']['PhaseMergeResponse'];
+export type PhaseOrigin = components['schemas']['PhaseOrigin'];
 export type PhaseOutcome = components['schemas']['PhaseOutcome'];
 export type PhasePreview = components['schemas']['PhasePreview'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
@@ -2440,8 +2591,13 @@ export type ProofView = components['schemas']['ProofView'];
 export type PullRequest = components['schemas']['PullRequest'];
 export type RecordResponse = components['schemas']['RecordResponse'];
 export type RelatedRecord = components['schemas']['RelatedRecord'];
+export type RepairDetail = components['schemas']['RepairDetail'];
+export type RepairEvidence = components['schemas']['RepairEvidence'];
+export type RepairGroup = components['schemas']['RepairGroup'];
+export type RepairPhase = components['schemas']['RepairPhase'];
 export type RepairProgress = components['schemas']['RepairProgress'];
 export type RepairRound = components['schemas']['RepairRound'];
+export type RepairsResponse = components['schemas']['RepairsResponse'];
 export type RequirementProgress = components['schemas']['RequirementProgress'];
 export type RequirementRow = components['schemas']['RequirementRow'];
 export type ReviewAttentionItem = components['schemas']['ReviewAttentionItem'];
@@ -3608,6 +3764,221 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repairs_api_repairs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepairsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    repair_api_repairs__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepairDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    sign_off_api_repairs__slug__sign_off_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Head */
+                    head: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

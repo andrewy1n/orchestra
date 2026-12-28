@@ -8,7 +8,6 @@ from helpers import skill_text
 
 LABEL_DEFINITIONS = {
     "performance": "speed, size, or resource use",
-    "flake": "a nondeterministic failure",
     "refactor": "changes structure, not behavior",
     "tooling": "CI, lint, build, or dev scripts",
     "security": "a vulnerability, hardening, or an audit",
@@ -48,3 +47,7 @@ def test_triage_shows_label_definitions():
     for label, definition in LABEL_DEFINITIONS.items():
         assert f"`{label}`" in text
         assert definition in text
+
+
+def test_triage_routes_flaky_tests_to_repairs() -> None:
+    assert "orchestra repair open" in skill_text("triage-ideas")

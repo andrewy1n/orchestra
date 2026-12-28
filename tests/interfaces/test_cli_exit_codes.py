@@ -1620,6 +1620,7 @@ COMMAND_WRITES_SUCCESS = [
             "message",
             "milestone",
             "provides",
+            "repairs",
         ),
     ),
     orchestra(
