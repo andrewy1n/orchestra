@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -72,8 +72,19 @@ def needs_work(severity: str = "blocker") -> str:
     )
 
 
-def succeeded(text: str, tokens: int | None = None) -> AgentResult:
-    return AgentResult("ok", "none", text, "fake", tokens_total=tokens)
+_LISTED_IMAGE = re.compile(r"`(\.suite/capture-(?:head|base)/[^`]+\.png)`")
+
+
+def listed_images(prompt: str) -> list[str]:
+    return list(dict.fromkeys(_LISTED_IMAGE.findall(prompt)))
+
+
+def succeeded(
+    text: str, tokens: int | None = None, opened_paths: Sequence[str] | None = None
+) -> AgentResult:
+    return AgentResult(
+        "ok", "none", text, "fake", tokens_total=tokens, opened_paths=list(opened_paths or ())
+    )
 
 
 def failed(text: str, kind: ErrorKind = "crash") -> AgentResult:
@@ -122,7 +133,8 @@ class FakeRunner:
         answer = self.behave(call)
         if isinstance(answer, AgentResult):
             return answer
-        return succeeded(answer or "done", tokens=10)
+        opened = listed_images(prompt) if job.role == "review" else []
+        return succeeded(answer or "done", tokens=10, opened_paths=opened)
 
     def roles(self) -> list[JobRole]:
         return [call.role for call in self.calls]

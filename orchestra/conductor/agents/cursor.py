@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool, read_json
+from orchestra.tools.cli_tool import CliTool
 
 _PROMPT_LIMIT = 100_000
 
@@ -23,7 +23,8 @@ class CursorAdapter(CliAdapter):
     cli: ClassVar[type[CliTool]] = _Cursor
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
-        args = ["-p", "--output-format", "json", "--trust"]
+        stream = job.role == "review"
+        args = ["-p", "--output-format", "stream-json" if stream else "json", "--trust"]
         if job.model:
             args += ["--model", job.model]
         directories = list(job.extra_dirs)
@@ -53,12 +54,43 @@ class CursorAdapter(CliAdapter):
     def stdin(self, prompt: str) -> str:
         return ""
 
-    def read(self, stdout: str) -> Reply | None:
-        value = read_json(stdout)
-        if not is_object(value) or value.get("type") != "result":
-            return None
-        text = value.get("result")
-        return Reply(
-            text if isinstance(text, str) else str(value.get("subtype", "")),
-            value.get("is_error") is not False,
-        )
+    def read(self, stdout: str, job: AgentJob) -> Reply | None:
+        del job
+        opened = _cursor_opened_paths(stdout)
+        for entry in reversed(json_events(stdout)):
+            if entry.get("type") != "result":
+                continue
+            text = entry.get("result")
+            return Reply(
+                text if isinstance(text, str) else str(entry.get("subtype", "")),
+                entry.get("is_error") is not False,
+                opened_paths=opened,
+            )
+        return None
+
+
+def _cursor_opened_paths(stdout: str) -> tuple[str, ...]:
+    found: list[str] = []
+    for event in json_events(stdout):
+        tool_call = event.get("tool_call")
+        read = tool_call.get("readToolCall") if is_object(tool_call) else None
+        args = read.get("args") if is_object(read) else None
+        path = args.get("path") if is_object(args) else None
+        if isinstance(path, str) and path and path not in found:
+            found.append(path)
+        message = event.get("message")
+        content = message.get("content") if is_object(message) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if (
+                not is_object(block)
+                or block.get("type") != "tool_use"
+                or block.get("name") != "Read"
+            ):
+                continue
+            tool_input = block.get("input")
+            named = tool_input.get("file_path") if is_object(tool_input) else None
+            if isinstance(named, str) and named and named not in found:
+                found.append(named)
+    return tuple(found)

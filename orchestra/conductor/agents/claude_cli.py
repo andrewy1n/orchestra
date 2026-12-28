@@ -9,9 +9,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool, read_json
+from orchestra.tools.cli_tool import CliTool
 
 _EDIT_TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 _READ_TOOLS = "Read,Glob,Grep,Bash"
@@ -56,7 +56,14 @@ class ClaudeCliAdapter(CliAdapter):
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         read_only = job.tools == "read-only"
-        args = ["-p", "--output-format", "json", "--strict-mcp-config"]
+        stream = job.role == "review"
+        args = [
+            "-p",
+            "--output-format",
+            "stream-json" if stream else "json",
+            *(["--verbose"] if stream else []),
+            "--strict-mcp-config",
+        ]
         if job.model:
             args += ["--model", job.model]
         if job.extra_dirs:
@@ -102,10 +109,11 @@ class ClaudeCliAdapter(CliAdapter):
         shared = tuple(path for path in (claude_dir, home / ".claude.json") if path.exists())
         yield shared, {}
 
-    def read(self, stdout: str) -> Reply | None:
-        value = read_json(stdout)
-        for entry in reversed(value if is_array(value) else [value]):
-            if is_object(entry) and entry.get("type") == "result":
+    def read(self, stdout: str, job: AgentJob) -> Reply | None:
+        del job
+        opened = _claude_opened_paths(stdout)
+        for entry in reversed(json_events(stdout)):
+            if entry.get("type") == "result":
                 text = entry.get("result")
                 cost = entry.get("total_cost_usd")
                 return Reply(
@@ -113,5 +121,28 @@ class ClaudeCliAdapter(CliAdapter):
                     entry.get("is_error") is not False,
                     _tokens(entry.get("usage")),
                     float(cost) if isinstance(cost, (int, float)) else None,
+                    opened,
                 )
         return None
+
+
+def _claude_opened_paths(stdout: str) -> tuple[str, ...]:
+    found: list[str] = []
+    for event in json_events(stdout):
+        message = event.get("message")
+        content = message.get("content") if is_object(message) else None
+        blocks = content if is_array(content) else []
+        if event.get("type") == "tool_use":
+            blocks = [event]
+        for block in blocks:
+            if (
+                not is_object(block)
+                or block.get("type") != "tool_use"
+                or block.get("name") != "Read"
+            ):
+                continue
+            tool_input = block.get("input")
+            path = tool_input.get("file_path") if is_object(tool_input) else None
+            if isinstance(path, str) and path and path not in found:
+                found.append(path)
+    return tuple(found)

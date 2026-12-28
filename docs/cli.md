@@ -82,5 +82,8 @@ Both record the Git user name.
 
 `orchestra close` stores the merge commit on each linked repair and sets `fixed` when the proof
 or sign-off holds for the merged head. A repair that a check opened also waits for that check to
-pass on `main` at a commit that contains the merge commit. `orchestra verify ingest` sets
+pass on the default branch at a commit that contains the merge commit. The default branch is
+`refs/remotes/origin/HEAD` when that ref exists, else the current branch, else `main`. A pass
+that is reachable only from a `milestone/**` landing branch leaves the repair open.
+`orchestra verify ingest` sets
 `fixed` when that result arrives. Either command can run first, and a repeat run changes nothing.

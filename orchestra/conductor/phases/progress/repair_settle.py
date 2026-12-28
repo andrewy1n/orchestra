@@ -30,7 +30,7 @@ from orchestra.conductor.verification.repair_proof import (
     sign_offs,
 )
 from orchestra.score.lookups import corrected_ids
-from orchestra.score.planning.phase import Phase, current_phase_model, landing_base_ref
+from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.repair import REPAIR_TYPE, Repair, linked_repairs, read_repair
 from orchestra.tools import Git
 
@@ -55,24 +55,36 @@ def _proof_problem(records: Sequence[Record], repair: Repair, phase: Phase, cove
     return "" if status.holds else status.detail
 
 
-def _passed_on_main(git: Git, main: str | None, merge_commit: str, revision: str) -> bool:
+def _default_branch(git: Git) -> tuple[str, str | None]:
+    """Name and tip of the default branch: origin/HEAD, else the current branch, else main."""
+    if git.resolve("refs/remotes/origin/HEAD") is not None:
+        target = git.symbolic_target("refs/remotes/origin/HEAD") or ""
+        name = target.removeprefix("origin/") if target.startswith("origin/") else target or "HEAD"
+        return name, git.resolve("refs/remotes/origin/HEAD")
+    branch = git.branch_or_none()
+    if branch:
+        return branch, git.resolve(f"refs/heads/{branch}")
+    return "main", git.resolve("refs/heads/main")
+
+
+def _passed_on_default(git: Git, tip: str | None, merge_commit: str, revision: str) -> bool:
     resolved = git.resolve(revision)
     return (
-        main is not None
+        tip is not None
         and resolved is not None
         and git.is_ancestor(merge_commit, resolved)
-        and git.is_ancestor(resolved, main)
+        and git.is_ancestor(resolved, tip)
     )
 
 
 def _check_problem(
     records: Sequence[Record], repair: Repair, phase: Phase, git: Git, merge_commit: str
 ) -> str:
+    del phase
     if not repair.source.startswith(CHECK_SOURCE):
         return ""
     check = repair.source.removeprefix(CHECK_SOURCE)
-    base = landing_base_ref(phase)
-    main = git.resolve(f"refs/remotes/origin/{base}") or git.resolve(f"refs/heads/{base}")
+    branch, tip = _default_branch(git)
     corrected = corrected_ids(records, snapshot=False)
     for run in read_check_runs(records):
         if (
@@ -80,10 +92,10 @@ def _check_problem(
             and run.check == check
             and run.result == "pass"
             and run.trigger in AREA_TRIGGERS
-            and _passed_on_main(git, main, merge_commit, run.revision)
+            and _passed_on_default(git, tip, merge_commit, run.revision)
         ):
             return ""
-    return f"waiting for check {check} to pass on {base} at a commit that contains {merge_commit}"
+    return f"waiting for check {check} to pass on {branch} at a commit that contains {merge_commit}"
 
 
 def _settle(
@@ -127,7 +139,7 @@ def settle_merged_phase(
 
 
 def settle_check_repairs(project: Project, repo: Path) -> tuple[Settlement, ...]:
-    """Fix the repairs that wait for a check on main, now that new check-runs are stored."""
+    """Fix the repairs that wait for a check on the default branch."""
     records = project.records()
     settled: list[Settlement] = []
     for record in records:

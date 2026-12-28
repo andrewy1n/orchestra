@@ -75,7 +75,14 @@ def _claude_failure(message: str) -> Output:
 
 
 def _claude_argv(job: AgentJob) -> list[str]:
-    argv = ["-p", "--output-format", "json", "--strict-mcp-config"]
+    stream = job.role == "review"
+    argv = [
+        "-p",
+        "--output-format",
+        "stream-json" if stream else "json",
+        *(["--verbose"] if stream else []),
+        "--strict-mcp-config",
+    ]
     if job.model:
         argv += ["--model", job.model]
     if job.extra_dirs:
@@ -151,7 +158,12 @@ def _cursor_failure(message: str) -> Output:
 
 
 def _cursor_argv(job: AgentJob) -> list[str]:
-    argv = ["-p", "--output-format", "json", "--trust"]
+    argv = [
+        "-p",
+        "--output-format",
+        "stream-json" if job.role == "review" else "json",
+        "--trust",
+    ]
     if job.model:
         argv += ["--model", job.model]
     for directory in job.extra_dirs:
@@ -657,3 +669,104 @@ def test_claude_sandbox_context_handles_api_key_and_keychain_fallback(
     with adapter.sandbox_context(job, keychain_scratch, {}) as (writable, env):
         assert env == {}
         assert set(writable) == {claude_dir, claude_json}
+
+
+def _stream(*events: object) -> str:
+    return "".join(f"{json.dumps(event)}\n" for event in events)
+
+
+@CLAUDE_ONLY
+def test_claude_review_records_read_paths_and_ignores_bash(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _stream(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "name": "Read",
+                                "input": {"file_path": ".suite/capture-head/ui-390.png"},
+                            },
+                            {
+                                "type": "tool_use",
+                                "name": "Bash",
+                                "input": {"command": "cat .suite/capture-base/ui-390.png"},
+                            },
+                        ]
+                    },
+                },
+                _CLAUDE_RESULT,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.final_text == "done"
+
+
+@CURSOR_ONLY
+def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _stream(
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "tool_call": {
+                        "readToolCall": {"args": {"path": ".suite/capture-head/ui-390.png"}}
+                    },
+                },
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "tool_call": {
+                        "shellToolCall": {"args": {"command": "cat .suite/capture-base/ui-390.png"}}
+                    },
+                },
+                _CURSOR_RESULT,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.final_text == "done"
+
+
+@CODEX_ONLY
+def test_codex_records_view_image_paths_and_ignores_shell(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _jsonl(
+                *_CODEX_STARTED,
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "image_view",
+                        "path": ".suite/capture-head/ui-390.png",
+                    },
+                },
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "command_execution",
+                        "command": "cat .suite/capture-base/ui-390.png",
+                        "exit_code": 0,
+                        "status": "completed",
+                    },
+                },
+                _CODEX_MESSAGE,
+                _CODEX_COMPLETED,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.final_text == "done"
