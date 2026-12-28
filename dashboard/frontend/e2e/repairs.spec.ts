@@ -58,12 +58,14 @@ test("the phase card and phase page show their repair and idea origins", async (
 	await card
 		.getByRole("link", { name: "Stop the whole job on a timeout" })
 		.click();
-	await expect(page.locator("[data-phase-origins]")).toContainText("Fixes");
-	await page
-		.locator("[data-phase-origins]")
-		.getByText("+1 more", { exact: true })
-		.click();
-	await expect(page.locator("[data-phase-origins]")).toContainText(
+	const phasePage = page.locator("[data-phase-page]");
+	await expect(
+		phasePage.getByRole("heading", { name: "Stop the whole job on a timeout" }),
+	).toBeVisible();
+	const phaseOrigins = phasePage.locator("[data-phase-origins]");
+	await expect(phaseOrigins).toContainText("Fixes");
+	await phaseOrigins.getByText("+1 more", { exact: true }).click();
+	await expect(phaseOrigins).toContainText(
 		"Stop every process when a job times out.",
 	);
 });
