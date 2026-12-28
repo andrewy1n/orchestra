@@ -8,6 +8,7 @@ import sys
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from contextvars import copy_context
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -28,7 +29,7 @@ from orchestra.canon.query import RecordQuery
 from orchestra.canon.remote import PENDING_SYNC_NAME
 from orchestra.canon.replica_process import ReplicaProcessError
 from orchestra.canon.sqlite_backend import SqliteBackend
-from orchestra.canon.turso_backend import TursoBackend
+from orchestra.canon.turso_backend import TursoBackend, allow_migration
 from orchestra.canon.types import JsonValue, Record
 
 if TYPE_CHECKING:
@@ -237,6 +238,12 @@ def _refs_version(store: Path) -> str:
     return str(row[0])
 
 
+def _epoch(store: Path) -> str:
+    with sqlite3.connect(store / "canon.db") as connection:
+        row = connection.execute("SELECT value FROM meta WHERE key='change_epoch'").fetchone()
+    return str(row[0])
+
+
 def test_open_of_a_current_store_does_not_connect(store: Path, world: FakeWorld) -> None:
     _initialized(store)
     world.connects.clear()
@@ -278,6 +285,41 @@ def test_sync_migrate_changes_the_shared_store_after_a_sync(
     assert world.statements.index("sync") < world.statements.index("SCRIPT")
     assert _refs_version(store) == expected
     assert _matching(_opened(store), "kept") == [created["id"]]
+
+
+def test_open_of_a_stale_replica_syncs_before_it_checks_the_schema(
+    store: Path, world: FakeWorld
+) -> None:
+    _initialized(store)
+    current = _refs_version(store)
+    _set_refs_version(store, "999")
+    epoch = _epoch(store)
+    world.on_sync = lambda: _set_refs_version(store, current)
+
+    _opened(store)
+
+    assert _refs_version(store) == current
+    assert _epoch(store) == epoch
+
+
+@pytest.mark.parametrize("migrate", [False, True], ids=["normal", "migrate"])
+def test_only_a_migration_gets_the_long_limit_for_every_call(
+    store: Path, monkeypatch: pytest.MonkeyPatch, migrate: bool
+) -> None:
+    limits: list[object] = []
+
+    def start(path: Path, _url: str, _token: str, **options: object) -> FakeReplica:
+        limits.append(options["call_limit"])
+        return FakeReplica(str(path), FakeWorld())
+
+    monkeypatch.setattr(turso_backend, "ReplicaProcess", start)
+    monkeypatch.setattr(TursoBackend, "_require_libsql", lambda _backend: None)
+    monkeypatch.setenv(TOKEN_ENV, "secret-token")
+    monkeypatch.delenv("ORCHESTRA_JOB", raising=False)
+    with allow_migration() if migrate else nullcontext():
+        _initialized(store)
+
+    assert set(limits) == {600.0 if migrate else 60.0}
 
 
 def test_sync_migrate_covers_a_version_that_arrives_with_the_sync(

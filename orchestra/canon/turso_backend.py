@@ -16,7 +16,12 @@ from orchestra.canon.errors import StoreError, UnmigratedStoreError
 from orchestra.canon.job import inside_job
 from orchestra.canon.remote import PENDING_SYNC_NAME, TursoRemoteConfig
 from orchestra.canon.replica_lock import DEFAULT_WAIT, held_descriptor, replica_lock
-from orchestra.canon.replica_process import ReplicaProcess, ReplicaProcessError
+from orchestra.canon.replica_process import (
+    CALL_LIMIT,
+    DOWNLOAD_LIMIT,
+    ReplicaProcess,
+    ReplicaProcessError,
+)
 from orchestra.canon.sqlite_backend import DbConnection, SqliteBackend
 from orchestra.canon.types import JsonObject
 
@@ -102,6 +107,7 @@ class TursoBackend(SqliteBackend):
             auth_token,
             lock_descriptor=held_descriptor(self.data_root),
             first_download=self._pending_sync.is_file() or not db_path.is_file(),
+            call_limit=DOWNLOAD_LIMIT if _migration_allowed.get() else CALL_LIMIT,
         )
 
     def _open_connection(self) -> DbConnection:
@@ -143,8 +149,7 @@ class TursoBackend(SqliteBackend):
                 self._pending_sync.unlink(missing_ok=True)
 
     def _prepare_new_database(self, connection: DbConnection) -> None:
-        if self._pending_sync.is_file() or _migration_allowed.get():
-            self._sync_connection(connection)
+        self._sync_connection(connection)
         if not _migration_allowed.get():
             self._refuse_migration(connection)
 
