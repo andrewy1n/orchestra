@@ -133,6 +133,41 @@ def _command(project: Project, verb: str, *args: str) -> int:
     )
 
 
+def test_reproduce_records_a_failed_run_for_an_area_repair_without_an_effort(
+    project: Project,
+) -> None:
+    root = project.project_root
+    git = Git(root)
+    (root / ".gitignore").write_text(".canon/\n")
+    git.text("add", ".gitignore")
+    git.text("commit", "-qm", "Ignore test store")
+    project.create(
+        record_type="composer:area",
+        subject="general",
+        payload={"title": "General"},
+        body="## Scope\n\nEverything.",
+    )
+    open_repair(
+        project,
+        "area-fault",
+        title="Area fault",
+        source="check:unit",
+        observed="Zero.",
+        expected="One.",
+        fields={"area": "general"},
+    )
+
+    assert _command(project, "reproduce", "area-fault", "--command", "false") == 1
+
+    record = project.find(REPAIR_TYPE, "area-fault")
+    assert record is not None
+    repro = read_repair(record).repro
+    assert repro is not None
+    run = read_check_run(project.get(repro))
+    assert (run.repair, run.result, run.effort) == ("area-fault", "fail", "")
+    assert project.validate() == []
+
+
 def test_reproduce_and_resolve(project: Project) -> None:
     root = project.project_root
     git = Git(root)

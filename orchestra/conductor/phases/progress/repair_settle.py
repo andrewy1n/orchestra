@@ -30,7 +30,7 @@ from orchestra.conductor.verification.repair_proof import (
     sign_offs,
 )
 from orchestra.score.lookups import corrected_ids
-from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.phase import Phase, current_phase_model, landing_base_ref
 from orchestra.score.planning.repair import REPAIR_TYPE, Repair, linked_repairs, read_repair
 from orchestra.tools import Git
 
@@ -65,11 +65,14 @@ def _passed_on_main(git: Git, main: str | None, merge_commit: str, revision: str
     )
 
 
-def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_commit: str) -> str:
+def _check_problem(
+    records: Sequence[Record], repair: Repair, phase: Phase, git: Git, merge_commit: str
+) -> str:
     if not repair.source.startswith(CHECK_SOURCE):
         return ""
     check = repair.source.removeprefix(CHECK_SOURCE)
-    main = git.resolve("refs/remotes/origin/main") or git.resolve("refs/heads/main")
+    base = landing_base_ref(phase)
+    main = git.resolve(f"refs/remotes/origin/{base}") or git.resolve(f"refs/heads/{base}")
     corrected = corrected_ids(records, snapshot=False)
     for run in read_check_runs(records):
         if (
@@ -80,7 +83,7 @@ def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_co
             and _passed_on_main(git, main, merge_commit, run.revision)
         ):
             return ""
-    return f"waiting for check {check} to pass on main at a commit that contains {merge_commit}"
+    return f"waiting for check {check} to pass on {base} at a commit that contains {merge_commit}"
 
 
 def _settle(
@@ -97,7 +100,7 @@ def _settle(
 
     covers = exact if repair.proof == PROOF_METHOD else descent_covers(repo)(phase, head)
     reason = _proof_problem(records, repair, phase, covers) or _check_problem(
-        records, repair, Git(repo), merge_commit
+        records, repair, phase, Git(repo), merge_commit
     )
     changes: JsonObject = {
         **({"merge_commit": merge_commit} if repair.merge_commit != merge_commit else {}),

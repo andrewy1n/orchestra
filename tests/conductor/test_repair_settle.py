@@ -266,6 +266,27 @@ def test_a_check_run_off_main_does_not_settle_the_repair(landed: Landed, trigger
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
 
 
+def test_a_repair_from_a_check_settles_on_the_landing_base_when_it_is_not_main(
+    landed: Landed,
+) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace("## Landing\n", "## Landing\n\n- Base: trunk\n", 1)
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "branch", "-m", "main", "trunk")
+    _git(landed.repo, "checkout", "-q", "trunk")
+    states = MergedStates("MERGED", landed.head, merge_commit=_commit(landed.repo, "merged.txt"))
+
+    result = close.close_phase(landed.project, landed.repo, CLOSE_PHASE, states)
+    assert "waiting for check unit to pass on trunk" in result.repairs[0]
+    _check_run(landed, "unit", _commit(landed.repo, "after.txt"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+    assert _state(landed, "unit-fails").resolution == "fixed"
+
+
 def test_a_passing_area_check_on_a_branch_off_main_does_not_settle_the_repair(
     landed: Landed,
 ) -> None:
