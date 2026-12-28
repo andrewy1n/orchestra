@@ -29,6 +29,7 @@ from orchestra.conductor.dev.store import (
     STOP_NAME,
     TMP_DIR,
     identity_json,
+    metadata_lock,
     open_private_log,
     read_log_tail,
     read_metadata,
@@ -178,14 +179,15 @@ class Supervisor:
             }
             self._write_progress(started, urls, config, state="starting")
         preview = _preview_url(config, urls)
-        current = read_metadata(self._root) or metadata
-        updated = dict(current)
-        updated["state"] = "healthy"
-        updated["preview_url"] = preview
-        updated["services"] = started
-        updated["error"] = ""
-        updated["last_activity"] = time.time()
-        write_metadata(self._root, updated)
+        with metadata_lock(self._root):
+            current = read_metadata(self._root) or metadata
+            updated = dict(current)
+            updated["state"] = "healthy"
+            updated["preview_url"] = preview
+            updated["services"] = started
+            updated["error"] = ""
+            updated["last_activity"] = time.time()
+            write_metadata(self._root, updated)
         return ""
 
     def _prepare(self, worktree: Path, service: DevService, seed: str) -> str:
@@ -256,46 +258,62 @@ class Supervisor:
             services = metadata.get("services")
             if isinstance(services, dict):
                 changed = False
-                service_records = dict(services)
                 for name, handle in self._handles.items():
-                    if handle.returncode is not None:
-                        item = service_records.get(name)
-                        if isinstance(item, dict) and item.get("health") != "failed":
-                            updated = dict(item)
-                            updated["health"] = "failed"
-                            service_records[name] = updated
-                            changed = True
+                    if handle.returncode is None:
+                        continue
+                    item = services.get(name)
+                    if isinstance(item, dict) and item.get("health") != "failed":
+                        changed = True
+                        break
                 if changed:
-                    updated_metadata = dict(metadata)
-                    updated_metadata["services"] = service_records
-                    updated_metadata["state"] = "failed"
-                    updated_metadata["error"] = "a service exited"
-                    write_metadata(self._root, updated_metadata)
+                    with metadata_lock(self._root):
+                        current = read_metadata(self._root) or metadata
+                        updated_metadata = dict(current)
+                        current_services = updated_metadata.get("services")
+                        service_records = (
+                            dict(current_services) if isinstance(current_services, dict) else {}
+                        )
+                        for name, handle in self._handles.items():
+                            if handle.returncode is None:
+                                continue
+                            item = service_records.get(name)
+                            if isinstance(item, dict):
+                                updated = dict(item)
+                                updated["health"] = "failed"
+                                service_records[name] = updated
+                        updated_metadata["services"] = service_records
+                        updated_metadata["state"] = "failed"
+                        updated_metadata["error"] = "a service exited"
+                        write_metadata(self._root, updated_metadata)
             time.sleep(_POLL)
         _ = config
 
     def _rollback(self, metadata: JsonObject, error: str) -> None:
         self._stop_handles()
-        updated = dict(metadata)
-        updated["state"] = "failed"
-        updated["error"] = error
-        write_metadata(self._root, updated)
+        with metadata_lock(self._root):
+            current = read_metadata(self._root) or metadata
+            updated = dict(current)
+            updated["state"] = "failed"
+            updated["error"] = error
+            write_metadata(self._root, updated)
 
     def _shutdown(self, metadata: JsonObject) -> None:
         self._stop_handles()
-        updated = dict(metadata)
-        updated["state"] = "stopped"
-        updated["supervisor"] = None
-        services = updated.get("services")
-        if isinstance(services, dict):
-            cleared: dict[str, JsonValue] = {}
-            for name, item in services.items():
-                if isinstance(item, dict):
-                    stopped = dict(item)
-                    stopped["health"] = "stopped"
-                    cleared[name] = stopped
-            updated["services"] = cleared
-        write_metadata(self._root, updated)
+        with metadata_lock(self._root):
+            current = read_metadata(self._root) or metadata
+            updated = dict(current)
+            updated["state"] = "stopped"
+            updated["supervisor"] = None
+            services = updated.get("services")
+            if isinstance(services, dict):
+                cleared: dict[str, JsonValue] = {}
+                for name, item in services.items():
+                    if isinstance(item, dict):
+                        stopped = dict(item)
+                        stopped["health"] = "stopped"
+                        cleared[name] = stopped
+                updated["services"] = cleared
+            write_metadata(self._root, updated)
         stop = self._root / STOP_NAME
         if stop.exists():
             stop.unlink()
@@ -333,18 +351,21 @@ class Supervisor:
         *,
         state: str,
     ) -> None:
-        current = read_metadata(self._root) or {}
-        updated = dict(current)
-        updated["state"] = state
-        updated["services"] = dict(started)
-        updated["preview_url"] = _preview_url(config, urls)
-        write_metadata(self._root, updated)
+        with metadata_lock(self._root):
+            current = read_metadata(self._root) or {}
+            updated = dict(current)
+            updated["state"] = state
+            updated["services"] = dict(started)
+            updated["preview_url"] = _preview_url(config, urls)
+            write_metadata(self._root, updated)
 
     def _fail(self, metadata: JsonObject, error: str) -> None:
-        updated = dict(metadata)
-        updated["state"] = "failed"
-        updated["error"] = error
-        write_metadata(self._root, updated)
+        with metadata_lock(self._root):
+            current = read_metadata(self._root) or metadata
+            updated = dict(current)
+            updated["state"] = "failed"
+            updated["error"] = error
+            write_metadata(self._root, updated)
 
 
 def _order(config: DevConfig) -> tuple[str, ...]:

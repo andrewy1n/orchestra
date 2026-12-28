@@ -427,7 +427,8 @@ each after image with the image from the merge base. The review gets the images
 whose pixels changed, the new images, and the before images of removed screens.
 The report shows every screen at both widths, with changed screens first,
 then removed screens, then unchanged screens. Orchestra runs the check once at the merge
-base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
+base in a detached worktree, after preparing locked frontend dependencies when
+the capture needs them, and keeps the
 result under the delivery log directory by merge-base SHA. When that capture
 fails, the screens have no before image and Orchestra names no removed screens.
 The brief states the reason.

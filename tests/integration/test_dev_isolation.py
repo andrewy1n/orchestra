@@ -216,28 +216,84 @@ def test_timeout_releases_only_the_finished_job(tmp_path: Path, state_home: Path
 def test_crashed_owner_leaves_recoverable_state(tmp_path: Path, state_home: Path) -> None:
     _require_sandbox()
     tree = _repo(tmp_path, "one")
+    ready = tmp_path / "ready.json"
+    owner = tmp_path / "owner.py"
+    owner.write_text(
+        "\n".join(
+            [
+                "import json, time",
+                "from pathlib import Path",
+                "from orchestra.stage.deliver.dev_session import JobDevSession",
+                f"tree = Path({str(tree)!r})",
+                f"ready = Path({str(ready)!r})",
+                "session = JobDevSession(",
+                '    "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True',
+                ")",
+                "session.open()",
+                "client = session.environment()['ORCHESTRA_DEV_CLIENT']",
+                "import subprocess",
+                "started = subprocess.run([client, 'up'], check=True, capture_output=True, text=True)",
+                "payload = json.loads(started.stdout)",
+                "ready.write_text(json.dumps(payload), encoding='utf-8')",
+                "time.sleep(60)",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    parent = subprocess.Popen(
+        [sys.executable, str(owner)],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "XDG_STATE_HOME": str(state_home)},
+    )
+    try:
+        deadline = time.time() + 20
+        while time.time() < deadline and not ready.is_file():
+            if parent.poll() is not None:
+                raise AssertionError("owner process exited before the preview started")
+            time.sleep(0.05)
+        assert ready.is_file()
+        started = json.loads(ready.read_text(encoding="utf-8"))
+        url = str(started["result"]["preview_url"])
+        metadata = read_metadata(environment_dir(tree.resolve()))
+        assert metadata is not None
+        supervisor = metadata.get("supervisor")
+        assert isinstance(supervisor, dict)
+        pid = supervisor["pid"]
+        assert type(pid) is int
+        parent.kill()
+        parent.wait(timeout=5)
+        time.sleep(0.2)
+        assert Path(f"/proc/{pid}").exists()
+        failures = recover_job_environments()
+        assert failures == ()
+        recovered = DevRuntime(tree, owner="job:job-a", confine=True).status()
+        assert recovered.state in {"stopped", "failed"}
+        with pytest.raises(OSError):
+            _fetch(url)
+        assert not Path(f"/proc/{pid}").exists()
+    finally:
+        if parent.poll() is None:
+            parent.kill()
+            parent.wait(timeout=5)
+        recover_job_environments()
+    _ = state_home
+
+
+def test_live_owner_preview_is_not_recovered(tmp_path: Path, state_home: Path) -> None:
+    _require_sandbox()
+    tree = _repo(tmp_path, "one")
     session = JobDevSession(
         "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
     session.open()
-    started = _client(session, "up")
-    url = str(started["result"]["preview_url"])  # type: ignore[index]
-    metadata = read_metadata(environment_dir(tree.resolve()))
-    assert metadata is not None
-    supervisor = metadata.get("supervisor")
-    assert isinstance(supervisor, dict)
-    pid = supervisor["pid"]
-    assert type(pid) is int
-    os.kill(pid, 9)
-    time.sleep(0.2)
-    session._channel = None
-    failures = recover_job_environments()
-    assert failures == ()
-    recovered = DevRuntime(tree, owner="job:job-a", confine=True).status()
-    assert recovered.state in {"stopped", "failed"}
-    with pytest.raises(OSError):
-        _fetch(url)
-    session.close()
+    try:
+        started = _client(session, "up")
+        url = str(started["result"]["preview_url"])  # type: ignore[index]
+        assert recover_job_environments() == ()
+        assert _fetch(url) == b"demo"
+    finally:
+        session.close()
     _ = state_home
 
 

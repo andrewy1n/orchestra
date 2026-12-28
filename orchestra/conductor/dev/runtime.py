@@ -8,8 +8,8 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
-from types import TracebackType
 
 from orchestra.canon.project_config import (
     DevConfig,
@@ -37,11 +37,11 @@ from orchestra.conductor.dev.paths import (
 )
 from orchestra.conductor.dev.store import (
     DATA_DIR,
-    LOCK_NAME,
     LOG_DIR,
     STOP_NAME,
     TMP_DIR,
     identity_json,
+    metadata_lock,
     open_private_log,
     parse_identity,
     read_log_tail,
@@ -58,9 +58,9 @@ from orchestra.conductor.dev.types import (
 from orchestra.tools.cli_tool import (
     CliTool,
     ProcessIdentity,
-    ProcessLock,
     identity_matches,
     process_alive,
+    process_start_time,
     reap_process,
     try_signal_owned_group,
 )
@@ -114,7 +114,7 @@ class DevRuntime:
             with self._lock(root):
                 metadata = self._reconcile(root, worktree, config)
                 if metadata is not None and metadata.get("state") == "healthy":
-                    self._touch(root, metadata)
+                    metadata = self._touch(root) or metadata
                     return self._status_from(metadata)
                 if metadata is not None and metadata.get("state") == "starting":
                     supervisor = parse_identity(metadata.get("supervisor"))
@@ -128,6 +128,9 @@ class DevRuntime:
                         stop.unlink()
                     generation = uuid.uuid4().hex
                     marker = f"{environment_id(worktree)}:{generation}"
+                    owner_start = process_start_time(os.getpid())
+                    if owner_start is None:
+                        raise DevError("cannot record the owner process identity")
                     write_policy(root, config_json(config))
                     write_metadata(
                         root,
@@ -135,6 +138,10 @@ class DevRuntime:
                             "environment_id": environment_id(worktree),
                             "worktree": str(worktree),
                             "owner": self._owner,
+                            "owner_identity": {
+                                "pid": os.getpid(),
+                                "start_time": owner_start,
+                            },
                             "seed": config.seed,
                             "state": "starting",
                             "generation": generation,
@@ -168,7 +175,7 @@ class DevRuntime:
                 return self._stopped_status(worktree, config)
             self._assert_owner(root, worktree, metadata)
             if metadata.get("state") == "healthy":
-                self._touch(root, metadata)
+                metadata = self._touch(root) or metadata
             return self._status_from(metadata)
 
     def logs(self, service: str | None = None) -> tuple[LogChunk, ...]:
@@ -186,7 +193,7 @@ class DevRuntime:
                 metadata = read_metadata(root)
                 self._assert_owner(root, worktree, metadata)
                 if metadata is not None and metadata.get("state") == "healthy":
-                    self._touch(root, metadata)
+                    self._touch(root)
         return tuple(chunks)
 
     def reset(self) -> EnvironmentStatus:
@@ -203,9 +210,12 @@ class DevRuntime:
             prepare_error = self._run_prepare(worktree, root, config)
             if prepare_error:
                 raise DevError(prepare_error)
-            unresolved = self._stop_owned(root, metadata)
-            if unresolved:
-                raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+            snapshot = metadata
+            self._request_stop(root)
+        unresolved = self._stop_owned(root, snapshot, request_stop=False)
+        if unresolved:
+            raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+        with self._lock(root):
             self._wipe_disposable(root)
         return self.up()
 
@@ -246,8 +256,12 @@ class DevRuntime:
                     )
                 )
             self._assert_owner(root, worktree, metadata)
-            unresolved = self._stop_owned(root, metadata)
-            updated = dict(metadata)
+            snapshot = metadata
+            self._request_stop(root)
+        unresolved = self._stop_owned(root, snapshot, request_stop=False)
+        with self._lock(root):
+            current = read_metadata(root) or snapshot
+            updated = dict(current)
             updated["state"] = "stopped" if not unresolved else "failed"
             updated["unresolved"] = list(unresolved)
             updated["supervisor"] = None
@@ -359,11 +373,10 @@ class DevRuntime:
         ensure_private_dir(root / LOG_DIR)
         ensure_private_dir(root / DATA_DIR)
         ensure_private_dir(root / TMP_DIR)
-        ensure_private_dir(root / LOCK_NAME)
         return root
 
-    def _lock(self, root: Path) -> _Locked:
-        return _Locked(root / LOCK_NAME)
+    def _lock(self, root: Path) -> AbstractContextManager[None]:
+        return metadata_lock(root)
 
     def _spawn_supervisor(self, worktree: Path, root: Path, marker: str) -> None:
         log = open_private_log(root / LOG_DIR / "supervisor.log")
@@ -451,12 +464,18 @@ class DevRuntime:
         _ = config
         return metadata
 
+    def _request_stop(self, root: Path) -> None:
+        stop = root / STOP_NAME
+        stop.write_text("stop\n", encoding="utf-8")
+        stop.chmod(0o600)
+
     def _stop_owned(
         self,
         root: Path,
         metadata: JsonObject | None,
         *,
         include_supervisor: bool = True,
+        request_stop: bool = True,
     ) -> tuple[str, ...]:
         if metadata is None:
             return ()
@@ -475,9 +494,8 @@ class DevRuntime:
             problem = self._stop_identity(parse_identity(metadata.get("supervisor")), "supervisor")
             if problem:
                 unresolved.append(problem)
-        stop = root / STOP_NAME
-        stop.write_text("stop\n", encoding="utf-8")
-        stop.chmod(0o600)
+        if request_stop:
+            self._request_stop(root)
         return tuple(unresolved)
 
     def _stop_identity(self, identity: ProcessIdentity | None, label: str) -> str | None:
@@ -563,10 +581,14 @@ class DevRuntime:
                 return f"service {service.name} preparation failed: {detail}"
         return ""
 
-    def _touch(self, root: Path, metadata: JsonObject) -> None:
+    def _touch(self, root: Path) -> JsonObject | None:
+        metadata = read_metadata(root)
+        if metadata is None or metadata.get("state") != "healthy":
+            return metadata
         updated = dict(metadata)
         updated["last_activity"] = time.time()
         write_metadata(root, updated)
+        return updated
 
     def _status_from(self, metadata: Mapping[str, JsonValue]) -> EnvironmentStatus:
         services_value = metadata.get("services")
@@ -634,27 +656,6 @@ class DevRuntime:
         }
         env.update(extra)
         return env
-
-
-class _Locked:
-    def __init__(self, directory: Path) -> None:
-        self._directory = directory
-        self._cm = ProcessLock.open(directory)
-        self._lock: ProcessLock | None = None
-
-    def __enter__(self) -> ProcessLock:
-        ensure_private_dir(self._directory)
-        self._lock = self._cm.__enter__()
-        self._lock.acquire()
-        return self._lock
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        self._cm.__exit__(exc_type, exc, traceback)
 
 
 def allocate_port() -> int:

@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TypeGuard
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.dev.paths import ensure_private_dir
-from orchestra.tools.cli_tool import ProcessIdentity
+from orchestra.tools.cli_tool import ProcessIdentity, ProcessLock
 
 METADATA_NAME = "metadata.json"
 POLICY_NAME = "policy.json"
@@ -68,6 +69,15 @@ def write_policy(root: Path, payload: Mapping[str, JsonValue]) -> None:
         os.close(fd)
     os.replace(temporary, path)
     path.chmod(0o600)
+
+
+@contextmanager
+def metadata_lock(root: Path) -> Generator[None]:
+    directory = root / LOCK_NAME
+    ensure_private_dir(directory)
+    with ProcessLock.open(directory) as lock:
+        lock.acquire()
+        yield
 
 
 def write_metadata(root: Path, payload: Mapping[str, JsonValue]) -> None:

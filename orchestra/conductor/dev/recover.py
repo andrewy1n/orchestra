@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from orchestra.canon.types import JsonObject
 from orchestra.conductor.dev.paths import state_root
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.conductor.dev.store import parse_identity, read_metadata
-from orchestra.tools.cli_tool import identity_matches
+from orchestra.tools.cli_tool import identity_matches, process_alive, process_start_time
 
 
 def recover_job_environments() -> tuple[str, ...]:
@@ -29,7 +30,9 @@ def recover_job_environments() -> tuple[str, ...]:
         if not isinstance(owner, str) or not owner.startswith("job:"):
             continue
         supervisor = parse_identity(metadata.get("supervisor"))
-        if supervisor is not None and identity_matches(supervisor):
+        supervisor_alive = supervisor is not None and identity_matches(supervisor)
+        owner_alive = _owner_alive(metadata)
+        if supervisor_alive and owner_alive is not False:
             continue
         worktree = metadata.get("worktree")
         if not isinstance(worktree, str) or not worktree:
@@ -44,3 +47,14 @@ def recover_job_environments() -> tuple[str, ...]:
         except DevError as error:
             failures.append(f"{entry.name}: {error}")
     return tuple(failures)
+
+
+def _owner_alive(metadata: JsonObject) -> bool | None:
+    recorded = metadata.get("owner_identity")
+    if not isinstance(recorded, dict):
+        return None
+    pid = recorded.get("pid")
+    start_time = recorded.get("start_time")
+    if type(pid) is not int or type(start_time) is not int:
+        return None
+    return process_alive(pid) and process_start_time(pid) == start_time

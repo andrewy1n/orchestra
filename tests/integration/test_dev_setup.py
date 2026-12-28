@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from orchestra.canon.project_config import load_project_config
+from orchestra.conductor.verification.review.visual_evidence import prepare_base_capture
 from orchestra.tools.git import Git
 
 REPO = Path(__file__).resolve().parents[2]
@@ -193,7 +194,7 @@ def test_explicit_e2e_port_binds_strictly() -> None:
     assert "cannot bind" in (result.stdout + result.stderr)
 
 
-def test_base_capture_command_prepares_the_frontend() -> None:
+def test_base_capture_command_prepares_the_frontend(tmp_path: Path) -> None:
     package = json.loads((FRONTEND / "package.json").read_text(encoding="utf-8"))
     scripts = package["scripts"]
     assert "prepare-e2e" in scripts["precapture"]
@@ -201,3 +202,37 @@ def test_base_capture_command_prepares_the_frontend() -> None:
     capture = config.checks["frontend-capture"]
     assert capture.command == "npm run capture"
     assert capture.cwd == "dashboard/frontend"
+    git = Git(REPO)
+    revision = git.merge_base("main", git.head())
+    tree = tmp_path / "merge-base"
+    cloned = subprocess.run(
+        ["git", "clone", "--no-checkout", str(REPO), str(tree)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert cloned.returncode == 0, cloned.stdout + cloned.stderr
+    checked_out = subprocess.run(
+        ["git", "-C", str(tree), "checkout", "--detach", revision],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert checked_out.returncode == 0, checked_out.stdout + checked_out.stderr
+    frontend = tree / "dashboard" / "frontend"
+    assert not (frontend / "node_modules").exists()
+    prepare_base_capture(REPO, tree, config)
+    assert (frontend / "node_modules" / ".bin" / "vite").exists()
+    assert (frontend / "dist" / "index.html").is_file()
+    assert capture.command is not None
+    captured = subprocess.run(
+        ["sh", "-c", capture.command],
+        cwd=tree / (capture.cwd or "."),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+    )
+    assert captured.returncode == 0, captured.stdout + captured.stderr
+    assert (frontend / "node_modules").is_dir()
+    assert (frontend / "dist" / "index.html").is_file()

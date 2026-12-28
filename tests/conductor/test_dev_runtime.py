@@ -13,7 +13,7 @@ import pytest
 
 from orchestra.conductor.dev import DevRuntime
 from orchestra.conductor.dev.paths import environment_dir
-from orchestra.conductor.dev.store import read_metadata, write_metadata
+from orchestra.conductor.dev.store import metadata_lock, read_metadata, write_metadata
 from orchestra.tools.cli_tool import identify_process, process_start_time
 
 _SERVE = """\
@@ -280,6 +280,62 @@ def test_stale_record_does_not_kill_unrelated_process(tmp_path: Path, state_home
     finally:
         victim.kill()
         victim.wait(timeout=5)
+    _ = state_home
+
+
+def test_status_and_logs_keep_a_failed_state(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    metadata = read_metadata(env_dir)
+    assert metadata is not None
+    failed = dict(metadata)
+    failed["state"] = "failed"
+    failed["error"] = "a service exited"
+    write_metadata(env_dir, failed)
+    runtime._touch(env_dir)
+    assert runtime.status().state == "failed"
+    runtime.logs()
+    recorded = read_metadata(env_dir)
+    assert recorded is not None
+    assert recorded["state"] == "failed"
+    runtime.down()
+    _ = state_home
+
+
+def test_supervisor_waits_for_the_runtime_lock(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    metadata = read_metadata(env_dir)
+    assert metadata is not None
+    services = metadata.get("services")
+    assert isinstance(services, dict)
+    web = services.get("web")
+    assert isinstance(web, dict)
+    identity = web.get("identity")
+    assert isinstance(identity, dict)
+    pid = identity.get("pid")
+    assert type(pid) is int
+    with metadata_lock(env_dir):
+        os.kill(pid, 9)
+        time.sleep(0.4)
+        held = read_metadata(env_dir)
+        assert held is not None
+        assert held.get("state") == "healthy"
+    deadline = time.time() + 3
+    state = "healthy"
+    while time.time() < deadline:
+        current = read_metadata(env_dir)
+        if current is not None and current.get("state") == "failed":
+            state = "failed"
+            break
+        time.sleep(0.05)
+    assert state == "failed"
+    assert runtime.status().state == "failed"
+    runtime.down()
     _ = state_home
 
 
