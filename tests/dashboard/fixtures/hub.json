@@ -8,6 +8,7 @@
         "effort_kind": "deliver",
         "href": "#/phase/alpha/p-work",
         "kind": "phase",
+        "origins": [],
         "preview": {
           "goal": "ship alpha",
           "phases_done": 1,
@@ -130,6 +131,7 @@
         "effort_kind": "deliver",
         "href": "#/phase/alpha/route-phase",
         "kind": "phase",
+        "origins": [],
         "preview": {
           "goal": "ship alpha",
           "phases_done": 1,

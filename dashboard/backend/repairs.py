@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from dashboard.backend.server.schemas import RepairDetail, RepairEvidence, RepairGroup, RepairPhase
-from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, read_check_run
-from orchestra.canon.errors import RecordNotFoundError
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun
+from orchestra.canon.check_run import read_check_run as recorded_check
 from orchestra.canon.project import Project
 from orchestra.canon.query import order_by_recorded_at
 from orchestra.canon.types import Record
@@ -25,7 +25,12 @@ from orchestra.score.planning.repair import REPAIR_TYPE, Repair, read_repair
 from orchestra.tools.hash_route import hash_route
 from orchestra.tuner.evidence.evidence_facts import FINDING_TYPE
 from orchestra.tuner.evidence.records import read_finding
-from orchestra.views.read.store import ModelError, ModelNotFoundError, catalog_records
+from orchestra.views.read.store import (
+    ModelError,
+    ModelNotFoundError,
+    catalog_records,
+    get_record,
+)
 
 _GROUP_TITLES = ("Needs you", "Needs a repro", "Ready to fix", "Being fixed", "Closed")
 
@@ -42,8 +47,8 @@ def _evidence(run: CheckRun) -> RepairEvidence:
 
 def _read_evidence(project: Project, reference: str, kind: str) -> Record:
     try:
-        return project.get(reference, kind)
-    except RecordNotFoundError as exc:
+        return get_record(project, reference, kind)
+    except ModelNotFoundError as exc:
         raise ModelError(f"Cannot read repair evidence {reference!r}: {exc}") from exc
 
 
@@ -60,7 +65,7 @@ def _detail(
     proof = latest_proof(records, phase.subject, repair.subject) if phase else None
     signed = sign_offs(records, phase.subject, repair.subject) if phase else []
     repro = (
-        _evidence(read_check_run(_read_evidence(project, repair.repro, CHECK_RUN_TYPE)))
+        _evidence(recorded_check(_read_evidence(project, repair.repro, CHECK_RUN_TYPE)))
         if repair.repro
         else None
     )
