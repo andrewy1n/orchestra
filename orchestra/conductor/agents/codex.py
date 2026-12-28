@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from orchestra.canon.job import JOB_ENV
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool, read_json
 
@@ -32,14 +32,15 @@ _EMIT = re.compile(
 _TERMS = re.compile(_TERM)
 _LITERALS = re.compile(_LITERAL)
 _READ_TOOLS = frozenset({"view_image", "Read", "read", "read_file"})
+_SESSION_FIELDS = "payload"
 
 
-def _expression(expression: str, bindings: Mapping[str, str | tuple[str, ...]]) -> str:
+def _expression(expression: str, bindings: Mapping[str, str | tuple[str, ...]]) -> str | None:
     parts: list[str] = []
     for term in _TERMS.findall(expression):
         value = term[1:-1] if term.startswith(('"', "'")) else bindings.get(term)
         if not isinstance(value, str):
-            raise ValueError("Unresolved image path")
+            return None
         parts.append(value)
     return "".join(parts)
 
@@ -54,7 +55,7 @@ def _exec_image_paths(code: str, image_count: int) -> list[str]:
 
     def block(
         source: str, bindings: dict[str, str | tuple[str, ...]], *, loop: bool
-    ) -> tuple[str, bool]:
+    ) -> tuple[str, bool] | None:
         declared: set[str] = set()
         while source := source.lstrip():
             if loop and source.startswith("}"):
@@ -64,38 +65,45 @@ def _exec_image_paths(code: str, image_count: int) -> list[str]:
             if match := _CONST.match(source):
                 name, value = match[1], match[2]
                 if name in declared:
-                    raise ValueError("Duplicate constant")
+                    return None
                 declared.add(name)
-                bindings[name] = (
+                resolved: str | tuple[str, ...] | None = (
                     _array(value) if value.startswith("[") else _expression(value, bindings)
                 )
+                if resolved is None:
+                    return None
+                bindings[name] = resolved
             elif match := _EMIT.match(source):
-                paths.append(_expression(match[1], bindings))
+                opened = _expression(match[1], bindings)
+                if opened is None:
+                    return None
+                paths.append(opened)
                 if len(paths) > image_count:
-                    raise ValueError("Missing image output")
+                    return None
             elif not loop and (match := _LOOP.match(source)):
                 name, iterable = match[1], match[2]
                 values = _array(iterable) if iterable.startswith("[") else bindings.get(iterable)
                 if not isinstance(values, tuple) or not values:
-                    raise ValueError("Unresolved or empty image loop")
+                    return None
                 body = source[match.end() :]
                 remaining = body
                 for value in values:
-                    remaining, stopped = block(body, {**bindings, name: value}, loop=True)
+                    stepped = block(body, {**bindings, name: value}, loop=True)
+                    if stepped is None:
+                        return None
+                    remaining, stopped = stepped
                     if stopped:
                         break
                 source = remaining
                 continue
             else:
-                raise ValueError("Unsupported image script")
+                return None
             source = source[match.end() :]
         if loop:
-            raise ValueError("Unclosed image loop")
+            return None
         return source, False
 
-    try:
-        block(code, {}, loop=False)
-    except ValueError:
+    if block(code, {}, loop=False) is None:
         return []
     return paths if len(paths) == image_count else []
 
@@ -243,7 +251,7 @@ def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
             event = read_json(line)
             if not is_object(event) or event.get("type") != "response_item":
                 continue
-            fields = event.get("payload")
+            fields = event.get(_SESSION_FIELDS)
             if not is_object(fields) or not isinstance(call_id := fields.get("call_id"), str):
                 continue
             kind = fields.get("type")
@@ -258,7 +266,7 @@ def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
                 call is None
                 or call.get("status") in ("failed", "in_progress")
                 or fields.get("status") == "failed"
-                or not isinstance(output, list)
+                or not is_array(output)
             ):
                 continue
             images = sum(
