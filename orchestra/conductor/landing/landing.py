@@ -305,6 +305,18 @@ def is_milestone_branch(name: str) -> bool:
     return name.startswith(MILESTONE_PREFIX)
 
 
+def kept_milestone_ref(branch: str) -> str:
+    """A ref that keeps the last seen milestone tip after the branch is deleted."""
+    return f"refs/orchestra/{branch}"
+
+
+def keep_milestone_tip(git: Git, branch: str, tip: str) -> None:
+    ref = kept_milestone_ref(branch)
+    kept = git.resolve(ref)
+    if kept is None or (kept != tip and git.is_ancestor(kept, tip)):
+        git.text("update-ref", ref, tip)
+
+
 def update_milestone_branch(repo: Path, branch: str) -> str | None:
     """Fast-forward the local milestone branch from `origin`, creating it when missing.
 
@@ -317,6 +329,9 @@ def update_milestone_branch(repo: Path, branch: str) -> str | None:
         "fetch", "--no-tags", "origin", f"refs/heads/{branch}:refs/heads/{branch}"
     )
     if result.returncode == 0:
+        git = Git(repo)
+        if (tip := git.branch_tip(branch)) is not None:
+            keep_milestone_tip(git, branch, tip)
         return None
     detail = result.stderr.strip() or result.stdout.strip()
     return f"cannot update local branch {branch} from origin: {detail}"

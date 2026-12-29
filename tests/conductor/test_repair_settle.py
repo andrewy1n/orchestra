@@ -7,7 +7,7 @@ import pytest
 from conductor_support import CLOSE_PHASE, FakeStates, Landed, _commit, _git, make_landed
 
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.phases.progress import close
+from orchestra.conductor.phases.progress import close, repair_settle
 from orchestra.conductor.phases.progress.repair_settle import (
     settle_check_repairs,
     settle_merged_phase,
@@ -17,6 +17,7 @@ from orchestra.conductor.verification.repair_records import open_repair, sign_of
 from orchestra.score.planning.repair import Repair, read_repair
 from orchestra.stage import ingest
 from orchestra.stage.ingest import ingest_results
+from orchestra.tools.version import Version
 from orchestra.tuner.meta.regression_replay import Reason, RegressionReplay, RunResult
 
 TEST = "tests/test_add.py::test_add"
@@ -266,9 +267,196 @@ def test_a_check_run_off_main_does_not_settle_the_repair(landed: Landed, trigger
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
 
 
-def test_a_repair_from_a_check_settles_on_the_landing_base_when_it_is_not_main(
-    landed: Landed,
+def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_milestone(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "update-ref", "refs/remotes/origin/main", "main")
+    _git(landed.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    _git(landed.repo, "branch", "milestone/one")
+    _git(landed.repo, "checkout", "-q", "milestone/one")
+    merge_commit = _commit(landed.repo, "merged.txt")
+    states = MergedStates("MERGED", landed.head, merge_commit=merge_commit)
+    _git(landed.repo, "checkout", "-q", "main")
+
+    result = close.close_phase(landed.project, landed.repo, CLOSE_PHASE, states)
+    waiting = _state(landed, "unit-fails")
+    assert waiting.resolution is None
+    assert "waiting for check unit to pass on main" in result.repairs[0]
+
+    _git(landed.repo, "checkout", "-q", "milestone/one")
+    milestone_tip = _commit(landed.repo, "on-milestone.txt")
+    _check_run(landed, "unit", milestone_tip)
+    monkeypatch.setattr(ingest, "ingest_bundles", lambda *args: [])
+    monkeypatch.setattr(ingest, "bundle_check_runs", lambda *args: [])
+    bundle = tmp_path / "bundle.json"
+    bundle.write_text("[]", encoding="utf-8")
+    (settlement,) = ingest_results(landed.project, landed.repo, bundle).repairs
+    assert not settlement.fixed
+    assert settlement.line() == (
+        f"repair unit-fails: left open, waiting for check unit to pass on main at a commit "
+        f"that contains {merge_commit}"
+    )
+    assert _state(landed, "unit-fails").resolution is None
+
+    _git(landed.repo, "update-ref", "refs/remotes/origin/main", milestone_tip)
+    (settlement,) = ingest_results(landed.project, landed.repo, bundle).repairs
+    assert settlement.fixed
+    assert _state(landed, "unit-fails").resolution == "fixed"
+
+
+@pytest.mark.parametrize("main_moved", [False, True])
+def test_a_milestone_repair_settles_after_the_milestone_is_squash_merged(
+    landed: Landed, main_moved: bool
+) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "checkout", "-q", "-b", "milestone/one", "main")
+    merge_commit = _commit(landed.repo, "merged.txt")
+    _commit(landed.repo, "later.txt")
+    _git(landed.repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    if main_moved:
+        _check_run(landed, "unit", _commit(landed.repo, "elsewhere.txt"))
+        assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+
+    _git(landed.repo, "merge", "-q", "--squash", "milestone/one")
+    _git(landed.repo, "commit", "-qm", "milestone")
+    (landed.repo / "merged.txt").write_text("changed later", encoding="utf-8")
+    _git(landed.repo, "commit", "-qam", "later change")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+
+
+@pytest.mark.parametrize("merge_tree", [True, False])
+@pytest.mark.parametrize("keep_branch", [True, False])
+def test_a_milestone_repair_settles_when_main_also_edited_the_same_file(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, merge_tree: bool, keep_branch: bool
+) -> None:
+    if not merge_tree:
+        monkeypatch.setattr(repair_settle, "_MERGE_TREE", Version(999, 0))
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    shared = landed.repo / "shared.txt"
+    lines = [f"line {index}\n" for index in range(20)]
+
+    def write(index: int, text: str) -> str:
+        lines[index] = text
+        shared.write_text("".join(lines), encoding="utf-8")
+        _git(landed.repo, "add", "shared.txt")
+        _git(landed.repo, "commit", "-qm", text.strip())
+        return _git(landed.repo, "rev-parse", "HEAD")
+
+    _git(landed.repo, "checkout", "-q", "main")
+    write(0, "start\n")
+    _git(landed.repo, "checkout", "-q", "-b", "milestone/one")
+    merge_commit = write(2, "phase\n")
+    write(2, "later phase\n")
+    _git(landed.repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    lines[2] = "line 2\n"
+    _check_run(landed, "unit", write(16, "main\n"))
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+
+    _git(landed.repo, "merge", "-q", "--squash", "milestone/one")
+    _git(landed.repo, "commit", "-qm", "milestone")
+    if not keep_branch:
+        _git(landed.repo, "branch", "-D", "milestone/one")
+        _git(landed.repo, "reflog", "expire", "--expire=now", "--all")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+
+
+def test_a_milestone_repair_settles_after_main_reverts_a_synced_change(landed: Landed) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    repo = landed.repo
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "other.txt")
+    _git(repo, "checkout", "-q", "-b", "milestone/one")
+    merge_commit = _commit(repo, "merged.txt")
+    _git(repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    (repo / "other.txt").write_text("changed", encoding="utf-8")
+    _git(repo, "commit", "-qam", "change other")
+    _git(repo, "checkout", "-q", "milestone/one")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    (repo / "merged.txt").write_text("rewritten", encoding="utf-8")
+    _git(repo, "commit", "-qam", "rewrite")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "revert", "--no-edit", "HEAD")
+    _check_run(landed, "unit", _git(repo, "rev-parse", "HEAD"))
+    assert [item.fixed for item in settle_check_repairs(landed.project, repo)] == [False]
+
+    _git(repo, "merge", "-q", "--squash", "milestone/one")
+    _git(repo, "commit", "-qm", "milestone")
+    _check_run(landed, "unit", _git(repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, repo)] == [True]
+
+
+def test_a_merge_commit_that_is_not_fetched_yet_leaves_the_repair_open(landed: Landed) -> None:
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "checkout", "-q", "main")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+    unfetched = "d" * 40
+
+    result = close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=unfetched),
+    )
+
+    assert "waiting for check unit to pass on main" in result.repairs[0]
+    assert _state(landed, "unit-fails").merge_commit == unfetched
+
+
+def test_without_origin_head_a_repair_settles_on_its_landing_base(landed: Landed) -> None:
     phase = landed.project.resolve("score:phase", CLOSE_PHASE)
     body = str(phase.get("body") or "").replace("## Landing\n", "## Landing\n\n- Base: trunk\n", 1)
     landed.project.update(phase["id"], body=body)
@@ -283,6 +471,33 @@ def test_a_repair_from_a_check_settles_on_the_landing_base_when_it_is_not_main(
     assert "waiting for check unit to pass on trunk" in result.repairs[0]
     _check_run(landed, "unit", _commit(landed.repo, "after.txt"))
 
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+
+
+def test_a_repair_from_a_check_settles_on_the_renamed_default_branch(
+    landed: Landed,
+) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace("## Landing\n", "## Landing\n\n- Base: trunk\n", 1)
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "branch", "-m", "main", "trunk")
+    _git(landed.repo, "checkout", "-q", "trunk")
+    merge_commit = _commit(landed.repo, "merged.txt")
+    states = MergedStates("MERGED", landed.head, merge_commit=merge_commit)
+    _git(landed.repo, "update-ref", "refs/remotes/origin/trunk", merge_commit)
+    _git(landed.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    _git(landed.repo, "checkout", "-qb", "other")
+
+    result = close.close_phase(landed.project, landed.repo, CLOSE_PHASE, states)
+    assert "waiting for check unit to pass on trunk" in result.repairs[0]
+    check_revision = _commit(landed.repo, "after.txt")
+    _check_run(landed, "unit", check_revision)
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+
+    _git(landed.repo, "update-ref", "refs/remotes/origin/trunk", check_revision)
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
     assert _state(landed, "unit-fails").resolution == "fixed"
 

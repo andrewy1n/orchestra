@@ -7,9 +7,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool, read_json
+from orchestra.tools.cli_tool import CliTool
 
 _PROMPT_LIMIT = 100_000
 
@@ -23,7 +23,8 @@ class CursorAdapter(CliAdapter):
     cli: ClassVar[type[CliTool]] = _Cursor
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
-        args = ["-p", "--output-format", "json", "--trust"]
+        stream = job.role == "review"
+        args = ["-p", "--output-format", "stream-json" if stream else "json", "--trust"]
         if job.model:
             args += ["--model", job.model]
         directories = list(job.extra_dirs)
@@ -53,12 +54,62 @@ class CursorAdapter(CliAdapter):
     def stdin(self, prompt: str) -> str:
         return ""
 
-    def read(self, stdout: str) -> Reply | None:
-        value = read_json(stdout)
-        if not is_object(value) or value.get("type") != "result":
-            return None
-        text = value.get("result")
-        return Reply(
-            text if isinstance(text, str) else str(value.get("subtype", "")),
-            value.get("is_error") is not False,
-        )
+    def read(self, stdout: str, job: AgentJob) -> Reply | None:
+        del job
+        events = json_events(stdout)
+        for entry in reversed(events):
+            if entry.get("type") != "result":
+                continue
+            text = entry.get("result")
+            return Reply(
+                _cursor_text(events, text)
+                if isinstance(text, str)
+                else str(entry.get("subtype", "")),
+                entry.get("is_error") is not False,
+                opened_paths=_cursor_opened_paths(events),
+            )
+        return None
+
+
+def _cursor_text(events: Sequence[dict[str, object]], text: str) -> str:
+    # Cursor joins every assistant message into `result` without a separator.
+    messages: list[str] = []
+    final = 0
+    for event in events:
+        if event.get("type") == "tool_call":
+            final = len(messages)
+        if event.get("type") != "assistant":
+            continue
+        message = event.get("message")
+        content = message.get("content") if is_object(message) else None
+        if not is_array(content):
+            continue
+        parts = [
+            part
+            for block in content
+            if is_object(block) and isinstance(part := block.get("text"), str)
+        ]
+        messages.append("".join(parts))
+    answer = "".join(messages[final:])
+    if final and answer and "".join(messages) == text:
+        return answer
+    return text
+
+
+def _cursor_opened_paths(events: Sequence[dict[str, object]]) -> tuple[str, ...]:
+    found: list[str] = []
+    for event in events:
+        if event.get("type") != "tool_call" or event.get("subtype") != "completed":
+            continue
+        tool_call = event.get("tool_call")
+        read = tool_call.get("readToolCall") if is_object(tool_call) else None
+        if not is_object(read):
+            continue
+        result = read.get("result")
+        if not is_object(result) or "success" not in result:
+            continue
+        args = read.get("args")
+        path = args.get("path") if is_object(args) else None
+        if isinstance(path, str) and path and path not in found:
+            found.append(path)
+    return tuple(found)

@@ -541,6 +541,9 @@ def _missing_names(text: str, names: Collection[str]) -> list[str]:
 def _require_visual_line(visual: str, screens: Collection[str]) -> None:
     if not visual:
         raise ValueError("reviewer integration visual must not be empty")
+    lowered = visual.lower()
+    if "did not open" in lowered or "not opened" in lowered:
+        raise ValueError("reviewer integration visual reports a listed image that was not opened")
     missing = _missing_names(visual, screens)
     if missing:
         raise ValueError(

@@ -193,12 +193,13 @@ def _ingest(args: argparse.Namespace) -> int:
         raise CommandError(f"check-runs written, findings incomplete: {error}", 1) from error
     except StoreError as error:
         raise CommandError(f"store error: {error}") from error
-    emit_json(
-        {
-            "written": [record["id"] for record in ingested.written],
-            "findings": [record["id"] for record in ingested.findings],
-        }
-    )
+    output = {
+        "written": [record["id"] for record in ingested.written],
+        "findings": [record["id"] for record in ingested.findings],
+    }
+    if ingested.repairs:
+        output["repairs"] = [repair.line() for repair in ingested.repairs]
+    emit_json(output)
     return 0
 
 

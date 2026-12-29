@@ -58,6 +58,7 @@ test("the phase card and phase page show their repair and idea origins", async (
 	await card
 		.getByRole("link", { name: "Stop the whole job on a timeout" })
 		.click();
+	await expect(page.locator("[data-phase-card]")).toHaveCount(0);
 	await expect(page.locator("[data-phase-origins]")).toContainText("Fixes");
 	await page
 		.locator("[data-phase-origins]")
