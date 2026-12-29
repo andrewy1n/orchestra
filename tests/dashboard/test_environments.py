@@ -437,7 +437,11 @@ def test_projects_stay_isolated(
     _git(other.project_root, "commit", "-qm", "dev policy")
     first = _listed(_client(world))
     second = _listed(_client(other))
-    first_paths = {row["worktree"] for row in first["environments"] if isinstance(row, dict)}
-    second_paths = {row["worktree"] for row in second["environments"] if isinstance(row, dict)}
+    first_rows = first["environments"]
+    second_rows = second["environments"]
+    assert isinstance(first_rows, list)
+    assert isinstance(second_rows, list)
+    first_paths = {row["worktree"] for row in first_rows if isinstance(row, dict)}
+    second_paths = {row["worktree"] for row in second_rows if isinstance(row, dict)}
     assert first_paths.isdisjoint(second_paths)
     _ = os.environ
