@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -17,11 +18,18 @@ from deliver_support import PHASE, add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import load_project_config
-from orchestra.conductor.agents import AgentJob, AgentResult
+from orchestra.conductor.agents import AgentJob
+from orchestra.conductor.agents.base import CliAdapter, Reply
 from orchestra.conductor.agents.claude_cli import ClaudeCliAdapter
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
-from orchestra.conductor.dev.channel import ChannelError, JobChannel, parse_request, request
+from orchestra.conductor.dev.channel import (
+    ChannelError,
+    JobChannel,
+    JobPeers,
+    parse_request,
+    request,
+)
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.conductor.dev.store import read_metadata
@@ -32,7 +40,7 @@ from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.dev_session import JobDevSession
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.routing import NO_FLAGS, Router
-from orchestra.tools.cli_tool import owned_processes
+from orchestra.tools.cli_tool import CliTool, owned_processes
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 from orchestra.views.cli import architecture_context, render_brief
@@ -40,6 +48,7 @@ from orchestra.views.cli import architecture_context, render_brief
 _SERVE = """\
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import replace
 from pathlib import Path
 
 DATA = Path(os.environ["ORCHESTRA_DEV_DATA"])
@@ -133,31 +142,48 @@ def _require_sandbox() -> None:
         raise AssertionError(probe.reason or "OS sandbox is unavailable")
 
 
-class _ClientAdapter:
-    def __init__(self, action: str = "up") -> None:
+def _open(session: JobDevSession) -> None:
+    session.open()
+    _bind(session)
+
+
+def _bind(session: JobDevSession) -> None:
+    peers = session.peers
+    if peers is not None:
+        with peers.launching() as bind:
+            bind(os.getpid())
+
+
+class _Shell(CliTool):
+    executable = "sh"
+
+
+class _ClientAdapter(CliAdapter):
+    name = "fake"
+    cli = _Shell
+
+    def __init__(self, action: str = "up", client: str = "$ORCHESTRA_DEV_CLIENT") -> None:
         self.action = action
+        self.client = client
         self.seen: list[AgentJob] = []
 
-    def run(self, job: AgentJob) -> AgentResult:
+    def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         self.seen.append(job)
-        client = job.extra_env.get("ORCHESTRA_DEV_CLIENT")
-        if job.tools == "read-only":
-            assert client is None
-            return AgentResult("ok", "none", "read-only", "fake")
-        assert client is not None
-        completed = subprocess.run(
-            [client, self.action],
-            check=False,
-            capture_output=True,
-            text=True,
-            env={**os.environ, **job.extra_env, "ORCHESTRA_JOB": "1"},
-        )
-        return AgentResult(
-            "ok" if completed.returncode == 0 else "error",
-            "none",
-            completed.stdout + completed.stderr,
-            "fake",
-        )
+        if job.tools == "read-only" and self.client == "$ORCHESTRA_DEV_CLIENT":
+            assert "ORCHESTRA_DEV_CLIENT" not in job.extra_env
+            return ["-c", "echo read-only"]
+        return ["-c", f"sh -c '\"{self.client}\" {self.action}'; true"]
+
+    def read(self, stdout: str) -> Reply | None:
+        return Reply(stdout, False) if stdout else None
+
+    def environment(self) -> dict[str, str]:
+        state = os.environ["XDG_STATE_HOME"]
+        return {
+            **super().environment(),
+            "XDG_CACHE_HOME": f"{state}-cache",
+            "XDG_DATA_HOME": f"{state}-data",
+        }
 
 
 def test_edit_job_receives_a_parent_issued_client(tmp_path: Path, state_home: Path) -> None:
@@ -193,7 +219,7 @@ def test_read_only_jobs_cannot_start_a_preview(tmp_path: Path, state_home: Path)
         trusted_base=run.ready.place.base,
         require_confine=True,
     )
-    session.open()
+    _open(session)
     assert session.environment() == {}
     with pytest.raises(ChannelError, match="read-only"):
         session._handle("up", None)
@@ -232,8 +258,8 @@ def test_cross_job_and_injected_requests_are_rejected(tmp_path: Path, state_home
         trusted_base="HEAD",
         require_confine=True,
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     try:
         env_a = first.environment()
         env_b = second.environment()
@@ -245,14 +271,16 @@ def test_cross_job_and_injected_requests_are_rejected(tmp_path: Path, state_home
         )
         assert stolen.returncode != 0
         with pytest.raises(ChannelError, match="unauthorized"):
-            parse_request(
-                json.dumps({"token": "nope", "op": "up", "argv": ["rm", "-rf", "/"]}).encode(),
-                "expected",
-            )
+            parse_request(json.dumps({"op": "up", "argv": ["rm", "-rf", "/"]}).encode())
         with pytest.raises(ChannelError, match="unsupported"):
-            parse_request(json.dumps({"token": "expected", "op": "exec"}).encode(), "expected")
-        reply = request(Path(env_b["ORCHESTRA_DEV_SOCKET"]), "wrong-token", "up")
-        assert reply["ok"] is False
+            parse_request(json.dumps({"op": "exec"}).encode())
+        assert second.peers is not None
+        second.peers.finished()
+        unbound = subprocess.run(
+            [env_b["ORCHESTRA_DEV_CLIENT"], "up"], capture_output=True, text=True, check=False
+        )
+        assert json.loads(unbound.stdout)["ok"] is False
+        _bind(second)
         started = subprocess.run(
             [env_a["ORCHESTRA_DEV_CLIENT"], "up"],
             check=False,
@@ -290,7 +318,7 @@ def test_trusted_base_commands_ignore_worktree_argv_edits(tmp_path: Path, state_
         trusted_base="HEAD",
         require_confine=True,
     )
-    session.open()
+    _open(session)
     try:
         started = subprocess.run(
             [session.environment()["ORCHESTRA_DEV_CLIENT"], "up"],
@@ -359,7 +387,7 @@ def test_confined_service_cannot_write_sibling_or_live_store(
     session = JobDevSession(
         "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    session.open()
+    _open(session)
     try:
         started = subprocess.run(
             [session.environment()["ORCHESTRA_DEV_CLIENT"], "up"],
@@ -398,7 +426,7 @@ def test_startup_refuses_when_confinement_is_unavailable(
         trusted_base=run.ready.place.base,
         require_confine=True,
     )
-    session.open()
+    _open(session)
     try:
         client = session.environment()["ORCHESTRA_DEV_CLIENT"]
         for action in ("up", "reset"):
@@ -489,7 +517,7 @@ def test_parent_owns_service_operations(tmp_path: Path, state_home: Path) -> Non
         trusted_base=run.ready.place.base,
         require_confine=True,
     )
-    session.open()
+    _open(session)
     try:
         client = session.environment()["ORCHESTRA_DEV_CLIENT"]
         for action in ("up", "status", "logs"):
@@ -528,7 +556,7 @@ def test_close_reports_cleanup_errors_and_releases_the_other_trees(
     session = JobDevSession(
         "job-a", tuple(trees), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    session.open()
+    _open(session)
     client = Path(session.environment()["ORCHESTRA_DEV_CLIENT"])
     started = subprocess.run([str(client), "up"], check=False, capture_output=True, text=True)
     assert started.returncode == 0, started.stdout + started.stderr
@@ -565,17 +593,20 @@ def test_preview_channel_survives_a_disconnected_client(tmp_path: Path) -> None:
         return {"ok": True, "op": op}
 
     socket_path = tmp_path / "dev.sock"
-    channel = JobChannel(socket_path, "token", handle)  # type: ignore[arg-type]
+    peers = JobPeers()
+    with peers.launching() as bind:
+        bind(os.getpid())
+    channel = JobChannel(socket_path, peers, handle)  # type: ignore[arg-type]
     channel.start()
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
             conn.connect(str(socket_path))
-            conn.sendall(json.dumps({"token": "token", "op": "up"}).encode() + b"\n")
+            conn.sendall(json.dumps({"op": "up"}).encode() + b"\n")
             assert entered.wait(timeout=5)
         proceed.set()
         replies: list[object] = []
         worker = threading.Thread(
-            target=lambda: replies.append(request(socket_path, "token", "status")), daemon=True
+            target=lambda: replies.append(request(socket_path, "status")), daemon=True
         )
         worker.start()
         worker.join(timeout=10)
@@ -649,7 +680,7 @@ def test_close_releases_every_preview_when_the_socket_was_tampered_with(
     _require_sandbox()
     trees = (_preview_tree(tmp_path / "one"), _preview_tree(tmp_path / "two"))
     session = JobDevSession("job-a", trees, tools="edit", trusted_base="HEAD", require_confine=True)
-    session.open()
+    _open(session)
     env = session.environment()
     socket_path = Path(env["ORCHESTRA_DEV_SOCKET"])
     directory = socket_path.parent
@@ -698,4 +729,174 @@ def test_close_releases_every_preview_when_the_socket_was_tampered_with(
         if directory.exists():
             directory.chmod(0o700)
         session.close()
+    _ = state_home
+
+
+def _job(tree: Path, session: JobDevSession, scratch: Path, **changes: object) -> AgentJob:
+    prompt = scratch / "prompt.md"
+    prompt.write_text("prompt", encoding="utf-8")
+    job = AgentJob(
+        role="build",
+        prompt_file=prompt,
+        cwd=tree,
+        extra_dirs=(),
+        allowed_paths=("**",),
+        tools="edit",
+        model=None,
+        timeout_s=60,
+        transcript_file=scratch / "transcript",
+        sandbox=True,
+        sandbox_writable_paths=session.writable_paths(),
+        extra_env=session.environment(),
+        launch=session.peers,
+    )
+    return replace(job, **changes)
+
+
+@pytest.mark.parametrize("sandbox", [True, False])
+def test_adapter_launched_job_can_use_its_preview_client(
+    tmp_path: Path, state_home: Path, sandbox: bool
+) -> None:
+    _require_sandbox()
+    tree = _preview_tree(tmp_path / "one")
+    session = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    session.open()
+    try:
+        client = Path(session.environment()["ORCHESTRA_DEV_CLIENT"])
+        assert "token" not in client.read_text(encoding="utf-8").lower()
+        result = _ClientAdapter("up").run(_job(tree, session, tmp_path, sandbox=sandbox))
+        assert json.loads(result.final_text)["result"]["state"] == "healthy"
+        after = subprocess.run([str(client), "status"], capture_output=True, text=True, check=False)
+        assert after.returncode == 1
+        assert "not authorized" in json.loads(after.stdout)["error"]
+    finally:
+        assert session.close() == ()
+    assert read_metadata(environment_dir(tree)) is None
+    _ = state_home
+
+
+@pytest.mark.parametrize("tools", ["edit", "read-only"])
+def test_another_job_cannot_use_a_borrowed_preview_client(
+    tmp_path: Path, state_home: Path, tools: str
+) -> None:
+    _require_sandbox()
+    tree = _preview_tree(tmp_path / "one")
+    other = _preview_tree(tmp_path / "two")
+    victim = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    intruder = JobDevSession(
+        "job-b",
+        (other,),
+        tools="edit" if tools == "edit" else "read-only",
+        trusted_base="HEAD",
+        require_confine=True,
+    )
+    victim.open()
+    intruder.open()
+    owner = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert victim.peers is not None
+        with victim.peers.launching() as bind:
+            bind(owner.pid)
+        client = victim.environment()["ORCHESTRA_DEV_CLIENT"]
+        for action in ("up", "status", "logs", "reset", "down"):
+            job = _job(
+                other,
+                intruder,
+                tmp_path,
+                tools=tools,
+                role="build" if tools == "edit" else "review",
+            )
+            result = _ClientAdapter(action, client=client).run(job)
+            reply = json.loads(result.final_text)
+            assert reply == {"ok": False, "error": "request is not authorized for this job"}
+        assert not environment_dir(tree).exists()
+        socket_path = victim.environment()["ORCHESTRA_DEV_SOCKET"]
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as silent:
+            silent.settimeout(5)
+            silent.connect(socket_path)
+            assert json.loads(silent.recv(4096))["ok"] is False
+    finally:
+        owner.kill()
+        owner.wait(timeout=5)
+        victim.close()
+        intruder.close()
+    _ = state_home
+
+
+@pytest.mark.parametrize("change", ["git-file", "git-link", "removed-git"])
+def test_changed_git_metadata_cannot_redirect_a_job_preview(
+    tmp_path: Path, state_home: Path, change: str
+) -> None:
+    _require_sandbox()
+    tree = _preview_tree(tmp_path / "one")
+    sibling = _preview_tree(tmp_path / "two")
+    (tree / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "ignore")
+    session = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    _open(session)
+    try:
+        shutil.rmtree(tree / ".git")
+        if change == "git-file":
+            (sibling / ".git" / "config").write_text(
+                (sibling / ".git" / "config").read_text(encoding="utf-8")
+                + f"[core]\n\tworktree = {sibling}\n",
+                encoding="utf-8",
+            )
+            (tree / ".git").write_text(f"gitdir: {sibling / '.git'}\n", encoding="utf-8")
+            assert Git(tree).find_root() == sibling
+        elif change == "git-link":
+            (tree / ".git").symlink_to(sibling / ".git")
+        client = session.environment()["ORCHESTRA_DEV_CLIENT"]
+        for action in ("up", "status", "reset"):
+            completed = subprocess.run(
+                [client, action], capture_output=True, text=True, check=False
+            )
+            assert completed.returncode == 0, completed.stdout + completed.stderr
+            assert json.loads(completed.stdout)["result"]["worktree"] == str(tree)
+        metadata = read_metadata(environment_dir(tree))
+        assert metadata is not None
+        marker = str(metadata["marker"])
+        assert (tree / "node_modules").is_dir()
+        assert not environment_dir(sibling).exists()
+        assert not (sibling / "node_modules").exists()
+    finally:
+        failures = session.close()
+    assert failures == ()
+    assert owned_processes(marker) == ()
+    assert read_metadata(environment_dir(tree)) is None
+    _ = state_home
+
+
+def test_replaced_worktree_is_refused_and_still_cleaned_up(
+    tmp_path: Path, state_home: Path
+) -> None:
+    _require_sandbox()
+    tree = _preview_tree(tmp_path / "one")
+    sibling = _preview_tree(tmp_path / "two")
+    session = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    _open(session)
+    client = session.environment()["ORCHESTRA_DEV_CLIENT"]
+    started = subprocess.run([client, "up"], capture_output=True, text=True, check=False)
+    assert started.returncode == 0, started.stdout + started.stderr
+    env_dir = environment_dir(tree)
+    metadata = read_metadata(env_dir)
+    assert metadata is not None
+    tree.rename(tmp_path / "moved")
+    tree.symlink_to(sibling)
+    refused = subprocess.run([client, "up"], capture_output=True, text=True, check=False)
+    assert refused.returncode == 1
+    assert "assigned worktree was replaced" in json.loads(refused.stdout)["error"]
+    assert session.close() == ()
+    assert owned_processes(str(metadata["marker"])) == ()
+    assert read_metadata(env_dir) is None
+    assert not environment_dir(sibling).exists()
     _ = state_home

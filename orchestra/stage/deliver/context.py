@@ -262,6 +262,7 @@ class JobLoop:
                 *session.writable_paths(),
             ),
             extra_env=session.environment(),
+            launch=session.peers,
         )
         try:
             roots = unique_roots((cwd, *job.extra_dirs))

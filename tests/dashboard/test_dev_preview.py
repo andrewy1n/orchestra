@@ -251,9 +251,17 @@ def test_preview_uses_fake_github_not_a_real_remote(tmp_path: Path, state_home: 
     _ = state_home
 
 
+def _open(session: JobDevSession) -> None:
+    session.open()
+    peers = session.peers
+    if peers is not None:
+        with peers.launching() as bind:
+            bind(os.getpid())
+
+
 def _edit_job_up(tree: Path, job: str) -> tuple[JobDevSession, dict[str, object]]:
     session = JobDevSession(job, (tree,), tools="edit", trusted_base="HEAD", require_confine=True)
-    session.open()
+    _open(session)
     started = subprocess.run(
         [session.environment()["ORCHESTRA_DEV_CLIENT"], "up"],
         check=False,

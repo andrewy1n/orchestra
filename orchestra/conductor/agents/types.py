@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
 
+from orchestra.tools.cli_tool import LaunchHook
+
 JobRole = Literal[
     "build", "batch", "fix", "resolve", "repair", "review", "outcome", "triage", "plan"
 ]
@@ -31,6 +33,7 @@ class AgentJob:
     sandbox: bool = False
     sandbox_writable_paths: tuple[Path, ...] = ()
     extra_env: Mapping[str, str] = field(default_factory=lambda: {})
+    launch: LaunchHook | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

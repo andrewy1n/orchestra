@@ -33,24 +33,55 @@ def require_sandbox() -> None:
         raise ConfineError(probe.reason or "OS sandbox is unavailable")
 
 
-def service_policy(worktree: Path, root: Path, config: DevConfig) -> SandboxPolicy:
+def approved_outputs(worktree: Path, config: DevConfig) -> tuple[str, ...]:
+    """Return the worktree build outputs a confined service may write."""
+    git = Git(worktree)
+    found: list[str] = []
+    for service in config.services.values():
+        for name in _BUILD_OUTPUTS:
+            relative = Path(service.cwd) / name
+            candidate = _checked_path(worktree, relative)
+            if candidate.exists() or _ignored(git, worktree, candidate):
+                found.append(relative.as_posix())
+    if _checked_path(worktree, Path(".venv")).exists():
+        found.append(".venv")
+    return tuple(dict.fromkeys(found))
+
+
+def capture_outputs(worktree: Path, config: DevConfig) -> tuple[tuple[str, ...], str]:
+    """Return the approved outputs, or the reason none can be approved."""
+    candidates = [
+        Path(service.cwd) / name for service in config.services.values() for name in _BUILD_OUTPUTS
+    ]
+    for relative in (*candidates, Path(".venv")):
+        problem = _path_problem(worktree, relative)
+        if problem:
+            return (), problem
+    return approved_outputs(worktree, config), ""
+
+
+def service_policy(
+    worktree: Path, root: Path, config: DevConfig, outputs: Sequence[str] | None = None
+) -> SandboxPolicy:
     require_sandbox()
     writable: list[Path] = []
     for relative in (Path(DATA_DIR), Path(TMP_DIR), Path(TMP_DIR) / "cache"):
         writable.append(_writable_root(root, relative, create=True))
-    git = Git(worktree)
+    allowed = {
+        (Path(service.cwd) / name).as_posix()
+        for service in config.services.values()
+        for name in _BUILD_OUTPUTS
+    }
     for service in config.services.values():
-        cwd = Path(service.cwd)
-        _checked_path(worktree, cwd)
+        _checked_path(worktree, Path(service.cwd))
         service_cwd(worktree, service.cwd)
-        for name in _BUILD_OUTPUTS:
-            relative = cwd / name
-            candidate = _checked_path(worktree, relative)
-            if candidate.exists() or _ignored(git, worktree, candidate):
-                writable.append(_writable_root(worktree, relative, create=True))
-    venv = _checked_path(worktree, Path(".venv"))
-    if venv.exists():
-        writable.append(_writable_root(worktree, Path(".venv"), create=False))
+    for output in approved_outputs(worktree, config) if outputs is None else outputs:
+        if output == ".venv":
+            writable.append(_writable_root(worktree, Path(output), create=False))
+        elif output in allowed:
+            writable.append(_writable_root(worktree, Path(output), create=True))
+        else:
+            raise ConfineError(f"unapproved sandbox output: {output}")
     paths = tuple(dict.fromkeys(writable))
     try:
         pins = pin_directories(paths) if sys.platform.startswith("linux") else {}
@@ -66,15 +97,24 @@ def check_service_roots(worktree: Path, config: DevConfig) -> None:
     _checked_path(worktree, Path(".venv"))
 
 
-def _checked_path(base: Path, relative: Path) -> Path:
+def _path_problem(base: Path, relative: Path) -> str:
     if relative.is_absolute() or ".." in relative.parts:
-        raise ConfineError(f"sandbox path escapes {base}: {relative}")
+        return f"sandbox path escapes {base}: {relative}"
+    if base.is_symlink():
+        return f"refusing a symlinked sandbox path: {base}"
     current = base.resolve()
     for part in relative.parts:
         current = current / part
         if current.is_symlink():
-            raise ConfineError(f"refusing a symlinked sandbox path: {current}")
-    return current
+            return f"refusing a symlinked sandbox path: {current}"
+    return ""
+
+
+def _checked_path(base: Path, relative: Path) -> Path:
+    problem = _path_problem(base, relative)
+    if problem:
+        raise ConfineError(problem)
+    return base.resolve() / relative
 
 
 def _writable_root(base: Path, relative: Path, *, create: bool) -> Path:

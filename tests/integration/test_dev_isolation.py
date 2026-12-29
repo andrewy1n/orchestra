@@ -102,6 +102,14 @@ def _require_sandbox() -> None:
         raise AssertionError(probe.reason or "OS sandbox is unavailable")
 
 
+def _open(session: JobDevSession) -> None:
+    session.open()
+    peers = session.peers
+    if peers is not None:
+        with peers.launching() as bind:
+            bind(os.getpid())
+
+
 def _client(session: JobDevSession, *args: str) -> dict[str, object]:
     completed = subprocess.run(
         [session.environment()["ORCHESTRA_DEV_CLIENT"], *args],
@@ -166,8 +174,8 @@ def test_two_edit_jobs_keep_independent_previews(tmp_path: Path, state_home: Pat
     second = JobDevSession(
         "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     try:
         one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
@@ -207,8 +215,8 @@ def test_cancelling_one_owner_leaves_the_sibling_preview(tmp_path: Path, state_h
     second = JobDevSession(
         "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     try:
         one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
@@ -245,8 +253,8 @@ def test_timeout_releases_only_the_finished_job(tmp_path: Path, state_home: Path
     second = JobDevSession(
         "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     try:
         one, two = _start_together(first, second)
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
@@ -280,6 +288,9 @@ def test_crashed_owner_leaves_recoverable_state(tmp_path: Path, state_home: Path
                 '    "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True',
                 ")",
                 "session.open()",
+                "import os",
+                "with session.peers.launching() as bind:",
+                "    bind(os.getpid())",
                 "client = session.environment()['ORCHESTRA_DEV_CLIENT']",
                 "import subprocess",
                 "started = subprocess.run([client, 'up'], check=True, capture_output=True, text=True)",
@@ -338,7 +349,7 @@ def test_live_owner_preview_is_not_recovered(tmp_path: Path, state_home: Path) -
     session = JobDevSession(
         "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    session.open()
+    _open(session)
     try:
         started = _client(session, "up")
         url = str(started["result"]["preview_url"])  # type: ignore[index]
@@ -377,8 +388,8 @@ def test_cleanup_failure_does_not_stop_the_sibling(tmp_path: Path, state_home: P
     second = JobDevSession(
         "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
         one, two = _start_together(first, second)
@@ -424,8 +435,8 @@ def test_stale_supervisor_identity_does_not_leak_processes(
     second = JobDevSession(
         "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    first.open()
-    second.open()
+    _open(first)
+    _open(second)
     victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
         one, two = _start_together(first, second)
@@ -457,7 +468,7 @@ def test_independent_check_command_still_runs_after_cleanup(
     session = JobDevSession(
         "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    session.open()
+    _open(session)
     _client(session, "up")
     assert session.close() == ()
     checked = subprocess.run(
@@ -479,7 +490,7 @@ def test_next_job_and_human_reuse_a_released_worktree(tmp_path: Path, state_home
         session = JobDevSession(
             job, (tree,), tools="edit", trusted_base="HEAD", require_confine=True
         )
-        session.open()
+        _open(session)
         try:
             started = _client(session, "up")
             assert started["result"]["owner"] == f"job:{job}"  # type: ignore[index]
@@ -508,7 +519,7 @@ def test_closing_a_job_during_startup_ends_the_pending_up(tmp_path: Path, state_
     session = JobDevSession(
         "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    session.open()
+    _open(session)
     client = session.environment()["ORCHESTRA_DEV_CLIENT"]
     pending = subprocess.Popen(
         [client, "up"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True

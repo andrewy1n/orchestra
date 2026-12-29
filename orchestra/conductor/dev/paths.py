@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
+from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.tools.errors import OrchestraError, ToolError
@@ -23,8 +25,36 @@ def resolve_worktree(cwd: Path) -> Path:
     return root.resolve()
 
 
+@dataclass(frozen=True)
+class AssignedWorktree:
+    """A worktree captured before an untrusted job could change its git metadata."""
+
+    path: Path
+    device: int
+    inode: int
+
+    @classmethod
+    def capture(cls, cwd: Path) -> AssignedWorktree:
+        path = resolve_worktree(cwd)
+        found = os.lstat(path)
+        return cls(path, found.st_dev, found.st_ino)
+
+    def verify(self) -> Path:
+        try:
+            found = os.lstat(self.path)
+        except OSError as error:
+            raise PathError(f"assigned worktree is unavailable: {self.path}") from error
+        if (
+            not stat.S_ISDIR(found.st_mode)
+            or (found.st_dev, found.st_ino) != (self.device, self.inode)
+            or self.path.resolve() != self.path
+        ):
+            raise PathError(f"assigned worktree was replaced: {self.path}")
+        return self.path
+
+
 def environment_id(worktree: Path) -> str:
-    digest = hashlib.sha256(str(worktree.resolve()).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(str(worktree).encode("utf-8")).hexdigest()
     return digest[:16]
 
 

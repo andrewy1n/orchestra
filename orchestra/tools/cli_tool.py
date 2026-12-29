@@ -8,8 +8,8 @@ import socket
 import subprocess
 import time
 import uuid
-from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager, suppress
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, ClassVar, Literal, Protocol, TypeAlias, overload
@@ -150,6 +150,42 @@ def identify_process(pid: int, marker: str) -> ProcessIdentity | None:
 
 def identity_matches(identity: ProcessIdentity) -> bool:
     return identify_process(identity.pid, identity.marker) == identity
+
+
+def process_parent(pid: int) -> tuple[int, int] | None:
+    """Return the parent pid and start time of a live process."""
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    close = text.rfind(")")
+    if close < 0:
+        return None
+    fields = text[close + 2 :].split()
+    if len(fields) < 20 or fields[0] == "Z":
+        return None
+    try:
+        return int(fields[1]), int(fields[19])
+    except ValueError:
+        return None
+
+
+def descends_from(pid: int, root: int, root_start: int) -> bool:
+    """Report whether `pid` is the live process `root` or one of its descendants."""
+    chain: list[tuple[int, int, int]] = []
+    current = pid
+    while current > 0:
+        found = process_parent(current)
+        if found is None:
+            return False
+        parent, start = found
+        chain.append((current, parent, start))
+        if current == root:
+            if start != root_start:
+                return False
+            return all(process_parent(member) == (above, began) for member, above, began in chain)
+        current = parent
+    return False
 
 
 def process_ownership_supported() -> bool:
@@ -498,6 +534,12 @@ def read_json(text: str) -> JsonValue:
         return None
 
 
+class LaunchHook(Protocol):
+    def launching(self) -> AbstractContextManager[Callable[[int], None]]: ...
+
+    def finished(self) -> None: ...
+
+
 class CliTool:
     executable: ClassVar[str]
     min_version: ClassVar[Version] = Version(0, 0)
@@ -606,24 +648,33 @@ class CliTool:
         """Keep command trees in the current detached worker's process group."""
         CliTool._share_process_group = True
 
-    def attempt_tree(self, args: Sequence[str], input: str | None) -> Attempt:
+    def attempt_tree(
+        self,
+        args: Sequence[str],
+        input: str | None,
+        launch: LaunchHook | None = None,
+    ) -> Attempt:
         """Run once and stop the command tree at its time limit."""
         isolated = not CliTool._share_process_group
         argv = [self.executable, *args]
         marker = uuid.uuid4().hex
         env = {**(os.environ if self._env is None else self._env), _TREE_MARKER: marker}
+        binding = launch.launching() if launch is not None else nullcontext(None)
         try:
-            process = subprocess.Popen(
-                argv,
-                cwd=self._cwd,
-                env=env,
-                stdin=subprocess.PIPE if input is not None else None,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                errors="replace",
-                start_new_session=isolated,
-            )
+            with binding as bind:
+                process = subprocess.Popen(
+                    argv,
+                    cwd=self._cwd,
+                    env=env,
+                    stdin=subprocess.PIPE if input is not None else None,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    errors="replace",
+                    start_new_session=isolated,
+                )
+                if bind is not None:
+                    bind(process.pid)
         except OSError as error:
             return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
         with process:
@@ -635,6 +686,9 @@ class CliTool:
             except BaseException:
                 self._stop_tree(process.pid, marker, isolated=isolated)
                 raise
+            finally:
+                if launch is not None:
+                    launch.finished()
         return Attempt(process.returncode, stdout, stderr)
 
     def _stop_tree(self, root: int, marker: str, *, isolated: bool) -> None:

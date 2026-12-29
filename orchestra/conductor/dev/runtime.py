@@ -25,6 +25,7 @@ from orchestra.conductor.dev.confine import (
     wrap_service,
 )
 from orchestra.conductor.dev.paths import (
+    AssignedWorktree,
     PathError,
     ensure_private_dir,
     environment_dir,
@@ -109,7 +110,11 @@ class DevRuntime:
         owner: str = "human",
         confine: bool = False,
         config: DevConfig | None = None,
+        assigned: AssignedWorktree | None = None,
+        outputs: Sequence[str] | None = None,
     ) -> None:
+        self._assigned = assigned
+        self._outputs = None if outputs is None else tuple(outputs)
         self._cwd = cwd
         self._owner = owner
         self._confine = confine
@@ -168,6 +173,7 @@ class DevRuntime:
                             "generation": generation,
                             "marker": marker,
                             "confine": self._confine,
+                            "outputs": None if self._outputs is None else list(self._outputs),
                             "idle_timeout": config.idle_timeout,
                             "last_activity": time.time(),
                             "preview_url": "",
@@ -533,12 +539,17 @@ class DevRuntime:
 
     def _load(self) -> tuple[Path, DevConfig]:
         try:
-            worktree = resolve_worktree(self._cwd)
+            if self._assigned is None:
+                worktree = resolve_worktree(self._cwd)
+            else:
+                worktree = self._assigned.verify()
         except PathError as error:
             raise DevError(str(error)) from error
         return worktree, self._require_dev(worktree)
 
     def _recorded_worktree(self) -> Path:
+        if self._assigned is not None:
+            return self._assigned.path
         start = self._cwd.resolve()
         recorded: Path | None = None
         candidates = (start, *start.parents) if start.is_dir() else (start,)
@@ -921,7 +932,7 @@ class DevRuntime:
         policy: SandboxPolicy | None = None
         if self._confine and any(service.prepare for service in config.services.values()):
             try:
-                policy = service_policy(worktree, root, config)
+                policy = service_policy(worktree, root, config, self._outputs)
             except ConfineError as error:
                 raise DevError(str(error)) from error
         for service in config.services.values():

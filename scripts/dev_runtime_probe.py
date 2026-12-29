@@ -97,6 +97,14 @@ def _fetch(url: str) -> str:
         return response.read().decode()
 
 
+def _open(session: object) -> None:
+    session.open()  # type: ignore[attr-defined]
+    peers = session.peers  # type: ignore[attr-defined]
+    if peers is not None:
+        with peers.launching() as bind:
+            bind(os.getpid())
+
+
 def _client(session: object, *args: str) -> dict[str, object]:
     environment = session.environment()  # type: ignore[attr-defined]
     completed = CliTool(Path.cwd(), timeout=60).capture_group(
@@ -135,8 +143,8 @@ def _parallel(revision: Revision) -> Mapping[str, object]:
         second = JobDevSession(
             "probe-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
         )
-        first.open()
-        second.open()
+        _open(first)
+        _open(second)
         try:
             one = _client(first, "up")
             again = _client(first, "up")
@@ -194,8 +202,8 @@ def _cancel(revision: Revision) -> Mapping[str, object]:
         second = JobDevSession(
             "probe-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
         )
-        first.open()
-        second.open()
+        _open(first)
+        _open(second)
         try:
             one = _client(first, "up")
             two = _client(second, "up")

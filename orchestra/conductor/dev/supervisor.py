@@ -121,7 +121,9 @@ class Supervisor:
         urls: dict[str, str] = {}
         started: dict[str, JsonValue] = {}
         if self._confine:
-            self._policy = service_policy(worktree, self._root, config)
+            outputs = metadata.get("outputs")
+            approved = [str(item) for item in outputs] if isinstance(outputs, list) else None
+            self._policy = service_policy(worktree, self._root, config, approved)
         for name in _order(config):
             if self._stop_requested():
                 return _STOPPED

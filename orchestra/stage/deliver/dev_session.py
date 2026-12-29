@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import secrets
 import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -19,10 +18,13 @@ from orchestra.conductor.agents.types import ToolMode
 from orchestra.conductor.dev.channel import (
     ChannelError,
     JobChannel,
+    JobPeers,
     env_for,
     issue_client,
     prompt_text,
 )
+from orchestra.conductor.dev.confine import capture_outputs
+from orchestra.conductor.dev.paths import AssignedWorktree, PathError
 from orchestra.conductor.dev.runtime import DevRuntime
 from orchestra.conductor.dev.store import remove_tree
 from orchestra.tools.errors import OrchestraError
@@ -49,10 +51,11 @@ class JobDevSession:
         self._trusted_base = trusted_base
         self._require_confine = require_confine
         self._configs: dict[Path, DevConfig] = {}
+        self._assigned: dict[Path, tuple[AssignedWorktree, tuple[str, ...], str]] = {}
         self._directory: Path | None = None
         self._channel: JobChannel | None = None
         self._client: Path | None = None
-        self._token = ""
+        self._peers = JobPeers()
         self._started: set[Path] = set()
         self._closed = False
 
@@ -65,21 +68,23 @@ class JobDevSession:
             return
         try:
             configs = self._load_configs()
-        except ProjectConfigError as error:
+        except (ProjectConfigError, PathError) as error:
             raise SessionError(str(error)) from error
         if not configs:
             return
         self._configs = configs
         directory = Path(tempfile.mkdtemp(prefix="odv-"))
         socket_path = directory / "dev.sock"
-        token = secrets.token_hex(16)
-        client = issue_client(directory, socket_path, token)
-        channel = JobChannel(socket_path, token, self._handle)
+        client = issue_client(directory, socket_path)
+        channel = JobChannel(socket_path, self._peers, self._handle)
         channel.start()
         self._directory = directory
         self._channel = channel
         self._client = client
-        self._token = token
+
+    @property
+    def peers(self) -> JobPeers | None:
+        return self._peers if self.active else None
 
     def prompt(self, prompt: str) -> str:
         if self._client is None:
@@ -141,6 +146,9 @@ class JobDevSession:
             if tree not in self._configs:
                 continue
             runtime = self._runtime(tree)
+            refusal = self._assigned[tree][2]
+            if refusal and op in {"up", "reset"}:
+                raise SessionError(refusal)
             if op == "up":
                 status = runtime.up()
                 if self._closed:
@@ -172,11 +180,14 @@ class JobDevSession:
         return payload
 
     def _runtime(self, tree: Path) -> DevRuntime:
+        assigned, outputs, _refusal = self._assigned[tree]
         return DevRuntime(
-            tree,
+            assigned.path,
             owner=f"job:{self._job_id}",
             confine=True,
             config=self._configs[tree],
+            assigned=assigned,
+            outputs=outputs,
         )
 
     def _load_configs(self) -> dict[Path, DevConfig]:
@@ -184,6 +195,11 @@ class JobDevSession:
         for tree in self._trees:
             config = _trusted_dev(tree, self._trusted_base)
             if config is not None:
+                assigned = AssignedWorktree.capture(tree)
+                if any(other.path == assigned.path for other, *_ in self._assigned.values()):
+                    continue
+                outputs, refusal = capture_outputs(assigned.path, config)
+                self._assigned[tree] = (assigned, outputs, refusal)
                 found[tree] = config
         return found
 

@@ -213,8 +213,12 @@ the environment `data/` and `tmp/` directories plus ignored worktree build
 outputs. Live stores, sibling trees and supervisor metadata stay outside that
 set.
 
-Read-only jobs receive no client. A request that names another environment,
-adds argv, or arrives with the wrong token is rejected. `up` and `reset` refuse
+Read-only jobs receive no client. The parent accepts a connection only from the
+process it launched for that job or one of its descendants, and rejects any
+other peer before reading its request. A request that names another environment
+or adds argv is rejected. The parent captures each assigned worktree before the
+job starts, and later changes to that worktree's git metadata cannot move the
+preview elsewhere. `up` and `reset` refuse
 to start a preview when the required sandbox is unavailable. Edit jobs that
 never start a preview still run. Adapter denials of
 `canon` and `orchestra` stay in place, and `ORCHESTRA_JOB=1` still blocks store
