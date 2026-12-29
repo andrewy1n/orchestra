@@ -150,18 +150,16 @@ class Supervisor:
                     urls=urls,
                 )
                 child_env = _child_env(env)
-                argv = expand_argv(
-                    service.argv,
-                    {
-                        "host": "127.0.0.1",
-                        "port": str(port),
-                        "url": url,
-                        "data": str(self._root / DATA_DIR),
-                        "tmp": str(self._root / TMP_DIR),
-                        "cwd": str(service_cwd(worktree, service.cwd)),
-                        "seed": seed,
-                    },
-                )
+                values = {
+                    "host": "127.0.0.1",
+                    "port": str(port),
+                    "url": url,
+                    "data": str(self._root / DATA_DIR),
+                    "tmp": str(self._root / TMP_DIR),
+                    "cwd": str(service_cwd(worktree, service.cwd)),
+                    "seed": seed,
+                }
+                argv = expand_argv(service.argv, values)
                 if self._policy is not None:
                     argv = wrap_service(argv, self._policy)
                     child_env = {**child_env, **self._policy.env}
@@ -193,7 +191,9 @@ class Supervisor:
                 if not self._write_progress(started, urls, config, state="starting"):
                     self._stop_handle(handle)
                     return _STOPPED
-                ready_error = self._wait_ready(worktree, service, handle, port, log_path)
+                ready_error = self._wait_ready(
+                    worktree, service, handle, port, log_path, values, child_env
+                )
                 if ready_error == _STOPPED:
                     self._stop_handle(handle)
                     return _STOPPED
@@ -308,19 +308,62 @@ class Supervisor:
         handle: ProcessHandle,
         port: int,
         log_path: Path,
+        values: Mapping[str, str],
+        env: Mapping[str, str],
     ) -> str:
         deadline = time.time() + service.readiness.timeout
+        readiness = service.readiness
+        probe_argv = expand_argv(readiness.argv, values)
+        if probe_argv and self._policy is not None:
+            probe_argv = wrap_service(probe_argv, self._policy)
         while time.time() < deadline:
             if self._stop_requested():
                 return _STOPPED
             if handle.returncode is not None:
                 tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
                 return f"service {service.name} exited with {handle.returncode}: {tail}"
-            if _ready(worktree, service, port, self._policy, f"{self._marker}:{service.name}"):
+            if readiness.kind == "tcp":
+                ready = loopback_tcp_ready(port)
+            elif readiness.kind == "http":
+                ready = loopback_http_ready(port, readiness.path)
+            else:
+                ready = self._probe(worktree, service, probe_argv, env, log_path, deadline)
+            if ready:
                 return ""
             time.sleep(0.05)
+        if self._stop_requested():
+            return _STOPPED
         tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
         return f"service {service.name} readiness timed out: {tail}"
+
+    def _probe(
+        self,
+        worktree: Path,
+        service: DevService,
+        argv: list[str],
+        env: Mapping[str, str],
+        log_path: Path,
+        deadline: float,
+    ) -> bool:
+        log_fd = open_private_log(log_path)
+        try:
+            probe = CliTool(worktree).start_process(
+                argv,
+                cwd=service_cwd(worktree, service.cwd),
+                env=env,
+                stdout=log_fd,
+                stderr=log_fd,
+                owner_marker=f"{self._marker}:{service.name}",
+            )
+        finally:
+            os.close(log_fd)
+        while probe.returncode is None:
+            if self._stop_requested() or time.time() >= deadline:
+                probe.kill_group()
+                probe.wait()
+                return False
+            time.sleep(0.02)
+        return probe.returncode == 0
 
     def _monitor(self, config: DevConfig) -> None:
         while not self._stopping:
@@ -475,26 +518,6 @@ def _preview_url(config: DevConfig, urls: Mapping[str, str]) -> str:
     return next(iter(urls.values()))
 
 
-def _ready(
-    worktree: Path, service: DevService, port: int, policy: SandboxPolicy | None, marker: str
-) -> bool:
-    if service.readiness.kind == "tcp":
-        return loopback_tcp_ready(port)
-    if service.readiness.kind == "http":
-        return loopback_http_ready(port, service.readiness.path)
-    argv = list(service.readiness.argv)
-    env = {**os.environ, OWNER_ENV: marker}
-    if policy is not None:
-        argv = wrap_service(argv, policy)
-        env = {**policy.env, OWNER_ENV: marker}
-    result = CliTool(
-        service_cwd(worktree, service.cwd),
-        timeout=float(service.readiness.timeout),
-        env=env,
-    ).capture_group(argv)
-    return result.returncode == 0
-
-
 def _readiness_kind(value: object) -> DevReadinessKind | None:
     if value == "tcp":
         return "tcp"
@@ -574,7 +597,7 @@ def _child_env(extra: Mapping[str, str]) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("CANON_")
+        if not key.startswith(("CANON_", "ORCHESTRA_DEV_"))
         and key
         not in {
             "ORCHESTRA_JOB",

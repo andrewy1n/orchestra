@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -145,6 +146,22 @@ def parse_identity(value: object) -> ProcessIdentity | None:
     ):
         return None
     return ProcessIdentity(pid, start_time, marker, pgid)
+
+
+def remove_tree(path: Path) -> None:
+    """Delete `path` and its contents, including read-only directories, without following links."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+        return
+    if not path.exists():
+        return
+    path.chmod(0o700)
+    for directory, children, _files in os.walk(path):
+        for child in children:
+            target = os.path.join(directory, child)
+            if not os.path.islink(target):
+                os.chmod(target, 0o700)
+    shutil.rmtree(path)
 
 
 def open_private_log(path: Path) -> int:

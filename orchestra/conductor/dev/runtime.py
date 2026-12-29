@@ -3,7 +3,6 @@ from __future__ import annotations
 import os
 import shutil
 import socket
-import sys
 import threading
 import time
 import uuid
@@ -21,6 +20,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.confine import (
     ConfineError,
+    check_service_roots,
     require_sandbox,
     service_policy,
     wrap_service,
@@ -48,6 +48,7 @@ from orchestra.conductor.dev.store import (
     policy_path,
     read_log_tail,
     read_metadata,
+    remove_tree,
     write_metadata,
     write_policy,
 )
@@ -57,6 +58,7 @@ from orchestra.conductor.dev.types import (
     LogChunk,
     ServiceStatus,
 )
+from orchestra.tools import pinned_code
 from orchestra.tools.cli_tool import (
     CliTool,
     ProcessIdentity,
@@ -70,6 +72,7 @@ from orchestra.tools.cli_tool import (
     try_signal_owned_process,
 )
 from orchestra.tools.errors import OrchestraError
+from orchestra.tools.sandbox import SandboxPolicy
 
 IDENTITY_WAIT = 5.0
 _OWNERSHIP_UNSUPPORTED = "process ownership requires a Linux host with a readable /proc"
@@ -78,7 +81,7 @@ _START_WAIT = 1800.0
 _STOP_WAIT = 5.0
 _PREPARE_TIMEOUT = 1800.0
 _PORT_ATTEMPTS = 5
-_DROP_ENV_PREFIXES = ("CANON_",)
+_DROP_ENV_PREFIXES = ("CANON_", "ORCHESTRA_DEV_")
 _DROP_ENV_KEYS = frozenset(
     {
         "ORCHESTRA_JOB",
@@ -112,11 +115,7 @@ class DevRuntime:
         worktree, config = self._load()
         if not process_ownership_supported():
             raise DevError(_OWNERSHIP_UNSUPPORTED)
-        if self._confine:
-            try:
-                require_sandbox()
-            except ConfineError as error:
-                raise DevError(str(error)) from error
+        self._require_confinement(worktree, config)
         root = self._prepare_root(worktree)
         deadline = time.time() + _START_WAIT
         while True:
@@ -165,7 +164,7 @@ class DevRuntime:
                             "error": "",
                         },
                     )
-                    self._spawn_supervisor(worktree, root, marker)
+                    self._spawn_supervisor(root, marker)
             if leftover is not None:
                 self._retire(root, leftover, state="stopped", error="")
                 continue
@@ -189,21 +188,27 @@ class DevRuntime:
         self._retire(root, metadata, state="failed", error=message)
         raise DevError(message)
 
-    def _retire(self, root: Path, snapshot: JsonObject, *, state: str, error: str) -> None:
+    def _retire(
+        self, root: Path, snapshot: JsonObject, *, state: str, error: str
+    ) -> EnvironmentStatus:
         unresolved = self._halt(root, snapshot)
         with self._lock(root):
-            current = read_metadata(root) or snapshot
-            if current.get("generation") != snapshot.get("generation"):
-                if unresolved:
-                    raise DevError("unresolved cleanup: " + "; ".join(unresolved))
-                return
-            updated = self._retired(current, snapshot, unresolved, state=state)
+            current = read_metadata(root)
+            same = current is not None and current.get("generation") == snapshot.get("generation")
+            updated = self._retired(
+                current if same and current is not None else snapshot,
+                snapshot,
+                unresolved,
+                state=state,
+            )
             if error:
                 updated["error"] = error
-            write_metadata(root, updated)
+            if same:
+                write_metadata(root, updated)
         if unresolved:
             detail = "unresolved cleanup: " + "; ".join(unresolved)
             raise DevError(f"{error}\n{detail}" if error else detail)
+        return self._status_from(updated)
 
     def _halt(self, root: Path, snapshot: JsonObject) -> tuple[str, ...]:
         self._wait_for_owned_exit(snapshot)
@@ -233,6 +238,7 @@ class DevRuntime:
             updated["services"] = _merged_services(snapshot, current)
         else:
             updated["supervisor"] = None
+            updated.pop("reset", None)
         services = updated.get("services")
         if isinstance(services, dict):
             cleared: dict[str, JsonValue] = {}
@@ -288,25 +294,75 @@ class DevRuntime:
 
     def reset(self) -> EnvironmentStatus:
         worktree, config = self._load()
+        if not process_ownership_supported():
+            raise DevError(_OWNERSHIP_UNSUPPORTED)
+        self._require_confinement(worktree, config)
         root = self._prepare_root(worktree)
-        if self._confine:
-            try:
-                require_sandbox()
-            except ConfineError as error:
-                raise DevError(str(error)) from error
+        token = uuid.uuid4().hex
         with self._lock(root):
             metadata = self._reconcile(root, worktree, config)
             self._assert_owner(root, worktree, metadata)
-            prepare_error = self._run_prepare(worktree, root, config)
-            if prepare_error:
-                raise DevError(prepare_error)
-            snapshot = metadata
-            self._request_stop(root)
-        if snapshot is not None:
-            self._retire(root, snapshot, state="stopped", error="")
+            if metadata is None:
+                metadata = self._idle_metadata(worktree, config)
+            if metadata.get("state") == "starting":
+                raise DevError("cannot reset an environment that is starting")
+            generation = str(metadata.get("generation", ""))
+            marker = _environment_marker(metadata)
+            if marker is None:
+                raise DevError("unresolved cleanup: environment owner marker is missing or invalid")
+            if not any(identity.marker == marker for identity in owned_processes(marker)):
+                (root / STOP_NAME).unlink(missing_ok=True)
+            write_metadata(root, {**metadata, "reset": token})
+        prepare_error = self._run_prepare(worktree, root, config, marker, generation, token)
         with self._lock(root):
+            snapshot = self._reset_metadata(root, generation, token)
+            if prepare_error:
+                cleared = dict(snapshot)
+                cleared.pop("reset", None)
+                write_metadata(root, cleared)
+                raise DevError(prepare_error)
+            self._request_stop(root)
+        self._retire(root, snapshot, state="stopped", error="")
+        with self._lock(root):
+            current = read_metadata(root)
+            if current is None or current.get("generation") != generation:
+                raise DevError("the environment changed during reset")
             self._wipe_disposable(root)
         return self.up()
+
+    def _idle_metadata(self, worktree: Path, config: DevConfig) -> JsonObject:
+        owner_start = process_start_time(os.getpid())
+        if owner_start is None:
+            raise DevError("cannot record the owner process identity")
+        generation = uuid.uuid4().hex
+        return {
+            "environment_id": environment_id(worktree),
+            "worktree": str(worktree),
+            "owner": self._owner,
+            "owner_identity": {"pid": os.getpid(), "start_time": owner_start},
+            "seed": config.seed,
+            "state": "stopped",
+            "generation": generation,
+            "marker": f"{environment_id(worktree)}:{generation}",
+            "confine": self._confine,
+            "idle_timeout": config.idle_timeout,
+            "last_activity": time.time(),
+            "preview_url": "",
+            "services": {},
+            "unresolved": [],
+            "error": "",
+        }
+
+    def _reset_metadata(self, root: Path, generation: str, token: str) -> JsonObject:
+        current = read_metadata(root)
+        if (
+            current is None
+            or current.get("generation") != generation
+            or current.get("reset") != token
+            or (root / STOP_NAME).exists()
+        ):
+            raise DevError("reset was cancelled")
+        return current
 
     def down(self) -> EnvironmentStatus:
         worktree, config = self._load_optional()
@@ -347,39 +403,40 @@ class DevRuntime:
             self._assert_owner(root, worktree, metadata)
             snapshot = metadata
             self._request_stop(root)
-        unresolved = self._halt(root, snapshot)
-        with self._lock(root):
-            current = read_metadata(root) or snapshot
-            updated = self._retired(current, snapshot, unresolved, state="stopped")
-            write_metadata(root, updated)
-            status = self._status_from(updated)
-        if status.unresolved:
-            raise DevError("unresolved cleanup: " + "; ".join(status.unresolved))
-        return status
+        return self._retire(root, snapshot, state="stopped", error="")
 
     def release(self) -> EnvironmentStatus:
-        worktree, _config = self._load_optional()
+        worktree, config = self._load_optional()
         root = environment_dir(worktree)
-        if root.exists():
-            metadata = read_metadata(root)
-            recorded = None if metadata is None else metadata.get("owner")
+        if not root.exists():
+            return self._stopped_status(worktree, config)
+        with self._lock(root):
+            snapshot = read_metadata(root)
+            recorded = None if snapshot is None else snapshot.get("owner")
             if isinstance(recorded, str) and recorded not in {self._owner, "human"}:
                 raise DevError("refusing to release an environment owned by another job")
-            if metadata is not None and recorded == "human" and self._owner != "human":
-                return self._status_from(metadata)
-        status = self.down()
-        if root.exists():
-            with self._lock(root):
-                metadata = read_metadata(root)
-                self._assert_owner(root, worktree, metadata)
-                self._wipe_disposable(root)
-                for path in (metadata_path(root), policy_path(root), root / STOP_NAME):
-                    path.unlink(missing_ok=True)
-                logs = root / LOG_DIR
-                if logs.is_dir():
-                    shutil.rmtree(logs)
-                    ensure_private_dir(logs)
+            if snapshot is not None and recorded == "human" and self._owner != "human":
+                return self._status_from(snapshot)
+            self._assert_owner(root, worktree, snapshot)
+            if snapshot is None:
+                self._discard(root)
+                return self._stopped_status(worktree, config)
+            self._request_stop(root)
+        status = self._retire(root, snapshot, state="stopped", error="")
+        with self._lock(root):
+            current = read_metadata(root)
+            if current is not None and current.get("generation") == snapshot.get("generation"):
+                self._assert_owner(root, worktree, current)
+                self._discard(root)
         return status
+
+    def _discard(self, root: Path) -> None:
+        self._wipe_disposable(root)
+        for path in (metadata_path(root), policy_path(root), root / STOP_NAME):
+            path.unlink(missing_ok=True)
+        logs = root / LOG_DIR
+        remove_tree(logs)
+        ensure_private_dir(logs)
 
     def doctor(self) -> DoctorReport:
         checks: list[tuple[str, bool, str]] = []
@@ -463,13 +520,27 @@ class DevRuntime:
     def _lock(self, root: Path) -> AbstractContextManager[None]:
         return metadata_lock(root)
 
-    def _spawn_supervisor(self, worktree: Path, root: Path, marker: str) -> None:
+    def _require_confinement(self, worktree: Path, config: DevConfig) -> None:
+        if not self._confine:
+            return
+        try:
+            require_sandbox()
+            check_service_roots(worktree, config)
+        except ConfineError as error:
+            raise DevError(str(error)) from error
+        if pinned_code.current_code().is_relative_to(worktree):
+            raise DevError("refusing to run the supervisor from code inside a confined worktree")
+
+    def _spawn_supervisor(self, root: Path, marker: str) -> None:
+        code = pinned_code.current_code()
         log = open_private_log(root / LOG_DIR / "supervisor.log")
         try:
-            handle = CliTool(worktree).start_process(
-                [sys.executable, "-m", "orchestra.conductor.dev.supervisor", str(root)],
-                cwd=worktree,
-                env=self._child_env({}),
+            handle = CliTool(root).start_process(
+                pinned_code.isolated_module_argv(
+                    code, "orchestra.conductor.dev.supervisor", [str(root)]
+                ),
+                cwd=root,
+                env=pinned_code.with_pin(code, self._child_env({})),
                 stdout=log,
                 stderr=log,
                 owner_marker=marker,
@@ -705,12 +776,25 @@ class DevRuntime:
     def _wipe_disposable(self, root: Path) -> None:
         for name in (DATA_DIR, TMP_DIR):
             path = root / name
-            if path.exists():
-                shutil.rmtree(path)
+            remove_tree(path)
             ensure_private_dir(path)
 
-    def _run_prepare(self, worktree: Path, root: Path, config: DevConfig) -> str:
+    def _run_prepare(
+        self,
+        worktree: Path,
+        root: Path,
+        config: DevConfig,
+        marker: str,
+        generation: str,
+        token: str,
+    ) -> str:
         seed = config.seed
+        policy: SandboxPolicy | None = None
+        if self._confine and any(service.prepare for service in config.services.values()):
+            try:
+                policy = service_policy(worktree, root, config)
+            except ConfineError as error:
+                raise DevError(str(error)) from error
         for service in config.services.values():
             if not service.prepare:
                 continue
@@ -733,17 +817,39 @@ class DevRuntime:
                 },
             )
             command = argv
-            if self._confine:
-                try:
-                    policy = service_policy(worktree, root, config)
-                    command = wrap_service(argv, policy)
-                    env = {**env, **policy.env}
-                except ConfineError as error:
-                    raise DevError(str(error)) from error
-            result = CliTool(worktree, timeout=_PREPARE_TIMEOUT, env=env).capture_group(command)
-            if result.returncode != 0:
-                detail = (result.stderr or result.stdout).strip()
-                return f"service {service.name} preparation failed: {detail}"
+            if policy is not None:
+                command = wrap_service(argv, policy)
+                env = {**env, **policy.env}
+            self._reset_metadata(root, generation, token)
+            log_path = root / LOG_DIR / f"{service.name}.log"
+            log_fd = open_private_log(log_path)
+            try:
+                handle = CliTool(worktree).start_process(
+                    command,
+                    cwd=worktree,
+                    env=env,
+                    stdout=log_fd,
+                    stderr=log_fd,
+                    owner_marker=f"{marker}:{service.name}",
+                )
+            finally:
+                os.close(log_fd)
+            deadline = time.time() + _PREPARE_TIMEOUT
+            try:
+                while handle.returncode is None:
+                    self._reset_metadata(root, generation, token)
+                    if time.time() >= deadline:
+                        tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+                        return f"service {service.name} preparation timed out: {tail}"
+                    time.sleep(0.05)
+            finally:
+                if handle.returncode is None:
+                    handle.kill_group()
+                    handle.wait()
+            self._reset_metadata(root, generation, token)
+            if handle.returncode != 0:
+                tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+                return f"service {service.name} preparation failed: {tail}"
         return ""
 
     def _touch(self, root: Path) -> JsonObject | None:

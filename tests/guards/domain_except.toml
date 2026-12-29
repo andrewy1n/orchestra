@@ -1490,6 +1490,14 @@ reason = "returns a broken preview socket or payload as a failed reply"
 contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
 
 [[handler]]
+path = "orchestra/conductor/dev/channel.py"
+function = "JobChannel._serve"
+catches = ["OSError"]
+index = 0
+reason = "drops a disconnected preview client and keeps listening for later requests"
+contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
+
+[[handler]]
 path = "orchestra/conductor/dev/recover.py"
 function = "recover_job_environments"
 catches = ["ValueError"]
@@ -1500,7 +1508,7 @@ contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover c
 [[handler]]
 path = "orchestra/conductor/dev/recover.py"
 function = "recover_job_environments"
-catches = ["DevError"]
+catches = ["OSError", "OrchestraError", "ValueError"]
 index = 0
 reason = "records a leftover preview cleanup failure and continues with the other environments"
 contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
@@ -1508,7 +1516,15 @@ contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover c
 [[handler]]
 path = "orchestra/stage/deliver/dev_session.py"
 function = "JobDevSession.close"
-catches = ["DevError"]
+catches = ["OSError", "OrchestraError", "ValueError"]
 index = 0
 reason = "records one job preview cleanup failure and still releases the other assigned trees"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/stage/deliver/dev_session.py"
+function = "JobDevSession.close"
+catches = ["OSError"]
+index = 0
+reason = "records a failure to remove the job preview session directory"
 contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"

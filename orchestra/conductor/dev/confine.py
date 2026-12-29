@@ -30,21 +30,51 @@ def require_sandbox() -> None:
 def service_policy(worktree: Path, root: Path, config: DevConfig) -> SandboxPolicy:
     require_sandbox()
     writable: list[Path] = []
-    for path in (root / DATA_DIR, root / TMP_DIR, root / TMP_DIR / "cache"):
-        path.mkdir(parents=True, exist_ok=True)
-        writable.append(path)
+    for relative in (Path(DATA_DIR), Path(TMP_DIR), Path(TMP_DIR) / "cache"):
+        writable.append(_writable_root(root, relative, create=True))
     git = Git(worktree)
     for service in config.services.values():
-        cwd = service_cwd(worktree, service.cwd)
+        cwd = Path(service.cwd)
+        _checked_path(worktree, cwd)
+        service_cwd(worktree, service.cwd)
         for name in _BUILD_OUTPUTS:
-            candidate = cwd / name
+            relative = cwd / name
+            candidate = _checked_path(worktree, relative)
             if candidate.exists() or _ignored(git, worktree, candidate):
-                candidate.mkdir(parents=True, exist_ok=True)
-                writable.append(candidate)
-    venv = worktree / ".venv"
+                writable.append(_writable_root(worktree, relative, create=True))
+    venv = _checked_path(worktree, Path(".venv"))
     if venv.exists():
-        writable.append(venv)
+        writable.append(_writable_root(worktree, Path(".venv"), create=False))
     return SandboxPolicy(tuple(writable), _service_env(worktree, root))
+
+
+def check_service_roots(worktree: Path, config: DevConfig) -> None:
+    for service in config.services.values():
+        for name in _BUILD_OUTPUTS:
+            _checked_path(worktree, Path(service.cwd) / name)
+    _checked_path(worktree, Path(".venv"))
+
+
+def _checked_path(base: Path, relative: Path) -> Path:
+    if relative.is_absolute() or ".." in relative.parts:
+        raise ConfineError(f"sandbox path escapes {base}: {relative}")
+    current = base.resolve()
+    for part in relative.parts:
+        current = current / part
+        if current.is_symlink():
+            raise ConfineError(f"refusing a symlinked sandbox path: {current}")
+    return current
+
+
+def _writable_root(base: Path, relative: Path, *, create: bool) -> Path:
+    path = _checked_path(base, relative)
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+        path = _checked_path(base, relative)
+    resolved = path.resolve()
+    if not path.is_dir() or resolved != path or resolved == base.resolve():
+        raise ConfineError(f"sandbox writable path is not a directory inside {base}: {path}")
+    return resolved
 
 
 def wrap_service(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:

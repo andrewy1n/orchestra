@@ -23,7 +23,8 @@ from orchestra.conductor.dev.channel import (
     issue_client,
     prompt_text,
 )
-from orchestra.conductor.dev.runtime import DevError, DevRuntime
+from orchestra.conductor.dev.runtime import DevRuntime
+from orchestra.conductor.dev.store import remove_tree
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.sandbox import probe_sandbox
 
@@ -108,12 +109,13 @@ class JobDevSession:
                 continue
             try:
                 self._runtime(tree).release()
-            except DevError as error:
+            except (OrchestraError, OSError, ValueError) as error:
                 failures.append(f"{tree}: {error}")
         if self._directory is not None:
-            for child in self._directory.iterdir():
-                child.unlink(missing_ok=True)
-            self._directory.rmdir()
+            try:
+                remove_tree(self._directory)
+            except OSError as error:
+                failures.append(f"{self._directory}: {error}")
             self._directory = None
         self._client = None
         return tuple(failures)

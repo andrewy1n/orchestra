@@ -87,6 +87,9 @@ output_dir = ".suite/capture"
 runner_tag = "vision"
 dashboard_url = "http://localhost:8765"
 
+[base_capture]
+setup = 'ORCHESTRA_DEV_WORKTREE="$ORCHESTRA_BASE_CHECKOUT" uv run python -m dashboard.dev prepare-e2e'
+
 [review.external]
 reviewers = ["andrewy1n"]
 

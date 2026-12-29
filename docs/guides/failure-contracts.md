@@ -227,7 +227,8 @@ and preserves the queue result.
 
 The parent preview channel writes `{ok: false, error}` to the job client when a
 request is unauthorized, malformed, or the owned runtime command fails. The
-server keeps listening for later requests of the same job.
+server keeps listening for later requests of the same job. A client that
+disconnects before its reply is sent is dropped, and the server keeps listening.
 
 ## Preview recovery reports leftover cleanup failures
 

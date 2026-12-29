@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -13,8 +14,11 @@ from pathlib import Path
 
 import pytest
 
+from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.dev import DevError, DevRuntime, EnvironmentStatus
+from orchestra.conductor.dev.confine import ConfineError, service_policy
 from orchestra.conductor.dev.paths import environment_dir
+from orchestra.conductor.dev.recover import recover_job_environments
 from orchestra.conductor.dev.store import (
     metadata_lock,
     parse_identity,
@@ -806,4 +810,387 @@ def test_doctor_reports_missing_process_ownership_support(
     assert "/proc" in detail
     with pytest.raises(DevError, match="/proc"):
         runtime.up()
+    _ = state_home
+
+
+def test_supervisor_runs_the_parent_code_and_ignores_worktree_modules(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    marker = tmp_path / "hijacked"
+    hijack = (
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('x')\nraise SystemExit(9)\n"
+    )
+    package = root / "orchestra" / "conductor" / "dev"
+    package.mkdir(parents=True)
+    for directory in (root / "orchestra", root / "orchestra" / "conductor", package):
+        (directory / "__init__.py").write_text(hijack, encoding="utf-8")
+    (package / "supervisor.py").write_text(hijack, encoding="utf-8")
+    (root / "runpy.py").write_text(hijack, encoding="utf-8")
+    (root / "signal.py").write_text(hijack, encoding="utf-8")
+    config = _config().replace(
+        f'"{sys.executable}", "serve.py"', f'"{sys.executable}", "-I", "serve.py"'
+    )
+    (root / "orchestra.toml").write_text(config, encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(root))
+    runtime = DevRuntime(root, confine=True)
+    try:
+        assert runtime.up().state == "healthy"
+        supervisor, _marker = _supervisor(environment_dir(root.resolve()))
+        environ = Path(f"/proc/{supervisor.pid}/environ").read_bytes().split(b"\0")
+        code = str(Path(__file__).resolve().parents[2]).encode()
+        assert b"ORCHESTRA_PINNED_CODE=" + code in environ
+        assert not marker.exists()
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_supervisor_uses_the_pinned_code(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    pinned = tmp_path / "pinned"
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "orchestra",
+        pinned / "orchestra",
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    supervisor_module = pinned / "orchestra" / "conductor" / "dev" / "supervisor.py"
+    source = supervisor_module.read_text(encoding="utf-8")
+    supervisor_module.write_text(
+        source.replace(
+            'if __name__ == "__main__":',
+            'if __name__ == "__main__":\n    print("pinned-supervisor", flush=True)',
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("ORCHESTRA_PINNED_CODE", str(pinned))
+    runtime = DevRuntime(root)
+    try:
+        assert runtime.up().state == "healthy"
+        log = environment_dir(root.resolve()) / "logs" / "supervisor.log"
+        assert "pinned-supervisor" in log.read_text(encoding="utf-8")
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_confined_runtime_refuses_supervisor_code_inside_the_worktree(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    monkeypatch.setenv("ORCHESTRA_PINNED_CODE", str(root))
+    with pytest.raises(DevError, match="inside a confined worktree"):
+        DevRuntime(root, confine=True).up()
+    assert not environment_dir(root.resolve()).exists()
+    _ = state_home
+
+
+@pytest.mark.parametrize("name", ["node_modules", "dist", ".vite", ".venv"])
+def test_confinement_refuses_a_symlinked_writable_root(
+    tmp_path: Path, state_home: Path, name: str
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (root / name).symlink_to(outside)
+    with pytest.raises(DevError, match="symlinked sandbox path"):
+        DevRuntime(root, confine=True).up()
+    assert list(outside.iterdir()) == []
+    _ = state_home
+
+
+def test_confinement_refuses_a_symlinked_parent_of_a_writable_root(
+    tmp_path: Path, state_home: Path
+) -> None:
+    config = _config().replace('cwd = "."', 'cwd = "linked/app"')
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE})
+    real = root / "real" / "app"
+    real.mkdir(parents=True)
+    (real / "serve.py").write_text(_SERVE, encoding="utf-8")
+    (real / "node_modules").mkdir()
+    (root / "linked").symlink_to(root / "real")
+    with pytest.raises(DevError, match="symlinked sandbox path"):
+        DevRuntime(root, confine=True).up()
+    _ = state_home
+
+
+def test_confinement_refuses_a_symlinked_environment_directory(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    loaded = load_project_config(root).dev
+    assert loaded is not None
+    env_dir = environment_dir(root.resolve())
+    (env_dir / "data").mkdir(parents=True)
+    (env_dir / "tmp").mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (env_dir / "tmp" / "cache").symlink_to(outside)
+    with pytest.raises(ConfineError, match="symlinked sandbox path"):
+        service_policy(root.resolve(), env_dir, loaded)
+    _ = state_home
+
+
+@pytest.mark.parametrize("confine", [False, True])
+def test_command_readiness_receives_the_service_endpoint(
+    tmp_path: Path, state_home: Path, confine: bool
+) -> None:
+    probe = (
+        "import os, shutil, sys, urllib.request\n"
+        "assert shutil.which('git')\n"
+        "assert 'CANON_STORE' not in os.environ\n"
+        "port = sys.argv[1]\n"
+        "assert os.environ['ORCHESTRA_DEV_PORT'] == port\n"
+        "assert os.environ['ORCHESTRA_DEV_URL'] == sys.argv[2]\n"
+        "assert urllib.request.urlopen(sys.argv[2], timeout=2).read() == b'web'\n"
+    )
+    config = _config().replace(
+        'readiness = "http"',
+        f'readiness = {{ kind = "command", timeout = 10, '
+        f'argv = ["{sys.executable}", "probe.py", "{{port}}", "{{url}}"] }}',
+    )
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "probe.py": probe})
+    runtime = DevRuntime(root, confine=confine)
+    try:
+        assert runtime.up().state == "healthy"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_hung_command_readiness_reports_the_service(tmp_path: Path, state_home: Path) -> None:
+    probe = "import time\nprint('probe-hanging', flush=True)\ntime.sleep(60)\n"
+    config = _config().replace(
+        'readiness = "http"',
+        f'readiness = {{ kind = "command", timeout = 2, argv = ["{sys.executable}", "probe.py"] }}',
+    )
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "probe.py": probe})
+    runtime = DevRuntime(root)
+    try:
+        with pytest.raises(DevError, match="service web readiness timed out") as caught:
+            runtime.up()
+        assert "probe-hanging" in str(caught.value)
+        metadata = read_metadata(environment_dir(root.resolve()))
+        assert metadata is not None
+        assert metadata["state"] == "failed"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def _stalling_prepare(tmp_path: Path) -> tuple[Path, Path]:
+    gate = tmp_path / "stall"
+    prepare = (
+        "import os, time\n"
+        "from pathlib import Path\n"
+        f"if Path({str(gate)!r}).exists():\n"
+        "    Path(os.environ['ORCHESTRA_DEV_DATA'], 'reset.pid').write_text(str(os.getpid()))\n"
+        "    time.sleep(60)\n"
+    )
+    config = _config() + f'prepare = ["{sys.executable}", "prepare.py"]\n'
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "prepare.py": prepare})
+    return root, gate
+
+
+def _wait_for_pid(path: Path) -> int:
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        if path.is_file() and path.read_text(encoding="utf-8"):
+            return int(path.read_text(encoding="utf-8"))
+        time.sleep(0.05)
+    raise AssertionError(f"{path} was not written")
+
+
+@pytest.mark.parametrize("stop", ["down", "release"])
+def test_reset_preparation_is_owned_and_cancellable(
+    tmp_path: Path, state_home: Path, stop: str
+) -> None:
+    root, gate = _stalling_prepare(tmp_path)
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    _identity, marker = _supervisor(env_dir)
+    gate.write_text("stall", encoding="utf-8")
+    outcome: list[str] = []
+
+    def reset() -> None:
+        try:
+            outcome.append(runtime.reset().state)
+        except DevError as error:
+            outcome.append(str(error))
+
+    worker = threading.Thread(target=reset, daemon=True)
+    worker.start()
+    pid = _wait_for_pid(env_dir / "data" / "reset.pid")
+    assert identify_process(pid, f"{marker}:web") is not None
+    assert runtime.status().state == "healthy"
+    stopped = runtime.down() if stop == "down" else runtime.release()
+    assert stopped.state == "stopped"
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert outcome == ["reset was cancelled"]
+    assert owned_processes(marker) == ()
+    assert runtime.status().state == "stopped"
+    _ = state_home
+
+
+def test_recovery_stops_reset_preparation_left_by_a_crashed_owner(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root, gate = _stalling_prepare(tmp_path)
+    owner = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path\n"
+            "from orchestra.conductor.dev import DevRuntime\n"
+            f"runtime = DevRuntime(Path({str(root)!r}), owner='job:a')\n"
+            "runtime.up()\n"
+            f"Path({str(gate)!r}).write_text('stall')\n"
+            "runtime.reset()\n",
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "XDG_STATE_HOME": str(state_home)},
+    )
+    env_dir = environment_dir(root.resolve())
+    try:
+        pid = _wait_for_pid(env_dir / "data" / "reset.pid")
+        _identity, marker = _supervisor(env_dir)
+        owner.kill()
+        owner.wait(timeout=5)
+        assert identify_process(pid, f"{marker}:web") is not None
+        assert recover_job_environments() == ()
+        assert owned_processes(marker) == ()
+        assert read_metadata(env_dir) is None
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+            owner.wait(timeout=5)
+        recover_job_environments()
+
+
+def test_recovery_keeps_a_stopped_environment_of_a_live_owner(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root, owner="job:a")
+    runtime.up()
+    runtime.down()
+    env_dir = environment_dir(root.resolve())
+    kept = env_dir / "data" / "kept.txt"
+    kept.write_text("kept", encoding="utf-8")
+    try:
+        assert recover_job_environments() == ()
+        assert kept.is_file()
+        assert (env_dir / "logs" / "web.log").is_file()
+        assert read_metadata(env_dir) is not None
+    finally:
+        runtime.release()
+    _ = state_home
+
+
+def test_recovery_reports_a_cleanup_error_and_continues(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    roots = [_repo(tmp_path, name, _config(), {"serve.py": _SERVE}) for name in ("one", "two")]
+    for root in roots:
+        runtime = DevRuntime(root, owner="job:a")
+        runtime.up()
+        runtime.down()
+        env_dir = environment_dir(root.resolve())
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        metadata["owner_identity"] = {"pid": os.getpid(), "start_time": -1}
+        write_metadata(env_dir, metadata)
+    broken = min(roots, key=lambda root: environment_dir(root.resolve()).name)
+    original = DevRuntime.release
+
+    def release(self: DevRuntime) -> EnvironmentStatus:
+        if self._cwd == broken.resolve():
+            raise PermissionError("cannot remove data")
+        return original(self)
+
+    monkeypatch.setattr(DevRuntime, "release", release)
+    failures = recover_job_environments()
+    assert len(failures) == 1
+    assert "cannot remove data" in failures[0]
+    other = next(root for root in roots if root != broken)
+    assert read_metadata(environment_dir(other.resolve())) is None
+    _ = state_home
+
+
+def test_release_removes_read_only_disposable_directories(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root, owner="job:a")
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    locked = env_dir / "data" / "locked"
+    locked.mkdir()
+    (locked / "file").write_text("x", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("keep", encoding="utf-8")
+    (locked / "link").symlink_to(outside)
+    locked.chmod(0o500)
+    runtime.release()
+    assert not locked.exists()
+    assert (outside / "keep").is_file()
+    _ = state_home
+
+
+@pytest.mark.parametrize("action", ["down", "release"])
+def test_shutdown_leaves_a_later_generation_alone(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    original = DevRuntime._halt
+    later: list[EnvironmentStatus] = []
+
+    def halt(self: DevRuntime, path: Path, snapshot: dict[str, object]) -> tuple[str, ...]:
+        monkeypatch.setattr(DevRuntime, "_halt", original)
+        unresolved = original(self, path, snapshot)  # type: ignore[arg-type]
+        later.append(DevRuntime(root).up())
+        return unresolved
+
+    monkeypatch.setattr(DevRuntime, "_halt", halt)
+    try:
+        stopped = runtime.down() if action == "down" else runtime.release()
+        assert stopped.state == "stopped"
+        recorded = read_metadata(env_dir)
+        assert recorded is not None
+        assert recorded["state"] == "healthy"
+        assert _fetch(later[0].preview_url) == b"web"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+@pytest.mark.parametrize("action", ["down", "retire"])
+def test_shutdown_does_not_recreate_released_metadata(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root, owner="job:a")
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    snapshot = read_metadata(env_dir)
+    assert snapshot is not None
+    original = DevRuntime._halt
+
+    def halt(self: DevRuntime, path: Path, current: dict[str, object]) -> tuple[str, ...]:
+        monkeypatch.setattr(DevRuntime, "_halt", original)
+        DevRuntime(root, owner="job:a").release()
+        return original(self, path, current)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(DevRuntime, "_halt", halt)
+    if action == "down":
+        assert runtime.down().state == "stopped"
+    else:
+        runtime._retire(env_dir, snapshot, state="failed", error="late")
+    assert read_metadata(env_dir) is None
     _ = state_home

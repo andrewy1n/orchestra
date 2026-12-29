@@ -8,7 +8,6 @@ import math
 import os
 import re
 import shutil
-import sys
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -209,27 +208,26 @@ def _run(command: str, cwd: Path, timeout: int) -> None:
         raise VisualEvidenceError(f"{command} exited {result.returncode}: {detail}")
 
 
+BASE_CHECKOUT_ENV = "ORCHESTRA_BASE_CHECKOUT"
+
+
 def prepare_base_capture(head: Path, tree: Path, config: ProjectConfig) -> None:
     """Prepare a merge-base checkout for the visual capture command."""
     if config.deliver.worktree_setup:
         _run(config.deliver.worktree_setup, tree, 1800)
-    lockfile = tree / "dashboard" / "frontend" / "package-lock.json"
-    if not lockfile.is_file():
+    setup = config.base_capture_setup
+    if setup is None:
         return
     env = {
         key: value
         for key, value in os.environ.items()
         if key not in {"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"}
     }
-    env["ORCHESTRA_DEV_WORKTREE"] = str(tree)
-    result = CliTool(head, timeout=1800, env=env).capture_group(
-        [sys.executable, "-m", "dashboard.dev", "prepare-e2e"]
-    )
+    env[BASE_CHECKOUT_ENV] = str(tree)
+    result = CliTool(head, timeout=1800, env=env).capture_group(["sh", "-c", setup])
     if result.returncode:
         detail = (result.stderr.strip() or result.stdout.strip())[-1000:]
-        raise VisualEvidenceError(
-            f"base capture frontend preparation exited {result.returncode}: {detail}"
-        )
+        raise VisualEvidenceError(f"{setup} exited {result.returncode}: {detail}")
 
 
 def _base_capture(

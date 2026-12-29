@@ -420,6 +420,10 @@ dashboard_url = "http://localhost:8765"
 | `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
 | `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
 
+Set `[base_capture] setup` to a shell command that prepares the merge-base
+checkout before capture. The command runs in the phase worktree with
+`ORCHESTRA_BASE_CHECKOUT` set to the path of that checkout.
+
 A phase gets a visual review when its diff touches a path in the `scope` of
 `check`. The diff starts at the merge base, so a change that only the base branch
 has does not count. Other phases get no visual section and need no `visual:` line.

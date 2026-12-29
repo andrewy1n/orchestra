@@ -3,8 +3,10 @@ from __future__ import annotations
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 import urllib.request
 from pathlib import Path
 
@@ -18,7 +20,7 @@ from orchestra.conductor.agents import AgentJob, AgentResult
 from orchestra.conductor.agents.claude_cli import ClaudeCliAdapter
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
-from orchestra.conductor.dev.channel import ChannelError, parse_request, request
+from orchestra.conductor.dev.channel import ChannelError, JobChannel, parse_request, request
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.stage.deliver import preflight
@@ -495,3 +497,82 @@ def test_parent_owns_service_operations(tmp_path: Path, state_home: Path) -> Non
         failures = session.close()
         assert failures == ()
     _ = state_home
+
+
+def test_close_reports_cleanup_errors_and_releases_the_other_trees(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _require_sandbox()
+    trees: list[Path] = []
+    for name in ("one", "two"):
+        tree = tmp_path / name
+        tree.mkdir()
+        git(tree, "init", "-q")
+        git(tree, "config", "user.email", "test@example.com")
+        git(tree, "config", "user.name", "test")
+        (tree / "serve.py").write_text(_SERVE, encoding="utf-8")
+        (tree / "orchestra.toml").write_text(
+            '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n' + _config(),
+            encoding="utf-8",
+        )
+        git(tree, "add", "-A")
+        git(tree, "commit", "-qm", "fixture")
+        trees.append(tree.resolve())
+    session = JobDevSession(
+        "job-a", tuple(trees), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    session.open()
+    client = Path(session.environment()["ORCHESTRA_DEV_CLIENT"])
+    started = subprocess.run([str(client), "up"], check=False, capture_output=True, text=True)
+    assert started.returncode == 0, started.stdout + started.stderr
+    nested = client.parent / "nested" / "deeper"
+    nested.mkdir(parents=True)
+    (nested / "file").write_text("x", encoding="utf-8")
+    nested.chmod(0o500)
+    original = DevRuntime.release
+
+    def release(self: DevRuntime) -> object:
+        if self._cwd == trees[0]:
+            raise ValueError("cannot read runtime metadata")
+        return original(self)
+
+    monkeypatch.setattr(DevRuntime, "release", release)
+    failures = session.close()
+    assert failures == (f"{trees[0]}: cannot read runtime metadata",)
+    assert not (environment_dir(trees[1]) / "metadata.json").exists()
+    assert not client.parent.exists()
+    monkeypatch.setattr(DevRuntime, "release", original)
+    assert session.close() == ()
+    _ = state_home
+
+
+def test_preview_channel_survives_a_disconnected_client(tmp_path: Path) -> None:
+    entered = threading.Event()
+    proceed = threading.Event()
+
+    def handle(op: str, service: str | None) -> dict[str, object]:
+        _ = service
+        if op == "up":
+            entered.set()
+            proceed.wait(timeout=10)
+        return {"ok": True, "op": op}
+
+    socket_path = tmp_path / "dev.sock"
+    channel = JobChannel(socket_path, "token", handle)  # type: ignore[arg-type]
+    channel.start()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.connect(str(socket_path))
+            conn.sendall(json.dumps({"token": "token", "op": "up"}).encode() + b"\n")
+            assert entered.wait(timeout=5)
+        proceed.set()
+        replies: list[object] = []
+        worker = threading.Thread(
+            target=lambda: replies.append(request(socket_path, "token", "status")), daemon=True
+        )
+        worker.start()
+        worker.join(timeout=10)
+        assert replies == [{"ok": True, "op": "status"}]
+    finally:
+        proceed.set()
+        channel.close()

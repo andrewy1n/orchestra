@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import socket
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -69,7 +72,11 @@ def _sibling(tree: Path) -> Path:
     return tree
 
 
-def test_two_previews_proxy_to_their_own_api(tmp_path: Path, state_home: Path) -> None:
+def test_two_previews_proxy_to_their_own_api(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DASHBOARD_API_TARGET", "http://127.0.0.1:9")
+    monkeypatch.setenv("ORCHESTRA_DEV_SERVICE_API_URL", "http://127.0.0.1:9/")
     primary = _sibling(tmp_path / "one")
     sibling = _sibling(tmp_path / "two")
     first = DevRuntime(primary)
@@ -284,3 +291,26 @@ def test_edit_job_prepares_and_serves_the_dashboard(
         assert list((env_dir / "tmp").iterdir()) == []
         assert not (env_dir / "metadata.json").exists()
     _ = state_home
+
+
+def test_preview_web_requires_its_own_api_address(tmp_path: Path) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("ORCHESTRA_DEV_")}
+    env.update(
+        ORCHESTRA_DEV_PORT=str(port),
+        ORCHESTRA_DEV_WORKTREE=str(tmp_path),
+        DASHBOARD_API_TARGET="http://127.0.0.1:8765",
+    )
+    served = subprocess.run(
+        [sys.executable, "-m", "dashboard.dev", "web"],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert served.returncode == 1
+    assert "preview proxy target is missing" in served.stderr

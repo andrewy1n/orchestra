@@ -102,9 +102,12 @@ class JobChannel:
                 return
             if not ready:
                 continue
-            conn, _addr = server.accept()
-            with conn:
-                self._handle(conn)
+            try:
+                conn, _addr = server.accept()
+                with conn:
+                    self._handle(conn)
+            except OSError:
+                continue
 
     def _handle(self, conn: socket.socket) -> None:
         conn.settimeout(1800)

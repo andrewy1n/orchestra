@@ -278,6 +278,7 @@ class ProjectConfig:
     ui_policy: Literal["human", "auto"] = "human"
     milestone_policy: Literal["human", "auto"] = "human"
     dev: DevConfig | None = None
+    base_capture_setup: str | None = None
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -377,7 +378,20 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         deliver=_parse_deliver(root.get("deliver"), checks),
         review=review,
         dev=_parse_dev(root.get("dev")),
+        base_capture_setup=_parse_base_capture(root.get("base_capture")),
     )
+
+
+def _parse_base_capture(value: object) -> str | None:
+    if value is None:
+        return None
+    raw = toml_table(value, "base_capture")
+    for key in raw.keys() - {"setup"}:
+        raise ProjectConfigError(f"base_capture has an unknown key: {key}; use setup")
+    setup = optional_string(raw, "setup", "base_capture")
+    if setup is None:
+        raise ProjectConfigError("base_capture.setup is required")
+    return setup
 
 
 def _parse_command_checks(

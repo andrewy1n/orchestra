@@ -47,9 +47,7 @@ def serve_web() -> None:
     host = os.environ.get("ORCHESTRA_DEV_HOST", "127.0.0.1")
     port = _required_port()
     bind_port(host, port)
-    target = os.environ.get("DASHBOARD_API_TARGET") or os.environ.get(
-        "ORCHESTRA_DEV_SERVICE_API_URL"
-    )
+    target = os.environ.get("ORCHESTRA_DEV_SERVICE_API_URL")
     if not target:
         raise DashboardDevError("preview proxy target is missing")
     frontend = frontend_root()

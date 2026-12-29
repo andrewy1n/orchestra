@@ -6,9 +6,10 @@ from pathlib import Path
 
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.dev.paths import state_root
-from orchestra.conductor.dev.runtime import DevError, DevRuntime
+from orchestra.conductor.dev.runtime import DevRuntime
 from orchestra.conductor.dev.store import parse_identity, read_metadata
 from orchestra.tools.cli_tool import identity_matches, process_alive, process_start_time
+from orchestra.tools.errors import OrchestraError
 
 
 def recover_job_environments() -> tuple[str, ...]:
@@ -29,11 +30,13 @@ def recover_job_environments() -> tuple[str, ...]:
         owner = metadata.get("owner")
         if not isinstance(owner, str) or not owner.startswith("job:"):
             continue
-        supervisor = parse_identity(metadata.get("supervisor"))
-        supervisor_alive = supervisor is not None and identity_matches(supervisor)
         owner_alive = _owner_alive(metadata)
-        if supervisor_alive and owner_alive is not False:
+        if owner_alive is True:
             continue
+        if owner_alive is None:
+            supervisor = parse_identity(metadata.get("supervisor"))
+            if supervisor is not None and identity_matches(supervisor):
+                continue
         worktree = metadata.get("worktree")
         if not isinstance(worktree, str) or not worktree:
             failures.append(f"{entry.name}: missing worktree")
@@ -44,7 +47,7 @@ def recover_job_environments() -> tuple[str, ...]:
             continue
         try:
             DevRuntime(path, owner=owner, confine=metadata.get("confine") is True).release()
-        except DevError as error:
+        except (OrchestraError, OSError, ValueError) as error:
             failures.append(f"{entry.name}: {error}")
     return tuple(failures)
 

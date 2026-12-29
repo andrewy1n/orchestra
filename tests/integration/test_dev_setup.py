@@ -380,3 +380,39 @@ def test_base_capture_command_prepares_the_frontend(tmp_path: Path) -> None:
     assert (tree / ".suite" / "capture").is_dir()
     assert (frontend / "node_modules").is_dir()
     assert (frontend / "dist" / "index.html").is_file()
+
+
+def test_packaging_tests_build_a_missing_frontend_in_a_clean_checkout(tmp_path: Path) -> None:
+    tree = _fresh_checkout(tmp_path)
+    frontend = tree / "dashboard" / "frontend"
+    assert not (frontend / "dist").exists()
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"PYTHONPATH", "PYTEST_ADDOPTS", "ORCHESTRA_PINNED_CODE"}
+    }
+    env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
+    ran = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+            "-n",
+            "2",
+            "tests/packaging/test_wheel_smoke.py::test_frontend_bundle_is_built",
+            "tests/packaging/test_wheel_smoke.py::test_missing_provider_matrix_fails",
+        ],
+        cwd=tree,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert "2 passed" in ran.stdout
+    assert (frontend / "dist" / "index.html").is_file()
+    assert (frontend / "node_modules" / LOCK_STAMP).is_file()
