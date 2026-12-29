@@ -7,7 +7,7 @@ import pytest
 from conductor_support import CLOSE_PHASE, FakeStates, Landed, _commit, _git, make_landed
 
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.phases.progress import close
+from orchestra.conductor.phases.progress import close, repair_settle
 from orchestra.conductor.phases.progress.repair_settle import (
     settle_check_repairs,
     settle_merged_phase,
@@ -17,6 +17,7 @@ from orchestra.conductor.verification.repair_records import open_repair, sign_of
 from orchestra.score.planning.repair import Repair, read_repair
 from orchestra.stage import ingest
 from orchestra.stage.ingest import ingest_results
+from orchestra.tools.version import Version
 from orchestra.tuner.meta.regression_replay import Reason, RegressionReplay, RunResult
 
 TEST = "tests/test_add.py::test_add"
@@ -341,6 +342,56 @@ def test_a_milestone_repair_settles_after_the_milestone_is_squash_merged(
     _git(landed.repo, "commit", "-qm", "milestone")
     (landed.repo / "merged.txt").write_text("changed later", encoding="utf-8")
     _git(landed.repo, "commit", "-qam", "later change")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+
+
+@pytest.mark.parametrize("merge_tree", [True, False])
+@pytest.mark.parametrize("keep_branch", [True, False])
+def test_a_milestone_repair_settles_when_main_also_edited_the_same_file(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, merge_tree: bool, keep_branch: bool
+) -> None:
+    if not merge_tree:
+        monkeypatch.setattr(repair_settle, "_MERGE_TREE", Version(999, 0))
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    shared = landed.repo / "shared.txt"
+    lines = [f"line {index}\n" for index in range(20)]
+
+    def write(index: int, text: str) -> str:
+        lines[index] = text
+        shared.write_text("".join(lines), encoding="utf-8")
+        _git(landed.repo, "add", "shared.txt")
+        _git(landed.repo, "commit", "-qm", text.strip())
+        return _git(landed.repo, "rev-parse", "HEAD")
+
+    _git(landed.repo, "checkout", "-q", "main")
+    write(0, "start\n")
+    _git(landed.repo, "checkout", "-q", "-b", "milestone/one")
+    merge_commit = write(2, "phase\n")
+    write(2, "later phase\n")
+    _git(landed.repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    lines[2] = "line 2\n"
+    _check_run(landed, "unit", write(16, "main\n"))
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+
+    _git(landed.repo, "merge", "-q", "--squash", "milestone/one")
+    _git(landed.repo, "commit", "-qm", "milestone")
+    if not keep_branch:
+        _git(landed.repo, "branch", "-D", "milestone/one")
     _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
 
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]

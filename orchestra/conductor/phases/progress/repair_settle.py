@@ -7,6 +7,7 @@ opened, once that check passed on a commit on the default branch that contains t
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,8 +39,10 @@ from orchestra.score.planning.phase import (
 )
 from orchestra.score.planning.repair import REPAIR_TYPE, Repair, linked_repairs, read_repair
 from orchestra.tools import Git
+from orchestra.tools.version import Version
 
 CHECK_SOURCE = "check:"
+_MERGE_TREE = Version(2, 38)
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,75 @@ def _history(git: Git, *args: str) -> list[tuple[str, str]]:
     return [(commit, tree) for commit, tree in (line.split() for line in lines)]
 
 
+def _entries(git: Git, revision: str, paths: Sequence[str]) -> dict[str, str]:
+    listing = git.text(
+        "ls-tree", "--full-tree", "-z", revision, "--", *(f":(literal){path}" for path in paths)
+    )
+    entries: dict[str, str] = {}
+    for entry in listing.split("\0"):
+        if entry:
+            meta, _, path = entry.partition("\t")
+            entries[path] = meta
+    return entries
+
+
+def _merged_file_holds(git: Git, into: str, fork: str, source: str) -> bool:
+    blobs = git.read_blobs([into, fork, source])
+    with tempfile.TemporaryDirectory(prefix="orchestra-merge-") as scratch:
+        files = [Path(scratch) / name for name in ("into", "fork", "source")]
+        for file, oid in zip(files, (into, fork, source), strict=True):
+            file.write_bytes(blobs[oid])
+        result = git.run("merge-file", "--quiet", *map(str, files))
+        return result.returncode == 0 and files[0].read_bytes() == blobs[into]
+
+
+def _holds(git: Git, into: str, tree: str, source: str) -> bool:
+    """Whether merging `source` into `into` would leave `into` unchanged."""
+    if git.version >= _MERGE_TREE:
+        args = ("merge-tree", "--write-tree", into, source)
+        result = git.run(*args)
+        if result.returncode == 1:
+            return False
+        merged = result.stdout.split()[0] if result.returncode == 0 else git.text(*args)
+        return merged == tree
+    fork = git.merge_base(into, source)
+    paths = git.changed_paths(fork, source)
+    if not paths:
+        return True
+    ours, base, theirs = (_entries(git, rev, paths) for rev in (into, fork, source))
+    for path in paths:
+        if ours.get(path) == theirs.get(path):
+            continue
+        sides = [side.get(path, "").split() for side in (ours, base, theirs)]
+        if any(len(side) != 3 or side[1] != "blob" for side in sides):
+            return False
+        into_id, fork_id, source_id = (side[2] for side in sides)
+        if not _merged_file_holds(git, into_id, fork_id, source_id):
+            return False
+    return True
+
+
+def _descendants(git: Git, milestone: str, merged: str) -> list[tuple[str, str]]:
+    """Commits after `merged` on the milestone branch, newest first."""
+    head = _branch_tip(git, milestone)
+    if head is not None and git.is_ancestor(merged, head):
+        tips = [head]
+    else:
+        tips = git.text("for-each-ref", "--contains", merged, "--format=%(objectname)").split()
+        tips += git.text("log", "-g", "--all", "--format=%H").split()
+    tips = list(dict.fromkeys(tips))
+    if not tips:
+        return []
+    lines = git.text(
+        "log",
+        "--ancestry-path",
+        "--format=%H %T",
+        "--stdin",
+        input="\n".join([*tips, f"^{merged}"]),
+    ).splitlines()
+    return [(commit, tree) for commit, tree in (line.split() for line in lines)]
+
+
 def _milestone_landing(git: Git, phase: Phase, merge_commit: str, tip: str) -> str | None:
     """The default-branch commit that brought in the milestone content by squash or rebase."""
     milestone = landing_base_ref(phase)
@@ -94,24 +166,20 @@ def _milestone_landing(git: Git, phase: Phase, merge_commit: str, tip: str) -> s
     touched = set(git.changed_paths(fork, merged))
     if not touched:
         return None
-    sources = [(merged, git.tree_of(merged))]
-    head = _branch_tip(git, milestone)
-    if head is not None and git.is_ancestor(merged, head):
-        sources += _history(git, "--ancestry-path", f"{merged}..{head}")
+    sources = [*_descendants(git, milestone, merged), (merged, git.tree_of(merged))]
     landings = _history(git, "--first-parent", f"{fork}..{tip}")
     trees = {tree for _, tree in sources}
     for landing, tree in landings:
         if tree in trees:
             return landing
-    changes: dict[str, set[str]] = {}
-    for source, _ in reversed(sources):
-        changes[source] = set(git.changed_paths(git.merge_base(source, tip), source))
-    for landing, _ in landings:
+    changes = {source: set(git.changed_paths(fork, source)) for source, _ in sources}
+    for landing, tree in landings:
         parent = git.resolve(f"{landing}^")
         if parent is None or touched.isdisjoint(git.changed_paths(parent, landing)):
             continue
+        moved = set(git.changed_paths(fork, landing))
         for source, paths in changes.items():
-            if paths and paths.isdisjoint(git.changed_paths(source, landing)):
+            if paths <= moved and _holds(git, landing, tree, source):
                 return landing
     return None
 
