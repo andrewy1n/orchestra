@@ -98,7 +98,7 @@ class CliAdapter(ABC):
     ) -> Attempt:
         if not job.sandbox:
             cli = self.cli(job.cwd, timeout=job.timeout_s, env=env)
-            return cli.attempt_tree(args, stdin_text)
+            return cli.attempt_tree(args, stdin_text, job.launch)
         executable = shutil.which(self.cli.executable, path=env.get("PATH"))
         if executable is None:
             return Attempt(
@@ -136,10 +136,11 @@ class CliAdapter(ABC):
                     input=stdin_text,
                     timeout=job.timeout_s,
                     env=env,
+                    launch=job.launch,
                 )
 
     def run(self, job: AgentJob) -> AgentResult:
-        env = self.environment()
+        env = {**self.environment(), **job.extra_env}
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
         done = self._run_attempt(job, self.arguments(job, prompt), self.stdin(prompt), env)

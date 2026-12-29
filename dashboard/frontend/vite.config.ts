@@ -7,7 +7,14 @@ import { defineConfig } from "vitest/config";
 import { API_TARGET } from "./src/api.ts";
 
 // The FastAPI server the dev server proxies to. Override for a custom port.
-const target = process.env.DASHBOARD_API_TARGET ?? API_TARGET;
+const preview = Boolean(process.env.ORCHESTRA_DEV_SERVICE);
+const configured = process.env.DASHBOARD_API_TARGET;
+if (preview && !configured) {
+	throw new Error(
+		"DASHBOARD_API_TARGET is required for an isolated dashboard preview",
+	);
+}
+const target = configured ?? API_TARGET;
 
 // https://vite.dev/config/
 export default defineConfig({

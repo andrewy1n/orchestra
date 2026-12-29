@@ -215,8 +215,31 @@ def _run(command: str, cwd: Path, timeout: int) -> None:
         raise VisualEvidenceError(f"{command} exited {result.returncode}: {detail}")
 
 
+BASE_CHECKOUT_ENV = "ORCHESTRA_BASE_CHECKOUT"
+
+
+def prepare_base_capture(head: Path, tree: Path, config: ProjectConfig) -> None:
+    """Prepare a merge-base checkout for the visual capture command."""
+    if config.deliver.worktree_setup:
+        _run(config.deliver.worktree_setup, tree, 1800)
+    setup = config.base_capture_setup
+    if setup is None:
+        return
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"}
+    }
+    env[BASE_CHECKOUT_ENV] = str(tree)
+    result = CliTool(head, timeout=1800, env=env).capture_group(["sh", "-c", setup])
+    if result.returncode:
+        detail = (result.stderr.strip() or result.stdout.strip())[-1000:]
+        raise VisualEvidenceError(f"{setup} exited {result.returncode}: {detail}")
+
+
 def _base_capture(
     git: Git,
+    head: Path,
     revision: str,
     cache: Path,
     config: ProjectConfig,
@@ -237,8 +260,10 @@ def _base_capture(
             tree = Path(scratch) / "checkout"
             try:
                 git.add_detached_worktree(tree, revision)
-                if config.deliver.worktree_setup:
-                    _run(config.deliver.worktree_setup, tree, 1800)
+                prepare_base_capture(head, tree, config)
+                output = _capture_path(tree, output_dir)
+                if output.exists():
+                    shutil.rmtree(output)
                 _run(command, _capture_path(tree, check.cwd or "."), check.timeout)
                 output = _capture_path(tree, output_dir)
                 captured = _read_capture(output, revision, comparison=True)
@@ -271,7 +296,9 @@ def read_visual_evidence(
     try:
         revision = git.merge_base(base, head)
         cache = log_dir.resolve() / "visual-base" / revision
-        base_capture = _base_capture(git, revision, cache, config, check, visual.output_dir)
+        base_capture = _base_capture(
+            git, worktree, revision, cache, config, check, visual.output_dir
+        )
         before_dir = cache
         before_images = base_capture.images
     except (OSError, ToolError, RunTimeout, VisualEvidenceError) as error:

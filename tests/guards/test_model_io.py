@@ -34,6 +34,7 @@ DECLARATIONS = {
     "conductor/agents": OPERATION,
     "conductor/briefs": OPERATION,
     "conductor/cli": OPERATION,
+    "conductor/dev": OPERATION,
     "conductor/landing": OPERATION,
     "conductor/phases": MODEL,
     "conductor/phases/progress": OPERATION,

@@ -31,6 +31,30 @@ subcommands and shells to `canon` for store reads/writes:
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
 | `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
+| `dev` | `up`, `status`, `logs`, `reset`, `down` and `doctor` for named worktree services. `--json` prints machine output. `--cwd` selects the worktree. |
+
+## Development runtime
+
+A project declares `[dev]` in `orchestra.toml`. `idle_timeout` is a positive
+integer number of seconds and defaults to 1800. Each named service under
+`[dev.services]` sets `argv`, `cwd`, `depends_on`, `readiness` and optional
+`prepare`. Readiness is `tcp`, `http`, or a command table. Optional `seed` and
+`preview` name the disposable seed and the preview service.
+
+`orchestra dev up` starts one healthy environment per resolved worktree.
+Competing `up` calls converge on that environment. `status` reports identity,
+owner, service health, preview URL and seed. `doctor` checks prerequisites
+without starting services. Runtime metadata and logs live under
+`$XDG_STATE_HOME/orchestra/dev/<environment-id>/` (default
+`~/.local/state/orchestra/dev/<environment-id>/`) with parent-only permissions.
+
+`up` stops the processes left by a failed or stopped environment before it starts
+a new one. A startup that times out is rolled back, and the error names each
+pending service with its recent log output. Cleanup also stops any process that
+still carries the environment's owner marker, even when a recorded process
+identity is stale. Stopping an environment during startup ends the waiting `up`
+call. Process ownership needs a Linux host with a readable `/proc`, and `doctor`
+reports whether the host provides it.
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each

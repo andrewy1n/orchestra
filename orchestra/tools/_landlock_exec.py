@@ -7,7 +7,7 @@ import errno
 import json
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 # Linux uapi/linux/landlock.h syscall numbers (unified across x86_64, aarch64, riscv64).
@@ -113,8 +113,30 @@ def _rights_for(abi: int) -> tuple[int, int]:
     return dir_rights, file_rights
 
 
+def open_pinned_directory(path: Path, device: int, inode: int) -> int:
+    """Open `path` without following any symlink and require the recorded directory."""
+    if not path.is_absolute() or ".." in path.parts:
+        raise OSError(errno.EINVAL, f"pinned sandbox path must be absolute: {path}")
+    flags = getattr(os, "O_PATH", 0) | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    descriptor = os.open("/", flags)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, flags, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = child
+        found = os.fstat(descriptor)
+        if (found.st_dev, found.st_ino) != (device, inode):
+            raise OSError(errno.ESTALE, f"pinned sandbox path was replaced: {path}")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
 def apply_landlock(
-    writable_paths: Sequence[Path], readable_paths: Sequence[Path] | None = None
+    writable_paths: Sequence[Path],
+    readable_paths: Sequence[Path] | None = None,
+    pinned: Mapping[Path, tuple[int, int]] | None = None,
 ) -> None:
     """Restrict the current process to the requested filesystem paths."""
     abi = landlock_abi()
@@ -141,9 +163,16 @@ def apply_landlock(
     try:
         for path in writable_paths:
             flags = o_path | os.O_CLOEXEC
-            parent_fd = os.open(str(path), flags)
+            pin = None if pinned is None else pinned.get(path)
+            if pin is None:
+                parent_fd = os.open(str(path), flags)
+            else:
+                parent_fd = open_pinned_directory(path, *pin)
             try:
-                rights = dir_rights if path.is_dir() else file_rights
+                if pin is not None:
+                    rights = dir_rights
+                else:
+                    rights = dir_rights if path.is_dir() else file_rights
                 if readable_paths is not None:
                     rights |= _FS_READ_FILE
                     if path.is_dir():
@@ -229,6 +258,25 @@ def _parse_policy(raw: str) -> tuple[list[Path], list[Path] | None]:
     return paths, readable
 
 
+def _parse_pins(raw: str) -> dict[Path, tuple[int, int]]:
+    parsed: object = json.loads(raw)
+    if not isinstance(parsed, dict):
+        raise ValueError("sandbox policy must be a JSON object")
+    pins: object = parsed.get("pinned", [])  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]  # JSON dict values are dynamic until validated.
+    if not isinstance(pins, list):
+        raise ValueError("sandbox pins must be a list")
+    found: dict[Path, tuple[int, int]] = {}
+    for item in pins:  # pyright: ignore[reportUnknownVariableType]  # JSON list elements are validated below.
+        entry: list[object] = list(item) if isinstance(item, list) else []  # pyright: ignore[reportUnknownArgumentType]  # JSON list elements are validated below.
+        if len(entry) != 3:
+            raise ValueError("sandbox pin must be [path, device, inode]")
+        path, device, inode = entry
+        if not isinstance(path, str) or type(device) is not int or type(inode) is not int:
+            raise ValueError("sandbox pin must be [path, device, inode]")
+        found[Path(path)] = (device, inode)
+    return found
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if len(args) < 3 or args[1] != "--":
@@ -236,7 +284,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     writable, readable = _parse_policy(args[0])
     target = args[2:]
-    apply_landlock(writable, readable)
+    apply_landlock(writable, readable, _parse_pins(args[0]))
     os.execvp(target[0], target)
 
 

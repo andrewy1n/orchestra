@@ -46,6 +46,17 @@ def module_argv(code: Path | None, module: str, args: Sequence[str]) -> list[str
     return [sys.executable, "-c", _BOOTSTRAP, str(code), module, *args]
 
 
+def isolated_module_argv(code: Path, module: str, args: Sequence[str]) -> list[str]:
+    """Run `module` from `code` without importing from the working directory or PYTHONPATH."""
+    return [sys.executable, "-I", "-c", _BOOTSTRAP, str(code), module, *args]
+
+
+def current_code() -> Path:
+    """Return the directory that holds the orchestra code this process runs."""
+    pinned = pinned_path()
+    return pinned.resolve() if pinned is not None else Path(__file__).resolve().parents[2]
+
+
 def pinned_path(env: Mapping[str, str] | None = None) -> Path | None:
     value = (os.environ if env is None else env).get(PIN_ENV)
     return Path(value) if value else None

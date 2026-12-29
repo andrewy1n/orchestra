@@ -55,9 +55,9 @@ does not skip, without them.
 
 Run the full suite at phase end or when changing shared config, store code, or
 CLI entry points. Build the dashboard frontend before running the dashboard
-suite and the packaging suite. The packaging suite fails when
-`dashboard/frontend/dist/index.html` is missing and names `npm run build` in
-`dashboard/frontend`. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
+suite and the packaging suite. The packaging suite builds
+`dashboard/frontend/dist/index.html` when it is missing and fails only when that
+build fails. CI runs the catalog's suites in parallel on PRs, pushes to `main` and
 `phase/**`, and manually triggered runs. The split suite logs report total
 pytest time and list test calls, fixture setups, and teardowns that take at
 least one second.

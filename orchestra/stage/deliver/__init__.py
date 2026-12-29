@@ -15,6 +15,7 @@ from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.cli.wave_commands import BriefRenderer
+from orchestra.conductor.dev.recover import recover_job_environments
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import LandingPlaceError, latest_landing, phase_place
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
@@ -158,9 +159,12 @@ def deliver(
             flags=flags,
         )
         try:
+            leftovers = recover_job_environments()
             run.progress.open_run(
                 RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
             )
+            if leftovers:
+                run.progress.event("preview orphan recovery failed: " + "; ".join(leftovers))
             delivered = _landed(run)
             if delivered is not None:
                 run.progress.update_run(stage="finish")

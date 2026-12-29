@@ -57,7 +57,25 @@ adapter = "github-actions"
 [deliver]
 job_timeout_s = 3600
 builder_checks = ["test-guards", "test-contracts"]
-worktree_setup = "cd dashboard/frontend && npm ci --no-audit --no-fund && npm run build"
+
+[dev]
+idle_timeout = 1800
+seed = "demo"
+preview = "web"
+
+[dev.services.api]
+argv = ["uv", "run", "python", "-m", "dashboard.dev", "api"]
+cwd = "."
+depends_on = []
+readiness = { kind = "http", path = "/api/token", timeout = 60 }
+prepare = ["uv", "run", "python", "-m", "dashboard.dev", "prepare-api"]
+
+[dev.services.web]
+argv = ["uv", "run", "python", "-m", "dashboard.dev", "web"]
+cwd = "dashboard/frontend"
+depends_on = ["api"]
+readiness = { kind = "http", path = "/", timeout = 60 }
+prepare = ["uv", "run", "python", "-m", "dashboard.dev", "prepare-web"]
 
 [review]
 owned_rules = "tests/guards/owned_rules.toml"
@@ -68,6 +86,9 @@ check = "frontend-capture"
 output_dir = ".suite/capture"
 runner_tag = "vision"
 dashboard_url = "http://localhost:8765"
+
+[base_capture]
+setup = 'ORCHESTRA_DEV_WORKTREE="$ORCHESTRA_BASE_CHECKOUT" uv run python -m dashboard.dev prepare-e2e'
 
 [review.external]
 reviewers = ["andrewy1n"]

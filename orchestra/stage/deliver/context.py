@@ -26,6 +26,7 @@ from orchestra.conductor.phases.progress.close import task_worktrees
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
+from orchestra.stage.deliver.dev_session import JobDevSession, SessionError
 from orchestra.stage.deliver.guard import (
     Snapshot,
     UnsafeJob,
@@ -194,7 +195,12 @@ class Run:
     ) -> RoutedResult:
         """Run a job, again on another runner after each runner fault."""
         loop = JobLoop(
-            self.router, self.settings, self.progress, self.phase, self._check_before_retry
+            self.router,
+            self.settings,
+            self.progress,
+            self.phase,
+            self._check_before_retry,
+            trusted_base=self.ready.place.base,
         )
         return loop.run(role, name, prompt, cwd, extra_dirs, route=route, members=members)
 
@@ -210,6 +216,7 @@ class JobLoop:
     check_before_retry: Callable[[], None] = lambda: None
     attempt_limit: int | None = None
     include_ignored: bool = False
+    trusted_base: str | None = None
 
     def run(
         self,
@@ -224,9 +231,21 @@ class JobLoop:
     ) -> RoutedResult:
         if role == "batch" and not members:
             raise ValueError("a batch job needs members")
+        read_only = role in READ_ONLY_ROLES
+        session = JobDevSession(
+            f"{role}-{name}",
+            (cwd, *extra_dirs),
+            tools="read-only" if read_only else "edit",
+            trusted_base=self.trusted_base,
+            require_confine=True,
+        )
+        try:
+            session.open()
+        except SessionError as error:
+            raise JobFailed(str(error)) from error
+        prompt = session.prompt(prompt)
         prompt_file = self.progress.file(f"{role}-{name}.md", prompt)
         self.progress.event(f"{role} {name}: job started")
-        read_only = role in READ_ONLY_ROLES
         job = AgentJob(
             role=role,
             prompt_file=prompt_file,
@@ -238,58 +257,70 @@ class JobLoop:
             timeout_s=self.settings.job_timeout_s,
             transcript_file=prompt_file.with_suffix(".transcript"),
             sandbox=self.settings.sandbox != "off",
-            sandbox_writable_paths=tuple(
-                Path(path).expanduser() for path in self.settings.sandbox_writable_paths
+            sandbox_writable_paths=(
+                *tuple(Path(path).expanduser() for path in self.settings.sandbox_writable_paths),
+                *session.writable_paths(),
             ),
+            extra_env=session.environment(),
+            launch=session.peers,
         )
-        roots = unique_roots((cwd, *job.extra_dirs))
-        before: list[tuple[Path, Snapshot]] = []
-        failed: list[str] = []
-        result: RoutedResult | None = None
-        while True:
-            claim = self.router.claim(
-                route,
-                failed,
-                self.progress.event,
-                phase=self.phase,
-                role=role,
-                task=name,
-                members=members,
+        try:
+            roots = unique_roots((cwd, *job.extra_dirs))
+            before: list[tuple[Path, Snapshot]] = []
+            failed: list[str] = []
+            result: RoutedResult | None = None
+            while True:
+                claim = self.router.claim(
+                    route,
+                    failed,
+                    self.progress.event,
+                    phase=self.phase,
+                    role=role,
+                    task=name,
+                    members=members,
+                )
+                if isinstance(claim, NoRunner):
+                    if result is None:
+                        raise claim
+                    self.progress.event(f"{role} {name}: {claim}")
+                    break
+                for move in claim.pick.tier_moves:
+                    self.progress.event(f"{role} {name}: tier {move}")
+                before = before or [
+                    (root, snapshot(root, include_ignored=self.include_ignored)) for root in roots
+                ]
+                if failed:
+                    transcript = prompt_file.with_suffix(f".{len(failed) + 1}.transcript")
+                    job = replace(job, transcript_file=transcript)
+                result = self._attempt(name, claim, job, roots, tuple(members))
+                if result.error_kind == "none" or len(failed) + 1 == self.attempt_limit:
+                    break
+                self.check_before_retry()
+                failed.append(result.runner)
+                self.progress.event(
+                    f"{role} {name}: runner {result.runner} fault {result.error_kind}"
+                )
+            changes = [change_since(root, start) for root, start in before]
+            result = replace(
+                result,
+                files_changed=[
+                    path if change.root == cwd else str(change.root / path)
+                    for change in changes
+                    for path in change.paths
+                ],
             )
-            if isinstance(claim, NoRunner):
-                if result is None:
-                    raise claim
-                self.progress.event(f"{role} {name}: {claim}")
-                break
-            for move in claim.pick.tier_moves:
-                self.progress.event(f"{role} {name}: tier {move}")
-            before = before or [
-                (root, snapshot(root, include_ignored=self.include_ignored)) for root in roots
-            ]
-            if failed:
-                transcript = prompt_file.with_suffix(f".{len(failed) + 1}.transcript")
-                job = replace(job, transcript_file=transcript)
-            result = self._attempt(name, claim, job, roots, tuple(members))
-            if result.error_kind == "none" or len(failed) + 1 == self.attempt_limit:
-                break
-            self.check_before_retry()
-            failed.append(result.runner)
-            self.progress.event(f"{role} {name}: runner {result.runner} fault {result.error_kind}")
-        changes = [change_since(root, start) for root, start in before]
-        result = replace(
-            result,
-            files_changed=[
-                path if change.root == cwd else str(change.root / path)
-                for change in changes
-                for path in change.paths
-            ],
-        )
-        outcome = "finished" if result.status == "ok" else "failed"
-        self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
-        self.progress.detail(
-            f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
-            result.final_text,
-        )
+            outcome = "finished" if result.status == "ok" else "failed"
+            self.progress.event(f"{role} {name}: job {outcome} in {result.duration_s:.0f}s")
+            self.progress.detail(
+                f"{role} {name}: tokens {result.tokens_total}, cost {result.cost_usd}",
+                result.final_text,
+            )
+        finally:
+            cleanup = session.close()
+            if cleanup:
+                self.progress.event(f"{role} {name}: preview cleanup failed: {'; '.join(cleanup)}")
+        if cleanup:
+            raise JobFailed("preview cleanup failed: " + "; ".join(cleanup))
         return result
 
     def _attempt(

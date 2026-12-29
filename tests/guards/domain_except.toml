@@ -25,7 +25,7 @@ contract = "docs/guides/failure-contracts.md#Missing delivery telemetry is empty
 [[handler]]
 path = "dashboard/frontend/e2e/serve.py"
 function = "main"
-catches = ["TimeoutExpired"]
+catches = ["ToolTimeoutError"]
 index = 0
 reason = "kills the server process after the stop timeout"
 
@@ -1464,3 +1464,83 @@ catches = ["DemoEvidenceError"]
 index = 0
 reason = "returns the failed demonstration seal as a blocker so deliver lands a Draft pull request"
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"
+
+[[handler]]
+path = "orchestra/conductor/dev/channel.py"
+function = "JobChannel._handle"
+catches = ["ChannelError"]
+index = 0
+reason = "returns an unauthorized or malformed preview request as a failed reply"
+contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
+
+[[handler]]
+path = "orchestra/conductor/dev/channel.py"
+function = "JobChannel._handle"
+catches = ["OrchestraError"]
+index = 0
+reason = "returns a failed owned preview command as a reply to the job client"
+contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
+
+[[handler]]
+path = "orchestra/conductor/dev/channel.py"
+function = "JobChannel._handle"
+catches = ["OSError", "TimeoutError", "ValueError"]
+index = 0
+reason = "returns a broken preview socket or payload as a failed reply"
+contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
+
+[[handler]]
+path = "orchestra/conductor/dev/channel.py"
+function = "JobChannel._serve"
+catches = ["OSError"]
+index = 0
+reason = "drops a disconnected preview client and keeps listening for later requests"
+contract = "docs/guides/failure-contracts.md#Preview channel returns a failed request as a reply"
+
+[[handler]]
+path = "orchestra/conductor/dev/recover.py"
+function = "recover_job_environments"
+catches = ["ValueError"]
+index = 0
+reason = "records unreadable leftover metadata and continues recovering other environments"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/conductor/dev/recover.py"
+function = "recover_job_environments"
+catches = ["OSError", "OrchestraError", "ValueError"]
+index = 0
+reason = "records a leftover preview cleanup failure and continues with the other environments"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/stage/deliver/dev_session.py"
+function = "JobDevSession.close"
+catches = ["OSError", "OrchestraError", "ValueError"]
+index = 0
+reason = "records one job preview cleanup failure and still releases the other assigned trees"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/stage/deliver/dev_session.py"
+function = "JobDevSession.close"
+catches = ["OSError"]
+index = 0
+reason = "records a failure to remove the job preview socket and still releases every preview"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/stage/deliver/dev_session.py"
+function = "JobDevSession.close"
+catches = ["OSError"]
+index = 1
+reason = "records a failure to remove the job preview session directory"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/conductor/dev/runtime.py"
+function = "DevRuntime._unrecorded_status"
+catches = ["OSError", "ProjectConfigError"]
+index = 0
+reason = "reports the default seed for an unrecorded environment when its configuration cannot be read"
+contract = "docs/guides/failure-contracts.md#Shutdown of an unrecorded environment uses the default seed"

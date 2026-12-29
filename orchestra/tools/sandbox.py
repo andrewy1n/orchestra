@@ -12,7 +12,7 @@ from typing import ClassVar, Literal
 
 from orchestra.tools import _landlock_exec
 from orchestra.tools._landlock_exec import landlock_abi
-from orchestra.tools.cli_tool import Attempt, CliTool
+from orchestra.tools.cli_tool import Attempt, CliTool, LaunchHook
 from orchestra.tools.errors import OrchestraError
 
 SandboxBackend = Literal["landlock", "seatbelt"]
@@ -47,6 +47,7 @@ class SandboxPolicy:
     writable_paths: tuple[Path, ...]
     env: Mapping[str, str] = field(default_factory=lambda: {})
     readable_paths: tuple[Path, ...] | None = None
+    pins: Mapping[Path, tuple[int, int]] = field(default_factory=lambda: {})
 
 
 def probe_sandbox() -> SandboxProbe:
@@ -137,8 +138,18 @@ def _landlock_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
     paths = (*policy.writable_paths, *(policy.readable_paths or ()))
     _require_existing(paths)
     devices = tuple(device for device in _LINUX_DEVICES if device.exists())
-    writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
+    if policy.pins:
+        unpinned = [str(path) for path in policy.writable_paths if path not in policy.pins]
+        if unpinned:
+            raise SandboxError(f"sandbox writable path is not pinned: {', '.join(unpinned)}")
+        writable = [str(path) for path in dict.fromkeys((*policy.writable_paths, *devices))]
+    else:
+        writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
     payload_data: dict[str, object] = {"writable": writable}
+    if policy.pins:
+        payload_data["pinned"] = [
+            [str(path), device, inode] for path, (device, inode) in policy.pins.items()
+        ]
     if policy.readable_paths is not None:
         payload_data["readable"] = [str(path) for path in policy.readable_paths]
     payload = json.dumps(payload_data, ensure_ascii=False)
@@ -182,12 +193,36 @@ def attempt_sandboxed(
     timeout: float | None,
     env: Mapping[str, str],
     backend: SandboxBackend | None = None,
+    launch: LaunchHook | None = None,
 ) -> Attempt:
     """Run `argv` inside the host OS write sandbox through `CliTool`."""
     chosen = _resolve_backend(backend)
     merged_env = {**env, **policy.env}
     if chosen == "landlock":
         tool: CliTool = _LandlockTool(cwd, timeout=timeout, env=merged_env)
-        return tool.attempt_tree(_landlock_args(argv, policy), input)
+        return tool.attempt_tree(_landlock_args(argv, policy), input, launch)
     tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
-    return tool.attempt_tree(_seatbelt_args(argv, policy), input)
+    return tool.attempt_tree(_seatbelt_args(argv, policy), input, launch)
+
+
+def pin_directories(paths: Sequence[Path]) -> dict[Path, tuple[int, int]]:
+    """Record the identity of each directory so Landlock can refuse a later replacement."""
+    pins: dict[Path, tuple[int, int]] = {}
+    for path in paths:
+        try:
+            found = os.lstat(path)
+            os.close(_landlock_exec.open_pinned_directory(path, found.st_dev, found.st_ino))
+        except OSError as error:
+            raise SandboxError(f"cannot pin sandbox path {path}: {error}") from error
+        pins[path] = (found.st_dev, found.st_ino)
+    return pins
+
+
+def confined_argv(
+    argv: Sequence[str],
+    policy: SandboxPolicy,
+    *,
+    backend: SandboxBackend | None = None,
+) -> list[str]:
+    """Return argv that starts `argv` already wrapped in the host write sandbox."""
+    return wrap_command(argv, policy, backend=backend)

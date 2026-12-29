@@ -273,6 +273,27 @@ def test_run_fn_accepts_no_timeout(tmp_path: Path) -> None:
     assert result.stdout.strip() == "ok"
 
 
+def test_replace_process_keeps_the_current_pid(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip("process replacement requires a Unix host")
+    replaced = CliTool(tmp_path, timeout=10).capture_group(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys\n"
+            "from pathlib import Path\n"
+            "from orchestra.tools.cli_tool import CliTool\n"
+            "print(os.getpid(), flush=True)\n"
+            "CliTool(Path('.')).replace_process("
+            "[sys.executable, '-c', 'import os; print(os.getpid())'])\n",
+        ]
+    )
+    assert replaced.returncode == 0, replaced.stderr
+    pids = [line.strip() for line in replaced.stdout.splitlines() if line.strip()]
+    assert len(pids) == 2
+    assert pids[0] == pids[1]
+
+
 def test_started_process_exposes_exit_status(tmp_path: Path) -> None:
     tool = PythonTool(tmp_path)
     process = tool.start_process([sys.executable, "-c", "raise SystemExit(7)"])

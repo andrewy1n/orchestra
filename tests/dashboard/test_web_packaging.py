@@ -197,12 +197,15 @@ def test_r6_playwright_test_starts_the_server_and_loads_the_page():
 def test_r7_playwright_test_asserts_a_seeded_effort_name():
     spec = FRONTEND / "e2e" / "app.spec.ts"
     serve = FRONTEND / "e2e" / "serve.py"
+    seeds = ROOT / "dashboard" / "dev" / "seeds.py"
     assert spec.is_file(), "missing e2e/app.spec.ts"
     assert serve.is_file(), "missing e2e/serve.py"
+    assert seeds.is_file(), "missing dashboard/dev/seeds.py"
     text = spec.read_text()
     assert "toBeVisible" in text
     assert "e2e-alpha" in text
-    assert "e2e-alpha" in serve.read_text()
+    assert "e2e-alpha" in seeds.read_text()
+    assert "dashboard.dev" in serve.read_text()
 
 
 def test_r8_ci_job_installs_the_browser_and_runs_the_playwright_test():

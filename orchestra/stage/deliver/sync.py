@@ -182,7 +182,15 @@ def _repair_conflict(
         flags=flags,
         progress=progress,
     )
-    loop = JobLoop(router, settings, progress, slug, attempt_limit=1, include_ignored=True)
+    loop = JobLoop(
+        router,
+        settings,
+        progress,
+        slug,
+        attempt_limit=1,
+        include_ignored=True,
+        trusted_base=Git(tree).head(),
+    )
     name = prompts.base_job_name(_MAIN)
     prompt = prompts.resolve_prompt(tree, _MAIN, files, (), from_base=True)
     route = role_route(agents, "repair")

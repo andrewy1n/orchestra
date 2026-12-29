@@ -345,7 +345,7 @@ def review(
         flags=flags,
         progress=progress,
     )
-    loop = JobLoop(router, settings, progress, slug)
+    loop = JobLoop(router, settings, progress, slug, trusted_base=revision)
     answer, result = review_inputs(inputs, root, revision, directory, loop)
     outcome: JsonObject = {
         "phase": slug,

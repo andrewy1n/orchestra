@@ -333,3 +333,55 @@ def test_late_head_chapters_are_accepted(
     assert evidence.chapters == tuple(
         Chapter(screen, float(start)) for screen, start in zip(screens, starts, strict=True)
     )
+
+
+def test_base_capture_setup_comes_from_project_policy(tmp_path: Path) -> None:
+    root, base, calls = _repo(tmp_path)
+    marker = tmp_path / "setup"
+    setup = (
+        f'echo "$PWD $ORCHESTRA_BASE_CHECKOUT" > {shlex.quote(str(marker))}; '
+        'touch "$ORCHESTRA_BASE_CHECKOUT/prepared"'
+    )
+    capture = root / "capture.sh"
+    git = Git(root)
+    git.text("checkout", "-q", base)
+    capture.write_text(
+        capture.read_text(encoding="utf-8").replace("test -f ready", "test -f prepared"),
+        encoding="utf-8",
+    )
+    git.text("commit", "-qam", "require setup")
+    base = git.head()
+    git.text("commit", "--allow-empty", "-qm", "next")
+    output = root / ".suite/capture"
+    shutil.rmtree(output)
+    _write_capture(output, {"equal": "red"}, git.head())
+    config = replace(load_project_config(root), base_capture_setup=setup)
+    evidence = read_visual_evidence(root, config, base, tmp_path / "log")
+    assert evidence.before_reason is None
+    assert calls.read_text(encoding="utf-8").splitlines() == ["capture"]
+    cwd, checkout = marker.read_text(encoding="utf-8").split()
+    assert Path(cwd).resolve() == root.resolve()
+    assert Path(checkout).name == "checkout"
+
+
+def test_base_capture_setup_failure_is_reported(tmp_path: Path) -> None:
+    root, base, calls = _repo(tmp_path)
+    config = replace(load_project_config(root), base_capture_setup="echo nope >&2; exit 4")
+    evidence = read_visual_evidence(root, config, base, tmp_path / "log")
+    assert evidence.before_reason is not None
+    assert "nope" in evidence.before_reason
+    assert not calls.exists()
+
+
+def test_base_capture_policy_is_parsed_and_validated(tmp_path: Path) -> None:
+    root, _base, _calls = _repo(tmp_path)
+    path = root / "orchestra.toml"
+    assert load_project_config(root).base_capture_setup is None
+    path.write_text(CONFIG + '\n[base_capture]\nsetup = "true"\n', encoding="utf-8")
+    assert load_project_config(root).base_capture_setup == "true"
+    path.write_text(CONFIG + "\n[base_capture]\n", encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match=r"base_capture\.setup is required"):
+        load_project_config(root)
+    path.write_text(CONFIG + '\n[base_capture]\nother = "x"\n', encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match="unknown key"):
+        load_project_config(root)

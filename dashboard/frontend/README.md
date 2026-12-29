@@ -14,7 +14,7 @@ npm run build      # production build into dist/ (served by dashboard/bin/web)
 npm run lint       # Biome
 npm test           # vitest
 npm run check      # svelte-check, tsc, and generated API type check
-npm run e2e        # Playwright
+npm run e2e        # Playwright; prepares locked dependencies and the production build
 ```
 
 ## Notes
@@ -22,6 +22,10 @@ npm run e2e        # Playwright
 - The dev server (`server.proxy` in `vite.config.ts`) forwards `/api` to the
   FastAPI server at `http://127.0.0.1:8765`; override with
   `DASHBOARD_API_TARGET`. Same-origin means the API never sends CORS headers.
+- Isolated worktree previews use `orchestra dev up`. Each preview seeds a
+  disposable demo or empty store and proxies to that worktree's API.
+- Playwright and capture allocate a free loopback port when `E2E_PORT` is
+  unset. An explicit `E2E_PORT` is bound strictly.
 - Deep links open task details at `#/task/<id>` and phase details at
   `#/phase/<effort>/<phase>`.
 - Before running Playwright locally, install Chromium with

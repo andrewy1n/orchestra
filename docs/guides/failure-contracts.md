@@ -223,6 +223,26 @@ an item stop that item. Repeated worker restarts without a finished item stop
 the run. Poll returns exit 2 with the report error if publication fails
 and preserves the queue result.
 
+## Preview channel returns a failed request as a reply
+
+The parent preview channel writes `{ok: false, error}` to the job client when a
+request is unauthorized, malformed, or the owned runtime command fails. The
+server keeps listening for later requests of the same job. A client that
+disconnects before its reply is sent is dropped, and the server keeps listening.
+
+## Shutdown of an unrecorded environment uses the default seed
+
+`orchestra dev down` on a worktree with no recorded environment reports the
+configured seed. When that configuration cannot be read, it reports the default
+seed and still succeeds. Recorded environments shut down without reading
+configuration.
+
+## Preview recovery reports leftover cleanup failures
+
+Delivery recovery and job cleanup stop each leftover or finished preview on its
+own. A cleanup or metadata failure is recorded and returned to the caller. Other
+job environments keep running, and the caller does not treat cleanup as success.
+
 ## Deliver lands a Draft when the demonstration seal fails
 
 When the blueprint declares `### Demonstrations`, `finish` checks that the retained demonstration digest matches the reviewed digest before it lands a Ready pull request.

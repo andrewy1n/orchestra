@@ -11,7 +11,6 @@ EXCLUDED_PARTS = ("node_modules",)
 EXCLUDED_PREFIXES = ("orchestra/tools/",)
 ALLOWLIST: frozenset[str] = frozenset(
     {
-        "dashboard/frontend/e2e/serve.py",
         "installer/adapters/tail.py",
         "installer/runner.py",
         "orchestra/conductor/verification/check.py",

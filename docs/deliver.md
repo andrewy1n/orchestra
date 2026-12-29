@@ -201,6 +201,35 @@ The driver also checks after each job that its owned root did not move HEAD or
 switch branches, that read-only jobs changed no files, and that no record of the
 phase changed.
 
+## Delivery previews
+
+When the trusted base `orchestra.toml` declares `[dev]`, an edit job receives a
+parent-issued `ORCHESTRA_DEV_CLIENT` in its prompt and environment. The client
+lives in per-job scratch and talks to a job-scoped Unix socket. It accepts only
+`up`, `status`, `logs`, `reset` and `down`. The parent binds those operations to
+the assigned job and worktree, loads service commands from the trusted base, and
+runs preparation and services under the host write sandbox. Writable paths are
+the environment `data/` and `tmp/` directories plus ignored worktree build
+outputs. Live stores, sibling trees and supervisor metadata stay outside that
+set.
+
+Read-only jobs receive no client. The parent accepts a connection only from the
+process it launched for that job or one of its descendants, and rejects any
+other peer before reading its request. A request that names another environment
+or adds argv is rejected. The parent captures each assigned worktree before the
+job starts, and later changes to that worktree's git metadata cannot move the
+preview elsewhere. `up` and `reset` refuse
+to start a preview when the required sandbox is unavailable. Edit jobs that
+never start a preview still run. Adapter denials of
+`canon` and `orchestra` stay in place, and `ORCHESTRA_JOB=1` still blocks store
+writes.
+
+Ending, cancelling or timing out a job releases that job's services,
+disposable data and ownership, so a later job or a human session can use the
+same worktree. A sibling preview keeps running. Independent checks still run
+after cleanup. A crashed owner leaves metadata that the next delivery recovers.
+Cleanup failures are reported and do not stop unrelated services.
+
 Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
 post-hoc guard instead: parallel jobs run in private temporary clones and the
 driver fails the group if any unowned run worktree (including the primary
@@ -395,6 +424,10 @@ dashboard_url = "http://localhost:8765"
 | `runner_tag` | no | A runner tag. A visual review runs only on a runner that has this tag. |
 | `dashboard_url` | yes | The HTTP or HTTPS base URL of the dashboard, with no query or fragment. The visual report link uses it. |
 
+Set `[base_capture] setup` to a shell command that prepares the merge-base
+checkout before capture. The command runs in the phase worktree with
+`ORCHESTRA_BASE_CHECKOUT` set to the path of that checkout.
+
 A phase gets a visual review when its diff touches a path in the `scope` of
 `check`. The diff starts at the merge base, so a change that only the base branch
 has does not count. Other phases get no visual section and need no `visual:` line.
@@ -404,7 +437,8 @@ each after image with the image from the merge base. The review gets the images
 whose pixels changed, the new images, and the before images of removed screens.
 The report shows every screen at both widths, with changed screens first,
 then removed screens, then unchanged screens. Orchestra runs the check once at the merge
-base in a detached worktree, after `[deliver] worktree_setup`, and keeps the
+base in a detached worktree, after preparing locked frontend dependencies when
+the capture needs them, and keeps the
 result under the delivery log directory by merge-base SHA. When that capture
 fails, the screens have no before image and Orchestra names no removed screens.
 The brief states the reason.
