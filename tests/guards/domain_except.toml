@@ -1526,5 +1526,13 @@ path = "orchestra/stage/deliver/dev_session.py"
 function = "JobDevSession.close"
 catches = ["OSError"]
 index = 0
+reason = "records a failure to remove the job preview socket and still releases every preview"
+contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/stage/deliver/dev_session.py"
+function = "JobDevSession.close"
+catches = ["OSError"]
+index = 1
 reason = "records a failure to remove the job preview session directory"
 contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"

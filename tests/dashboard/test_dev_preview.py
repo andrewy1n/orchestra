@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import shutil
@@ -200,20 +201,30 @@ def test_frontend_and_backend_edits_reload(tmp_path: Path, state_home: Path) -> 
                 break
             time.sleep(0.2)
         assert token.encode() in seen
-        backend.write_text(original_backend + "\n# preview-reload-backend\n", encoding="utf-8")
+        probe = api.url.rstrip("/") + "/api/preview-reload"
+        assert _fetch(probe)[0] == 404
+        marker = "preview-reload-token-backend"
+        anchor = "    register_error_handlers(app)\n"
+        assert anchor in original_backend
+        route = (
+            '    app.add_api_route("/api/preview-reload", '
+            f'lambda: {{"marker": "{marker}"}}, methods=["GET"])\n'
+        )
+        backend.write_text(original_backend.replace(anchor, anchor + route, 1), encoding="utf-8")
         deadline = time.time() + 30
-        reloaded = False
-        log_path = environment_dir(tree.resolve()) / "logs" / "api.log"
+        reloaded = b""
         while time.time() < deadline:
-            log = (
-                log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-            )
-            if "reload" in log.lower() or "Reloading" in log:
-                reloaded = True
+            try:
+                code, body = _fetch(probe)
+            except (OSError, http.client.HTTPException):
+                code, body = 0, b""
+            if code == 200:
+                reloaded = body
                 break
             time.sleep(0.3)
+        assert json.loads(reloaded or b"{}") == {"marker": marker}
+        assert _json(web + "/api/preview-reload") == {"marker": marker}
         assert _fetch(api.url.rstrip("/") + "/api/token")[0] == 200
-        assert reloaded
     finally:
         index.write_text(original_index, encoding="utf-8")
         backend.write_text(original_backend, encoding="utf-8")

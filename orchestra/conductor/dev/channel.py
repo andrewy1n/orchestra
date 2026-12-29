@@ -85,12 +85,11 @@ class JobChannel:
 
     def close(self) -> None:
         self._stop.set()
-        if self._server is not None:
-            self._server.close()
         if self._thread is not None:
             self._thread.join(timeout=2)
-        if self._socket_path.exists():
-            self._socket_path.unlink()
+        if self._server is not None:
+            self._server.close()
+        self._socket_path.unlink(missing_ok=True)
 
     def _serve(self) -> None:
         server = self._server

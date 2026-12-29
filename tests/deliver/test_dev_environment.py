@@ -24,6 +24,7 @@ from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.dev.channel import ChannelError, JobChannel, parse_request, request
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
+from orchestra.conductor.dev.store import read_metadata
 from orchestra.conductor.verification.review.demo_evidence import capture_demo_evidence
 from orchestra.score.planning.blueprint import DemoSpec
 from orchestra.stage.deliver import preflight
@@ -31,6 +32,7 @@ from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.dev_session import JobDevSession
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.routing import NO_FLAGS, Router
+from orchestra.tools.cli_tool import owned_processes
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 from orchestra.views.cli import architecture_context, render_brief
@@ -624,3 +626,76 @@ def test_demo_probe_uses_each_revision_under_an_older_driver_pin(
     for scenario in (parallel, cancel):
         assert scenario.changed
         assert scenario.before == "ModuleNotFoundError: No module named 'orchestra.conductor.dev'"
+
+
+def _preview_tree(root: Path) -> Path:
+    root.mkdir()
+    git(root, "init", "-q")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "test")
+    (root / "serve.py").write_text(_SERVE, encoding="utf-8")
+    (root / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n' + _config(), encoding="utf-8"
+    )
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "fixture")
+    return root.resolve()
+
+
+@pytest.mark.parametrize("tamper", ["directory", "read-only", "no-access", "dangling-link"])
+def test_close_releases_every_preview_when_the_socket_was_tampered_with(
+    tmp_path: Path, state_home: Path, tamper: str
+) -> None:
+    _require_sandbox()
+    trees = (_preview_tree(tmp_path / "one"), _preview_tree(tmp_path / "two"))
+    session = JobDevSession("job-a", trees, tools="edit", trusted_base="HEAD", require_confine=True)
+    session.open()
+    env = session.environment()
+    socket_path = Path(env["ORCHESTRA_DEV_SOCKET"])
+    directory = socket_path.parent
+    try:
+        started = subprocess.run(
+            [env["ORCHESTRA_DEV_CLIENT"], "up"], check=False, capture_output=True, text=True
+        )
+        assert started.returncode == 0, started.stdout + started.stderr
+        urls = [result["preview_url"] for result in json.loads(started.stdout)["results"]]
+        assert len(urls) == 2
+        markers: list[str] = []
+        for tree in trees:
+            metadata = read_metadata(environment_dir(tree))
+            assert metadata is not None
+            markers.append(str(metadata["marker"]))
+            assert (environment_dir(tree) / "data" / "value.txt").is_file()
+        if tamper == "directory":
+            socket_path.unlink()
+            socket_path.mkdir()
+            (socket_path / "inside").write_text("x", encoding="utf-8")
+        elif tamper == "read-only":
+            directory.chmod(0o500)
+        elif tamper == "no-access":
+            directory.chmod(0o000)
+        else:
+            socket_path.unlink()
+            socket_path.symlink_to(tmp_path / "missing")
+        failures = session.close()
+        if tamper == "dangling-link":
+            assert failures == ()
+        else:
+            assert len(failures) == 1
+            assert "dev.sock" in failures[0]
+        for tree, url, marker in zip(trees, urls, markers, strict=True):
+            env_dir = environment_dir(tree)
+            assert owned_processes(marker) == ()
+            assert read_metadata(env_dir) is None
+            assert list((env_dir / "data").iterdir()) == []
+            assert list((env_dir / "tmp").iterdir()) == []
+            with pytest.raises(OSError):
+                urllib.request.urlopen(url, timeout=1)
+        assert not directory.exists()
+        assert session.environment() == {}
+        assert session.close() == ()
+    finally:
+        if directory.exists():
+            directory.chmod(0o700)
+        session.close()
+    _ = state_home

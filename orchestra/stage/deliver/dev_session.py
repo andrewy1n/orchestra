@@ -100,7 +100,10 @@ class JobDevSession:
         failures: list[str] = []
         self._closed = True
         if self._channel is not None:
-            self._channel.close()
+            try:
+                self._channel.close()
+            except OSError as error:
+                failures.append(f"{self._directory}: {error}")
             self._channel = None
         for tree in self._trees:
             if tree not in self._started and tree not in self._configs:

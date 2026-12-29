@@ -150,10 +150,10 @@ def parse_identity(value: object) -> ProcessIdentity | None:
 
 def remove_tree(path: Path) -> None:
     """Delete `path` and its contents, including read-only directories, without following links."""
-    if path.is_symlink() or path.is_file():
-        path.unlink()
+    if not os.path.lexists(path):
         return
-    if not path.exists():
+    if path.is_symlink() or not path.is_dir():
+        path.unlink()
         return
     path.chmod(0o700)
     for directory, children, _files in os.walk(path):
