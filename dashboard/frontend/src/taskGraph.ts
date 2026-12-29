@@ -176,11 +176,11 @@ interface FlowDecoration {
 	height: number;
 }
 
-export const BUILD_NODE_W = 250;
-export const BUILD_NODE_H = 104;
+export const BUILD_NODE_W = 296;
+export const BUILD_NODE_H = 124;
 const FRAME_INSET = 6;
 export const BUILD_COLUMN_W = BUILD_NODE_W + 2 * FRAME_INSET;
-const BUILD_COLUMN_GAP = 42;
+const BUILD_COLUMN_GAP = 48;
 
 function summaryHeight(marks: number): number {
 	const rows = Math.max(1, Math.ceil(marks / 12));
