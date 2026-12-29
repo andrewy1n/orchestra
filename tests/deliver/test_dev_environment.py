@@ -174,7 +174,8 @@ class _ClientAdapter(CliAdapter):
             return ["-c", "echo read-only"]
         return ["-c", f"sh -c '\"{self.client}\" {self.action}'; true"]
 
-    def read(self, stdout: str) -> Reply | None:
+    def read(self, stdout: str, job: AgentJob | None = None) -> Reply | None:
+        _ = job
         return Reply(stdout, False) if stdout else None
 
     def environment(self) -> dict[str, str]:
