@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from orchestra.conductor.agents import (
     AgentJob,
@@ -75,7 +78,14 @@ def _claude_failure(message: str) -> Output:
 
 
 def _claude_argv(job: AgentJob) -> list[str]:
-    argv = ["-p", "--output-format", "json", "--strict-mcp-config"]
+    stream = job.role == "review"
+    argv = [
+        "-p",
+        "--output-format",
+        "stream-json" if stream else "json",
+        *(["--verbose"] if stream else []),
+        "--strict-mcp-config",
+    ]
     if job.model:
         argv += ["--model", job.model]
     if job.extra_dirs:
@@ -151,7 +161,12 @@ def _cursor_failure(message: str) -> Output:
 
 
 def _cursor_argv(job: AgentJob) -> list[str]:
-    argv = ["-p", "--output-format", "json", "--trust"]
+    argv = [
+        "-p",
+        "--output-format",
+        "stream-json" if job.role == "review" else "json",
+        "--trust",
+    ]
     if job.model:
         argv += ["--model", job.model]
     for directory in job.extra_dirs:
@@ -657,3 +672,251 @@ def test_claude_sandbox_context_handles_api_key_and_keychain_fallback(
     with adapter.sandbox_context(job, keychain_scratch, {}) as (writable, env):
         assert env == {}
         assert set(writable) == {claude_dir, claude_json}
+
+
+def _stream(*events: object) -> str:
+    return "".join(f"{json.dumps(event)}\n" for event in events)
+
+
+@CLAUDE_ONLY
+def test_claude_review_records_read_paths_and_ignores_bash(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _stream(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "read-after",
+                                "name": "Read",
+                                "input": {"file_path": ".suite/capture-head/ui-390.png"},
+                            },
+                            {
+                                "type": "tool_use",
+                                "id": "read-before",
+                                "name": "Read",
+                                "input": {"file_path": ".suite/capture-base/ui-390.png"},
+                            },
+                            {
+                                "type": "tool_use",
+                                "name": "Bash",
+                                "input": {"command": "cat .suite/capture-base/ui-390.png"},
+                            },
+                        ]
+                    },
+                },
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "tool_result", "tool_use_id": "read-after"},
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "read-before",
+                                "is_error": True,
+                            },
+                        ]
+                    },
+                },
+                _CLAUDE_RESULT,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.final_text == "done"
+
+
+@CURSOR_ONLY
+def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _stream(
+                {
+                    "type": "tool_call",
+                    "subtype": "completed",
+                    "tool_call": {
+                        "readToolCall": {
+                            "args": {"path": ".suite/capture-head/ui-390.png"},
+                            "result": {"success": {}},
+                        }
+                    },
+                },
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "tool_call": {
+                        "readToolCall": {"args": {"path": ".suite/capture-base/ui-390.png"}}
+                    },
+                },
+                {
+                    "type": "tool_call",
+                    "subtype": "started",
+                    "tool_call": {
+                        "shellToolCall": {"args": {"command": "cat .suite/capture-base/ui-390.png"}}
+                    },
+                },
+                _CURSOR_RESULT,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [".suite/capture-head/ui-390.png"]
+    assert result.final_text == "done"
+
+
+@CURSOR_ONLY
+def test_cursor_review_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+    def said(text: str) -> dict[str, object]:
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    stub.install(
+        Output(
+            _stream(
+                said("I'll open the image."),
+                {"type": "tool_call", "subtype": "completed", "tool_call": {}},
+                said("review: pass"),
+                {**_CURSOR_RESULT, "result": "I'll open the image.review: pass"},
+            )
+        )
+    )
+
+    assert stub.run(stub.job("read-only")).final_text == "review: pass"
+
+
+def _codex_item(item: dict[str, object]) -> dict[str, object]:
+    return {"type": "event_msg", "payload": {"type": "item_completed", "item": item}}
+
+
+def _codex_view(path: Path) -> dict[str, object]:
+    return _codex_item({"type": "ImageView", "path": path.as_uri()})
+
+
+def _codex_output(*images: Path) -> dict[str, object]:
+    shown = [
+        {
+            "type": "input_image",
+            "image_url": "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode(),
+        }
+        for image in images
+    ]
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "custom_tool_call_output",
+            "call_id": "call-1",
+            "output": [{"type": "input_text", "text": "Script completed\n"}, *shown],
+        },
+    }
+
+
+@CODEX_ONLY
+def test_codex_records_view_image_paths_and_ignores_shell(
+    stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = stub.root / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sessions = home / "sessions" / "2026" / "12" / "28"
+    sessions.mkdir(parents=True)
+    images = stub.root / "tree" / "capture dir"
+    images.mkdir()
+    after, before, hidden, child, shell = (
+        images / f"{name}.png" for name in ("after", "before", "hidden", "child", "shell")
+    )
+    for image in (after, before, hidden, child, shell):
+        image.write_bytes(image.name.encode())
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
+        _jsonl(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "name": "exec",
+                    "call_id": "call-1",
+                    "input": "// screens\nawait Promise.allSettled(paths.map(view))",
+                },
+            },
+            _codex_view(before),
+            _codex_view(after),
+            _codex_view(hidden),
+            _codex_view(images / "gone.png"),
+            _codex_item({"type": "CommandExecution", "command": ["cat", str(shell)]}),
+            _codex_output(after, before, shell),
+            _codex_item({"type": "SubAgentActivity", "kind": "started", "agent_thread_id": "c"}),
+        ),
+        encoding="utf-8",
+    )
+    (sessions / "rollout-2026-12-28T12-00-01-c.jsonl").write_text(
+        _jsonl(_codex_view(child), _codex_output(child)), encoding="utf-8"
+    )
+    stub.install(
+        Output(
+            _jsonl(
+                *_CODEX_STARTED,
+                {
+                    "type": "item.completed",
+                    "item": {
+                        "type": "command_execution",
+                        "command": f"cat {shell}",
+                        "exit_code": 0,
+                        "status": "completed",
+                    },
+                },
+                _CODEX_MESSAGE,
+                _CODEX_COMPLETED,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert result.opened_paths == [str(before), str(after), str(child)]
+    assert result.final_text == "done"
+
+
+def _png(color: tuple[int, int, int], size: tuple[int, int]) -> bytes:
+    picture = Image.new("RGB", size, color)
+    picture.paste((255, 255, 255), (0, 0, size[0] // 2, size[1] // 2))
+    buffer = BytesIO()
+    picture.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+@CODEX_ONLY
+def test_codex_records_resized_images_from_a_spawned_subagent(
+    stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = stub.root / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sessions = home / "sessions" / "2026" / "12" / "28"
+    sessions.mkdir(parents=True)
+    tree = stub.root / "tree"
+    shown, hidden, small = tree / "shown.png", tree / "hidden.png", stub.root / "small.png"
+    shown.write_bytes(_png((200, 0, 0), (200, 400)))
+    hidden.write_bytes(_png((0, 0, 200), (200, 400)))
+    small.write_bytes(_png((200, 0, 0), (100, 200)))
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
+        _jsonl(
+            _codex_item(
+                {
+                    "type": "CollabAgentToolCall",
+                    "tool": "spawn_agent",
+                    "sender_thread_id": "t",
+                    "receiver_thread_ids": ["c"],
+                }
+            )
+        ),
+        encoding="utf-8",
+    )
+    (sessions / "rollout-2026-12-28T12-00-01-c.jsonl").write_text(
+        _jsonl(_codex_view(hidden), _codex_view(shown), _codex_output(small)), encoding="utf-8"
+    )
+    stub.install(Output(_jsonl(*_CODEX_STARTED, _CODEX_MESSAGE, _CODEX_COMPLETED)))
+
+    assert stub.run(stub.job("read-only")).opened_paths == [str(shown)]

@@ -343,6 +343,7 @@ class Router:
             cost_usd=result.cost_usd,
             duration_s=result.duration_s,
             transcript=result.transcript,
+            opened_paths=list(result.opened_paths),
             pick=claim.pick,
         )
 
