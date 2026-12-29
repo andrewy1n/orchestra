@@ -605,6 +605,8 @@ def _child_env(extra: Mapping[str, str]) -> dict[str, str]:
             "ORCHESTRA_PINNED_CODE",
             "ORCHESTRA_PROCESS_TREE",
             "ORCHESTRA_PROCESS_OWNER",
+            "UV_PROJECT_ENVIRONMENT",
+            "VIRTUAL_ENV",
         }
     }
     env.update(extra)

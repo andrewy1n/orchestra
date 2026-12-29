@@ -12,7 +12,13 @@ from orchestra.canon.project_config import DevConfig, is_string_mapping, load_to
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.store import DATA_DIR, TMP_DIR
 from orchestra.tools.git import Git
-from orchestra.tools.sandbox import SandboxError, SandboxPolicy, confined_argv, probe_sandbox
+from orchestra.tools.sandbox import (
+    SandboxError,
+    SandboxPolicy,
+    confined_argv,
+    pin_directories,
+    probe_sandbox,
+)
 
 _BUILD_OUTPUTS = ("node_modules", "dist", ".vite")
 
@@ -45,7 +51,12 @@ def service_policy(worktree: Path, root: Path, config: DevConfig) -> SandboxPoli
     venv = _checked_path(worktree, Path(".venv"))
     if venv.exists():
         writable.append(_writable_root(worktree, Path(".venv"), create=False))
-    return SandboxPolicy(tuple(writable), _service_env(worktree, root))
+    paths = tuple(dict.fromkeys(writable))
+    try:
+        pins = pin_directories(paths) if sys.platform.startswith("linux") else {}
+    except SandboxError as error:
+        raise ConfineError(str(error)) from error
+    return SandboxPolicy(paths, _service_env(worktree, root), pins=pins)
 
 
 def check_service_roots(worktree: Path, config: DevConfig) -> None:

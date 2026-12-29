@@ -52,7 +52,8 @@ def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
     monkeypatch.delenv("CANON_STORE", raising=False)
     monkeypatch.delenv("DASHBOARD_API_TARGET", raising=False)
-    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str((REPO / ".venv").resolve()))
+    for key in ("UV_PROJECT_ENVIRONMENT", "VIRTUAL_ENV", "PYTHONPATH", "UV_NO_SYNC"):
+        monkeypatch.delenv(key, raising=False)
     return state
 
 
@@ -256,7 +257,6 @@ def test_edit_job_prepares_and_serves_the_dashboard(
 ) -> None:
     probe = probe_sandbox()
     assert probe.available, probe.reason
-    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT")
     host_cache = tmp_path / "host-npm-cache"
     monkeypatch.setenv("npm_config_cache", str(host_cache))
     tree = _sibling(tmp_path / "tree")

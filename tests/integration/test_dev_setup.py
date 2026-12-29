@@ -7,6 +7,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,26 @@ def _fresh_checkout(tmp_path: Path) -> Path:
     return tree
 
 
+def _checkout_env(tree: Path) -> dict[str, str]:
+    """Return an environment whose uv and Python imports belong to `tree` alone."""
+    dropped = {
+        "PYTHONPATH",
+        "PYTEST_ADDOPTS",
+        "ORCHESTRA_PINNED_CODE",
+        "VIRTUAL_ENV",
+        "UV_PROJECT_ENVIRONMENT",
+        "UV_NO_SYNC",
+    }
+    env = {key: value for key, value in os.environ.items() if key not in dropped}
+    env["UV_PROJECT_ENVIRONMENT"] = str(tree / ".venv")
+    env["PYTHONPATH"] = str(tree)
+    return env
+
+
+def _host_install() -> str:
+    return metadata.distribution("orchestra").read_text("direct_url.json") or ""
+
+
 def test_backend_only_setup_skips_frontend_install(tmp_path: Path) -> None:
     config = load_project_config(REPO)
     assert config.deliver.worktree_setup is None
@@ -47,6 +68,7 @@ def test_backend_only_setup_skips_frontend_install(tmp_path: Path) -> None:
     result = subprocess.run(
         [sys.executable, "-c", "from dashboard.backend.server.app import create_app"],
         cwd=tree,
+        env=_checkout_env(tree),
         capture_output=True,
         text=True,
         check=False,
@@ -63,6 +85,7 @@ def test_preview_and_checks_prepare_locked_frontend(tmp_path: Path) -> None:
     prepared = subprocess.run(
         ["uv", "run", "python", "-m", "dashboard.dev", "prepare-e2e"],
         cwd=tree,
+        env=_checkout_env(tree),
         capture_output=True,
         text=True,
         check=False,
@@ -285,8 +308,20 @@ def test_parallel_playwright_runs_serve_isolated_fixture_servers(tmp_path: Path)
     (frontend / "e2e" / "isolation.spec.ts").write_text(_ISOLATION_SPEC, encoding="utf-8")
     shared = tmp_path / "shared"
     shared.mkdir()
-    base_env = {key: value for key, value in os.environ.items() if key != "E2E_PORT"}
-    base_env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
+    installed = _host_install()
+    base_env = _checkout_env(tree)
+    base_env.pop("E2E_PORT", None)
+    synced = subprocess.run(
+        ["uv", "run", "python", "-c", "import orchestra; print(orchestra.__file__)"],
+        cwd=tree,
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=600,
+    )
+    assert synced.returncode == 0, synced.stdout + synced.stderr
+    assert Path(synced.stdout.strip()).resolve().is_relative_to(tree.resolve())
     base_env["PLAYWRIGHT_BROWSERS_PATH"] = str(tmp_path / "no-browsers")
     base_env["ISOLATION_DIR"] = str(shared)
     runs = [
@@ -321,6 +356,7 @@ def test_parallel_playwright_runs_serve_isolated_fixture_servers(tmp_path: Path)
     assert first.startswith("http://127.0.0.1:")
     assert second.startswith("http://127.0.0.1:")
     assert first != second
+    assert _host_install() == installed
 
 
 def test_explicit_e2e_port_binds_strictly() -> None:
@@ -370,6 +406,7 @@ def test_base_capture_command_prepares_the_frontend(tmp_path: Path) -> None:
     captured = subprocess.run(
         ["sh", "-c", f"{capture.command} -- --list"],
         cwd=tree / (capture.cwd or "."),
+        env=_checkout_env(tree),
         capture_output=True,
         text=True,
         check=False,
@@ -386,15 +423,13 @@ def test_packaging_tests_build_a_missing_frontend_in_a_clean_checkout(tmp_path: 
     tree = _fresh_checkout(tmp_path)
     frontend = tree / "dashboard" / "frontend"
     assert not (frontend / "dist").exists()
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if key not in {"PYTHONPATH", "PYTEST_ADDOPTS", "ORCHESTRA_PINNED_CODE"}
-    }
-    env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
+    installed = _host_install()
+    env = _checkout_env(tree)
     ran = subprocess.run(
         [
-            sys.executable,
+            "uv",
+            "run",
+            "python",
             "-m",
             "pytest",
             "-q",
@@ -416,3 +451,5 @@ def test_packaging_tests_build_a_missing_frontend_in_a_clean_checkout(tmp_path: 
     assert "2 passed" in ran.stdout
     assert (frontend / "dist" / "index.html").is_file()
     assert (frontend / "node_modules" / LOCK_STAMP).is_file()
+    assert (tree / ".venv").is_dir()
+    assert _host_install() == installed

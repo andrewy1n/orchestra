@@ -16,7 +16,7 @@ import pytest
 
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.dev import DevError, DevRuntime, EnvironmentStatus
-from orchestra.conductor.dev.confine import ConfineError, service_policy
+from orchestra.conductor.dev.confine import ConfineError, service_policy, wrap_service
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.recover import recover_job_environments
 from orchestra.conductor.dev.store import (
@@ -1193,4 +1193,61 @@ def test_shutdown_does_not_recreate_released_metadata(
     else:
         runtime._retire(env_dir, snapshot, state="failed", error="late")
     assert read_metadata(env_dir) is None
+    _ = state_home
+
+
+@pytest.mark.parametrize("swap", ["root-symlink", "parent-symlink", "replacement"])
+def test_confinement_refuses_a_root_swapped_after_approval(
+    tmp_path: Path, state_home: Path, swap: str
+) -> None:
+    config = _config().replace('cwd = "."', 'cwd = "web/app"')
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE}).resolve()
+    app = root / "web" / "app"
+    modules = app / "node_modules"
+    modules.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    (outside / "app" / "node_modules").mkdir(parents=True)
+    env_dir = environment_dir(root)
+    env_dir.mkdir(parents=True)
+    loaded = load_project_config(root).dev
+    assert loaded is not None
+    policy = service_policy(root, env_dir, loaded)
+    target = modules / "written"
+    command = wrap_service([sys.executable, "-c", f"open({str(target)!r}, 'w').write('x')"], policy)
+    allowed = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert allowed.returncode == 0, allowed.stderr
+    assert target.is_file()
+    target.unlink()
+    if swap == "root-symlink":
+        modules.rmdir()
+        modules.symlink_to(outside / "app" / "node_modules")
+    elif swap == "parent-symlink":
+        shutil.rmtree(root / "web")
+        (root / "web").symlink_to(outside)
+    else:
+        modules.rename(app / "old")
+        modules.mkdir()
+    refused = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert refused.returncode != 0
+    assert not target.exists()
+    assert list((outside / "app" / "node_modules").iterdir()) == []
+    _ = state_home
+
+
+def test_services_do_not_inherit_the_callers_project_environment(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve = (
+        "import os\n"
+        "assert 'UV_PROJECT_ENVIRONMENT' not in os.environ\n"
+        "assert 'VIRTUAL_ENV' not in os.environ\n"
+    ) + _SERVE
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": serve})
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", sys.prefix)
+    monkeypatch.setenv("VIRTUAL_ENV", sys.prefix)
+    runtime = DevRuntime(root)
+    try:
+        assert runtime.up().state == "healthy"
+    finally:
+        runtime.down()
     _ = state_home

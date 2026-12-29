@@ -89,6 +89,8 @@ _DROP_ENV_KEYS = frozenset(
         "ORCHESTRA_PINNED_CODE",
         "ORCHESTRA_PROCESS_TREE",
         "ORCHESTRA_PROCESS_OWNER",
+        "UV_PROJECT_ENVIRONMENT",
+        "VIRTUAL_ENV",
     }
 )
 

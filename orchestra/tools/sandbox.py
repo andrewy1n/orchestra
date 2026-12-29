@@ -47,6 +47,7 @@ class SandboxPolicy:
     writable_paths: tuple[Path, ...]
     env: Mapping[str, str] = field(default_factory=lambda: {})
     readable_paths: tuple[Path, ...] | None = None
+    pins: Mapping[Path, tuple[int, int]] = field(default_factory=lambda: {})
 
 
 def probe_sandbox() -> SandboxProbe:
@@ -137,8 +138,18 @@ def _landlock_args(argv: Sequence[str], policy: SandboxPolicy) -> list[str]:
     paths = (*policy.writable_paths, *(policy.readable_paths or ()))
     _require_existing(paths)
     devices = tuple(device for device in _LINUX_DEVICES if device.exists())
-    writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
+    if policy.pins:
+        unpinned = [str(path) for path in policy.writable_paths if path not in policy.pins]
+        if unpinned:
+            raise SandboxError(f"sandbox writable path is not pinned: {', '.join(unpinned)}")
+        writable = [str(path) for path in dict.fromkeys((*policy.writable_paths, *devices))]
+    else:
+        writable = [str(path) for path in _dedupe_paths((*policy.writable_paths, *devices))]
     payload_data: dict[str, object] = {"writable": writable}
+    if policy.pins:
+        payload_data["pinned"] = [
+            [str(path), device, inode] for path, (device, inode) in policy.pins.items()
+        ]
     if policy.readable_paths is not None:
         payload_data["readable"] = [str(path) for path in policy.readable_paths]
     payload = json.dumps(payload_data, ensure_ascii=False)
@@ -191,6 +202,19 @@ def attempt_sandboxed(
         return tool.attempt_tree(_landlock_args(argv, policy), input)
     tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
     return tool.attempt_tree(_seatbelt_args(argv, policy), input)
+
+
+def pin_directories(paths: Sequence[Path]) -> dict[Path, tuple[int, int]]:
+    """Record the identity of each directory so Landlock can refuse a later replacement."""
+    pins: dict[Path, tuple[int, int]] = {}
+    for path in paths:
+        try:
+            found = os.lstat(path)
+            os.close(_landlock_exec.open_pinned_directory(path, found.st_dev, found.st_ino))
+        except OSError as error:
+            raise SandboxError(f"cannot pin sandbox path {path}: {error}") from error
+        pins[path] = (found.st_dev, found.st_ino)
+    return pins
 
 
 def confined_argv(
