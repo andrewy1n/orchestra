@@ -92,6 +92,7 @@ def _repo(tmp_path: Path, name: str) -> Path:
 def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.delenv("ORCHESTRA_PINNED_CODE", raising=False)
     return state
 
 

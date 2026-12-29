@@ -11,9 +11,11 @@ import urllib.request
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+import orchestra
 from orchestra.conductor.verification.review.demo_probe import run_probe
 from orchestra.tools.cli_tool import CliTool
 from orchestra.tools.git import Git
+from orchestra.tools.pinned_code import PIN_ENV
 
 Revision = str
 
@@ -223,6 +225,8 @@ def _cancel(revision: Revision) -> Mapping[str, object]:
 
 
 def main() -> None:
+    # The delivery driver pins its own code, but this probe demonstrates the revision it imported.
+    os.environ[PIN_ENV] = str(Path(orchestra.__file__).resolve().parents[1])
     scenarios: dict[str, Callable[[Revision], Mapping[str, object]]] = {
         "parallel-previews": _parallel,
         "cancel-owner": _cancel,

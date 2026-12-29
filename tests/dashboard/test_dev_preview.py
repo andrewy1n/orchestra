@@ -49,6 +49,7 @@ def _service(status: EnvironmentStatus, name: str) -> ServiceStatus:
 def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.delenv("ORCHESTRA_PINNED_CODE", raising=False)
     monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
     monkeypatch.delenv("CANON_STORE", raising=False)
     monkeypatch.delenv("DASHBOARD_API_TARGET", raising=False)

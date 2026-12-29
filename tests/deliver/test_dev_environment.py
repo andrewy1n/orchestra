@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -23,11 +24,14 @@ from orchestra.conductor.agents.telemetry import RunFlags
 from orchestra.conductor.dev.channel import ChannelError, JobChannel, parse_request, request
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
+from orchestra.conductor.verification.review.demo_evidence import capture_demo_evidence
+from orchestra.score.planning.blueprint import DemoSpec
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.dev_session import JobDevSession
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.routing import NO_FLAGS, Router
+from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 from orchestra.views.cli import architecture_context, render_brief
 
@@ -117,6 +121,7 @@ def _run(project: Project, repo: Path, adapter: object) -> Run:
 def state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     state = tmp_path / "state"
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.delenv("ORCHESTRA_PINNED_CODE", raising=False)
     return state
 
 
@@ -576,3 +581,46 @@ def test_preview_channel_survives_a_disconnected_client(tmp_path: Path) -> None:
     finally:
         proceed.set()
         channel.close()
+
+
+def test_demo_probe_uses_each_revision_under_an_older_driver_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _require_sandbox()
+    source = Path(__file__).resolve().parents[2]
+    tree = tmp_path / "revisions"
+    ignore = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(source / "orchestra", tree / "orchestra", ignore=ignore)
+    shutil.rmtree(tree / "orchestra" / "conductor" / "dev")
+    driver = tmp_path / "driver"
+    shutil.copytree(tree / "orchestra", driver / "orchestra")
+    git(tree, "init", "-q")
+    git(tree, "config", "user.email", "test@example.com")
+    git(tree, "config", "user.name", "test")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "base")
+    base = Git(tree).head()
+    shutil.copytree(
+        source / "orchestra" / "conductor" / "dev", tree / "orchestra/conductor/dev", ignore=ignore
+    )
+    (tree / "scripts").mkdir()
+    shutil.copy(source / "scripts" / "dev_runtime_probe.py", tree / "scripts")
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "head")
+    monkeypatch.setenv("ORCHESTRA_PINNED_CODE", str(driver))
+    spec = DemoSpec(
+        "scripts/dev_runtime_probe.py",
+        (("parallel-previews", "Parallel previews"), ("cancel-owner", "Cancel owner")),
+    )
+    manifest = capture_demo_evidence(tree, base=base, log_dir=tmp_path / "log", spec=spec)
+    outputs = {scenario.id: scenario for scenario in manifest.scenarios}
+    parallel = outputs["parallel-previews"]
+    cancel = outputs["cancel-owner"]
+    assert (
+        parallel.after
+        == "repeat-up True\nmutated mutated\nreset demo\nsibling demo demo\nlive live\n"
+    )
+    assert cancel.after == "cancelled stopped\nsibling demo\n"
+    for scenario in (parallel, cancel):
+        assert scenario.changed
+        assert scenario.before == "ModuleNotFoundError: No module named 'orchestra.conductor.dev'"

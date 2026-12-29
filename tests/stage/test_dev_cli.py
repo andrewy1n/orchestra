@@ -90,6 +90,7 @@ prepare = ["{sys.executable}", "prepare.py"]
 def _run(root: Path, argv: list[str], monkeypatch: pytest.MonkeyPatch, state: Path) -> int:
     monkeypatch.chdir(root)
     monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.delenv("ORCHESTRA_PINNED_CODE", raising=False)
     return cli.main(argv)
 
 
