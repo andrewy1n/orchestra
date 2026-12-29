@@ -23,10 +23,10 @@ from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
-from orchestra.stage.deliver.dev_session import JobDevSession, SessionError
+from orchestra.stage.deliver.dev_session import JobDevSession
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.routing import NO_FLAGS, Router
-from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed, probe_sandbox
+from orchestra.tools.sandbox import probe_sandbox
 from orchestra.views.cli import architecture_context, render_brief
 
 _SERVE = """\
@@ -298,6 +298,23 @@ def test_trusted_base_commands_ignore_worktree_argv_edits(tmp_path: Path, state_
     _ = state_home
 
 
+def _escape_script(targets: dict[str, Path]) -> str:
+    return (
+        "import json, os\n"
+        "from pathlib import Path\n"
+        f"targets = { ({name: str(path) for name, path in targets.items()})!r}\n"
+        "outcome = {}\n"
+        "for name, target in targets.items():\n"
+        "    try:\n"
+        "        Path(target).write_text('pwned')\n"
+        "        outcome[name] = 'written'\n"
+        "    except PermissionError:\n"
+        "        outcome[name] = 'denied'\n"
+        "data = Path(os.environ['ORCHESTRA_DEV_DATA'])\n"
+        "(data / (Path(__file__).stem + '.json')).write_text(json.dumps(outcome))\n"
+    )
+
+
 def test_confined_service_cannot_write_sibling_or_live_store(
     tmp_path: Path, state_home: Path
 ) -> None:
@@ -308,38 +325,50 @@ def test_confined_service_cannot_write_sibling_or_live_store(
     live.mkdir()
     sentinel = live / "canon.db"
     sentinel.write_text("live\n", encoding="utf-8")
-    allowed = tmp_path / "data"
-    allowed.mkdir()
-    script = tmp_path / "escape.py"
-    script.write_text(
-        f"from pathlib import Path\nPath({str(sibling / 'x.txt')!r}).write_text('no')\n",
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    git(tree, "init", "-q")
+    git(tree, "config", "user.email", "test@example.com")
+    git(tree, "config", "user.name", "test")
+    env_dir = environment_dir(tree.resolve())
+    targets = {
+        "sibling": sibling / "x.txt",
+        "store": sentinel,
+        "worktree": tree / "escaped.txt",
+        "metadata": env_dir / "metadata.json",
+    }
+    (tree / "serve.py").write_text(_escape_script(targets) + _SERVE, encoding="utf-8")
+    (tree / "prepare.py").write_text(_escape_script(targets), encoding="utf-8")
+    (tree / "orchestra.toml").write_text(
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n'
+        + _config()
+        + f'prepare = ["{sys.executable}", "prepare.py"]\n',
         encoding="utf-8",
     )
-    attempt = attempt_sandboxed(
-        [sys.executable, str(script)],
-        SandboxPolicy((allowed,)),
-        cwd=allowed,
-        input=None,
-        timeout=10,
-        env=dict(os.environ),
+    git(tree, "add", "-A")
+    git(tree, "commit", "-qm", "confined fixture")
+    session = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
     )
-    assert attempt.returncode != 0
-    assert not (sibling / "x.txt").exists()
-    store_script = tmp_path / "store.py"
-    store_script.write_text(
-        f"from pathlib import Path\nPath({str(sentinel)!r}).write_text('pwned')\n",
-        encoding="utf-8",
-    )
-    blocked = attempt_sandboxed(
-        [sys.executable, str(store_script)],
-        SandboxPolicy((allowed,)),
-        cwd=allowed,
-        input=None,
-        timeout=10,
-        env=dict(os.environ),
-    )
-    assert blocked.returncode != 0
-    assert sentinel.read_text(encoding="utf-8") == "live\n"
+    session.open()
+    try:
+        started = subprocess.run(
+            [session.environment()["ORCHESTRA_DEV_CLIENT"], "up"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert started.returncode == 0, started.stdout + started.stderr
+        payload = json.loads(started.stdout)
+        assert urllib.request.urlopen(payload["result"]["preview_url"], timeout=2).read() == b"demo"
+        for name in ("prepare", "serve"):
+            outcome = json.loads((env_dir / "data" / f"{name}.json").read_text(encoding="utf-8"))
+            assert outcome == dict.fromkeys(targets, "denied")
+        assert not (sibling / "x.txt").exists()
+        assert not (tree / "escaped.txt").exists()
+        assert sentinel.read_text(encoding="utf-8") == "live\n"
+    finally:
+        assert session.close() == ()
     _ = state_home
 
 
@@ -352,24 +381,67 @@ def test_startup_refuses_when_confinement_is_unavailable(
         "orchestra.stage.deliver.dev_session.probe_sandbox",
         lambda: type("Probe", (), {"available": False, "reason": "no sandbox"})(),
     )
+    tree = run.ready.place.worktree
     session = JobDevSession(
         "job-a",
-        (run.ready.place.worktree,),
+        (tree,),
         tools="edit",
         trusted_base=run.ready.place.base,
         require_confine=True,
     )
-    with pytest.raises(SessionError, match="no sandbox"):
-        session.open()
+    session.open()
+    try:
+        client = session.environment()["ORCHESTRA_DEV_CLIENT"]
+        for action in ("up", "reset"):
+            refused = subprocess.run([client, action], check=False, capture_output=True, text=True)
+            assert refused.returncode == 1, refused.stdout + refused.stderr
+            assert "no sandbox" in json.loads(refused.stdout)["error"]
+        status = subprocess.run([client, "status"], check=False, capture_output=True, text=True)
+        assert status.returncode == 0, status.stdout + status.stderr
+        assert json.loads(status.stdout)["result"]["state"] == "stopped"
+        assert not environment_dir(tree.resolve()).exists()
+    finally:
+        assert session.close() == ()
     from orchestra.conductor.dev.confine import ConfineError
 
     monkeypatch.setattr(
         "orchestra.conductor.dev.runtime.require_sandbox",
         lambda: (_ for _ in ()).throw(ConfineError("no sandbox")),
     )
-    runtime = DevRuntime(run.ready.place.worktree, owner="job:a", confine=True)
+    runtime = DevRuntime(tree, owner="job:a", confine=True)
     with pytest.raises(DevError, match="no sandbox"):
         runtime.up()
+    _ = state_home
+
+
+def test_edit_job_without_a_preview_runs_when_confinement_is_unavailable(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo = _world(tmp_path)
+    adapter = _ClientAdapter("status")
+    run = _run(project, repo, adapter)
+    monkeypatch.setattr(
+        "orchestra.stage.deliver.dev_session.probe_sandbox",
+        lambda: type("Probe", (), {"available": False, "reason": "no sandbox"})(),
+    )
+    tree = run.ready.place.worktree
+    result = run.job("build", "a", "prompt", tree, route=run.role_route("repair"))
+    assert result.status == "ok", result.final_text
+    assert json.loads(result.final_text)["result"]["state"] == "stopped"
+    _ = state_home
+
+
+def test_successive_edit_jobs_share_the_worktree(tmp_path: Path, state_home: Path) -> None:
+    _require_sandbox()
+    project, repo = _world(tmp_path)
+    adapter = _ClientAdapter("up")
+    run = _run(project, repo, adapter)
+    tree = run.ready.place.worktree
+    for role in ("build", "fix"):
+        result = run.job(role, "a", "prompt", tree, route=run.role_route("repair"))
+        assert result.status == "ok", result.final_text
+        assert json.loads(result.final_text)["result"]["owner"] == f"job:{role}-a"
+        assert not (environment_dir(tree.resolve()) / "metadata.json").exists()
     _ = state_home
 
 

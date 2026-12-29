@@ -244,6 +244,85 @@ console.log(JSON.stringify({
     assert worker["captureUrl"] == payload["e2eUrl"]
 
 
+_ISOLATION_SPEC = """\
+import fs from "node:fs";
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+
+test("serves its own fixture server", async ({ request, baseURL }) => {
+	const shared = process.env.ISOLATION_DIR ?? "";
+	const name = process.env.ISOLATION_NAME ?? "";
+	expect(baseURL).toBeTruthy();
+	fs.writeFileSync(path.join(shared, `${name}.tmp`), baseURL ?? "");
+	fs.renameSync(path.join(shared, `${name}.tmp`), path.join(shared, `${name}.url`));
+	const other = path.join(shared, `${process.env.ISOLATION_OTHER}.url`);
+	await expect.poll(() => fs.existsSync(other), { timeout: 120_000 }).toBe(true);
+	const sibling = fs.readFileSync(other, "utf8");
+	expect(sibling).not.toBe(baseURL);
+	expect((await request.get("/")).ok()).toBe(true);
+	expect((await request.get("/api/token")).ok()).toBe(true);
+	expect((await request.get(`${sibling}/api/token`)).ok()).toBe(true);
+	fs.writeFileSync(path.join(shared, `${name}.done`), "done");
+	const finished = path.join(shared, `${process.env.ISOLATION_OTHER}.done`);
+	await expect.poll(() => fs.existsSync(finished), { timeout: 60_000 }).toBe(true);
+});
+"""
+
+
+def test_parallel_playwright_runs_serve_isolated_fixture_servers(tmp_path: Path) -> None:
+    tree = _fresh_checkout(tmp_path)
+    frontend = tree / "dashboard" / "frontend"
+    prepared = subprocess.run(
+        [sys.executable, "-m", "dashboard.dev", "prepare-e2e"],
+        cwd=REPO,
+        env={**os.environ, "ORCHESTRA_DEV_WORKTREE": str(tree)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+    )
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
+    (frontend / "e2e" / "isolation.spec.ts").write_text(_ISOLATION_SPEC, encoding="utf-8")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    base_env = {key: value for key, value in os.environ.items() if key != "E2E_PORT"}
+    base_env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
+    base_env["PLAYWRIGHT_BROWSERS_PATH"] = str(tmp_path / "no-browsers")
+    base_env["ISOLATION_DIR"] = str(shared)
+    runs = [
+        subprocess.Popen(
+            [
+                str(frontend / "node_modules" / ".bin" / "playwright"),
+                "test",
+                r"/isolation\.spec\.ts$",
+                "--reporter=list",
+                f"--output={tmp_path / f'results-{name}'}",
+            ],
+            cwd=frontend,
+            env={**base_env, "ISOLATION_NAME": name, "ISOLATION_OTHER": other},
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        for name, other in (("one", "two"), ("two", "one"))
+    ]
+    try:
+        outputs = [run.communicate(timeout=300)[0] for run in runs]
+    finally:
+        for run in runs:
+            if run.poll() is None:
+                run.kill()
+                run.wait(timeout=10)
+    for run, output in zip(runs, outputs, strict=True):
+        assert run.returncode == 0, output
+        assert "1 passed" in output
+    first = (shared / "one.url").read_text(encoding="utf-8")
+    second = (shared / "two.url").read_text(encoding="utf-8")
+    assert first.startswith("http://127.0.0.1:")
+    assert second.startswith("http://127.0.0.1:")
+    assert first != second
+
+
 def test_explicit_e2e_port_binds_strictly() -> None:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))

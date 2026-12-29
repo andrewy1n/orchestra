@@ -52,7 +52,9 @@ without starting services. Runtime metadata and logs live under
 a new one. A startup that times out is rolled back, and the error names each
 pending service with its recent log output. Cleanup also stops any process that
 still carries the environment's owner marker, even when a recorded process
-identity is stale.
+identity is stale. Stopping an environment during startup ends the waiting `up`
+call. Process ownership needs a Linux host with a readable `/proc`, and `doctor`
+reports whether the host provides it.
 
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each

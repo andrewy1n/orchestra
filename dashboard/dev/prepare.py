@@ -75,8 +75,8 @@ def prepare_frontend(*, build: bool) -> None:
         if build:
             _build_frontend(frontend)
     except (DashboardDevError, OrchestraError, OSError):
-        if build and dist.exists():
-            shutil.rmtree(dist)
+        if build:
+            _empty_dir(dist)
         raise
 
 
@@ -94,14 +94,13 @@ def _ensure_locked_dependencies(frontend: Path) -> None:
         raise DashboardDevError("frontend dependencies are missing")
     if modules.is_dir() and stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == digest:
         return
-    if modules.exists():
-        shutil.rmtree(modules)
-    result = CliTool(frontend, timeout=PREPARE_TIMEOUT).capture_group(
+    _empty_dir(modules)
+    result = CliTool(frontend, timeout=PREPARE_TIMEOUT, env=_npm_env()).capture_group(
         ["npm", "ci", "--no-audit", "--no-fund"]
     )
     if result.returncode != 0:
         if modules.exists() and not modules.is_symlink():
-            shutil.rmtree(modules)
+            _empty_dir(modules)
         detail = (result.stderr or result.stdout).strip()
         raise DashboardDevError(f"npm ci failed: {detail}")
     if not modules.is_dir():
@@ -109,15 +108,37 @@ def _ensure_locked_dependencies(frontend: Path) -> None:
     stamp.write_text(digest + "\n", encoding="utf-8")
 
 
+def _empty_dir(path: Path) -> None:
+    """Remove the contents of `path` and keep the directory, which may be a sandbox root."""
+    if not path.is_dir():
+        return
+    for child in path.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
+def _npm_env() -> dict[str, str]:
+    env = dict(os.environ)
+    scratch = os.environ.get("ORCHESTRA_DEV_TMP")
+    if scratch:
+        cache = Path(scratch) / "npm-cache"
+        cache.mkdir(parents=True, exist_ok=True)
+        env["npm_config_cache"] = str(cache)
+        env["npm_config_update_notifier"] = "false"
+    return env
+
+
 def _build_frontend(frontend: Path) -> None:
     dist = frontend / "dist"
-    result = CliTool(frontend, timeout=PREPARE_TIMEOUT).capture_group(["npm", "run", "build"])
+    result = CliTool(frontend, timeout=PREPARE_TIMEOUT, env=_npm_env()).capture_group(
+        ["npm", "run", "build"]
+    )
     if result.returncode != 0:
-        if dist.exists():
-            shutil.rmtree(dist)
+        _empty_dir(dist)
         detail = (result.stderr or result.stdout).strip()
         raise DashboardDevError(f"npm run build failed: {detail}")
     if not (dist / "index.html").is_file():
-        if dist.exists():
-            shutil.rmtree(dist)
+        _empty_dir(dist)
         raise DashboardDevError("frontend build did not produce dist/index.html")

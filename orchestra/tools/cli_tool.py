@@ -151,6 +151,17 @@ def identity_matches(identity: ProcessIdentity) -> bool:
     return identify_process(identity.pid, identity.marker) == identity
 
 
+def process_ownership_supported() -> bool:
+    """Report whether this host exposes the `/proc` data that process ownership reads."""
+    if os.name != "posix" or _process_stat(os.getpid()) is None:
+        return False
+    try:
+        Path("/proc/self/environ").read_bytes()
+    except OSError:
+        return False
+    return True
+
+
 def owned_processes(marker: str) -> tuple[ProcessIdentity, ...]:
     """Return live processes whose owner marker is `marker` or one of its `marker:` children."""
     if not marker:

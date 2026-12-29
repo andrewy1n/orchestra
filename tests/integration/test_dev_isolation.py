@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -113,6 +114,38 @@ def _client(session: JobDevSession, *args: str) -> dict[str, object]:
     return loaded
 
 
+def _start_together(
+    first: JobDevSession, second: JobDevSession
+) -> tuple[dict[str, object], dict[str, object]]:
+    barrier = threading.Barrier(2)
+
+    def start(session: JobDevSession) -> dict[str, object]:
+        barrier.wait(timeout=10)
+        return _client(session, "up")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one, two = pool.map(start, (first, second))
+    return one, two
+
+
+def _disposable(tree: Path) -> tuple[Path, Path]:
+    env_dir = environment_dir(tree.resolve())
+    data = env_dir / "data" / "value.txt"
+    scratch = env_dir / "tmp" / "scratch.txt"
+    assert data.is_file()
+    scratch.write_text("scratch", encoding="utf-8")
+    return data, scratch
+
+
+def _assert_released(tree: Path, disposable: tuple[Path, Path]) -> None:
+    env_dir = environment_dir(tree.resolve())
+    for path in disposable:
+        assert not path.exists()
+    assert list((env_dir / "data").iterdir()) == []
+    assert list((env_dir / "tmp").iterdir()) == []
+    assert read_metadata(env_dir) is None
+
+
 def _fetch(url: str) -> bytes:
     with urllib.request.urlopen(url, timeout=2) as response:
         return response.read()
@@ -135,8 +168,7 @@ def test_two_edit_jobs_keep_independent_previews(tmp_path: Path, state_home: Pat
     first.open()
     second.open()
     try:
-        one = _client(first, "up")
-        two = _client(second, "up")
+        one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
         assert url_one != url_two
@@ -150,11 +182,14 @@ def test_two_edit_jobs_keep_independent_previews(tmp_path: Path, state_home: Pat
         sibling = environment_dir(second_tree.resolve()) / "data" / "value.txt"
         assert sibling.read_text(encoding="utf-8") == "demo"
         assert sentinel.read_text(encoding="utf-8") == "live\n"
+        disposable = _disposable(first_tree)
         failures = first.close()
         assert failures == ()
+        _assert_released(first_tree, disposable)
         with pytest.raises(OSError):
             _fetch(url_one)
         assert _fetch(url_two) == b"demo"
+        assert sibling.is_file()
     finally:
         first.close()
         second.close()
@@ -174,10 +209,10 @@ def test_cancelling_one_owner_leaves_the_sibling_preview(tmp_path: Path, state_h
     first.open()
     second.open()
     try:
-        one = _client(first, "up")
-        two = _client(second, "up")
+        one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
+        disposable = _disposable(first_tree)
         cancelled = threading.Event()
 
         def cancel() -> None:
@@ -188,6 +223,7 @@ def test_cancelling_one_owner_leaves_the_sibling_preview(tmp_path: Path, state_h
         worker.start()
         worker.join(timeout=10)
         assert cancelled.is_set()
+        _assert_released(first_tree, disposable)
         with pytest.raises(OSError):
             _fetch(url_one)
         assert _fetch(url_two) == b"demo"
@@ -211,11 +247,12 @@ def test_timeout_releases_only_the_finished_job(tmp_path: Path, state_home: Path
     first.open()
     second.open()
     try:
-        one = _client(first, "up")
-        two = _client(second, "up")
+        one, two = _start_together(first, second)
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
+        disposable = _disposable(first_tree)
         time.sleep(0.1)
         assert first.close() == ()
+        _assert_released(first_tree, disposable)
         with pytest.raises(OSError):
             _fetch(str(one["result"]["preview_url"]))  # type: ignore[index]
         assert _fetch(url_two) == b"demo"
@@ -277,8 +314,10 @@ def test_crashed_owner_leaves_recoverable_state(tmp_path: Path, state_home: Path
         parent.wait(timeout=5)
         time.sleep(0.2)
         assert Path(f"/proc/{pid}").exists()
+        disposable = _disposable(tree)
         failures = recover_job_environments()
         assert failures == ()
+        _assert_released(tree, disposable)
         recovered = DevRuntime(tree, owner="job:job-a", confine=True).status()
         assert recovered.state in {"stopped", "failed"}
         with pytest.raises(OSError):
@@ -341,8 +380,7 @@ def test_cleanup_failure_does_not_stop_the_sibling(tmp_path: Path, state_home: P
     second.open()
     victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        one = _client(first, "up")
-        two = _client(second, "up")
+        one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
         env_dir = environment_dir(first_tree.resolve())
@@ -389,8 +427,7 @@ def test_stale_supervisor_identity_does_not_leak_processes(
     second.open()
     victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        one = _client(first, "up")
-        two = _client(second, "up")
+        one, two = _start_together(first, second)
         url_one = str(one["result"]["preview_url"])  # type: ignore[index]
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
         env_dir = environment_dir(first_tree.resolve())
@@ -431,4 +468,70 @@ def test_independent_check_command_still_runs_after_cleanup(
     )
     assert checked.returncode == 0
     assert checked.stdout.strip() == "check-ok"
+    _ = state_home
+
+
+def test_next_job_and_human_reuse_a_released_worktree(tmp_path: Path, state_home: Path) -> None:
+    _require_sandbox()
+    tree = _repo(tmp_path, "one")
+    for job in ("build-a", "fix-a"):
+        session = JobDevSession(
+            job, (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+        )
+        session.open()
+        try:
+            started = _client(session, "up")
+            assert started["result"]["owner"] == f"job:{job}"  # type: ignore[index]
+            assert _fetch(str(started["result"]["preview_url"])) == b"demo"  # type: ignore[index]
+            disposable = _disposable(tree)
+        finally:
+            failures = session.close()
+        assert failures == ()
+        _assert_released(tree, disposable)
+    human = DevRuntime(tree)
+    try:
+        status = human.up()
+        assert status.owner == "human"
+        assert _fetch(status.preview_url) == b"demo"
+    finally:
+        human.down()
+    _ = state_home
+
+
+def test_closing_a_job_during_startup_ends_the_pending_up(tmp_path: Path, state_home: Path) -> None:
+    _require_sandbox()
+    tree = _repo(tmp_path, "one")
+    (tree / "serve.py").write_text(
+        "import time\nprint('waiting', flush=True)\ntime.sleep(60)\n", encoding="utf-8"
+    )
+    session = JobDevSession(
+        "job-a", (tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    session.open()
+    client = session.environment()["ORCHESTRA_DEV_CLIENT"]
+    pending = subprocess.Popen(
+        [client, "up"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
+    try:
+        env_dir = environment_dir(tree.resolve())
+        log = env_dir / "logs" / "web.log"
+        deadline = time.time() + 10
+        while time.time() < deadline and not (
+            log.is_file() and "waiting" in log.read_text(encoding="utf-8")
+        ):
+            time.sleep(0.05)
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        marker = str(metadata["marker"])
+        assert session.close() == ()
+        stdout, stderr = pending.communicate(timeout=10)
+        assert pending.returncode == 1, stdout + stderr
+        assert "stopped during startup" in json.loads(stdout)["error"]
+        assert owned_processes(marker) == ()
+        assert read_metadata(env_dir) is None
+    finally:
+        if pending.poll() is None:
+            pending.kill()
+            pending.wait(timeout=5)
+        session.close()
     _ = state_home

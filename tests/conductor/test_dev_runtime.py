@@ -8,11 +8,12 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.dev import DevError, DevRuntime
+from orchestra.conductor.dev import DevError, DevRuntime, EnvironmentStatus
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.store import (
     metadata_lock,
@@ -131,8 +132,14 @@ def test_two_worktrees_get_distinct_loopback_endpoints(tmp_path: Path, state_hom
     runtime_one = DevRuntime(first)
     runtime_two = DevRuntime(second)
     try:
-        status_one = runtime_one.up()
-        status_two = runtime_two.up()
+        barrier = threading.Barrier(2)
+
+        def start(runtime: DevRuntime) -> EnvironmentStatus:
+            barrier.wait(timeout=10)
+            return runtime.up()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            status_one, status_two = pool.map(start, (runtime_one, runtime_two))
         assert status_one.preview_url != status_two.preview_url
         assert _fetch(status_one.preview_url) == b"web"
         assert _fetch(status_two.preview_url) == b"web"
@@ -644,14 +651,25 @@ readiness = {{ kind = "tcp", timeout = 60 }}
 def test_startup_timeout_during_preparation_stops_the_prepare_command(
     tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = _config() + (f'prepare = ["{sys.executable}", "-c", "import time; time.sleep(60)"]\n')
-    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE})
+    prepare = (
+        "import time\n"
+        "for index in range(200):\n"
+        "    print(f'prepare-line-{index}')\n"
+        "print('prepare-stalled', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    config = _config() + f'prepare = ["{sys.executable}", "prepare.py"]\n'
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "prepare.py": prepare})
     runtime = DevRuntime(root)
     monkeypatch.setattr("orchestra.conductor.dev.runtime._START_WAIT", 3.0)
     monkeypatch.setattr("orchestra.conductor.dev.runtime._STOP_WAIT", 1.0)
     try:
-        with pytest.raises(DevError, match=r"service web \(preparing\)"):
+        with pytest.raises(DevError, match=r"service web \(preparing\)") as caught:
             runtime.up()
+        message = str(caught.value)
+        assert "prepare-stalled" in message
+        assert "prepare-line-0\n" not in message
+        assert len(message.splitlines()) < 100
         metadata = read_metadata(environment_dir(root.resolve()))
         assert metadata is not None
         assert owned_processes(str(metadata["marker"])) == ()
@@ -705,4 +723,87 @@ def test_unverifiable_supervisor_is_stopped_and_reported(
     assert metadata is not None
     assert metadata["state"] == "failed"
     assert owned_processes(str(metadata["marker"])) == ()
+    _ = state_home
+
+
+@pytest.mark.parametrize("stop", ["down", "release"])
+def test_stopping_during_startup_ends_the_waiting_up(
+    tmp_path: Path, state_home: Path, stop: str
+) -> None:
+    stalled = "import time\nprint('waiting', flush=True)\ntime.sleep(60)\n"
+    config = _config().replace('readiness = "http"', 'readiness = { kind = "tcp", timeout = 120 }')
+    root = _repo(tmp_path, "repo", config, {"serve.py": stalled})
+    runtime = DevRuntime(root)
+    env_dir = environment_dir(root.resolve())
+    outcome: list[str] = []
+
+    def start() -> None:
+        try:
+            outcome.append(runtime.up().state)
+        except DevError as error:
+            outcome.append(str(error))
+
+    worker = threading.Thread(target=start, daemon=True)
+    worker.start()
+    log = env_dir / "logs" / "web.log"
+    deadline = time.time() + 10
+    while time.time() < deadline and not (
+        log.is_file() and "waiting" in log.read_text(encoding="utf-8")
+    ):
+        time.sleep(0.05)
+    _identity, marker = _supervisor(env_dir)
+    stopped = runtime.down() if stop == "down" else runtime.release()
+    assert stopped.state == "stopped"
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert outcome == ["the environment was stopped during startup"]
+    assert owned_processes(marker) == ()
+    recorded = read_metadata(env_dir)
+    if stop == "down":
+        assert recorded is not None
+        assert recorded["state"] == "stopped"
+        assert recorded["error"] == ""
+    else:
+        assert recorded is None
+    assert runtime.status().state == "stopped"
+    _ = state_home
+
+
+def test_released_environment_is_free_for_the_next_owner(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    first = DevRuntime(root, owner="job:build-a")
+    first.up()
+    with pytest.raises(DevError, match="owned by another job"):
+        DevRuntime(root, owner="job:fix-a").up()
+    assert first.release().state == "stopped"
+    second = DevRuntime(root, owner="job:fix-a")
+    assert second.up().owner == "job:fix-a"
+    second.release()
+    human = DevRuntime(root)
+    try:
+        status = human.up()
+        assert status.owner == "human"
+        DevRuntime(root, owner="job:repair-a").release()
+        assert _fetch(status.preview_url) == b"web"
+    finally:
+        human.down()
+    _ = state_home
+
+
+def test_doctor_reports_missing_process_ownership_support(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    assert cli_tool.process_ownership_supported()
+    assert runtime.doctor().ok
+    monkeypatch.setattr(cli_tool, "_process_stat", lambda pid: None)
+    report = runtime.doctor()
+    assert not report.ok
+    checks = {name: (ok, detail) for name, ok, detail in report.checks}
+    ok, detail = checks["process-ownership"]
+    assert not ok
+    assert "/proc" in detail
+    with pytest.raises(DevError, match="/proc"):
+        runtime.up()
     _ = state_home

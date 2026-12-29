@@ -214,13 +214,15 @@ outputs. Live stores, sibling trees and supervisor metadata stay outside that
 set.
 
 Read-only jobs receive no client. A request that names another environment,
-adds argv, or arrives with the wrong token is rejected. Delivery refuses to
-start a preview when the required sandbox is unavailable. Adapter denials of
+adds argv, or arrives with the wrong token is rejected. `up` and `reset` refuse
+to start a preview when the required sandbox is unavailable. Edit jobs that
+never start a preview still run. Adapter denials of
 `canon` and `orchestra` stay in place, and `ORCHESTRA_JOB=1` still blocks store
 writes.
 
-Ending, cancelling or timing out a job releases that job's services and
-disposable data. A sibling preview keeps running. Independent checks still run
+Ending, cancelling or timing out a job releases that job's services,
+disposable data and ownership, so a later job or a human session can use the
+same worktree. A sibling preview keeps running. Independent checks still run
 after cleanup. A crashed owner leaves metadata that the next delivery recovers.
 Cleanup failures are reported and do not stop unrelated services.
 

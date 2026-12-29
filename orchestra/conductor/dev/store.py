@@ -18,6 +18,7 @@ LOG_DIR = "logs"
 DATA_DIR = "data"
 TMP_DIR = "tmp"
 STOP_NAME = "stop"
+_LOG_LINE_BUDGET = 200
 
 
 def metadata_path(root: Path) -> Path:
@@ -154,5 +155,9 @@ def open_private_log(path: Path) -> int:
 def read_log_tail(path: Path, *, limit: int = 40) -> str:
     if not path.is_file():
         return ""
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    return "\n".join(lines[-limit:])
+    window = limit * _LOG_LINE_BUDGET
+    with path.open("rb") as handle:
+        size = handle.seek(0, os.SEEK_END)
+        handle.seek(max(0, size - window))
+        text = handle.read().decode("utf-8", errors="replace")
+    return "\n".join(text.splitlines()[-limit:])

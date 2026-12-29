@@ -2,18 +2,23 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
 
+from dashboard.dev.prepare import LOCK_STAMP
 from orchestra.conductor.dev import DevError, DevRuntime
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.store import DATA_DIR
 from orchestra.conductor.dev.types import EnvironmentStatus, ServiceStatus
+from orchestra.stage.deliver.dev_session import JobDevSession
 from orchestra.tools.git import Git
+from orchestra.tools.sandbox import probe_sandbox
 
 REPO = Path(__file__).resolve().parents[2]
 _SKIP = {".git", ".venv", "node_modules", "dist", ".tmp-dev", "__pycache__", ".suite"}
@@ -70,8 +75,8 @@ def test_two_previews_proxy_to_their_own_api(tmp_path: Path, state_home: Path) -
     first = DevRuntime(primary)
     second = DevRuntime(sibling)
     try:
-        one = first.up()
-        two = second.up()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one, two = pool.map(DevRuntime.up, (first, second))
         assert one.preview_url != two.preview_url
         api_one = _service(one, "api")
         api_two = _service(two, "api")
@@ -220,4 +225,62 @@ def test_preview_uses_fake_github_not_a_real_remote(tmp_path: Path, state_home: 
         assert rows
     finally:
         runtime.down()
+    _ = state_home
+
+
+def _edit_job_up(tree: Path, job: str) -> tuple[JobDevSession, dict[str, object]]:
+    session = JobDevSession(job, (tree,), tools="edit", trusted_base="HEAD", require_confine=True)
+    session.open()
+    started = subprocess.run(
+        [session.environment()["ORCHESTRA_DEV_CLIENT"], "up"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if started.returncode != 0:
+        session.close()
+        raise AssertionError(started.stdout + started.stderr)
+    return session, json.loads(started.stdout)["result"]
+
+
+def test_edit_job_prepares_and_serves_the_dashboard(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probe = probe_sandbox()
+    assert probe.available, probe.reason
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT")
+    host_cache = tmp_path / "host-npm-cache"
+    monkeypatch.setenv("npm_config_cache", str(host_cache))
+    tree = _sibling(tmp_path / "tree")
+    modules = tree / "dashboard" / "frontend" / "node_modules"
+    if modules.is_symlink():
+        modules.unlink()
+    assert not modules.exists()
+    env_dir = environment_dir(tree.resolve())
+    for job in ("build-a", "fix-a"):
+        if job == "fix-a":
+            (modules / LOCK_STAMP).unlink()
+            (modules / "stale-package").mkdir()
+        session, result = _edit_job_up(tree, job)
+        try:
+            assert result["state"] == "healthy"
+            assert result["owner"] == f"job:{job}"
+            preview = str(result["preview_url"]).rstrip("/")
+            assert _fetch(preview + "/")[0] == 200
+            snapshot = _json(preview + "/api/snapshot")
+            assert isinstance(snapshot, dict)
+            assert "e2e-alpha" in {row["effort"] for row in snapshot["efforts"]}
+            assert (modules / ".bin" / "vite").exists()
+            assert (modules / LOCK_STAMP).is_file()
+            assert not (modules / "stale-package").exists()
+            assert any((env_dir / "tmp" / "npm-cache").iterdir())
+            assert not host_cache.exists()
+            assert (env_dir / DATA_DIR / "project").is_dir()
+        finally:
+            failures = session.close()
+        assert failures == ()
+        assert list((env_dir / DATA_DIR).iterdir()) == []
+        assert list((env_dir / "tmp").iterdir()) == []
+        assert not (env_dir / "metadata.json").exists()
     _ = state_home

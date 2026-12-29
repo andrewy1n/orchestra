@@ -53,6 +53,7 @@ class JobDevSession:
         self._client: Path | None = None
         self._token = ""
         self._started: set[Path] = set()
+        self._closed = False
 
     @property
     def active(self) -> bool:
@@ -67,10 +68,6 @@ class JobDevSession:
             raise SessionError(str(error)) from error
         if not configs:
             return
-        if self._require_confine:
-            probe = probe_sandbox()
-            if not probe.available:
-                raise SessionError(probe.reason or "required preview confinement is unavailable")
         self._configs = configs
         directory = Path(tempfile.mkdtemp(prefix="odv-"))
         socket_path = directory / "dev.sock"
@@ -100,6 +97,7 @@ class JobDevSession:
 
     def close(self) -> tuple[str, ...]:
         failures: list[str] = []
+        self._closed = True
         if self._channel is not None:
             self._channel.close()
             self._channel = None
@@ -127,6 +125,12 @@ class JobDevSession:
     def _handle(self, op: str, service: str | None) -> JsonObject:
         if self._tools != "edit":
             raise ChannelError("read-only jobs cannot control a preview")
+        if self._closed:
+            raise ChannelError("this job preview session is closed")
+        if self._require_confine and op in {"up", "reset"}:
+            probe = probe_sandbox()
+            if not probe.available:
+                raise SessionError(probe.reason or "required preview confinement is unavailable")
         results: list[JsonValue] = []
         for tree in self._trees:
             if tree not in self._configs:
@@ -134,6 +138,9 @@ class JobDevSession:
             runtime = self._runtime(tree)
             if op == "up":
                 status = runtime.up()
+                if self._closed:
+                    runtime.release()
+                    raise ChannelError("this job preview session is closed")
                 self._started.add(tree)
                 results.append(_json_object(status.as_json()))
             elif op == "status":
@@ -143,6 +150,9 @@ class JobDevSession:
                 results.append(_json_object({"logs": [chunk.as_json() for chunk in chunks]}))
             elif op == "reset":
                 status = runtime.reset()
+                if self._closed:
+                    runtime.release()
+                    raise ChannelError("this job preview session is closed")
                 self._started.add(tree)
                 results.append(_json_object(status.as_json()))
             elif op == "down":

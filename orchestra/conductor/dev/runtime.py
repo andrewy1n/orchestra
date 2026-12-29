@@ -42,8 +42,10 @@ from orchestra.conductor.dev.store import (
     TMP_DIR,
     identity_json,
     metadata_lock,
+    metadata_path,
     open_private_log,
     parse_identity,
+    policy_path,
     read_log_tail,
     read_metadata,
     write_metadata,
@@ -61,6 +63,7 @@ from orchestra.tools.cli_tool import (
     identity_matches,
     owned_processes,
     process_alive,
+    process_ownership_supported,
     process_start_time,
     reap_process,
     try_signal_owned_group,
@@ -69,6 +72,7 @@ from orchestra.tools.cli_tool import (
 from orchestra.tools.errors import OrchestraError
 
 IDENTITY_WAIT = 5.0
+_OWNERSHIP_UNSUPPORTED = "process ownership requires a Linux host with a readable /proc"
 _LOG_CONTEXT = 40
 _START_WAIT = 1800.0
 _STOP_WAIT = 5.0
@@ -106,6 +110,8 @@ class DevRuntime:
 
     def up(self) -> EnvironmentStatus:
         worktree, config = self._load()
+        if not process_ownership_supported():
+            raise DevError(_OWNERSHIP_UNSUPPORTED)
         if self._confine:
             try:
                 require_sandbox()
@@ -163,27 +169,22 @@ class DevRuntime:
             if leftover is not None:
                 self._retire(root, leftover, state="stopped", error="")
                 continue
-            status = self._wait_until(root, deadline, wanted={"healthy", "failed"})
+            status = self._wait_until(root, deadline, generation)
             if status.state == "healthy":
                 return status
             if status.state == "failed":
                 raise DevError(self._failure_message(root, status))
-            if time.time() >= deadline:
-                return self._expire_start(root, config, generation)
+            return self._expire_start(root, config, generation)
 
     def _expire_start(self, root: Path, config: DevConfig, generation: str) -> EnvironmentStatus:
         with self._lock(root):
-            metadata = read_metadata(root)
-            if metadata is None:
-                raise DevError("environment metadata disappeared during startup")
+            metadata = self._starting_metadata(root, generation)
             status = self._status_from(metadata)
             if status.state == "healthy":
                 return status
             if status.state == "failed":
                 raise DevError(self._failure_message(root, status))
             message = self._timeout_message(root, config, status)
-            if metadata.get("generation") != generation:
-                raise DevError(message)
             self._request_stop(root)
         self._retire(root, metadata, state="failed", error=message)
         raise DevError(message)
@@ -364,20 +365,28 @@ class DevRuntime:
             recorded = None if metadata is None else metadata.get("owner")
             if isinstance(recorded, str) and recorded not in {self._owner, "human"}:
                 raise DevError("refusing to release an environment owned by another job")
+            if metadata is not None and recorded == "human" and self._owner != "human":
+                return self._status_from(metadata)
         status = self.down()
         if root.exists():
             with self._lock(root):
                 metadata = read_metadata(root)
                 self._assert_owner(root, worktree, metadata)
                 self._wipe_disposable(root)
+                for path in (metadata_path(root), policy_path(root), root / STOP_NAME):
+                    path.unlink(missing_ok=True)
+                logs = root / LOG_DIR
+                if logs.is_dir():
+                    shutil.rmtree(logs)
+                    ensure_private_dir(logs)
         return status
 
     def doctor(self) -> DoctorReport:
         checks: list[tuple[str, bool, str]] = []
-        if os.name != "posix":
-            checks.append(("unix", False, "the development runtime requires a Unix host"))
+        if process_ownership_supported():
+            checks.append(("process-ownership", True, "process ownership is readable from /proc"))
         else:
-            checks.append(("unix", True, "posix process groups are available"))
+            checks.append(("process-ownership", False, _OWNERSHIP_UNSUPPORTED))
         worktree, config = self._load()
         checks.append(("worktree", True, str(worktree)))
         checks.append(("config", True, f"{len(config.services)} service(s)"))
@@ -487,28 +496,32 @@ class DevRuntime:
         updated["supervisor"] = identity_json(identity)
         write_metadata(root, updated)
 
-    def _wait_until(self, root: Path, deadline: float, *, wanted: set[str]) -> EnvironmentStatus:
-        while time.time() < deadline:
-            metadata = read_metadata(root)
-            if metadata is not None and metadata.get("state") in wanted:
-                return self._status_from(metadata)
-            if metadata is not None and metadata.get("state") == "starting":
-                supervisor = parse_identity(metadata.get("supervisor"))
-                if supervisor is not None and self._identity_gone(supervisor):
-                    abandoned = self._abandon_start(root, metadata)
-                    if abandoned is not None:
-                        return abandoned
-            time.sleep(0.05)
+    def _starting_metadata(self, root: Path, generation: str) -> JsonObject:
         metadata = read_metadata(root)
-        if metadata is None:
-            raise DevError("environment metadata disappeared during startup")
-        return self._status_from(metadata)
+        if (
+            metadata is None
+            or metadata.get("generation") != generation
+            or metadata.get("state") == "stopped"
+            or (metadata.get("state") == "starting" and (root / STOP_NAME).exists())
+        ):
+            raise DevError("the environment was stopped during startup")
+        return metadata
 
-    def _abandon_start(self, root: Path, snapshot: JsonObject) -> EnvironmentStatus | None:
+    def _wait_until(self, root: Path, deadline: float, generation: str) -> EnvironmentStatus:
+        while True:
+            metadata = self._starting_metadata(root, generation)
+            if metadata.get("state") in {"healthy", "failed"} or time.time() >= deadline:
+                return self._status_from(metadata)
+            supervisor = parse_identity(metadata.get("supervisor"))
+            if supervisor is not None and self._identity_gone(supervisor):
+                abandoned = self._abandon_start(root, generation)
+                if abandoned is not None:
+                    return abandoned
+            time.sleep(0.05)
+
+    def _abandon_start(self, root: Path, generation: str) -> EnvironmentStatus | None:
         with self._lock(root):
-            current = read_metadata(root)
-            if current is None or current.get("generation") != snapshot.get("generation"):
-                return None
+            current = self._starting_metadata(root, generation)
             if current.get("state") != "starting":
                 return None
             self._request_stop(root)

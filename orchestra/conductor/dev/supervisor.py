@@ -53,6 +53,7 @@ _PORT_ATTEMPTS = 5
 _POLL = 0.1
 _LOG_CONTEXT = 40
 _STOPPED = "startup was stopped"
+_PREPARE_TIMEOUT = 1800.0
 
 
 class Supervisor:
@@ -272,11 +273,32 @@ class Supervisor:
         if self._policy is not None:
             command = wrap_service(argv, self._policy)
             env = {**env, **self._policy.env}
-        env = {**env, OWNER_ENV: f"{self._marker}:{service.name}"}
-        result = CliTool(worktree, timeout=1800.0, env=env).capture_group(command)
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            return f"service {service.name} preparation failed: {detail}"
+        log_path = self._root / LOG_DIR / f"{service.name}.log"
+        log_fd = open_private_log(log_path)
+        try:
+            handle = CliTool(worktree).start_process(
+                command,
+                cwd=worktree,
+                env=env,
+                stdout=log_fd,
+                stderr=log_fd,
+                owner_marker=f"{self._marker}:{service.name}",
+            )
+        finally:
+            os.close(log_fd)
+        deadline = time.time() + _PREPARE_TIMEOUT
+        while handle.returncode is None:
+            if self._stop_requested():
+                self._stop_handle(handle)
+                return _STOPPED
+            if time.time() >= deadline:
+                self._stop_handle(handle)
+                tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+                return f"service {service.name} preparation timed out: {tail}"
+            time.sleep(0.05)
+        if handle.returncode != 0:
+            tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
+            return f"service {service.name} preparation failed: {tail}"
         return ""
 
     def _wait_ready(
