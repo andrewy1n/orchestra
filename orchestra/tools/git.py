@@ -27,6 +27,16 @@ class MergeResult:
 
 
 @dataclass(frozen=True)
+class ListedWorktree:
+    path: Path
+    head: str
+    branch: str | None
+    detached: bool
+    locked: bool
+    prunable: bool
+
+
+@dataclass(frozen=True)
 class Merged:
     head: str
 
@@ -305,6 +315,9 @@ class Git(CliTool):
     def add_detached_worktree(self, path: Path | str, revision: str) -> None:
         self._checked("worktree", "add", "--detach", str(path), revision)
 
+    def worktrees(self) -> tuple[ListedWorktree, ...]:
+        return parse_worktree_list(self._checked("worktree", "list", "--porcelain").stdout)
+
     def branches(self, prefix: str) -> tuple[str, ...]:
         listing = self._checked(
             "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefix}"
@@ -401,6 +414,62 @@ class Git(CliTool):
     def _tree_lacks(self, revision: str, path: str) -> bool:
         listing = self.run("ls-tree", "--full-tree", "--name-only", revision, "--", path)
         return listing.returncode == 0 and not listing.stdout
+
+
+def parse_worktree_list(text: str) -> tuple[ListedWorktree, ...]:
+    entries: list[ListedWorktree] = []
+    path: Path | None = None
+    head = ""
+    branch: str | None = None
+    detached = False
+    locked = False
+    prunable = False
+
+    def flush() -> None:
+        nonlocal path, head, branch, detached, locked, prunable
+        if path is None:
+            return
+        entries.append(
+            ListedWorktree(
+                path=path,
+                head=head,
+                branch=branch,
+                detached=detached,
+                locked=locked,
+                prunable=prunable,
+            )
+        )
+        path = None
+        head = ""
+        branch = None
+        detached = False
+        locked = False
+        prunable = False
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\n")
+        if not line:
+            flush()
+            continue
+        if line.startswith("worktree "):
+            flush()
+            path = Path(line.removeprefix("worktree "))
+            continue
+        if path is None:
+            continue
+        if line.startswith("HEAD "):
+            head = line.removeprefix("HEAD ")
+        elif line.startswith("branch "):
+            ref = line.removeprefix("branch ")
+            branch = ref.removeprefix("refs/heads/")
+        elif line == "detached":
+            detached = True
+        elif line == "locked" or line.startswith("locked "):
+            locked = True
+        elif line == "prunable" or line.startswith("prunable "):
+            prunable = True
+    flush()
+    return tuple(entries)
 
 
 def _read_failure(args: Sequence[str], result: GitResult, base_missing: bool) -> ReadFailed:

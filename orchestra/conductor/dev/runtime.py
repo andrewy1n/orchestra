@@ -305,6 +305,34 @@ class DevRuntime:
                 metadata = self._touch(root) or metadata
             return self._status_from(metadata)
 
+    def inspect(self) -> EnvironmentStatus:
+        """Return observed status without claiming ownership or renewing idle time."""
+        worktree, config = self._load()
+        root = environment_dir(worktree)
+        if not root.exists():
+            return self._stopped_status(worktree, config)
+        metadata = read_metadata(root)
+        if metadata is None:
+            return self._stopped_status(worktree, config)
+        self._assert_identity(root, worktree, metadata)
+        return self._status_from(self._observed(metadata))
+
+    def inspect_logs(self, service: str | None = None) -> tuple[LogChunk, ...]:
+        """Return bounded log tails without claiming ownership or renewing idle time."""
+        worktree, config = self._load()
+        names = tuple(config.services) if service is None else (service,)
+        if service is not None and service not in config.services:
+            raise DevError(f"unknown service: {service}")
+        root = environment_dir(worktree)
+        if not root.exists():
+            return tuple(LogChunk(name, "") for name in names)
+        metadata = read_metadata(root)
+        self._assert_identity(root, worktree, metadata)
+        return tuple(
+            LogChunk(name, read_log_tail(root / LOG_DIR / f"{name}.log", limit=200))
+            for name in names
+        )
+
     def logs(self, service: str | None = None) -> tuple[LogChunk, ...]:
         worktree, config = self._load()
         names = tuple(config.services) if service is None else (service,)
@@ -414,6 +442,11 @@ class DevRuntime:
         ):
             raise DevError("reset was cancelled")
         return current
+
+    def restart(self) -> EnvironmentStatus:
+        """Stop services and start them again without wiping disposable data."""
+        self.down()
+        return self.up()
 
     def down(self) -> EnvironmentStatus:
         worktree = self._recorded_worktree()
@@ -1002,6 +1035,30 @@ class DevRuntime:
         updated["last_activity"] = time.time()
         write_metadata(root, updated)
         return updated
+
+    def _observed(self, metadata: JsonObject) -> JsonObject:
+        state = metadata.get("state")
+        supervisor = parse_identity(metadata.get("supervisor"))
+        supervisor_alive = supervisor is not None and identity_matches(supervisor)
+        if state in {"healthy", "starting"} and not supervisor_alive:
+            observed = dict(metadata)
+            observed["state"] = "stopped" if state == "starting" else "failed"
+            if state == "healthy":
+                observed["error"] = "supervisor is no longer running"
+            return observed
+        if state == "healthy":
+            services = metadata.get("services")
+            if isinstance(services, dict):
+                for name, item in services.items():
+                    if not isinstance(item, dict):
+                        continue
+                    identity = parse_identity(item.get("identity"))
+                    if identity is None or not identity_matches(identity):
+                        observed = dict(metadata)
+                        observed["state"] = "failed"
+                        observed["error"] = f"service {name} is no longer owned"
+                        return observed
+        return metadata
 
     def _status_from(self, metadata: Mapping[str, JsonValue]) -> EnvironmentStatus:
         services_value = metadata.get("services")

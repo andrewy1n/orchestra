@@ -1544,3 +1544,27 @@ catches = ["OSError", "ProjectConfigError"]
 index = 0
 reason = "reports the default seed for an unrecorded environment when its configuration cannot be read"
 contract = "docs/guides/failure-contracts.md#Shutdown of an unrecorded environment uses the default seed"
+
+[[handler]]
+path = "dashboard/backend/environments.py"
+function = "list_environments"
+catches = ["DevError", "OSError", "PathError", "ToolError", "ValueError"]
+index = 0
+reason = "records one broken worktree as unavailable and still lists the other project worktrees"
+contract = "docs/guides/failure-contracts.md#Environment discovery isolates a broken worktree"
+
+[[handler]]
+path = "dashboard/backend/environments.py"
+function = "_record_claims"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "leaves a phase with no landing section unbound"
+contract = "docs/guides/failure-contracts.md#Environment discovery skips a phase with no landing"
+
+[[handler]]
+path = "dashboard/backend/environments.py"
+function = "_record_claims"
+catches = ["LandingPlaceError"]
+index = 1
+reason = "leaves a task unbound when its phase has no landing section"
+contract = "docs/guides/failure-contracts.md#Environment discovery skips a phase with no landing"

@@ -15,7 +15,7 @@ from unittest.mock import patch
 import uvicorn
 from fastapi import HTTPException
 
-from dashboard.dev.app import create_fixture_app
+from dashboard.dev.app import create_fixture_app, fixture_environment_controls
 from dashboard.dev.clock import FixedDatetime, seed_clock
 from dashboard.dev.fakes import write_fake_gh
 from dashboard.dev.seeds import (
@@ -76,7 +76,7 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
             patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
-    app = create_fixture_app(target)
+    app = create_fixture_app(target, environment_controls=fixture_environment_controls())
 
     @app.post("/__e2e__/review/{subject}")
     def set_review_state(subject: str, state: str) -> dict[str, str]:
