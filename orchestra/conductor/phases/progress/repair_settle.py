@@ -15,7 +15,7 @@ from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.project_config import AREA_TRIGGERS
 from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.landing.landing import latest_pull_request
+from orchestra.conductor.landing.landing import is_milestone_branch, latest_pull_request
 from orchestra.conductor.phases.progress.repair_state import (
     descent_covers,
     linked_phase,
@@ -30,7 +30,12 @@ from orchestra.conductor.verification.repair_proof import (
     sign_offs,
 )
 from orchestra.score.lookups import corrected_ids
-from orchestra.score.planning.phase import Phase, current_phase_model
+from orchestra.score.planning.phase import (
+    DEFAULT_LANDING_BASE,
+    Phase,
+    current_phase_model,
+    landing_base_ref,
+)
 from orchestra.score.planning.repair import REPAIR_TYPE, Repair, linked_repairs, read_repair
 from orchestra.tools import Git
 
@@ -55,41 +60,88 @@ def _proof_problem(records: Sequence[Record], repair: Repair, phase: Phase, cove
     return "" if status.holds else status.detail
 
 
-def _default_branch(git: Git) -> tuple[str, str | None]:
-    """Name and tip of the default branch: origin/HEAD, else the current branch, else main."""
+def _branch_tip(git: Git, branch: str) -> str | None:
+    return git.resolve(f"refs/remotes/origin/{branch}") or git.resolve(f"refs/heads/{branch}")
+
+
+def _default_branch(git: Git, phase: Phase) -> tuple[str, str | None]:
+    """Name and tip of the default branch: origin/HEAD, else the phase's non-milestone base."""
     remote_head = "refs/remotes/origin/HEAD"
     target = git.symbolic_target(remote_head)
     tip = git.resolve(remote_head)
     if target is not None or tip is not None:
         return (target or "origin/HEAD").removeprefix("origin/"), tip
-    branch = git.branch_or_none() or "main"
-    return branch, git.resolve(f"refs/heads/{branch}")
+    base = landing_base_ref(phase)
+    branch = DEFAULT_LANDING_BASE if is_milestone_branch(base) else base
+    return branch, _branch_tip(git, branch)
 
 
-def _passed_on_default(git: Git, tip: str | None, merge_commit: str, revision: str) -> bool:
-    resolved = git.resolve(revision)
-    return (
-        tip is not None
-        and resolved is not None
-        and git.is_ancestor(merge_commit, resolved)
-        and git.is_ancestor(resolved, tip)
-    )
+def _history(git: Git, *args: str) -> list[tuple[str, str]]:
+    """Commits and their trees, oldest first."""
+    lines = git.text("log", "--reverse", "--format=%H %T", *args).splitlines()
+    return [(commit, tree) for commit, tree in (line.split() for line in lines)]
 
 
-def _check_problem(records: Sequence[Record], repair: Repair, git: Git, merge_commit: str) -> str:
+def _milestone_landing(git: Git, phase: Phase, merge_commit: str, tip: str) -> str | None:
+    """The default-branch commit that brought in the milestone content by squash or rebase."""
+    milestone = landing_base_ref(phase)
+    merged = git.resolve(merge_commit)
+    if not is_milestone_branch(milestone) or merged is None:
+        return None
+    fork = git.try_merge_base(merged, tip)
+    if fork is None:
+        return None
+    touched = set(git.changed_paths(fork, merged))
+    if not touched:
+        return None
+    sources = [(merged, git.tree_of(merged))]
+    head = _branch_tip(git, milestone)
+    if head is not None and git.is_ancestor(merged, head):
+        sources += _history(git, "--ancestry-path", f"{merged}..{head}")
+    landings = _history(git, "--first-parent", f"{fork}..{tip}")
+    trees = {tree for _, tree in sources}
+    for landing, tree in landings:
+        if tree in trees:
+            return landing
+    changes: dict[str, set[str]] = {}
+    for source, _ in reversed(sources):
+        changes[source] = set(git.changed_paths(git.merge_base(source, tip), source))
+    for landing, _ in landings:
+        parent = git.resolve(f"{landing}^")
+        if parent is None or touched.isdisjoint(git.changed_paths(parent, landing)):
+            continue
+        for source, paths in changes.items():
+            if paths and paths.isdisjoint(git.changed_paths(source, landing)):
+                return landing
+    return None
+
+
+def _check_problem(
+    records: Sequence[Record], repair: Repair, phase: Phase, git: Git, merge_commit: str
+) -> str:
     if not repair.source.startswith(CHECK_SOURCE):
         return ""
     check = repair.source.removeprefix(CHECK_SOURCE)
-    branch, tip = _default_branch(git)
+    branch, tip = _default_branch(git, phase)
     corrected = corrected_ids(records, snapshot=False)
+    landed: list[str | None] = []
     for run in read_check_runs(records):
         if (
-            run.id not in corrected
-            and run.check == check
-            and run.result == "pass"
-            and run.trigger in AREA_TRIGGERS
-            and _passed_on_default(git, tip, merge_commit, run.revision)
+            run.id in corrected
+            or run.check != check
+            or run.result != "pass"
+            or run.trigger not in AREA_TRIGGERS
+            or tip is None
         ):
+            continue
+        revision = git.resolve(run.revision)
+        if revision is None or not git.is_ancestor(revision, tip):
+            continue
+        if git.is_ancestor(merge_commit, revision):
+            return ""
+        if not landed:
+            landed.append(_milestone_landing(git, phase, merge_commit, tip))
+        if landed[0] is not None and git.is_ancestor(landed[0], revision):
             return ""
     return f"waiting for check {check} to pass on {branch} at a commit that contains {merge_commit}"
 
@@ -108,7 +160,7 @@ def _settle(
 
     covers = exact if repair.proof == PROOF_METHOD else descent_covers(repo)(phase, head)
     reason = _proof_problem(records, repair, phase, covers) or _check_problem(
-        records, repair, Git(repo), merge_commit
+        records, repair, phase, Git(repo), merge_commit
     )
     changes: JsonObject = {
         **({"merge_commit": merge_commit} if repair.merge_commit != merge_commit else {}),

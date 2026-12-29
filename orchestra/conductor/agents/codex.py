@@ -6,12 +6,15 @@ import base64
 import json
 import os
 import re
-from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 from typing import ClassVar
 from urllib.parse import unquote
+
+from PIL import Image, ImageChops, ImageStat
 
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
@@ -21,6 +24,10 @@ from orchestra.tools.cli_tool import CliTool, read_json
 _SESSION_FIELDS = "payload"
 _THREAD_ID = re.compile(r"[A-Za-z0-9-]+")
 _TOOL_OUTPUTS = ("custom_tool_call_output", "function_call_output")
+_BASE64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
+_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")
+_THUMBNAIL = (96, 96)
+_SIMILAR = 4.0
 
 
 def _cache_directory() -> Path:
@@ -151,10 +158,10 @@ def _call_path(arguments: object, cwd: Path) -> str | None:
     return str(cwd / path) if isinstance(path, str) and path else None
 
 
-def _emitted_images(output: object) -> list[str]:
+def _emitted_images(output: object) -> list[bytes]:
     if not is_array(output):
         return []
-    encoded: list[str] = []
+    images: list[bytes] = []
     for item in output:
         if not is_object(item) or item.get("type") != "input_image":
             continue
@@ -162,13 +169,112 @@ def _emitted_images(output: object) -> list[str]:
         if not isinstance(url, str):
             continue
         header, _, data = url.partition(",")
-        if header.startswith("data:") and header.endswith(";base64") and data:
-            encoded.append(data)
-    return encoded
+        if (
+            header.startswith("data:")
+            and header.endswith(";base64")
+            and len(data) % 4 == 0
+            and _BASE64.fullmatch(data)
+        ):
+            images.append(base64.b64decode(data))
+    return images
+
+
+@dataclass(frozen=True)
+class _Picture:
+    size: tuple[int, int]
+    thumbnail: Image.Image
+
+
+def _picture(data: bytes) -> _Picture | None:
+    webp = data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if not webp and not data.startswith(_SIGNATURES):
+        return None
+    with closing(Image.open(BytesIO(data))) as image:
+        limit = Image.MAX_IMAGE_PIXELS
+        if limit is not None and image.width * image.height > limit:
+            return None
+        thumbnail = image.convert("RGB").resize(_THUMBNAIL, Image.Resampling.BILINEAR)
+        return _Picture(image.size, thumbnail)
+
+
+def _distance(source: _Picture, shown: _Picture) -> float | None:
+    (width, height), (shown_width, shown_height) = source.size, shown.size
+    if shown_width > width or shown_height > height:
+        return None
+    expected = height * shown_width / width
+    if abs(expected - shown_height) > max(2.0, 0.02 * expected):
+        return None
+    difference = ImageChops.difference(source.thumbnail, shown.thumbnail)
+    distance = sum(ImageStat.Stat(difference).mean) / 3
+    return distance if distance <= _SIMILAR else None
+
+
+def _matched(viewed: Sequence[tuple[str, bytes]], emitted: Sequence[bytes]) -> list[str]:
+    """Pair each emitted image with the viewed file it came from, allowing for resizing."""
+    remaining = list(viewed)
+    found: list[str] = []
+    unmatched: list[bytes] = []
+    for image in emitted:
+        exact = next((entry for entry in remaining if entry[1] == image), None)
+        if exact is None:
+            unmatched.append(image)
+            continue
+        remaining.remove(exact)
+        found.append(exact[0])
+    order = [path for path, _ in viewed]
+    if not unmatched or not remaining:
+        return sorted(found, key=order.index)
+    sources = [(path, picture) for path, data in remaining if (picture := _picture(data))]
+    shown = [picture for image in unmatched if (picture := _picture(image))]
+    pairs = sorted(
+        (distance, left, right)
+        for left, (_, source) in enumerate(sources)
+        for right, picture in enumerate(shown)
+        if (distance := _distance(source, picture)) is not None
+    )
+    used_sources: set[int] = set()
+    used_shown: set[int] = set()
+    for _, left, right in pairs:
+        if left in used_sources or right in used_shown:
+            continue
+        used_sources.add(left)
+        used_shown.add(right)
+        found.append(sources[left][0])
+    return sorted(found, key=order.index)
+
+
+def _children(fields: dict[str, object], item: dict[str, object], thread_id: str) -> list[str]:
+    if fields.get("type") == "collab_agent_spawn_end":
+        child = fields.get("new_thread_id")
+        return [child] if isinstance(child, str) else []
+    if item.get("type") == "SubAgentActivity":
+        child = item.get("agent_thread_id")
+        return [child] if isinstance(child, str) else []
+    if (
+        item.get("type") == "CollabAgentToolCall"
+        and item.get("tool") in ("spawn_agent", "spawnAgent")
+        and item.get("sender_thread_id", thread_id) == thread_id
+    ):
+        receivers = item.get("receiver_thread_ids")
+        states = item.get("agents_states")
+        children = (
+            [child for child in receivers if isinstance(child, str)] if is_array(receivers) else []
+        )
+        if is_object(states):
+            children += list(states)
+        return children
+    return []
+
+
+def _read_image(path: str) -> tuple[str, bytes] | None:
+    image = Path(path)
+    if "\0" in path or not image.is_file():
+        return None
+    return path, image.read_bytes()
 
 
 def _session_opened_paths(thread_id: str, cwd: Path) -> tuple[str, ...]:
-    """Credit each viewed image whose bytes a tool output returned to the model."""
+    """Credit each viewed image that a tool output returned to the model."""
     found: list[str] = []
     pending = [thread_id]
     seen: set[str] = set()
@@ -179,20 +285,17 @@ def _session_opened_paths(thread_id: str, cwd: Path) -> tuple[str, ...]:
         seen.add(current)
         viewed: list[str] = []
         called: list[str] = []
-        emitted: Counter[str] = Counter()
+        emitted: list[bytes] = []
         for kind, fields in _session_entries(current):
-            if kind == "event_msg" and fields.get("type") == "item_completed":
-                item = fields.get("item")
-                if not is_object(item):
-                    continue
+            if kind == "event_msg":
+                item = fields.get("item") if fields.get("type") == "item_completed" else None
+                item = item if is_object(item) else {}
                 if item.get("type") == "ImageView" and (path := _uri_path(item.get("path"))):
                     viewed.append(path)
-                child = item.get("agent_thread_id")
-                if item.get("type") == "SubAgentActivity" and isinstance(child, str):
-                    pending.append(child)
+                pending += _children(fields, item, current)
             elif kind == "response_item":
                 if fields.get("type") in _TOOL_OUTPUTS:
-                    emitted.update(_emitted_images(fields.get("output")))
+                    emitted += _emitted_images(fields.get("output"))
                 elif (
                     fields.get("type") == "function_call"
                     and fields.get("name") == "view_image"
@@ -201,13 +304,8 @@ def _session_opened_paths(thread_id: str, cwd: Path) -> tuple[str, ...]:
                     called.append(path)
         if not emitted:
             continue
-        for path in viewed or called:
-            image = Path(path)
-            if "\0" in path or not image.is_file():
-                continue
-            data = base64.b64encode(image.read_bytes()).decode("ascii")
-            if emitted[data] > 0:
-                emitted[data] -= 1
-                if path not in found:
-                    found.append(path)
+        files = [entry for path in viewed or called if (entry := _read_image(path))]
+        for path in _matched(files, emitted):
+            if path not in found:
+                found.append(path)
     return tuple(found)

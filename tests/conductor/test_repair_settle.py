@@ -311,6 +311,41 @@ def test_a_check_source_repair_waits_for_main_when_the_phase_lands_on_a_mileston
     assert _state(landed, "unit-fails").resolution == "fixed"
 
 
+@pytest.mark.parametrize("main_moved", [False, True])
+def test_a_milestone_repair_settles_after_the_milestone_is_squash_merged(
+    landed: Landed, main_moved: bool
+) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "checkout", "-q", "-b", "milestone/one", "main")
+    merge_commit = _commit(landed.repo, "merged.txt")
+    _commit(landed.repo, "later.txt")
+    _git(landed.repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    if main_moved:
+        _check_run(landed, "unit", _commit(landed.repo, "elsewhere.txt"))
+        assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
+
+    _git(landed.repo, "merge", "-q", "--squash", "milestone/one")
+    _git(landed.repo, "commit", "-qm", "milestone")
+    (landed.repo / "merged.txt").write_text("changed later", encoding="utf-8")
+    _git(landed.repo, "commit", "-qam", "later change")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
+
+
 def test_a_repair_from_a_check_settles_on_the_renamed_default_branch(
     landed: Landed,
 ) -> None:
@@ -347,9 +382,7 @@ def test_a_passing_area_check_on_a_branch_off_main_does_not_settle_the_repair(
     _prove(landed, "unit-fails")
     close.close_phase(landed.project, landed.repo, CLOSE_PHASE, _merge(landed))
     _git(landed.repo, "checkout", "-q", "-b", "another-branch")
-    off_main = _commit(landed.repo, "off-main.txt")
-    _git(landed.repo, "checkout", "-q", "main")
-    _check_run(landed, "unit", off_main)
+    _check_run(landed, "unit", _commit(landed.repo, "off-main.txt"))
 
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [False]
     assert _state(landed, "unit-fails").resolution is None

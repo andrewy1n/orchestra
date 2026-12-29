@@ -8,9 +8,11 @@ import os
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from orchestra.conductor.agents import (
     AgentJob,
@@ -876,3 +878,45 @@ def test_codex_records_view_image_paths_and_ignores_shell(
 
     assert result.opened_paths == [str(before), str(after), str(child)]
     assert result.final_text == "done"
+
+
+def _png(color: tuple[int, int, int], size: tuple[int, int]) -> bytes:
+    picture = Image.new("RGB", size, color)
+    picture.paste((255, 255, 255), (0, 0, size[0] // 2, size[1] // 2))
+    buffer = BytesIO()
+    picture.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+@CODEX_ONLY
+def test_codex_records_resized_images_from_a_spawned_subagent(
+    stub: Stub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = stub.root / "codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    sessions = home / "sessions" / "2026" / "12" / "28"
+    sessions.mkdir(parents=True)
+    tree = stub.root / "tree"
+    shown, hidden, small = tree / "shown.png", tree / "hidden.png", stub.root / "small.png"
+    shown.write_bytes(_png((200, 0, 0), (200, 400)))
+    hidden.write_bytes(_png((0, 0, 200), (200, 400)))
+    small.write_bytes(_png((200, 0, 0), (100, 200)))
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
+        _jsonl(
+            _codex_item(
+                {
+                    "type": "CollabAgentToolCall",
+                    "tool": "spawn_agent",
+                    "sender_thread_id": "t",
+                    "receiver_thread_ids": ["c"],
+                }
+            )
+        ),
+        encoding="utf-8",
+    )
+    (sessions / "rollout-2026-12-28T12-00-01-c.jsonl").write_text(
+        _jsonl(_codex_view(hidden), _codex_view(shown), _codex_output(small)), encoding="utf-8"
+    )
+    stub.install(Output(_jsonl(*_CODEX_STARTED, _CODEX_MESSAGE, _CODEX_COMPLETED)))
+
+    assert stub.run(stub.job("read-only")).opened_paths == [str(shown)]
