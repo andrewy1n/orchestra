@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import ClassVar
-from urllib.parse import unquote
 
 from PIL import Image, ImageChops, ImageStat
 
@@ -24,6 +23,7 @@ from orchestra.tools.cli_tool import CliTool, read_json
 _SESSION_FIELDS = "payload"
 _THREAD_ID = re.compile(r"[A-Za-z0-9-]+")
 _TOOL_OUTPUTS = ("custom_tool_call_output", "function_call_output")
+_PERCENT = re.compile(rb"%([0-9A-Fa-f]{2})")
 _BASE64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")
 _THUMBNAIL = (96, 96)
@@ -149,7 +149,9 @@ def _session_entries(thread_id: str) -> list[tuple[object, dict[str, object]]]:
 def _uri_path(uri: object) -> str | None:
     if not isinstance(uri, str) or not uri.startswith("file:///"):
         return None
-    return unquote(uri.removeprefix("file://"))
+    encoded = uri.removeprefix("file://").encode("utf-8")
+    decoded = _PERCENT.sub(lambda match: bytes.fromhex(match[1].decode("ascii")), encoded)
+    return os.fsdecode(decoded)
 
 
 def _call_path(arguments: object, cwd: Path) -> str | None:
