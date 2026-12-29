@@ -15,6 +15,7 @@ from orchestra.tools.cli_tool import ProcessIdentity, ProcessLock
 METADATA_NAME = "metadata.json"
 POLICY_NAME = "policy.json"
 LOCK_NAME = "lock"
+OPERATION_NAME = "operations"
 LOG_DIR = "logs"
 DATA_DIR = "data"
 TMP_DIR = "tmp"
@@ -80,6 +81,25 @@ def metadata_lock(root: Path) -> Generator[None]:
     with ProcessLock.open(directory) as lock:
         lock.acquire()
         yield
+
+
+@contextmanager
+def operation_lease(root: Path) -> Generator[None]:
+    """Mark an operation on this environment as in progress until the block or process ends."""
+    directory = root / OPERATION_NAME
+    ensure_private_dir(directory)
+    with ProcessLock.open(directory) as lock:
+        lock.acquire(shared=True)
+        yield
+
+
+@contextmanager
+def idle_operations(root: Path) -> Generator[bool]:
+    """Yield whether no operation lease is held, and keep new leases out while held."""
+    directory = root / OPERATION_NAME
+    ensure_private_dir(directory)
+    with ProcessLock.open(directory) as lock:
+        yield lock.acquire(blocking=False)
 
 
 def write_metadata(root: Path, payload: Mapping[str, JsonValue]) -> None:

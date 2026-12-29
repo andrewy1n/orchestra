@@ -230,6 +230,13 @@ request is unauthorized, malformed, or the owned runtime command fails. The
 server keeps listening for later requests of the same job. A client that
 disconnects before its reply is sent is dropped, and the server keeps listening.
 
+## Shutdown of an unrecorded environment uses the default seed
+
+`orchestra dev down` on a worktree with no recorded environment reports the
+configured seed. When that configuration cannot be read, it reports the default
+seed and still succeeds. Recorded environments shut down without reading
+configuration.
+
 ## Preview recovery reports leftover cleanup failures
 
 Delivery recovery and job cleanup stop each leftover or finished preview on its

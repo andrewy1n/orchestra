@@ -1536,3 +1536,11 @@ catches = ["OSError"]
 index = 1
 reason = "records a failure to remove the job preview session directory"
 contract = "docs/guides/failure-contracts.md#Preview recovery reports leftover cleanup failures"
+
+[[handler]]
+path = "orchestra/conductor/dev/runtime.py"
+function = "DevRuntime._unrecorded_status"
+catches = ["OSError", "ProjectConfigError"]
+index = 0
+reason = "reports the default seed for an unrecorded environment when its configuration cannot be read"
+contract = "docs/guides/failure-contracts.md#Shutdown of an unrecorded environment uses the default seed"

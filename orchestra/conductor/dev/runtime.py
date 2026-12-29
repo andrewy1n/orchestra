@@ -6,7 +6,7 @@ import threading
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from orchestra.canon.project_config import (
@@ -40,9 +40,11 @@ from orchestra.conductor.dev.store import (
     STOP_NAME,
     TMP_DIR,
     identity_json,
+    idle_operations,
     metadata_lock,
     metadata_path,
     open_private_log,
+    operation_lease,
     parse_identity,
     policy_path,
     read_log_tail,
@@ -70,7 +72,7 @@ from orchestra.tools.cli_tool import (
     try_signal_owned_group,
     try_signal_owned_process,
 )
-from orchestra.tools.errors import OrchestraError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.sandbox import SandboxPolicy
 
 IDENTITY_WAIT = 5.0
@@ -119,6 +121,13 @@ class DevRuntime:
             raise DevError(_OWNERSHIP_UNSUPPORTED)
         self._require_confinement(worktree, config)
         root = self._prepare_root(worktree)
+        with self._lease(root):
+            return self._up(worktree, root, config)
+
+    def _lease(self, root: Path) -> AbstractContextManager[None]:
+        return operation_lease(root) if self._owner == "human" else nullcontext()
+
+    def _up(self, worktree: Path, root: Path, config: DevConfig) -> EnvironmentStatus:
         deadline = time.time() + _START_WAIT
         self._await_exiting_human(root)
         while True:
@@ -167,7 +176,20 @@ class DevRuntime:
                             "error": "",
                         },
                     )
-                    self._spawn_supervisor(root, marker)
+                    try:
+                        self._spawn_supervisor(root, marker)
+                    except BaseException:
+                        failed = read_metadata(root)
+                        if failed is not None and failed.get("state") == "starting":
+                            write_metadata(
+                                root,
+                                {
+                                    **failed,
+                                    "state": "failed",
+                                    "error": "supervisor could not be started",
+                                },
+                            )
+                        raise
             if leftover is not None:
                 self._retire(root, leftover, state="stopped", error="")
                 continue
@@ -241,7 +263,7 @@ class DevRuntime:
             updated["services"] = _merged_services(snapshot, current)
         else:
             updated["supervisor"] = None
-            updated.pop("reset", None)
+            updated = _without_reset(updated)
         services = updated.get("services")
         if isinstance(services, dict):
             cleared: dict[str, JsonValue] = {}
@@ -288,7 +310,7 @@ class DevRuntime:
         with self._lock(root):
             metadata = read_metadata(root)
             self._assert_identity(root, worktree, metadata)
-            if metadata is not None and self._dormant_human(metadata):
+            if metadata is not None and self._dormant_human(root, metadata):
                 return tuple(LogChunk(name, "") for name in names)
             self._assert_owner(root, worktree, metadata)
             if metadata is not None and metadata.get("state") == "healthy":
@@ -304,6 +326,11 @@ class DevRuntime:
             raise DevError(_OWNERSHIP_UNSUPPORTED)
         self._require_confinement(worktree, config)
         root = self._prepare_root(worktree)
+        with self._lease(root):
+            self._reset(worktree, root, config)
+            return self._up(worktree, root, config)
+
+    def _reset(self, worktree: Path, root: Path, config: DevConfig) -> None:
         token = uuid.uuid4().hex
         with self._lock(root):
             metadata = self._reconcile(root, worktree, config, claim=True)
@@ -312,29 +339,41 @@ class DevRuntime:
                 metadata = self._idle_metadata(worktree, config)
             if metadata.get("state") == "starting":
                 raise DevError("cannot reset an environment that is starting")
+            if _reset_active(metadata):
+                raise DevError("another reset is in progress")
             generation = str(metadata.get("generation", ""))
             marker = _environment_marker(metadata)
             if marker is None:
                 raise DevError("unresolved cleanup: environment owner marker is missing or invalid")
             if not any(identity.marker == marker for identity in owned_processes(marker)):
                 (root / STOP_NAME).unlink(missing_ok=True)
-            write_metadata(root, {**metadata, "reset": token})
-        prepare_error = self._run_prepare(worktree, root, config, marker, generation, token)
-        with self._lock(root):
-            snapshot = self._reset_metadata(root, generation, token)
-            if prepare_error:
-                cleared = dict(snapshot)
-                cleared.pop("reset", None)
-                write_metadata(root, cleared)
-                raise DevError(prepare_error)
-            self._request_stop(root)
+            write_metadata(root, {**metadata, "reset": token, "reset_owner": _caller_identity()})
+        try:
+            prepare_error = self._run_prepare(worktree, root, config, marker, generation, token)
+            with self._lock(root):
+                snapshot = self._reset_metadata(root, generation, token)
+                if prepare_error:
+                    raise DevError(prepare_error)
+                self._request_stop(root)
+        finally:
+            self._end_reset(root, generation, token)
         self._retire(root, snapshot, state="stopped", error="")
         with self._lock(root):
             current = read_metadata(root)
             if current is None or current.get("generation") != generation:
                 raise DevError("the environment changed during reset")
             self._wipe_disposable(root)
-        return self.up()
+
+    def _end_reset(self, root: Path, generation: str, token: str) -> None:
+        with self._lock(root):
+            current = read_metadata(root)
+            if (
+                current is None
+                or current.get("generation") != generation
+                or current.get("reset") != token
+            ):
+                return
+            write_metadata(root, _without_reset(current))
 
     def _idle_metadata(self, worktree: Path, config: DevConfig) -> JsonObject:
         owner_start = process_start_time(os.getpid())
@@ -374,24 +413,38 @@ class DevRuntime:
         worktree = self._recorded_worktree()
         root = environment_dir(worktree)
         if not root.exists():
+            return self._unrecorded_status(worktree)
+        with self._lease(root):
+            with self._lock(root):
+                metadata = read_metadata(root)
+                if metadata is None:
+                    return self._unrecorded_status(worktree)
+                self._assert_identity(root, worktree, metadata)
+                if self._dormant_human(root, metadata):
+                    return self._stopped_status(worktree, self._config)
+                self._assert_owner(root, worktree, metadata)
+                snapshot = metadata
+                self._request_stop(root)
+            return self._retire(root, snapshot, state="stopped", error="")
+
+    def _unrecorded_status(self, worktree: Path) -> EnvironmentStatus:
+        if self._config is not None:
             return self._stopped_status(worktree, self._config)
-        with self._lock(root):
-            metadata = read_metadata(root)
-            if metadata is None:
-                return self._stopped_status(worktree, self._config)
-            self._assert_identity(root, worktree, metadata)
-            if self._dormant_human(metadata):
-                return self._stopped_status(worktree, self._config)
-            self._assert_owner(root, worktree, metadata)
-            snapshot = metadata
-            self._request_stop(root)
-        return self._retire(root, snapshot, state="stopped", error="")
+        try:
+            config = load_project_config(worktree).dev
+        except (ProjectConfigError, OSError):
+            config = None
+        return self._stopped_status(worktree, config)
 
     def release(self) -> EnvironmentStatus:
         worktree = self._recorded_worktree()
         root = environment_dir(worktree)
         if not root.exists():
             return self._stopped_status(worktree, self._config)
+        with self._lease(root):
+            return self._release(worktree, root)
+
+    def _release(self, worktree: Path, root: Path) -> EnvironmentStatus:
         with self._lock(root):
             snapshot = read_metadata(root)
             recorded = None if snapshot is None else snapshot.get("owner")
@@ -437,6 +490,7 @@ class DevRuntime:
         probe.unlink()
         checks.append(("state", True, str(root)))
         environment = environment_dir(worktree)
+        prepared = any(service.prepare for service in config.services.values())
         for service in config.services.values():
             cwd, cwd_error = inspect_service_cwd(worktree, service.cwd)
             if cwd is None:
@@ -452,6 +506,20 @@ class DevRuntime:
             for label, argv, launch_dir in commands:
                 executable = expand_argv(argv[:1], values)[0]
                 found = _find_executable(executable, launch_dir)
+                if (
+                    found is None
+                    and prepared
+                    and label != "prepare"
+                    and _may_be_prepared(executable, launch_dir, worktree, environment)
+                ):
+                    checks.append(
+                        (
+                            f"{service.name}.{label}",
+                            True,
+                            f"unverified: {executable} is absent and preparation may provide it",
+                        )
+                    )
+                    continue
                 checks.append(
                     (
                         f"{service.name}.{label}",
@@ -615,11 +683,24 @@ class DevRuntime:
         if recorded != str(worktree):
             raise DevError("runtime metadata belongs to a different worktree")
         self._assert_identity(root, worktree, metadata)
-        if self._dormant_human(metadata):
-            if claim:
-                self._discard(root)
-            return None
+        if self._owner != "human" and metadata.get("owner") == "human":
+            with idle_operations(root) as idle:
+                if idle and self._abandoned_human(metadata):
+                    if claim:
+                        unresolved = self._stop_owned(root, metadata, request_stop=False)
+                        if unresolved:
+                            raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+                        self._discard(root)
+                    return None
         self._assert_owner(root, worktree, metadata)
+        if metadata.get("reset") and not _reset_active(metadata):
+            marker = _environment_marker(metadata)
+            if marker is not None:
+                unresolved = self._sweep_marked(f"{marker}:{RESET_MARKER}")
+                if unresolved:
+                    raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+            metadata = _without_reset(metadata)
+            write_metadata(root, metadata)
         state = metadata.get("state")
         supervisor = parse_identity(metadata.get("supervisor"))
         supervisor_alive = supervisor is not None and identity_matches(supervisor)
@@ -788,12 +869,29 @@ class DevRuntime:
         if metadata.get("state") == "stopped":
             self._wait_for_owned_exit(metadata)
 
-    def _dormant_human(self, metadata: JsonObject) -> bool:
+    def _abandoned_human(self, metadata: JsonObject) -> bool:
+        if metadata.get("owner") != "human" or metadata.get("unresolved"):
+            return False
+        if _reset_active(metadata):
+            return False
+        marker = _environment_marker(metadata)
+        if marker is None:
+            return False
+        supervisor = parse_identity(metadata.get("supervisor"))
+        if supervisor is not None and not self._identity_gone(supervisor):
+            return False
+        for identity in self._owned_identities(metadata):
+            if self._identity_gone(identity):
+                continue
+            if not identity_matches(identity) or not identity.marker.startswith(f"{marker}:"):
+                return False
+        return not any(identity.marker == marker for identity in owned_processes(marker))
+
+    def _dormant_human(self, root: Path, metadata: JsonObject) -> bool:
         if self._owner == "human" or metadata.get("owner") != "human":
             return False
-        if metadata.get("state") == "starting" or metadata.get("reset"):
-            return False
-        return not self._has_leftovers(metadata)
+        with idle_operations(root) as idle:
+            return idle and self._abandoned_human(metadata)
 
     def _assert_owner(self, root: Path, worktree: Path, metadata: JsonObject | None) -> None:
         self._assert_identity(root, worktree, metadata)
@@ -863,6 +961,8 @@ class DevRuntime:
                     stderr=log_fd,
                     owner_marker=f"{marker}:{RESET_MARKER}:{service.name}",
                 )
+            except ToolError as error:
+                raise DevError(f"service {service.name} preparation failed: {error}") from error
             finally:
                 os.close(log_fd)
             deadline = time.time() + _PREPARE_TIMEOUT
@@ -976,6 +1076,30 @@ class DevRuntime:
         return env
 
 
+def _caller_identity() -> dict[str, JsonValue]:
+    start = process_start_time(os.getpid())
+    if start is None:
+        raise DevError("cannot record the owner process identity")
+    return {"pid": os.getpid(), "start_time": start}
+
+
+def _reset_active(metadata: Mapping[str, JsonValue]) -> bool:
+    if not metadata.get("reset"):
+        return False
+    owner = metadata.get("reset_owner")
+    if not isinstance(owner, dict):
+        return False
+    pid = owner.get("pid")
+    start = owner.get("start_time")
+    if type(pid) is not int or type(start) is not int:
+        return False
+    return process_alive(pid) and process_start_time(pid) == start
+
+
+def _without_reset(metadata: Mapping[str, JsonValue]) -> JsonObject:
+    return {key: value for key, value in metadata.items() if key not in {"reset", "reset_owner"}}
+
+
 def _environment_marker(metadata: Mapping[str, JsonValue]) -> str | None:
     environment = metadata.get("environment_id")
     generation = metadata.get("generation")
@@ -1063,6 +1187,15 @@ def _find_executable(executable: str, cwd: Path) -> Path | None:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+def _may_be_prepared(executable: str, cwd: Path, worktree: Path, environment: Path) -> bool:
+    if os.sep not in executable:
+        return False
+    candidate = Path(os.path.normpath(cwd / executable))
+    if os.path.lexists(candidate):
+        return False
+    return candidate.is_relative_to(worktree) or candidate.is_relative_to(environment)
 
 
 def service_values(root: Path, cwd: Path, port: int, seed: str) -> dict[str, str]:

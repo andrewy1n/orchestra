@@ -79,9 +79,10 @@ class ProcessLock:
         finally:
             os.close(descriptor)
 
-    def acquire(self, *, blocking: bool = True) -> bool:
+    def acquire(self, *, blocking: bool = True, shared: bool = False) -> bool:
+        mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
         try:
-            fcntl.flock(self._descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            fcntl.flock(self._descriptor, mode | (0 if blocking else fcntl.LOCK_NB))
         except BlockingIOError:
             if blocking:
                 raise

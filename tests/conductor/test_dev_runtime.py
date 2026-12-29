@@ -1477,7 +1477,7 @@ def test_doctor_checks_preparation_and_readiness_executables(
     config = (
         _config().replace(
             'readiness = "http"',
-            'readiness = { kind = "command", argv = ["./missing-probe"] }',
+            'readiness = { kind = "command", argv = ["orchestra-missing-probe"] }',
         )
         + 'prepare = ["./missing-prepare"]\n'
     )
@@ -1509,4 +1509,276 @@ def test_idle_expiry_stops_a_descendant_that_left_its_process_group(
         time.sleep(0.05)
     assert not cli_tool.process_alive(child)
     runtime.down()
+    _ = state_home
+
+
+def _owner_process(root: Path, state_home: Path, body: str) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path\n"
+            "from orchestra.conductor.dev import DevRuntime\n"
+            f"runtime = DevRuntime(Path({str(root)!r}))\n" + body,
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "XDG_STATE_HOME": str(state_home)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _assert_job_takes_over(root: Path) -> None:
+    job = DevRuntime(root, owner="job:a")
+    try:
+        assert job.status().state == "stopped"
+        assert job.up().owner == "job:a"
+    finally:
+        job.release()
+
+
+def test_interrupted_human_reset_does_not_block_a_job(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, gate = _stalling_prepare(tmp_path)
+    human = DevRuntime(root)
+    human.up()
+    human.down()
+    env_dir = environment_dir(root.resolve())
+    gate.write_text("stall", encoding="utf-8")
+    original = DevRuntime._reset_metadata
+
+    def interrupt(self: DevRuntime, path: Path, generation: str, token: str) -> object:
+        if (env_dir / "data" / "reset.pid").is_file():
+            raise KeyboardInterrupt
+        return original(self, path, generation, token)
+
+    monkeypatch.setattr(DevRuntime, "_reset_metadata", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        human.reset()
+    monkeypatch.setattr(DevRuntime, "_reset_metadata", original)
+    recorded = read_metadata(env_dir)
+    assert recorded is not None
+    assert "reset" not in recorded and "reset_owner" not in recorded
+    assert owned_processes(str(recorded["marker"])) == ()
+    gate.unlink()
+    _assert_job_takes_over(root)
+    _ = state_home
+
+
+def test_unstartable_reset_preparation_does_not_block_a_job(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE}).resolve()
+    human = DevRuntime(root)
+    human.up()
+    human.down()
+    (root / "orchestra.toml").write_text(
+        _config() + 'prepare = ["./missing-prepare"]\n', encoding="utf-8"
+    )
+    with pytest.raises(DevError, match="service web preparation failed"):
+        human.reset()
+    recorded = read_metadata(environment_dir(root))
+    assert recorded is not None and "reset" not in recorded
+    (root / "orchestra.toml").write_text(_config(), encoding="utf-8")
+    _assert_job_takes_over(root)
+    _ = state_home
+
+
+def test_active_human_reset_is_protected_until_its_owner_crashes(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root, gate = _stalling_prepare(tmp_path)
+    human = DevRuntime(root)
+    human.up()
+    human.down()
+    gate.write_text("stall", encoding="utf-8")
+    env_dir = environment_dir(root.resolve())
+    owner = _owner_process(root, state_home, "runtime.reset()\n")
+    job = DevRuntime(root, owner="job:a")
+    try:
+        pid = _wait_for_pid(env_dir / "data" / "reset.pid")
+        for operation in (job.up, job.status, job.reset, job.down):
+            with pytest.raises(DevError, match="owned by another job"):
+                operation()
+        with pytest.raises(DevError, match="another reset is in progress"):
+            human.reset()
+        assert cli_tool.process_alive(pid)
+        owner.kill()
+        owner.wait(timeout=5)
+        assert cli_tool.process_alive(pid)
+        gate.unlink()
+        assert job.up().owner == "job:a"
+        assert not cli_tool.process_alive(pid)
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+            owner.wait(timeout=5)
+        job.release()
+
+
+def test_human_startup_is_protected_while_active_and_reclaimed_once_abandoned(
+    tmp_path: Path, state_home: Path
+) -> None:
+    stalled = (
+        "import os, time\n"
+        "from pathlib import Path\n"
+        f"if Path({str(tmp_path / 'stall')!r}).exists():\n"
+        "    Path(os.environ['ORCHESTRA_DEV_DATA'], 'stalled.pid').write_text(str(os.getpid()))\n"
+        "    time.sleep(60)\n"
+    ) + _SERVE
+    config = _config().replace('readiness = "http"', 'readiness = { kind = "http", timeout = 120 }')
+    root = _repo(tmp_path, "repo", config, {"serve.py": stalled}).resolve()
+    gate = tmp_path / "stall"
+    gate.write_text("stall", encoding="utf-8")
+    env_dir = environment_dir(root)
+    owner = _owner_process(root, state_home, "runtime.up()\n")
+    job = DevRuntime(root, owner="job:a")
+    try:
+        service = _wait_for_pid(env_dir / "data" / "stalled.pid")
+        supervisor, marker = _supervisor(env_dir)
+        with pytest.raises(DevError, match="owned by another job"):
+            job.up()
+        os.kill(supervisor.pid, signal.SIGSTOP)
+        owner.kill()
+        owner.wait(timeout=5)
+        with pytest.raises(DevError, match="owned by another job"):
+            job.up()
+        os.kill(supervisor.pid, signal.SIGKILL)
+        deadline = time.time() + 5
+        while time.time() < deadline and identity_matches(supervisor):
+            time.sleep(0.05)
+        recorded = read_metadata(env_dir)
+        assert recorded is not None and recorded["state"] == "starting"
+        assert cli_tool.process_alive(service)
+        gate.unlink()
+        assert job.up().owner == "job:a"
+        assert owned_processes(marker) == ()
+    finally:
+        if owner.poll() is None:
+            owner.kill()
+            owner.wait(timeout=5)
+        job.release()
+
+
+@pytest.mark.parametrize("operation", ["up", "reset", "down"])
+def test_job_cannot_take_over_during_a_human_operation_window(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch, operation: str
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE}).resolve()
+    human = DevRuntime(root)
+    job = DevRuntime(root, owner="job:a")
+    human.up()
+    if operation == "up":
+        env_dir = environment_dir(root)
+        supervisor, _marker = _supervisor(env_dir)
+        os.kill(supervisor.pid, signal.SIGKILL)
+        deadline = time.time() + 5
+        while time.time() < deadline and identity_matches(supervisor):
+            time.sleep(0.05)
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        write_metadata(env_dir, {**metadata, "state": "failed"})
+    original = DevRuntime._retire
+    refusals: list[str] = []
+
+    def retire(
+        self: DevRuntime, path: Path, snapshot: dict[str, object], **kwargs: str
+    ) -> EnvironmentStatus:
+        monkeypatch.setattr(DevRuntime, "_retire", original)
+        stopped = original(self, path, snapshot, **kwargs)  # type: ignore[arg-type]
+        try:
+            job.up()
+        except DevError as error:
+            refusals.append(str(error))
+        return stopped
+
+    monkeypatch.setattr(DevRuntime, "_retire", retire)
+    try:
+        getattr(human, operation)()
+        assert refusals == ["refusing to control an environment owned by another job"]
+        recorded = read_metadata(environment_dir(root))
+        assert recorded is not None and recorded["owner"] == "human"
+    finally:
+        human.down()
+    _assert_job_takes_over(root)
+    _ = state_home
+
+
+def test_concurrent_human_and_job_starts_leave_one_owner(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE}).resolve()
+    human = DevRuntime(root)
+    job = DevRuntime(root, owner="job:a")
+    human.up()
+    human.down()
+    barrier = threading.Barrier(2)
+
+    def start(runtime: DevRuntime) -> str:
+        barrier.wait(timeout=10)
+        try:
+            return runtime.up().owner
+        except DevError as error:
+            assert "owned by another job" in str(error)
+            return ""
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owners = [owner for owner in pool.map(start, (human, job)) if owner]
+    recorded = read_metadata(environment_dir(root))
+    assert recorded is not None
+    winner = str(recorded["owner"])
+    assert winner in owners
+    DevRuntime(root, owner=winner).release()
+    _ = state_home
+
+
+def test_down_before_the_first_up_reports_the_configured_seed(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root = _repo(tmp_path, "repo", _config(extra='seed = "custom"\n'), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    assert runtime.down().seed == "custom"
+    assert runtime.status().seed == "custom"
+    runtime.up()
+    runtime.release()
+    assert runtime.down().seed == "custom"
+    (root / "orchestra.toml").write_text("[dev\n", encoding="utf-8")
+    assert runtime.down().seed == "default"
+    _ = state_home
+
+
+def test_doctor_marks_executables_that_preparation_may_provide(
+    tmp_path: Path, state_home: Path
+) -> None:
+    build = (
+        "import os\n"
+        "from pathlib import Path\n"
+        "target = Path('built/serve')\n"
+        "target.parent.mkdir(exist_ok=True)\n"
+        f"target.write_text('#!/bin/sh\\nexec \"{sys.executable}\" serve.py\\n')\n"
+        "os.chmod(target, 0o755)\n"
+    )
+    config = (
+        _config()
+        .replace(f'["{sys.executable}", "serve.py"]', '["./built/serve"]')
+        .replace('readiness = "http"', 'readiness = { kind = "command", argv = ["./built/probe"] }')
+        + f'prepare = ["{sys.executable}", "build.py"]\n'
+    )
+    build += "probe = Path('built/probe')\nprobe.write_text('#!/bin/sh\\nexit 0\\n')\nos.chmod(probe, 0o755)\n"
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "build.py": build})
+    runtime = DevRuntime(root)
+    report = runtime.doctor()
+    checks = {name: (ok, detail) for name, ok, detail in report.checks}
+    assert report.ok
+    for name in ("web.argv", "web.readiness"):
+        ok, detail = checks[name]
+        assert ok and detail.startswith("unverified:")
+    assert not (root / "built").exists()
+    try:
+        assert runtime.up().state == "healthy"
+    finally:
+        runtime.down()
+    checks = {name: (ok, detail) for name, ok, detail in runtime.doctor().checks}
+    assert checks["web.argv"][0] and not checks["web.argv"][1].startswith("unverified:")
+    (root / "built" / "serve").chmod(0o644)
+    assert not runtime.doctor().ok
     _ = state_home
