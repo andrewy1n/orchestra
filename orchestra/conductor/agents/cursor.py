@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object, json_events
+from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool
 
@@ -62,11 +62,38 @@ class CursorAdapter(CliAdapter):
                 continue
             text = entry.get("result")
             return Reply(
-                text if isinstance(text, str) else str(entry.get("subtype", "")),
+                _cursor_text(events, text)
+                if isinstance(text, str)
+                else str(entry.get("subtype", "")),
                 entry.get("is_error") is not False,
                 opened_paths=_cursor_opened_paths(events),
             )
         return None
+
+
+def _cursor_text(events: Sequence[dict[str, object]], text: str) -> str:
+    # Cursor joins every assistant message into `result` without a separator.
+    messages: list[str] = []
+    final = 0
+    for event in events:
+        if event.get("type") == "tool_call":
+            final = len(messages)
+        if event.get("type") != "assistant":
+            continue
+        message = event.get("message")
+        content = message.get("content") if is_object(message) else None
+        if not is_array(content):
+            continue
+        parts = [
+            part
+            for block in content
+            if is_object(block) and isinstance(part := block.get("text"), str)
+        ]
+        messages.append("".join(parts))
+    answer = "".join(messages[final:])
+    if final and answer and "".join(messages) == text:
+        return answer
+    return text
 
 
 def _cursor_opened_paths(events: Sequence[dict[str, object]]) -> tuple[str, ...]:

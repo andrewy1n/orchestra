@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from collections.abc import Collection
 from pathlib import Path, PurePosixPath
 
@@ -21,6 +22,21 @@ from orchestra.conductor.verification.review.reviewer import (
 )
 from orchestra.tools import Git
 from orchestra.tuner.meta.diff import parse_hunks
+
+
+def _opened_key(path: str, work: Path) -> str:
+    return os.path.realpath(os.path.join(work, path))
+
+
+def _require_opened_images(
+    images: Collection[str], opened_paths: Collection[str], work: Path
+) -> None:
+    opened = {_opened_key(path, work) for path in opened_paths if "\0" not in path}
+    missing = [image for image in images if _opened_key(image, work) not in opened]
+    if missing:
+        raise ValueError(
+            f"reviewer opened_paths must include every listed image; missing: {', '.join(missing)}"
+        )
 
 
 def _repair_lines(work: Path, reviewed: str, head: str) -> dict[str, list[range]]:
@@ -85,15 +101,9 @@ def judge_review(
     With `delta_only`, the changes after the passing review at `since` count as a repair diff.
     """
     rules = load_review_rules(work, load_project_config(work).review.rules)
-    parsed = validate_reviewer_output(
-        text,
-        rule_names=rules,
-        screens=screens,
-        demos=demos,
-        images=images,
-        opened_paths=opened_paths,
-        work=work,
-    )
+    parsed = validate_reviewer_output(text, rule_names=rules, screens=screens, demos=demos)
+    if images:
+        _require_opened_images(images, opened_paths or (), work)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
     if prior is not None:
         reviewed = read_check_run(prior).revision

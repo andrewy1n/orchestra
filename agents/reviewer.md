@@ -188,10 +188,8 @@ Rules:
 - `verdict: NEEDS_WORK` when any finding is blocking. Orchestra derives the final
   verdict from the findings and ignores a verdict line that disagrees.
 - Always fill `integration`.
-- When `## Visual evidence` lists screens, open each image with the Read tool,
-  after and before. If using Codex `exec`, emit each image with
-  `image((await tools.view_image({path: "listed-image-path"})).image_url);`
-  in its own call. Write one `visual:` line that names every listed screen by
+- When `## Visual evidence` lists screens, open each image with the Read tool
+  or Codex `view_image`, after and before. Write one `visual:` line that names every listed screen by
   its file name and states what you saw. Orchestra rejects a review that omits a
   listed screen. Do not describe an image that you did not open. When the
   section lists no screen, the line says that no screen changed. Without that

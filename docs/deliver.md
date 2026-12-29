@@ -431,9 +431,11 @@ each removed image, the line says whether the removal is intended and why.
 The reviewer records that judgment in the visual line. A removal is not a
 finding and does not block delivery. A review that omits a listed screen is
 invalid. The review job must open each listed after and before image with
-the Read tool. A path counts as opened when the job result lists it in
-`opened_paths` as an absolute path or relative to the phase worktree. A shell
-read does not count. Missing image opens and visual lines containing
+the Read tool or Codex `view_image`. A path counts as opened when the job
+result lists it in `opened_paths` as an absolute path or relative to the phase
+worktree, and both resolve to the same file. Codex credits a viewed image only
+when a tool output returned that image's bytes to the model. A shell read does
+not count. Missing image opens and visual lines containing
 `did not open` or `not opened` invalidate the review. Continuing delivery
 with a cached pass from before this check requires a fresh visual review.
 When no screen changed and none was removed, the line says so.

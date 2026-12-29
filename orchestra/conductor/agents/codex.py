@@ -2,110 +2,25 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+from collections import Counter
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
+from urllib.parse import unquote
 
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool, read_json
 
-_IDENTIFIER = r"[A-Za-z_$][\w$]*"
-_LITERAL = r"""(?:"[^"\\\r\n]*"|\x27[^\x27\\\r\n]*\x27)"""
-_ARRAY = rf"\[\s*(?:{_LITERAL}\s*(?:,\s*{_LITERAL}\s*)*,?\s*)?\]"
-_TERM = rf"(?:{_LITERAL}|{_IDENTIFIER})"
-_END = r"(?:[ \t]*;|[ \t]*(?=\r?\n|$))"
-_CONST = re.compile(rf"const\s+({_IDENTIFIER})\s*=\s*({_ARRAY}|{_TERM}(?:\s*\+\s*{_TERM})*){_END}")
-_LOOP = re.compile(
-    rf"for\s*\(\s*const\s+({_IDENTIFIER})\s+of\s+({_ARRAY}|{_IDENTIFIER})\s*\)\s*\{{"
-)
-_BREAK = re.compile(r"break\b\s*;?\s*}")
-_EMIT = re.compile(
-    rf"image\s*\(\s*\(\s*await\s+tools\.view_image\s*\(\s*\{{\s*path\s*:\s*"
-    rf"({_TERM}(?:\s*\+\s*{_TERM})*)\s*,?\s*\}}\s*\)\s*\)\.image_url\s*\){_END}"
-)
-_TERMS = re.compile(_TERM)
-_LITERALS = re.compile(_LITERAL)
-_READ_TOOLS = frozenset({"view_image", "Read", "read", "read_file"})
 _SESSION_FIELDS = "payload"
-
-
-def _expression(expression: str, bindings: Mapping[str, str | tuple[str, ...]]) -> str | None:
-    parts: list[str] = []
-    for term in _TERMS.findall(expression):
-        value = term[1:-1] if term.startswith(('"', "'")) else bindings.get(term)
-        if not isinstance(value, str):
-            return None
-        parts.append(value)
-    return "".join(parts)
-
-
-def _array(expression: str) -> tuple[str, ...]:
-    return tuple(literal[1:-1] for literal in _LITERALS.findall(expression))
-
-
-def _exec_image_paths(code: str, image_count: int) -> list[str]:
-    # The rollout records images in emission order without their source paths.
-    paths: list[str] = []
-
-    def block(
-        source: str, bindings: dict[str, str | tuple[str, ...]], *, loop: bool
-    ) -> tuple[str, bool] | None:
-        declared: set[str] = set()
-        while source := source.lstrip():
-            if loop and source.startswith("}"):
-                return source[1:], False
-            if loop and (stop := _BREAK.match(source)):
-                return source[stop.end() :], True
-            if match := _CONST.match(source):
-                name, value = match[1], match[2]
-                if name in declared:
-                    return None
-                declared.add(name)
-                resolved: str | tuple[str, ...] | None = (
-                    _array(value) if value.startswith("[") else _expression(value, bindings)
-                )
-                if resolved is None:
-                    return None
-                bindings[name] = resolved
-            elif match := _EMIT.match(source):
-                opened = _expression(match[1], bindings)
-                if opened is None:
-                    return None
-                paths.append(opened)
-                if len(paths) > image_count:
-                    return None
-            elif not loop and (match := _LOOP.match(source)):
-                name, iterable = match[1], match[2]
-                values = _array(iterable) if iterable.startswith("[") else bindings.get(iterable)
-                if not isinstance(values, tuple) or not values:
-                    return None
-                body = source[match.end() :]
-                remaining = body
-                for value in values:
-                    stepped = block(body, {**bindings, name: value}, loop=True)
-                    if stepped is None:
-                        return None
-                    remaining, stopped = stepped
-                    if stopped:
-                        break
-                source = remaining
-                continue
-            else:
-                return None
-            source = source[match.end() :]
-        if loop:
-            return None
-        return source, False
-
-    if block(code, {}, loop=False) is None:
-        return []
-    return paths if len(paths) == image_count else []
+_THREAD_ID = re.compile(r"[A-Za-z0-9-]+")
+_TOOL_OUTPUTS = ("custom_tool_call_output", "function_call_output")
 
 
 def _cache_directory() -> Path:
@@ -166,7 +81,7 @@ class CodexAdapter(CliAdapter):
     def sandbox_context(
         self, job: AgentJob, scratch: Path, env: Mapping[str, str]
     ) -> Generator[tuple[Sequence[Path], Mapping[str, str]]]:
-        codex_home = Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else Path.home() / ".codex"
+        codex_home = _codex_home(env)
         yield (codex_home,) if codex_home.exists() else (), {}
 
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
@@ -175,8 +90,7 @@ class CodexAdapter(CliAdapter):
         completed = False
         tokens: int | None = None
         thread_id: str | None = None
-        opened: list[str] = []
-        for line in stdout.splitlines():
+        for line in stdout.split("\n"):
             event = read_json(line)
             if not is_object(event):
                 continue
@@ -185,7 +99,6 @@ class CodexAdapter(CliAdapter):
             if kind == "thread.started":
                 found_id = event.get("thread_id")
                 thread_id = found_id if isinstance(found_id, str) else thread_id
-            _collect_codex_paths(event, opened)
             if kind == "item.completed" and is_object(item) and item.get("type") == "agent_message":
                 found = item.get("text")
                 text = found if isinstance(found, str) else text
@@ -196,9 +109,9 @@ class CodexAdapter(CliAdapter):
                 completed, error = False, _message(event.get("error"))
             elif kind == "error":
                 error = _message(event)
-        if thread_id and job.role == "review":
-            _collect_codex_session_paths(thread_id, opened)
-        paths = tuple(opened)
+        paths = (
+            _session_opened_paths(thread_id, job.cwd) if thread_id and job.role == "review" else ()
+        )
         if error is not None:
             return Reply(error, True, opened_paths=paths)
         if completed and text is not None:
@@ -206,97 +119,95 @@ class CodexAdapter(CliAdapter):
         return None
 
 
-def _remember(path: object, found: list[str]) -> None:
-    if isinstance(path, str) and path and path not in found:
-        found.append(path)
+def _codex_home(env: Mapping[str, str]) -> Path:
+    return Path(env["CODEX_HOME"]) if env.get("CODEX_HOME") else Path.home() / ".codex"
 
 
-def _arguments_path(value: object) -> object:
-    if isinstance(value, str):
-        parsed = read_json(value)
-        value = parsed if is_object(parsed) else value
-    if is_object(value):
-        return value.get("path") or value.get("file_path")
-    return None
-
-
-def _collect_codex_paths(event: dict[str, object], found: list[str]) -> None:
-    fields = event.get("item")
-    if (
-        event.get("type") != "item.completed"
-        or not is_object(fields)
-        or fields.get("status") in ("failed", "in_progress")
-    ):
-        return
-    kind = fields.get("type")
-    tool = fields.get("tool") or fields.get("name")
-    if kind in ("image_view", "imageView", "file_read") or (
-        kind == "mcp_tool_call" and tool in _READ_TOOLS and fields.get("status") == "completed"
-    ):
-        _remember(fields.get("path"), found)
-        _remember(_arguments_path(fields.get("arguments")), found)
-        _remember(_arguments_path(fields.get("input")), found)
-
-
-def _collect_codex_session_paths(thread_id: str, found: list[str]) -> None:
-    home = (
-        Path(os.environ["CODEX_HOME"]) if os.environ.get("CODEX_HOME") else Path.home() / ".codex"
-    )
-    sessions = home / "sessions"
-    if not sessions.is_dir():
-        return
-    for path in sessions.glob(f"**/rollout-*-{thread_id}.jsonl"):
-        pending: dict[str, dict[str, object]] = {}
-        for line in path.read_text(encoding="utf-8").splitlines():
+def _session_entries(thread_id: str) -> list[tuple[object, dict[str, object]]]:
+    sessions = _codex_home(os.environ) / "sessions"
+    if not _THREAD_ID.fullmatch(thread_id) or not sessions.is_dir():
+        return []
+    entries: list[tuple[object, dict[str, object]]] = []
+    for path in sorted(sessions.glob(f"**/rollout-*-{thread_id}.jsonl"))[-1:]:
+        for line in path.read_text(encoding="utf-8").split("\n"):
             event = read_json(line)
-            if not is_object(event) or event.get("type") != "response_item":
+            if not is_object(event):
                 continue
             fields = event.get(_SESSION_FIELDS)
-            if not is_object(fields) or not isinstance(call_id := fields.get("call_id"), str):
+            if is_object(fields):
+                entries.append((event.get("type"), fields))
+    return entries
+
+
+def _uri_path(uri: object) -> str | None:
+    if not isinstance(uri, str) or not uri.startswith("file:///"):
+        return None
+    return unquote(uri.removeprefix("file://"))
+
+
+def _call_path(arguments: object, cwd: Path) -> str | None:
+    fields = read_json(arguments) if isinstance(arguments, str) else arguments
+    path = fields.get("path") if is_object(fields) else None
+    return str(cwd / path) if isinstance(path, str) and path else None
+
+
+def _emitted_images(output: object) -> list[str]:
+    if not is_array(output):
+        return []
+    encoded: list[str] = []
+    for item in output:
+        if not is_object(item) or item.get("type") != "input_image":
+            continue
+        url = item.get("image_url")
+        if not isinstance(url, str):
+            continue
+        header, _, data = url.partition(",")
+        if header.startswith("data:") and header.endswith(";base64") and data:
+            encoded.append(data)
+    return encoded
+
+
+def _session_opened_paths(thread_id: str, cwd: Path) -> tuple[str, ...]:
+    """Credit each viewed image whose bytes a tool output returned to the model."""
+    found: list[str] = []
+    pending = [thread_id]
+    seen: set[str] = set()
+    while pending:
+        current = pending.pop(0)
+        if current in seen:
+            continue
+        seen.add(current)
+        viewed: list[str] = []
+        called: list[str] = []
+        emitted: Counter[str] = Counter()
+        for kind, fields in _session_entries(current):
+            if kind == "event_msg" and fields.get("type") == "item_completed":
+                item = fields.get("item")
+                if not is_object(item):
+                    continue
+                if item.get("type") == "ImageView" and (path := _uri_path(item.get("path"))):
+                    viewed.append(path)
+                child = item.get("agent_thread_id")
+                if item.get("type") == "SubAgentActivity" and isinstance(child, str):
+                    pending.append(child)
+            elif kind == "response_item":
+                if fields.get("type") in _TOOL_OUTPUTS:
+                    emitted.update(_emitted_images(fields.get("output")))
+                elif (
+                    fields.get("type") == "function_call"
+                    and fields.get("name") == "view_image"
+                    and (path := _call_path(fields.get("arguments"), cwd))
+                ):
+                    called.append(path)
+        if not emitted:
+            continue
+        for path in viewed or called:
+            image = Path(path)
+            if "\0" in path or not image.is_file():
                 continue
-            kind = fields.get("type")
-            if kind in ("function_call", "custom_tool_call"):
-                pending[call_id] = fields
-                continue
-            if kind not in ("function_call_output", "custom_tool_call_output"):
-                continue
-            call = pending.pop(call_id, None)
-            output = fields.get("output")
-            if (
-                call is None
-                or call.get("status") in ("failed", "in_progress")
-                or fields.get("status") == "failed"
-                or not is_array(output)
-            ):
-                continue
-            images = sum(
-                1
-                for item in output
-                if is_object(item)
-                and item.get("type") == "input_image"
-                and isinstance(url := item.get("image_url"), str)
-                and url.startswith("data:")
-            )
-            if not images:
-                continue
-            if (
-                kind == "function_call_output"
-                and call.get("type") == "function_call"
-                and call.get("name") == "view_image"
-            ):
-                _remember(_arguments_path(call.get("arguments")), found)
-            if (
-                kind == "custom_tool_call_output"
-                and call.get("type") == "custom_tool_call"
-                and call.get("name") == "exec"
-                and isinstance(code := call.get("input"), str)
-                and any(
-                    is_object(item)
-                    and item.get("type") == "input_text"
-                    and isinstance(message := item.get("text"), str)
-                    and message.startswith("Script completed\n")
-                    for item in output
-                )
-            ):
-                for opened_path in _exec_image_paths(code, images):
-                    _remember(opened_path, found)
+            data = base64.b64encode(image.read_bytes()).decode("ascii")
+            if emitted[data] > 0:
+                emitted[data] -= 1
+                if path not in found:
+                    found.append(path)
+    return tuple(found)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
@@ -768,6 +769,51 @@ def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
     assert result.final_text == "done"
 
 
+@CURSOR_ONLY
+def test_cursor_review_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+    def said(text: str) -> dict[str, object]:
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    stub.install(
+        Output(
+            _stream(
+                said("I'll open the image."),
+                {"type": "tool_call", "subtype": "completed", "tool_call": {}},
+                said("review: pass"),
+                {**_CURSOR_RESULT, "result": "I'll open the image.review: pass"},
+            )
+        )
+    )
+
+    assert stub.run(stub.job("read-only")).final_text == "review: pass"
+
+
+def _codex_item(item: dict[str, object]) -> dict[str, object]:
+    return {"type": "event_msg", "payload": {"type": "item_completed", "item": item}}
+
+
+def _codex_view(path: Path) -> dict[str, object]:
+    return _codex_item({"type": "ImageView", "path": path.as_uri()})
+
+
+def _codex_output(*images: Path) -> dict[str, object]:
+    shown = [
+        {
+            "type": "input_image",
+            "image_url": "data:image/png;base64," + base64.b64encode(image.read_bytes()).decode(),
+        }
+        for image in images
+    ]
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "custom_tool_call_output",
+            "call_id": "call-1",
+            "output": [{"type": "input_text", "text": "Script completed\n"}, *shown],
+        },
+    }
+
+
 @CODEX_ONLY
 def test_codex_records_view_image_paths_and_ignores_shell(
     stub: Stub, monkeypatch: pytest.MonkeyPatch
@@ -776,80 +822,46 @@ def test_codex_records_view_image_paths_and_ignores_shell(
     monkeypatch.setenv("CODEX_HOME", str(home))
     sessions = home / "sessions" / "2026" / "12" / "28"
     sessions.mkdir(parents=True)
-    emit = "image((await tools.view_image({path: PATH})).image_url)"
-    calls = (
-        (emit.replace("PATH", '".suite/capture-head/ui-390.png"'), 1),
-        (
-            'const name = "ui-390.png"\n'
-            'const names = ["loop-390.png", "loop-1280.png"]\n'
-            "for (const name of names) {\n"
-            + emit.replace("PATH", '".suite/capture-head/" + name')
-            + "\n}\n"
-            + emit.replace("PATH", '".suite/capture-base/" + name'),
-            3,
-        ),
-        (emit.replace("PATH", '".suite/capture-base/no-result.png"'), None),
-        (emit.replace("PATH", '".suite/capture-base/failed.png"'), 0),
-        (
-            'for (const name of ["first.png", "unreached.png"]) {\n'
-            + emit.replace("PATH", '".suite/capture-base/" + name')
-            + "; break;\n}",
-            1,
-        ),
-        ("if (false) " + emit.replace("PATH", '".suite/capture-base/unreached.png"'), 0),
-        (
-            'for (const name of ["first.png", "missing.png"]) {\n'
-            + emit.replace("PATH", '".suite/capture-base/" + name')
-            + "\n}",
-            1,
-        ),
-        ('await tools.exec_command({cmd: "cat .suite/capture-base/shell.png"})', 0),
+    images = stub.root / "tree" / "capture dir"
+    images.mkdir()
+    after, before, hidden, child, shell = (
+        images / f"{name}.png" for name in ("after", "before", "hidden", "child", "shell")
     )
-    events: list[dict[str, object]] = []
-    for index, (code, images) in enumerate(calls):
-        call_id = f"call-{index}"
-        events.append(
+    for image in (after, before, hidden, child, shell):
+        image.write_bytes(image.name.encode())
+    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(
+        _jsonl(
             {
                 "type": "response_item",
                 "payload": {
                     "type": "custom_tool_call",
                     "name": "exec",
-                    "call_id": call_id,
-                    "input": code,
+                    "call_id": "call-1",
+                    "input": "// screens\nawait Promise.allSettled(paths.map(view))",
                 },
-            }
-        )
-        if images is not None:
-            events.append(
-                {
-                    "type": "response_item",
-                    "payload": {
-                        "type": "custom_tool_call_output",
-                        "call_id": call_id,
-                        "output": [
-                            {"type": "input_text", "text": "Script completed\n"},
-                            *[
-                                {"type": "input_image", "image_url": "data:image/png;base64,AA=="}
-                                for _ in range(images)
-                            ],
-                        ],
-                    },
-                }
-            )
-    (sessions / "rollout-2026-12-28T12-00-00-t.jsonl").write_text(_jsonl(*events), encoding="utf-8")
+            },
+            _codex_view(before),
+            _codex_view(after),
+            _codex_view(hidden),
+            _codex_view(images / "gone.png"),
+            _codex_item({"type": "CommandExecution", "command": ["cat", str(shell)]}),
+            _codex_output(after, before, shell),
+            _codex_item({"type": "SubAgentActivity", "kind": "started", "agent_thread_id": "c"}),
+        ),
+        encoding="utf-8",
+    )
+    (sessions / "rollout-2026-12-28T12-00-01-c.jsonl").write_text(
+        _jsonl(_codex_view(child), _codex_output(child)), encoding="utf-8"
+    )
     stub.install(
         Output(
             _jsonl(
                 *_CODEX_STARTED,
-                *(
-                    {"type": "item.completed", "item": {"id": f"item_{index}", "type": "tool_call"}}
-                    for index in range(len(calls))
-                ),
                 {
                     "type": "item.completed",
                     "item": {
                         "type": "command_execution",
-                        "command": "cat .suite/capture-base/shell.png",
+                        "command": f"cat {shell}",
                         "exit_code": 0,
                         "status": "completed",
                     },
@@ -862,11 +874,5 @@ def test_codex_records_view_image_paths_and_ignores_shell(
 
     result = stub.run(stub.job("read-only"))
 
-    assert result.opened_paths == [
-        ".suite/capture-head/ui-390.png",
-        ".suite/capture-head/loop-390.png",
-        ".suite/capture-head/loop-1280.png",
-        ".suite/capture-base/ui-390.png",
-        ".suite/capture-base/first.png",
-    ]
+    assert result.opened_paths == [str(before), str(after), str(child)]
     assert result.final_text == "done"

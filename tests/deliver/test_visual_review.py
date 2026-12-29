@@ -802,16 +802,53 @@ def test_the_visual_line_passes_when_it_names_every_screen() -> None:
     assert parsed["integration"].get("visual") == "changed-1280.png, then new-1280.png."
 
 
+def test_an_opened_path_through_a_symlink_to_another_file_is_invalid(tmp_path: Path) -> None:
+    reviewer = _reviewer()
+    elsewhere = tmp_path / "elsewhere" / "inner"
+    elsewhere.mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(elsewhere)
+
+    def behave(call: Call) -> str | AgentResult | None:
+        text = reviewer(call)
+        if call.role != "review":
+            return text
+        inside = call.cwd.relative_to(tmp_path)
+        opened = [f"{link}/../{inside}/{path}" for path in listed_images(call.prompt)]
+        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+
+    project, run, _, _ = _built(tmp_path, behave, _config())
+
+    with pytest.raises(ValueError, match="opened_paths must include every listed image"):
+        verify(run)
+
+    assert _review_bodies(project) == []
+
+
+def test_an_opened_path_through_an_alias_of_the_worktree_can_pass(tmp_path: Path) -> None:
+    reviewer = _reviewer()
+    alias = tmp_path / "alias"
+
+    def behave(call: Call) -> str | AgentResult | None:
+        text = reviewer(call)
+        if call.role != "review":
+            return text
+        if not alias.is_symlink():
+            alias.symlink_to(call.cwd)
+        opened = [str(alias / path) for path in listed_images(call.prompt)]
+        return AgentResult("ok", "none", text or "", "fake", opened_paths=opened)
+
+    project, run, _, _ = _built(tmp_path, behave, _config())
+
+    assert verify(run) is None
+    assert len(_review_bodies(project)) == 1
+
+
 @pytest.mark.parametrize("claim", ["I did not open ui-390.png", "ui-390.png was not opened"])
-def test_a_visual_line_that_says_an_image_was_not_opened_is_invalid(
-    tmp_path: Path, claim: str
-) -> None:
-    image = ".suite/capture-head/ui-390.png"
+def test_a_visual_line_that_says_an_image_was_not_opened_is_invalid(claim: str) -> None:
     text = PASS + f"  visual: {claim}\n"
     with pytest.raises(ValueError, match="not opened"):
-        validate_reviewer_output(
-            text, screens=["ui-390.png"], images=[image], opened_paths=[image], work=tmp_path
-        )
+        validate_reviewer_output(text, screens=["ui-390.png"])
 
 
 def test_a_visual_line_is_optional_without_listed_screens() -> None:

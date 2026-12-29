@@ -38,7 +38,7 @@ def json_events(stdout: str) -> list[dict[str, object]]:
     if is_array(value):
         return [entry for entry in value if is_object(entry)]
     events: list[dict[str, object]] = []
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         parsed = read_json(line)
         if is_object(parsed):
             events.append(parsed)
