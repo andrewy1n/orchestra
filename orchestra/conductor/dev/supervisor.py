@@ -20,9 +20,11 @@ from orchestra.conductor.dev.confine import service_policy, wrap_service
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.runtime import (
     IDENTITY_WAIT,
+    RESET_MARKER,
     allocate_port,
     expand_argv,
     service_environment,
+    service_values,
 )
 from orchestra.conductor.dev.store import (
     DATA_DIR,
@@ -45,7 +47,9 @@ from orchestra.tools.cli_tool import (
     identity_matches,
     loopback_http_ready,
     loopback_tcp_ready,
+    owned_processes,
     try_signal_owned_group,
+    try_signal_owned_process,
 )
 from orchestra.tools.sandbox import SandboxPolicy
 
@@ -150,15 +154,7 @@ class Supervisor:
                     urls=urls,
                 )
                 child_env = _child_env(env)
-                values = {
-                    "host": "127.0.0.1",
-                    "port": str(port),
-                    "url": url,
-                    "data": str(self._root / DATA_DIR),
-                    "tmp": str(self._root / TMP_DIR),
-                    "cwd": str(service_cwd(worktree, service.cwd)),
-                    "seed": seed,
-                }
+                values = service_values(self._root, service_cwd(worktree, service.cwd), port, seed)
                 argv = expand_argv(service.argv, values)
                 if self._policy is not None:
                     argv = wrap_service(argv, self._policy)
@@ -444,6 +440,10 @@ class Supervisor:
         for handle in self._handles.values():
             self._stop_handle(handle)
         self._handles.clear()
+        reset_prefix = f"{self._marker}:{RESET_MARKER}:"
+        for identity in owned_processes(self._marker):
+            if not identity.marker.startswith(reset_prefix):
+                try_signal_owned_process(identity, signal.SIGKILL)
 
     def _stop_handle(self, handle: ProcessHandle) -> None:
         identity = handle.identity

@@ -42,7 +42,6 @@ def serve_api() -> None:
 
 
 def serve_web() -> None:
-    owner = os.environ.get("ORCHESTRA_PROCESS_OWNER")
     isolate_store_environment()
     host = os.environ.get("ORCHESTRA_DEV_HOST", "127.0.0.1")
     port = _required_port()
@@ -56,8 +55,6 @@ def serve_web() -> None:
         raise DashboardDevError("frontend dependencies are missing")
     env = dict(os.environ)
     env["DASHBOARD_API_TARGET"] = target.rstrip("/")
-    if owner:
-        env["ORCHESTRA_PROCESS_OWNER"] = owner
     os.chdir(frontend)
     try:
         CliTool(frontend).replace_process(

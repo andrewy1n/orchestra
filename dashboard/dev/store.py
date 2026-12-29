@@ -14,7 +14,6 @@ _DROP_ENV_KEYS = frozenset(
         ORCHESTRA_STORE_ENV,
         "ORCHESTRA_PINNED_CODE",
         "ORCHESTRA_PROCESS_TREE",
-        "ORCHESTRA_PROCESS_OWNER",
     }
 )
 

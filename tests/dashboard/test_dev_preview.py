@@ -3,7 +3,9 @@ from __future__ import annotations
 import http.client
 import json
 import os
+import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -18,9 +20,10 @@ import pytest
 from dashboard.dev.prepare import LOCK_STAMP
 from orchestra.conductor.dev import DevError, DevRuntime
 from orchestra.conductor.dev.paths import environment_dir
-from orchestra.conductor.dev.store import DATA_DIR
+from orchestra.conductor.dev.store import DATA_DIR, read_metadata
 from orchestra.conductor.dev.types import EnvironmentStatus, ServiceStatus
 from orchestra.stage.deliver.dev_session import JobDevSession
+from orchestra.tools.cli_tool import owned_processes, process_alive, process_marker
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 
@@ -326,3 +329,37 @@ def test_preview_web_requires_its_own_api_address(tmp_path: Path) -> None:
     )
     assert served.returncode == 1
     assert "preview proxy target is missing" in served.stderr
+
+
+def test_down_stops_an_api_worker_orphaned_by_its_reloader(
+    tmp_path: Path, state_home: Path
+) -> None:
+    tree = _sibling(tmp_path / "tree")
+    runtime = DevRuntime(tree)
+    try:
+        status = runtime.up()
+        api = _service(status, "api")
+        env_dir = environment_dir(tree.resolve())
+        log = (env_dir / "logs" / "api.log").read_text(encoding="utf-8", errors="replace")
+        reloader = re.search(r"Started reloader process \[(\d+)\]", log)
+        worker = re.search(r"Started server process \[(\d+)\]", log)
+        assert reloader is not None and worker is not None, log
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        marker = str(metadata["marker"])
+        worker_pid = int(worker.group(1))
+        assert process_marker(worker_pid) == f"{marker}:api"
+        os.kill(int(reloader.group(1)), signal.SIGKILL)
+        deadline = time.time() + 10
+        while time.time() < deadline and runtime.status().state != "failed":
+            time.sleep(0.1)
+        assert runtime.status().state == "failed"
+        assert process_alive(worker_pid)
+        assert runtime.down().state == "stopped"
+        assert not process_alive(worker_pid)
+        assert owned_processes(marker) == ()
+        with pytest.raises(OSError):
+            _fetch(api.url.rstrip("/") + "/api/token")
+    finally:
+        runtime.down()
+    _ = state_home

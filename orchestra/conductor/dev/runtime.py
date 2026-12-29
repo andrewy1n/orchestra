@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import threading
 import time
@@ -75,6 +74,7 @@ from orchestra.tools.errors import OrchestraError
 from orchestra.tools.sandbox import SandboxPolicy
 
 IDENTITY_WAIT = 5.0
+RESET_MARKER = "@reset"
 _OWNERSHIP_UNSUPPORTED = "process ownership requires a Linux host with a readable /proc"
 _LOG_CONTEXT = 40
 _START_WAIT = 1800.0
@@ -120,10 +120,11 @@ class DevRuntime:
         self._require_confinement(worktree, config)
         root = self._prepare_root(worktree)
         deadline = time.time() + _START_WAIT
+        self._await_exiting_human(root)
         while True:
             leftover: JsonObject | None = None
             with self._lock(root):
-                metadata = self._reconcile(root, worktree, config)
+                metadata = self._reconcile(root, worktree, config, claim=True)
                 if metadata is not None and metadata.get("state") == "healthy":
                     metadata = self._touch(root) or metadata
                     return self._status_from(metadata)
@@ -282,17 +283,20 @@ class DevRuntime:
         if service is not None and service not in config.services:
             raise DevError(f"unknown service: {service}")
         root = environment_dir(worktree)
-        chunks: list[LogChunk] = []
-        for name in names:
-            path = root / LOG_DIR / f"{name}.log"
-            chunks.append(LogChunk(name, read_log_tail(path, limit=200)))
-        if root.exists():
-            with self._lock(root):
-                metadata = read_metadata(root)
-                self._assert_owner(root, worktree, metadata)
-                if metadata is not None and metadata.get("state") == "healthy":
-                    self._touch(root)
-        return tuple(chunks)
+        if not root.exists():
+            return tuple(LogChunk(name, "") for name in names)
+        with self._lock(root):
+            metadata = read_metadata(root)
+            self._assert_identity(root, worktree, metadata)
+            if metadata is not None and self._dormant_human(metadata):
+                return tuple(LogChunk(name, "") for name in names)
+            self._assert_owner(root, worktree, metadata)
+            if metadata is not None and metadata.get("state") == "healthy":
+                self._touch(root)
+            return tuple(
+                LogChunk(name, read_log_tail(root / LOG_DIR / f"{name}.log", limit=200))
+                for name in names
+            )
 
     def reset(self) -> EnvironmentStatus:
         worktree, config = self._load()
@@ -302,7 +306,7 @@ class DevRuntime:
         root = self._prepare_root(worktree)
         token = uuid.uuid4().hex
         with self._lock(root):
-            metadata = self._reconcile(root, worktree, config)
+            metadata = self._reconcile(root, worktree, config, claim=True)
             self._assert_owner(root, worktree, metadata)
             if metadata is None:
                 metadata = self._idle_metadata(worktree, config)
@@ -367,62 +371,39 @@ class DevRuntime:
         return current
 
     def down(self) -> EnvironmentStatus:
-        worktree, config = self._load_optional()
-        if config is None:
-            worktree = resolve_worktree(self._cwd)
-            config_seed = "default"
-        else:
-            config_seed = config.seed
+        worktree = self._recorded_worktree()
         root = environment_dir(worktree)
         if not root.exists():
-            return EnvironmentStatus(
-                environment_id(worktree),
-                self._owner,
-                "stopped",
-                str(worktree),
-                "",
-                config_seed,
-                (),
-                (),
-            )
+            return self._stopped_status(worktree, self._config)
         with self._lock(root):
             metadata = read_metadata(root)
             if metadata is None:
-                return (
-                    self._stopped_status(worktree, config)
-                    if config
-                    else EnvironmentStatus(
-                        environment_id(worktree),
-                        self._owner,
-                        "stopped",
-                        str(worktree),
-                        "",
-                        config_seed,
-                        (),
-                        (),
-                    )
-                )
+                return self._stopped_status(worktree, self._config)
+            self._assert_identity(root, worktree, metadata)
+            if self._dormant_human(metadata):
+                return self._stopped_status(worktree, self._config)
             self._assert_owner(root, worktree, metadata)
             snapshot = metadata
             self._request_stop(root)
         return self._retire(root, snapshot, state="stopped", error="")
 
     def release(self) -> EnvironmentStatus:
-        worktree, config = self._load_optional()
+        worktree = self._recorded_worktree()
         root = environment_dir(worktree)
         if not root.exists():
-            return self._stopped_status(worktree, config)
+            return self._stopped_status(worktree, self._config)
         with self._lock(root):
             snapshot = read_metadata(root)
             recorded = None if snapshot is None else snapshot.get("owner")
             if isinstance(recorded, str) and recorded not in {self._owner, "human"}:
                 raise DevError("refusing to release an environment owned by another job")
             if snapshot is not None and recorded == "human" and self._owner != "human":
+                self._assert_identity(root, worktree, snapshot)
                 return self._status_from(snapshot)
             self._assert_owner(root, worktree, snapshot)
             if snapshot is None:
                 self._discard(root)
-                return self._stopped_status(worktree, config)
+                return self._stopped_status(worktree, self._config)
             self._request_stop(root)
         status = self._retire(root, snapshot, state="stopped", error="")
         with self._lock(root):
@@ -455,21 +436,31 @@ class DevRuntime:
         probe.write_text("ok", encoding="utf-8")
         probe.unlink()
         checks.append(("state", True, str(root)))
+        environment = environment_dir(worktree)
         for service in config.services.values():
             cwd, cwd_error = inspect_service_cwd(worktree, service.cwd)
             if cwd is None:
                 checks.append((f"{service.name}.cwd", False, cwd_error))
-            else:
-                checks.append((f"{service.name}.cwd", True, str(cwd)))
-            executable = service.argv[0]
-            found = Path(executable).is_file() or shutil.which(executable) is not None
-            checks.append(
-                (
-                    f"{service.name}.argv",
-                    found,
-                    executable if found else f"executable not found: {executable}",
+                continue
+            checks.append((f"{service.name}.cwd", True, str(cwd)))
+            values = service_values(environment, cwd, 0, config.seed)
+            commands = [("argv", service.argv, cwd)]
+            if service.prepare:
+                commands.append(("prepare", service.prepare, worktree))
+            if service.readiness.argv:
+                commands.append(("readiness", service.readiness.argv, cwd))
+            for label, argv, launch_dir in commands:
+                executable = expand_argv(argv[:1], values)[0]
+                found = _find_executable(executable, launch_dir)
+                checks.append(
+                    (
+                        f"{service.name}.{label}",
+                        found is not None,
+                        str(found)
+                        if found is not None
+                        else f"executable not found: {executable} in {launch_dir}",
+                    )
                 )
-            )
         return DoctorReport(all(item[1] for item in checks), tuple(checks))
 
     def _load(self) -> tuple[Path, DevConfig]:
@@ -479,18 +470,28 @@ class DevRuntime:
             raise DevError(str(error)) from error
         return worktree, self._require_dev(worktree)
 
-    def _load_optional(self) -> tuple[Path, DevConfig | None]:
+    def _recorded_worktree(self) -> Path:
+        start = self._cwd.resolve()
+        recorded: Path | None = None
+        candidates = (start, *start.parents) if start.is_dir() else (start,)
+        for candidate in candidates:
+            if metadata_path(environment_dir(candidate)).is_file():
+                recorded = candidate
+                break
+        if recorded is not None:
+            nested = [
+                candidate
+                for candidate in (start, *start.parents)
+                if candidate != recorded
+                and candidate.is_relative_to(recorded)
+                and (candidate / ".git").exists()
+            ]
+            if not nested:
+                return recorded
         try:
-            worktree = resolve_worktree(self._cwd)
+            return resolve_worktree(self._cwd)
         except PathError as error:
             raise DevError(str(error)) from error
-        if self._config is not None:
-            return worktree, self._config
-        try:
-            loaded = load_project_config(worktree)
-        except ProjectConfigError as error:
-            raise DevError(str(error)) from error
-        return worktree, loaded.dev
 
     def _require_dev(self, worktree: Path) -> DevConfig:
         if self._config is not None:
@@ -604,13 +605,20 @@ class DevRuntime:
         retired = read_metadata(root) or current
         return self._status_from(retired)
 
-    def _reconcile(self, root: Path, worktree: Path, config: DevConfig) -> JsonObject | None:
+    def _reconcile(
+        self, root: Path, worktree: Path, config: DevConfig, *, claim: bool = False
+    ) -> JsonObject | None:
         metadata = read_metadata(root)
         if metadata is None:
             return None
         recorded = metadata.get("worktree")
         if recorded != str(worktree):
             raise DevError("runtime metadata belongs to a different worktree")
+        self._assert_identity(root, worktree, metadata)
+        if self._dormant_human(metadata):
+            if claim:
+                self._discard(root)
+            return None
         self._assert_owner(root, worktree, metadata)
         state = metadata.get("state")
         supervisor = parse_identity(metadata.get("supervisor"))
@@ -760,7 +768,7 @@ class DevRuntime:
             return f"{label} pid {identity.pid} is still running"
         return None
 
-    def _assert_owner(self, root: Path, worktree: Path, metadata: JsonObject | None) -> None:
+    def _assert_identity(self, root: Path, worktree: Path, metadata: JsonObject | None) -> None:
         expected = environment_dir(worktree)
         if root.resolve() != expected.resolve():
             raise DevError("refusing to modify a runtime directory that is not owned")
@@ -770,6 +778,27 @@ class DevRuntime:
             raise DevError("runtime metadata belongs to a different worktree")
         if metadata.get("environment_id") != environment_id(worktree):
             raise DevError("runtime metadata identity does not match this worktree")
+
+    def _await_exiting_human(self, root: Path) -> None:
+        if self._owner == "human":
+            return
+        metadata = read_metadata(root)
+        if metadata is None or metadata.get("owner") != "human":
+            return
+        if metadata.get("state") == "stopped":
+            self._wait_for_owned_exit(metadata)
+
+    def _dormant_human(self, metadata: JsonObject) -> bool:
+        if self._owner == "human" or metadata.get("owner") != "human":
+            return False
+        if metadata.get("state") == "starting" or metadata.get("reset"):
+            return False
+        return not self._has_leftovers(metadata)
+
+    def _assert_owner(self, root: Path, worktree: Path, metadata: JsonObject | None) -> None:
+        self._assert_identity(root, worktree, metadata)
+        if metadata is None:
+            return
         recorded = metadata.get("owner")
         owner = recorded if isinstance(recorded, str) and recorded else "human"
         if owner != self._owner:
@@ -832,7 +861,7 @@ class DevRuntime:
                     env=env,
                     stdout=log_fd,
                     stderr=log_fd,
-                    owner_marker=f"{marker}:{service.name}",
+                    owner_marker=f"{marker}:{RESET_MARKER}:{service.name}",
                 )
             finally:
                 os.close(log_fd)
@@ -1022,6 +1051,30 @@ def expand_argv(argv: Sequence[str], values: Mapping[str, str]) -> list[str]:
             text = text.replace("{" + key + "}", value)
         expanded.append(text)
     return expanded
+
+
+def _find_executable(executable: str, cwd: Path) -> Path | None:
+    if os.sep in executable:
+        candidates = [cwd / executable]
+    else:
+        search = os.environ.get("PATH", os.defpath).split(os.pathsep)
+        candidates = [cwd / entry / executable for entry in search]
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def service_values(root: Path, cwd: Path, port: int, seed: str) -> dict[str, str]:
+    return {
+        "host": "127.0.0.1",
+        "port": str(port),
+        "url": f"http://127.0.0.1:{port}/",
+        "data": str(root / DATA_DIR),
+        "tmp": str(root / TMP_DIR),
+        "cwd": str(cwd),
+        "seed": seed,
+    }
 
 
 def service_environment(

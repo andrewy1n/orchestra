@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject
-from orchestra.conductor.dev.paths import state_root
+from orchestra.conductor.dev.paths import environment_dir, state_root
 from orchestra.conductor.dev.runtime import DevRuntime
 from orchestra.conductor.dev.store import parse_identity, read_metadata
 from orchestra.tools.cli_tool import identity_matches, process_alive, process_start_time
@@ -42,8 +42,8 @@ def recover_job_environments() -> tuple[str, ...]:
             failures.append(f"{entry.name}: missing worktree")
             continue
         path = Path(worktree)
-        if not path.is_dir():
-            failures.append(f"{entry.name}: worktree is missing")
+        if not path.is_absolute() or environment_dir(path).name != entry.name:
+            failures.append(f"{entry.name}: recorded worktree does not match this environment")
             continue
         try:
             DevRuntime(path, owner=owner, confine=metadata.get("confine") is True).release()

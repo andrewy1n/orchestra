@@ -144,5 +144,5 @@ def _ignored(git: Git, worktree: Path, path: Path) -> bool:
     root = worktree.resolve()
     if not resolved.is_relative_to(root):
         return False
-    result = git.run("check-ignore", "-q", str(resolved.relative_to(root)))
+    result = git.run("check-ignore", "-q", "--", f"{resolved.relative_to(root).as_posix()}/")
     return result.returncode == 0
