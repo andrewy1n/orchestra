@@ -87,6 +87,7 @@ pass on the default branch at a commit that contains the merge commit. The defau
 that base is a `milestone/**` branch. A pass that is reachable only from a `milestone/**`
 landing branch leaves the repair open. Once the milestone's content reaches the default branch
 by a merge, squash or rebase, a pass at or after that commit contains the merge commit.
+`refs/orchestra/milestone/<slug>` keeps the last seen milestone tip for that lookup.
 `orchestra verify ingest` includes a `repairs` list when it evaluates pending repairs. Each
 entry reports that the repair was fixed or explains why it is still open. Either command can
 run first, and repeated runs leave already fixed repairs alone.

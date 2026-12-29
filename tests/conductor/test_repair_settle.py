@@ -392,6 +392,7 @@ def test_a_milestone_repair_settles_when_main_also_edited_the_same_file(
     _git(landed.repo, "commit", "-qm", "milestone")
     if not keep_branch:
         _git(landed.repo, "branch", "-D", "milestone/one")
+        _git(landed.repo, "reflog", "expire", "--expire=now", "--all")
     _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
 
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
@@ -434,6 +435,43 @@ def test_a_milestone_repair_settles_after_main_reverts_a_synced_change(landed: L
     _check_run(landed, "unit", _git(repo, "rev-parse", "HEAD"))
 
     assert [item.fixed for item in settle_check_repairs(landed.project, repo)] == [True]
+
+
+def test_a_merge_commit_that_is_not_fetched_yet_leaves_the_repair_open(landed: Landed) -> None:
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "checkout", "-q", "main")
+    _check_run(landed, "unit", _git(landed.repo, "rev-parse", "HEAD"))
+    unfetched = "d" * 40
+
+    result = close.close_phase(
+        landed.project,
+        landed.repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=unfetched),
+    )
+
+    assert "waiting for check unit to pass on main" in result.repairs[0]
+    assert _state(landed, "unit-fails").merge_commit == unfetched
+
+
+def test_without_origin_head_a_repair_settles_on_its_landing_base(landed: Landed) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace("## Landing\n", "## Landing\n\n- Base: trunk\n", 1)
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    _git(landed.repo, "branch", "-m", "main", "trunk")
+    _git(landed.repo, "checkout", "-q", "trunk")
+    states = MergedStates("MERGED", landed.head, merge_commit=_commit(landed.repo, "merged.txt"))
+
+    result = close.close_phase(landed.project, landed.repo, CLOSE_PHASE, states)
+    assert "waiting for check unit to pass on trunk" in result.repairs[0]
+    _check_run(landed, "unit", _commit(landed.repo, "after.txt"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
 
 
 def test_a_repair_from_a_check_settles_on_the_renamed_default_branch(
