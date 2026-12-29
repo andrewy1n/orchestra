@@ -397,6 +397,45 @@ def test_a_milestone_repair_settles_when_main_also_edited_the_same_file(
     assert [item.fixed for item in settle_check_repairs(landed.project, landed.repo)] == [True]
 
 
+def test_a_milestone_repair_settles_after_main_reverts_a_synced_change(landed: Landed) -> None:
+    phase = landed.project.resolve("score:phase", CLOSE_PHASE)
+    body = str(phase.get("body") or "").replace(
+        "## Landing\n", "## Landing\n\n- Base: milestone/one\n", 1
+    )
+    landed.project.update(phase["id"], body=body)
+    _repair(landed, "unit-fails", source="check:unit", regression_test=TEST)
+    _link(landed, "unit-fails")
+    _prove(landed, "unit-fails")
+    repo = landed.repo
+    _git(repo, "checkout", "-q", "main")
+    _commit(repo, "other.txt")
+    _git(repo, "checkout", "-q", "-b", "milestone/one")
+    merge_commit = _commit(repo, "merged.txt")
+    _git(repo, "checkout", "-q", "main")
+    close.close_phase(
+        landed.project,
+        repo,
+        CLOSE_PHASE,
+        MergedStates("MERGED", landed.head, merge_commit=merge_commit),
+    )
+    (repo / "other.txt").write_text("changed", encoding="utf-8")
+    _git(repo, "commit", "-qam", "change other")
+    _git(repo, "checkout", "-q", "milestone/one")
+    _git(repo, "merge", "-q", "--no-edit", "main")
+    (repo / "merged.txt").write_text("rewritten", encoding="utf-8")
+    _git(repo, "commit", "-qam", "rewrite")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "revert", "--no-edit", "HEAD")
+    _check_run(landed, "unit", _git(repo, "rev-parse", "HEAD"))
+    assert [item.fixed for item in settle_check_repairs(landed.project, repo)] == [False]
+
+    _git(repo, "merge", "-q", "--squash", "milestone/one")
+    _git(repo, "commit", "-qm", "milestone")
+    _check_run(landed, "unit", _git(repo, "rev-parse", "HEAD"))
+
+    assert [item.fixed for item in settle_check_repairs(landed.project, repo)] == [True]
+
+
 def test_a_repair_from_a_check_settles_on_the_renamed_default_branch(
     landed: Landed,
 ) -> None:

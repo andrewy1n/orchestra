@@ -109,6 +109,10 @@ def _merged_file_holds(git: Git, into: str, fork: str, source: str) -> bool:
 
 def _holds(git: Git, into: str, tree: str, source: str) -> bool:
     """Whether merging `source` into `into` would leave `into` unchanged."""
+    fork = git.merge_base(into, source)
+    paths = git.changed_paths(fork, source)
+    if not paths:
+        return False
     if git.version >= _MERGE_TREE:
         args = ("merge-tree", "--write-tree", into, source)
         result = git.run(*args)
@@ -116,10 +120,6 @@ def _holds(git: Git, into: str, tree: str, source: str) -> bool:
             return False
         merged = result.stdout.split()[0] if result.returncode == 0 else git.text(*args)
         return merged == tree
-    fork = git.merge_base(into, source)
-    paths = git.changed_paths(fork, source)
-    if not paths:
-        return True
     ours, base, theirs = (_entries(git, rev, paths) for rev in (into, fork, source))
     for path in paths:
         if ours.get(path) == theirs.get(path):
@@ -163,23 +163,13 @@ def _milestone_landing(git: Git, phase: Phase, merge_commit: str, tip: str) -> s
     fork = git.try_merge_base(merged, tip)
     if fork is None:
         return None
-    touched = set(git.changed_paths(fork, merged))
-    if not touched:
+    if not git.changed_paths(fork, merged):
         return None
     sources = [*_descendants(git, milestone, merged), (merged, git.tree_of(merged))]
     landings = _history(git, "--first-parent", f"{fork}..{tip}")
-    trees = {tree for _, tree in sources}
     for landing, tree in landings:
-        if tree in trees:
-            return landing
-    changes = {source: set(git.changed_paths(fork, source)) for source, _ in sources}
-    for landing, tree in landings:
-        parent = git.resolve(f"{landing}^")
-        if parent is None or touched.isdisjoint(git.changed_paths(parent, landing)):
-            continue
-        moved = set(git.changed_paths(fork, landing))
-        for source, paths in changes.items():
-            if paths <= moved and _holds(git, landing, tree, source):
+        for source, _ in sources:
+            if _holds(git, landing, tree, source):
                 return landing
     return None
 
