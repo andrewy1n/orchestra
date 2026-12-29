@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -14,9 +15,20 @@ import pytest
 from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.recover import recover_job_environments
 from orchestra.conductor.dev.runtime import DevRuntime
-from orchestra.conductor.dev.store import read_metadata, write_metadata
+from orchestra.conductor.dev.store import (
+    metadata_lock,
+    parse_identity,
+    read_metadata,
+    write_metadata,
+)
 from orchestra.stage.deliver.dev_session import JobDevSession
-from orchestra.tools.cli_tool import identify_process
+from orchestra.tools.cli_tool import (
+    ProcessIdentity,
+    identify_process,
+    identity_matches,
+    owned_processes,
+    process_start_time,
+)
 from orchestra.tools.sandbox import probe_sandbox
 
 _SERVE = """\
@@ -297,6 +309,24 @@ def test_live_owner_preview_is_not_recovered(tmp_path: Path, state_home: Path) -
     _ = state_home
 
 
+def _replace_supervisor(env_dir: Path, pid: int, offset: int) -> tuple[ProcessIdentity, str]:
+    start = process_start_time(pid)
+    assert start is not None
+    with metadata_lock(env_dir):
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        original = parse_identity(metadata.get("supervisor"))
+        assert original is not None and identity_matches(original)
+        metadata["supervisor"] = {
+            "pid": pid,
+            "start_time": start + offset,
+            "marker": "stale-marker",
+            "pgid": pid,
+        }
+        write_metadata(env_dir, metadata)
+    return original, str(metadata["marker"])
+
+
 def test_cleanup_failure_does_not_stop_the_sibling(tmp_path: Path, state_home: Path) -> None:
     _require_sandbox()
     first_tree = _repo(tmp_path, "one")
@@ -311,26 +341,67 @@ def test_cleanup_failure_does_not_stop_the_sibling(tmp_path: Path, state_home: P
     second.open()
     victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
     try:
-        _client(first, "up")
+        one = _client(first, "up")
         two = _client(second, "up")
+        url_one = str(one["result"]["preview_url"])  # type: ignore[index]
         url_two = str(two["result"]["preview_url"])  # type: ignore[index]
         env_dir = environment_dir(first_tree.resolve())
-        metadata = read_metadata(env_dir) or {}
-        from orchestra.tools.cli_tool import process_start_time
-
-        start = process_start_time(victim.pid)
-        assert start is not None
-        metadata["supervisor"] = {
-            "pid": victim.pid,
-            "start_time": start + 99,
-            "marker": "stale-marker",
-            "pgid": victim.pid,
-        }
-        write_metadata(env_dir, metadata)
+        original, marker = _replace_supervisor(env_dir, victim.pid, 0)
         failures = first.close()
-        assert failures
+        assert len(failures) == 1
+        assert f"unresolved cleanup: supervisor pid {victim.pid}" in failures[0]
         assert victim.poll() is None
         assert identify_process(victim.pid, "stale-marker") is None
+        assert not identity_matches(original)
+        assert owned_processes(marker) == ()
+        with pytest.raises(OSError):
+            _fetch(url_one)
+        recorded = read_metadata(env_dir)
+        assert recorded is not None
+        assert recorded["state"] == "failed"
+        assert recorded["unresolved"]
+        assert first.close()
+        assert victim.poll() is None
+        assert _fetch(url_two) == b"demo"
+        assert _client(second, "status")["result"]["state"] == "healthy"  # type: ignore[index]
+    finally:
+        victim.kill()
+        victim.wait(timeout=5)
+        first.close()
+        second.close()
+    _ = state_home
+
+
+def test_stale_supervisor_identity_does_not_leak_processes(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _require_sandbox()
+    monkeypatch.setattr("orchestra.conductor.dev.runtime._STOP_WAIT", 1.0)
+    first_tree = _repo(tmp_path, "one")
+    second_tree = _repo(tmp_path, "two")
+    first = JobDevSession(
+        "job-a", (first_tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    second = JobDevSession(
+        "job-b", (second_tree,), tools="edit", trusted_base="HEAD", require_confine=True
+    )
+    first.open()
+    second.open()
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        one = _client(first, "up")
+        two = _client(second, "up")
+        url_one = str(one["result"]["preview_url"])  # type: ignore[index]
+        url_two = str(two["result"]["preview_url"])  # type: ignore[index]
+        env_dir = environment_dir(first_tree.resolve())
+        original, marker = _replace_supervisor(env_dir, victim.pid, 99)
+        os.kill(original.pid, signal.SIGSTOP)
+        assert first.close() == ()
+        assert not identity_matches(original)
+        assert owned_processes(marker) == ()
+        with pytest.raises(OSError):
+            _fetch(url_one)
+        assert victim.poll() is None
         assert _fetch(url_two) == b"demo"
     finally:
         victim.kill()

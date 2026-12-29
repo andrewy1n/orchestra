@@ -19,6 +19,7 @@ from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.confine import service_policy, wrap_service
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.runtime import (
+    IDENTITY_WAIT,
     allocate_port,
     expand_argv,
     service_environment,
@@ -31,12 +32,14 @@ from orchestra.conductor.dev.store import (
     identity_json,
     metadata_lock,
     open_private_log,
+    parse_identity,
     read_log_tail,
     read_metadata,
     read_policy,
     write_metadata,
 )
 from orchestra.tools.cli_tool import (
+    OWNER_ENV,
     CliTool,
     ProcessHandle,
     identity_matches,
@@ -49,6 +52,7 @@ from orchestra.tools.sandbox import SandboxPolicy
 _PORT_ATTEMPTS = 5
 _POLL = 0.1
 _LOG_CONTEXT = 40
+_STOPPED = "startup was stopped"
 
 
 class Supervisor:
@@ -58,43 +62,76 @@ class Supervisor:
         self._stopping = False
         self._confine = False
         self._policy: SandboxPolicy | None = None
+        self._marker = os.environ.get(OWNER_ENV, "")
 
     def run(self) -> int:
         signal.signal(signal.SIGTERM, self._request_stop)
         signal.signal(signal.SIGINT, self._request_stop)
-        metadata = read_metadata(self._root)
+        metadata = self._owned_metadata()
         if metadata is None:
             return 1
         worktree = Path(str(metadata["worktree"]))
         config = _load_config(self._root, worktree)
         if config is None:
-            self._fail(metadata, "missing [dev] configuration")
+            self._fail("missing [dev] configuration")
             return 1
         self._confine = metadata.get("confine") is True
         error = self._start_services(worktree, config, metadata)
-        if error:
-            current = read_metadata(self._root) or metadata
-            self._rollback(current, error)
+        if error and error != _STOPPED:
+            self._rollback(error)
             return 1
-        self._monitor(config)
-        current = read_metadata(self._root) or metadata
-        self._shutdown(current)
+        if not error:
+            self._monitor(config)
+        self._shutdown()
         return 0
+
+    def _owned_metadata(self) -> JsonObject | None:
+        with metadata_lock(self._root):
+            metadata = read_metadata(self._root)
+            if metadata is None or not self._owns(metadata):
+                return None
+            recorded = parse_identity(metadata.get("supervisor"))
+            if recorded is None or recorded.pid != os.getpid() or recorded.marker != self._marker:
+                return None
+            return metadata
+
+    def _owns(self, metadata: JsonObject) -> bool:
+        return bool(self._marker) and metadata.get("marker") == self._marker
+
+    def _current(self) -> JsonObject | None:
+        current = read_metadata(self._root)
+        if current is None or not self._owns(current):
+            return None
+        return dict(current)
 
     def _request_stop(self, _signum: int, _frame: object) -> None:
         self._stopping = True
 
+    def _stop_requested(self) -> bool:
+        return self._stopping or (self._root / STOP_NAME).exists()
+
     def _start_services(self, worktree: Path, config: DevConfig, metadata: JsonObject) -> str:
-        marker = str(metadata.get("marker", ""))
+        marker = self._marker
         seed = str(metadata.get("seed", config.seed))
         urls: dict[str, str] = {}
         started: dict[str, JsonValue] = {}
         if self._confine:
             self._policy = service_policy(worktree, self._root, config)
         for name in _order(config):
+            if self._stop_requested():
+                return _STOPPED
             service = config.services[name]
+            log_path = self._root / LOG_DIR / f"{name}.log"
+            if service.prepare:
+                started[name] = {"health": "preparing", "url": "", "log": str(log_path)}
+                if not self._write_progress(started, urls, config, state="starting"):
+                    return _STOPPED
             prepare_error = self._prepare(worktree, service, seed)
+            if self._stop_requested():
+                return _STOPPED
             if prepare_error:
+                started[name] = {"health": "failed", "url": "", "log": str(log_path)}
+                self._write_progress(started, urls, config, state="starting")
                 return prepare_error
             last_error = ""
             handle: ProcessHandle | None = None
@@ -127,7 +164,6 @@ class Supervisor:
                 if self._policy is not None:
                     argv = wrap_service(argv, self._policy)
                     child_env = {**child_env, **self._policy.env}
-                log_path = self._root / LOG_DIR / f"{name}.log"
                 log_fd = open_private_log(log_path)
                 try:
                     handle = CliTool(worktree).start_process(
@@ -140,7 +176,26 @@ class Supervisor:
                     )
                 finally:
                     os.close(log_fd)
+                launched = handle.verified_identity(IDENTITY_WAIT)
+                if launched is None and handle.returncode is None:
+                    self._stop_handle(handle)
+                    return f"service {name} started without a verified identity"
+                pending: dict[str, JsonValue] = {
+                    "health": "starting",
+                    "url": url,
+                    "port": port,
+                    "log": str(log_path),
+                }
+                if launched is not None:
+                    pending["identity"] = identity_json(launched)
+                started[name] = pending
+                if not self._write_progress(started, urls, config, state="starting"):
+                    self._stop_handle(handle)
+                    return _STOPPED
                 ready_error = self._wait_ready(worktree, service, handle, port, log_path)
+                if ready_error == _STOPPED:
+                    self._stop_handle(handle)
+                    return _STOPPED
                 if ready_error:
                     last_error = ready_error
                     self._stop_handle(handle)
@@ -164,7 +219,7 @@ class Supervisor:
                 }
                 self._write_progress(started, urls, config, state="starting")
                 return f"service {name} failed: {last_error}"
-            identity = handle.identity
+            identity = handle.verified_identity(IDENTITY_WAIT)
             if identity is None:
                 self._stop_handle(handle)
                 return f"service {name} started without a verified identity"
@@ -177,11 +232,13 @@ class Supervisor:
                 "log": str(self._root / LOG_DIR / f"{name}.log"),
                 "identity": identity_json(identity),
             }
-            self._write_progress(started, urls, config, state="starting")
+            if not self._write_progress(started, urls, config, state="starting"):
+                return _STOPPED
         preview = _preview_url(config, urls)
         with metadata_lock(self._root):
-            current = read_metadata(self._root) or metadata
-            updated = dict(current)
+            updated = self._current()
+            if updated is None or self._stop_requested():
+                return _STOPPED
             updated["state"] = "healthy"
             updated["preview_url"] = preview
             updated["services"] = started
@@ -215,6 +272,7 @@ class Supervisor:
         if self._policy is not None:
             command = wrap_service(argv, self._policy)
             env = {**env, **self._policy.env}
+        env = {**env, OWNER_ENV: f"{self._marker}:{service.name}"}
         result = CliTool(worktree, timeout=1800.0, env=env).capture_group(command)
         if result.returncode != 0:
             detail = (result.stderr or result.stdout).strip()
@@ -231,10 +289,12 @@ class Supervisor:
     ) -> str:
         deadline = time.time() + service.readiness.timeout
         while time.time() < deadline:
+            if self._stop_requested():
+                return _STOPPED
             if handle.returncode is not None:
                 tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
                 return f"service {service.name} exited with {handle.returncode}: {tail}"
-            if _ready(worktree, service, port, self._policy):
+            if _ready(worktree, service, port, self._policy, f"{self._marker}:{service.name}"):
                 return ""
             time.sleep(0.05)
         tail = read_log_tail(log_path, limit=_LOG_CONTEXT)
@@ -244,7 +304,7 @@ class Supervisor:
         while not self._stopping:
             if (self._root / STOP_NAME).exists():
                 return
-            metadata = read_metadata(self._root)
+            metadata = self._current()
             if metadata is None:
                 return
             idle = metadata.get("idle_timeout")
@@ -267,8 +327,9 @@ class Supervisor:
                         break
                 if changed:
                     with metadata_lock(self._root):
-                        current = read_metadata(self._root) or metadata
-                        updated_metadata = dict(current)
+                        updated_metadata = self._current()
+                        if updated_metadata is None:
+                            return
                         current_services = updated_metadata.get("services")
                         service_records = (
                             dict(current_services) if isinstance(current_services, dict) else {}
@@ -288,20 +349,16 @@ class Supervisor:
             time.sleep(_POLL)
         _ = config
 
-    def _rollback(self, metadata: JsonObject, error: str) -> None:
+    def _rollback(self, error: str) -> None:
         self._stop_handles()
-        with metadata_lock(self._root):
-            current = read_metadata(self._root) or metadata
-            updated = dict(current)
-            updated["state"] = "failed"
-            updated["error"] = error
-            write_metadata(self._root, updated)
+        self._fail(error)
 
-    def _shutdown(self, metadata: JsonObject) -> None:
+    def _shutdown(self) -> None:
         self._stop_handles()
         with metadata_lock(self._root):
-            current = read_metadata(self._root) or metadata
-            updated = dict(current)
+            updated = self._current()
+            if updated is None:
+                return
             updated["state"] = "stopped"
             updated["supervisor"] = None
             services = updated.get("services")
@@ -314,9 +371,9 @@ class Supervisor:
                         cleared[name] = stopped
                 updated["services"] = cleared
             write_metadata(self._root, updated)
-        stop = self._root / STOP_NAME
-        if stop.exists():
-            stop.unlink()
+            stop = self._root / STOP_NAME
+            if stop.exists():
+                stop.unlink()
 
     def _stop_handles(self) -> None:
         for handle in self._handles.values():
@@ -350,19 +407,22 @@ class Supervisor:
         config: DevConfig,
         *,
         state: str,
-    ) -> None:
+    ) -> bool:
         with metadata_lock(self._root):
-            current = read_metadata(self._root) or {}
-            updated = dict(current)
+            updated = self._current()
+            if updated is None:
+                return False
             updated["state"] = state
             updated["services"] = dict(started)
             updated["preview_url"] = _preview_url(config, urls)
             write_metadata(self._root, updated)
+            return True
 
-    def _fail(self, metadata: JsonObject, error: str) -> None:
+    def _fail(self, error: str) -> None:
         with metadata_lock(self._root):
-            current = read_metadata(self._root) or metadata
-            updated = dict(current)
+            updated = self._current()
+            if updated is None:
+                return
             updated["state"] = "failed"
             updated["error"] = error
             write_metadata(self._root, updated)
@@ -393,16 +453,18 @@ def _preview_url(config: DevConfig, urls: Mapping[str, str]) -> str:
     return next(iter(urls.values()))
 
 
-def _ready(worktree: Path, service: DevService, port: int, policy: SandboxPolicy | None) -> bool:
+def _ready(
+    worktree: Path, service: DevService, port: int, policy: SandboxPolicy | None, marker: str
+) -> bool:
     if service.readiness.kind == "tcp":
         return loopback_tcp_ready(port)
     if service.readiness.kind == "http":
         return loopback_http_ready(port, service.readiness.path)
     argv = list(service.readiness.argv)
-    env = None
+    env = {**os.environ, OWNER_ENV: marker}
     if policy is not None:
         argv = wrap_service(argv, policy)
-        env = dict(policy.env)
+        env = {**policy.env, OWNER_ENV: marker}
     result = CliTool(
         service_cwd(worktree, service.cwd),
         timeout=float(service.readiness.timeout),

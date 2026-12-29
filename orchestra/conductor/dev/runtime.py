@@ -59,13 +59,16 @@ from orchestra.tools.cli_tool import (
     CliTool,
     ProcessIdentity,
     identity_matches,
+    owned_processes,
     process_alive,
     process_start_time,
     reap_process,
     try_signal_owned_group,
+    try_signal_owned_process,
 )
 from orchestra.tools.errors import OrchestraError
 
+IDENTITY_WAIT = 5.0
 _LOG_CONTEXT = 40
 _START_WAIT = 1800.0
 _STOP_WAIT = 5.0
@@ -111,18 +114,19 @@ class DevRuntime:
         root = self._prepare_root(worktree)
         deadline = time.time() + _START_WAIT
         while True:
+            leftover: JsonObject | None = None
             with self._lock(root):
                 metadata = self._reconcile(root, worktree, config)
                 if metadata is not None and metadata.get("state") == "healthy":
                     metadata = self._touch(root) or metadata
                     return self._status_from(metadata)
                 if metadata is not None and metadata.get("state") == "starting":
-                    supervisor = parse_identity(metadata.get("supervisor"))
-                    if supervisor is not None and identity_matches(supervisor):
-                        pass
-                    else:
-                        metadata = None
-                if metadata is None or metadata.get("state") in {"stopped", "failed", None}:
+                    generation = str(metadata.get("generation", ""))
+                elif metadata is not None and self._has_leftovers(metadata):
+                    leftover = metadata
+                    self._request_stop(root)
+                    generation = ""
+                else:
                     stop = root / STOP_NAME
                     if stop.exists():
                         stop.unlink()
@@ -156,13 +160,98 @@ class DevRuntime:
                         },
                     )
                     self._spawn_supervisor(worktree, root, marker)
+            if leftover is not None:
+                self._retire(root, leftover, state="stopped", error="")
+                continue
             status = self._wait_until(root, deadline, wanted={"healthy", "failed"})
             if status.state == "healthy":
                 return status
             if status.state == "failed":
                 raise DevError(self._failure_message(root, status))
             if time.time() >= deadline:
-                raise DevError("timed out waiting for the environment to become healthy")
+                return self._expire_start(root, config, generation)
+
+    def _expire_start(self, root: Path, config: DevConfig, generation: str) -> EnvironmentStatus:
+        with self._lock(root):
+            metadata = read_metadata(root)
+            if metadata is None:
+                raise DevError("environment metadata disappeared during startup")
+            status = self._status_from(metadata)
+            if status.state == "healthy":
+                return status
+            if status.state == "failed":
+                raise DevError(self._failure_message(root, status))
+            message = self._timeout_message(root, config, status)
+            if metadata.get("generation") != generation:
+                raise DevError(message)
+            self._request_stop(root)
+        self._retire(root, metadata, state="failed", error=message)
+        raise DevError(message)
+
+    def _retire(self, root: Path, snapshot: JsonObject, *, state: str, error: str) -> None:
+        unresolved = self._halt(root, snapshot)
+        with self._lock(root):
+            current = read_metadata(root) or snapshot
+            if current.get("generation") != snapshot.get("generation"):
+                if unresolved:
+                    raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+                return
+            updated = self._retired(current, snapshot, unresolved, state=state)
+            if error:
+                updated["error"] = error
+            write_metadata(root, updated)
+        if unresolved:
+            detail = "unresolved cleanup: " + "; ".join(unresolved)
+            raise DevError(f"{error}\n{detail}" if error else detail)
+
+    def _halt(self, root: Path, snapshot: JsonObject) -> tuple[str, ...]:
+        self._wait_for_owned_exit(snapshot)
+        current = read_metadata(root)
+        if current is not None and current.get("generation") == snapshot.get("generation"):
+            merged = dict(current)
+            if parse_identity(merged.get("supervisor")) is None:
+                merged["supervisor"] = snapshot.get("supervisor")
+            merged["services"] = _merged_services(snapshot, current)
+            return self._stop_owned(root, merged, request_stop=False)
+        return self._stop_owned(root, snapshot, request_stop=False)
+
+    def _retired(
+        self,
+        current: JsonObject,
+        snapshot: JsonObject,
+        unresolved: Sequence[str],
+        *,
+        state: str,
+    ) -> JsonObject:
+        updated = dict(current)
+        updated["state"] = state if not unresolved else "failed"
+        updated["unresolved"] = list(unresolved)
+        if unresolved:
+            if parse_identity(updated.get("supervisor")) is None:
+                updated["supervisor"] = snapshot.get("supervisor")
+            updated["services"] = _merged_services(snapshot, current)
+        else:
+            updated["supervisor"] = None
+        services = updated.get("services")
+        if isinstance(services, dict):
+            cleared: dict[str, JsonValue] = {}
+            for name, item in services.items():
+                if isinstance(item, dict):
+                    stopped = dict(item)
+                    stopped["health"] = (
+                        "stopped" if not unresolved else item.get("health", "failed")
+                    )
+                    cleared[name] = stopped
+            updated["services"] = cleared
+        return updated
+
+    def _has_leftovers(self, metadata: JsonObject) -> bool:
+        if metadata.get("unresolved"):
+            return True
+        if any(not self._identity_gone(identity) for identity in self._owned_identities(metadata)):
+            return True
+        marker = _environment_marker(metadata)
+        return marker is None or bool(owned_processes(marker))
 
     def status(self) -> EnvironmentStatus:
         worktree, config = self._load()
@@ -212,10 +301,8 @@ class DevRuntime:
                 raise DevError(prepare_error)
             snapshot = metadata
             self._request_stop(root)
-        self._wait_for_owned_exit(snapshot)
-        unresolved = self._stop_owned(root, snapshot, request_stop=False)
-        if unresolved:
-            raise DevError("unresolved cleanup: " + "; ".join(unresolved))
+        if snapshot is not None:
+            self._retire(root, snapshot, state="stopped", error="")
         with self._lock(root):
             self._wipe_disposable(root)
         return self.up()
@@ -259,23 +346,10 @@ class DevRuntime:
             self._assert_owner(root, worktree, metadata)
             snapshot = metadata
             self._request_stop(root)
-        self._wait_for_owned_exit(snapshot)
-        unresolved = self._stop_owned(root, snapshot, request_stop=False)
+        unresolved = self._halt(root, snapshot)
         with self._lock(root):
             current = read_metadata(root) or snapshot
-            updated = dict(current)
-            updated["state"] = "stopped" if not unresolved else "failed"
-            updated["unresolved"] = list(unresolved)
-            updated["supervisor"] = None
-            services = updated.get("services")
-            if isinstance(services, dict):
-                cleared: dict[str, JsonValue] = {}
-                for name, item in services.items():
-                    if isinstance(item, dict):
-                        stopped = dict(item)
-                        stopped["health"] = "stopped"
-                        cleared[name] = stopped
-                updated["services"] = cleared
+            updated = self._retired(current, snapshot, unresolved, state="stopped")
             write_metadata(root, updated)
             status = self._status_from(updated)
         if status.unresolved:
@@ -393,17 +467,23 @@ class DevRuntime:
             )
         finally:
             os.close(log)
-        identity = handle.identity
-        deadline = time.time() + 1.0
-        while identity is None and time.time() < deadline and handle.returncode is None:
-            time.sleep(0.02)
-            identity = handle.identity
-        if identity is None:
-            handle.terminate_group()
-            raise DevError("supervisor started without a verified identity")
-        threading.Thread(target=handle.wait, daemon=True).start()
+        identity = handle.verified_identity(IDENTITY_WAIT)
         metadata = read_metadata(root) or {}
         updated = dict(metadata)
+        if identity is None:
+            exited = handle.returncode
+            handle.kill_group()
+            handle.wait()
+            if exited is None:
+                reason = "supervisor started without a verified identity"
+            else:
+                reason = f"supervisor exited with {exited} during startup"
+            updated["state"] = "failed"
+            updated["error"] = reason
+            write_metadata(root, updated)
+            tail = read_log_tail(root / LOG_DIR / "supervisor.log", limit=_LOG_CONTEXT)
+            raise DevError(f"{reason}\n{tail}".strip())
+        threading.Thread(target=handle.wait, daemon=True).start()
         updated["supervisor"] = identity_json(identity)
         write_metadata(root, updated)
 
@@ -412,11 +492,31 @@ class DevRuntime:
             metadata = read_metadata(root)
             if metadata is not None and metadata.get("state") in wanted:
                 return self._status_from(metadata)
+            if metadata is not None and metadata.get("state") == "starting":
+                supervisor = parse_identity(metadata.get("supervisor"))
+                if supervisor is not None and self._identity_gone(supervisor):
+                    abandoned = self._abandon_start(root, metadata)
+                    if abandoned is not None:
+                        return abandoned
             time.sleep(0.05)
         metadata = read_metadata(root)
         if metadata is None:
             raise DevError("environment metadata disappeared during startup")
         return self._status_from(metadata)
+
+    def _abandon_start(self, root: Path, snapshot: JsonObject) -> EnvironmentStatus | None:
+        with self._lock(root):
+            current = read_metadata(root)
+            if current is None or current.get("generation") != snapshot.get("generation"):
+                return None
+            if current.get("state") != "starting":
+                return None
+            self._request_stop(root)
+        tail = read_log_tail(root / LOG_DIR / "supervisor.log", limit=_LOG_CONTEXT)
+        error = f"supervisor exited during startup\n{tail}".strip()
+        self._retire(root, current, state="failed", error=error)
+        retired = read_metadata(root) or current
+        return self._status_from(retired)
 
     def _reconcile(self, root: Path, worktree: Path, config: DevConfig) -> JsonObject | None:
         metadata = read_metadata(root)
@@ -430,22 +530,8 @@ class DevRuntime:
         supervisor = parse_identity(metadata.get("supervisor"))
         supervisor_alive = supervisor is not None and identity_matches(supervisor)
         if state in {"healthy", "starting"} and not supervisor_alive:
-            unresolved = self._stop_owned(root, metadata, include_supervisor=False)
-            updated = dict(metadata)
-            updated["state"] = "stopped" if not unresolved else "failed"
-            updated["unresolved"] = list(unresolved)
-            updated["supervisor"] = None
-            services = updated.get("services")
-            if isinstance(services, dict):
-                cleared: dict[str, JsonValue] = {}
-                for name, item in services.items():
-                    if isinstance(item, dict):
-                        stopped = dict(item)
-                        stopped["health"] = (
-                            "stopped" if not unresolved else item.get("health", "failed")
-                        )
-                        cleared[name] = stopped
-                updated["services"] = cleared
+            unresolved = self._stop_owned(root, metadata)
+            updated = self._retired(metadata, metadata, unresolved, state="stopped")
             write_metadata(root, updated)
             if unresolved:
                 raise DevError("unresolved cleanup: " + "; ".join(unresolved))
@@ -476,11 +562,12 @@ class DevRuntime:
         root: Path,
         metadata: JsonObject | None,
         *,
-        include_supervisor: bool = True,
         request_stop: bool = True,
     ) -> tuple[str, ...]:
         if metadata is None:
             return ()
+        if request_stop:
+            self._request_stop(root)
         unresolved: list[str] = []
         services = metadata.get("services")
         if isinstance(services, dict):
@@ -492,13 +579,36 @@ class DevRuntime:
                 )
                 if problem:
                     unresolved.append(problem)
-        if include_supervisor:
-            problem = self._stop_identity(parse_identity(metadata.get("supervisor")), "supervisor")
-            if problem:
-                unresolved.append(problem)
-        if request_stop:
-            self._request_stop(root)
+        problem = self._stop_identity(parse_identity(metadata.get("supervisor")), "supervisor")
+        if problem:
+            unresolved.append(problem)
+        marker = _environment_marker(metadata)
+        if marker is None:
+            unresolved.append("environment owner marker is missing or invalid")
+        else:
+            unresolved.extend(self._sweep_marked(marker))
         return tuple(unresolved)
+
+    def _sweep_marked(self, marker: str) -> tuple[str, ...]:
+        remaining = owned_processes(marker)
+        for signum in (15, 9):
+            if not remaining:
+                return ()
+            ordered = sorted(remaining, key=lambda identity: identity.marker != marker)
+            for identity in ordered:
+                problem = try_signal_owned_process(identity, signum)
+                if problem:
+                    time.sleep(0.1)
+                    problem = try_signal_owned_process(identity, signum)
+                if problem:
+                    return (f"owned process {identity.pid}: {problem}",)
+            deadline = time.time() + _STOP_WAIT
+            while True:
+                remaining = owned_processes(marker)
+                if not remaining or time.time() >= deadline:
+                    break
+                time.sleep(0.05)
+        return tuple(f"owned process pid {identity.pid} is still running" for identity in remaining)
 
     def _owned_identities(self, metadata: JsonObject | None) -> tuple[ProcessIdentity, ...]:
         if metadata is None:
@@ -518,12 +628,14 @@ class DevRuntime:
         return tuple(found)
 
     def _wait_for_owned_exit(self, metadata: JsonObject | None) -> None:
-        identities = self._owned_identities(metadata)
-        if not identities:
+        if metadata is None:
+            return
+        marker = _environment_marker(metadata)
+        if marker is None:
             return
         deadline = time.time() + _STOP_WAIT
         while time.time() < deadline:
-            if all(self._identity_gone(identity) for identity in identities):
+            if not any(identity.marker == marker for identity in owned_processes(marker)):
                 return
             time.sleep(0.05)
 
@@ -688,6 +800,22 @@ class DevRuntime:
         context = "\n".join(logs)
         return f"{error}\n{context}".strip()
 
+    def _timeout_message(self, root: Path, config: DevConfig, status: EnvironmentStatus) -> str:
+        health = {service.name: service.health for service in status.services}
+        pending = [name for name in config.services if health.get(name) != "healthy"]
+        names = pending or list(config.services)
+        lines = ["timed out waiting for the environment to become healthy"]
+        for name in names:
+            state = health.get(name, "not started")
+            tail = read_log_tail(root / LOG_DIR / f"{name}.log", limit=_LOG_CONTEXT)
+            lines.append(
+                f"service {name} ({state}): {tail}" if tail else f"service {name} ({state})"
+            )
+        supervisor = read_log_tail(root / LOG_DIR / "supervisor.log", limit=_LOG_CONTEXT)
+        if supervisor:
+            lines.append(f"supervisor: {supervisor}")
+        return "\n".join(lines)
+
     def _child_env(self, extra: Mapping[str, str]) -> dict[str, str]:
         env = {
             key: value
@@ -696,6 +824,39 @@ class DevRuntime:
         }
         env.update(extra)
         return env
+
+
+def _environment_marker(metadata: Mapping[str, JsonValue]) -> str | None:
+    environment = metadata.get("environment_id")
+    generation = metadata.get("generation")
+    if not isinstance(environment, str) or not environment:
+        return None
+    if not isinstance(generation, str) or not generation:
+        return None
+    expected = f"{environment}:{generation}"
+    return expected if metadata.get("marker") == expected else None
+
+
+def _merged_services(
+    snapshot: Mapping[str, JsonValue], current: Mapping[str, JsonValue]
+) -> dict[str, JsonValue]:
+    merged: dict[str, JsonValue] = {}
+    for source in (snapshot, current):
+        services = source.get("services")
+        if not isinstance(services, dict):
+            continue
+        for name, item in services.items():
+            previous = merged.get(name)
+            if (
+                isinstance(item, dict)
+                and isinstance(previous, dict)
+                and parse_identity(item.get("identity")) is None
+                and parse_identity(previous.get("identity")) is not None
+            ):
+                merged[name] = {**item, "identity": previous["identity"]}
+            else:
+                merged[name] = item
+    return merged
 
 
 def allocate_port() -> int:

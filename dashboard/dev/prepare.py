@@ -94,9 +94,6 @@ def _ensure_locked_dependencies(frontend: Path) -> None:
         raise DashboardDevError("frontend dependencies are missing")
     if modules.is_dir() and stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == digest:
         return
-    if modules.is_dir() and vite.exists() and not stamp.is_file():
-        stamp.write_text(digest + "\n", encoding="utf-8")
-        return
     if modules.exists():
         shutil.rmtree(modules)
     result = CliTool(frontend, timeout=PREPARE_TIMEOUT).capture_group(
@@ -107,6 +104,8 @@ def _ensure_locked_dependencies(frontend: Path) -> None:
             shutil.rmtree(modules)
         detail = (result.stderr or result.stdout).strip()
         raise DashboardDevError(f"npm ci failed: {detail}")
+    if not modules.is_dir():
+        raise DashboardDevError("npm ci did not produce node_modules")
     stamp.write_text(digest + "\n", encoding="utf-8")
 
 

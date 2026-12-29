@@ -6,6 +6,7 @@ import os
 import signal
 import socket
 import subprocess
+import time
 import uuid
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager, suppress
@@ -150,6 +151,45 @@ def identity_matches(identity: ProcessIdentity) -> bool:
     return identify_process(identity.pid, identity.marker) == identity
 
 
+def owned_processes(marker: str) -> tuple[ProcessIdentity, ...]:
+    """Return live processes whose owner marker is `marker` or one of its `marker:` children."""
+    if not marker:
+        return ()
+    child_prefix = f"{marker}:"
+    current = os.getpid()
+    found: list[ProcessIdentity] = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == current:
+            continue
+        owner = process_marker(pid)
+        if owner is None or (owner != marker and not owner.startswith(child_prefix)):
+            continue
+        identity = identify_process(pid, owner)
+        if identity is not None:
+            found.append(identity)
+    return tuple(found)
+
+
+def try_signal_owned_process(identity: ProcessIdentity, signum: int) -> str | None:
+    """Signal one process only after its identity matches."""
+    if not identity_matches(identity):
+        if not process_alive(identity.pid) or process_start_time(identity.pid) != (
+            identity.start_time
+        ):
+            return None
+        return f"refusing to signal pid {identity.pid} without a matching owner identity"
+    try:
+        os.kill(identity.pid, signum)
+    except ProcessLookupError:
+        return None
+    except OSError as error:
+        return f"cannot signal process: {error}"
+    return None
+
+
 def signal_owned_group(identity: ProcessIdentity, signum: int) -> None:
     """Signal a process group only after identity matches. Never signal on PID alone."""
     if os.name != "posix":
@@ -249,6 +289,22 @@ class ProcessHandle:
         if self._marker is None:
             return None
         return identify_process(self._process.pid, self._marker)
+
+    def verified_identity(self, timeout: float) -> ProcessIdentity | None:
+        """Wait for the launched process to expose its owner identity.
+
+        The kernel can publish `/proc/<pid>/environ` after `Popen` returns.
+        """
+        if self._marker is None:
+            return None
+        deadline = time.monotonic() + timeout
+        while True:
+            identity = self.identity
+            if identity is not None:
+                return identity
+            if self.returncode is not None or time.monotonic() >= deadline:
+                return None
+            time.sleep(0.01)
 
     @staticmethod
     def pid_exists(pid: int) -> bool:

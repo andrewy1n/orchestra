@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -11,10 +12,22 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.conductor.dev import DevRuntime
+from orchestra.conductor.dev import DevError, DevRuntime
 from orchestra.conductor.dev.paths import environment_dir
-from orchestra.conductor.dev.store import metadata_lock, read_metadata, write_metadata
-from orchestra.tools.cli_tool import identify_process, process_start_time
+from orchestra.conductor.dev.store import (
+    metadata_lock,
+    parse_identity,
+    read_metadata,
+    write_metadata,
+)
+from orchestra.tools import cli_tool
+from orchestra.tools.cli_tool import (
+    ProcessIdentity,
+    identify_process,
+    identity_matches,
+    owned_processes,
+    process_start_time,
+)
 
 _SERVE = """\
 import os
@@ -444,4 +457,252 @@ readiness = {{ kind = "tcp", timeout = 2 }}
                 break
         assert bound
     runtime.down()
+    _ = state_home
+
+
+def _supervisor(env_dir: Path) -> tuple[ProcessIdentity, str]:
+    metadata = read_metadata(env_dir)
+    assert metadata is not None
+    supervisor = parse_identity(metadata.get("supervisor"))
+    assert supervisor is not None
+    return supervisor, str(metadata["marker"])
+
+
+def _record_supervisor(env_dir: Path, pid: int, offset: int) -> None:
+    start = process_start_time(pid)
+    assert start is not None
+    with metadata_lock(env_dir):
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        metadata["supervisor"] = {
+            "pid": pid,
+            "start_time": start + offset,
+            "marker": "stale-marker",
+            "pgid": pid,
+        }
+        write_metadata(env_dir, metadata)
+
+
+def test_up_stops_the_live_supervisor_of_a_failed_environment(
+    tmp_path: Path, state_home: Path
+) -> None:
+    config = (
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n[dev]\npreview = "web"\n'
+        f"""
+[dev.services.db]
+argv = ["{sys.executable}", "serve.py"]
+cwd = "."
+depends_on = []
+readiness = "http"
+
+[dev.services.web]
+argv = ["{sys.executable}", "serve.py"]
+cwd = "."
+depends_on = ["db"]
+readiness = "http"
+"""
+    )
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    try:
+        runtime.up()
+        env_dir = environment_dir(root.resolve())
+        previous, previous_marker = _supervisor(env_dir)
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        services = metadata["services"]
+        assert isinstance(services, dict)
+        db = services["db"]
+        assert isinstance(db, dict)
+        db_identity = parse_identity(db.get("identity"))
+        assert db_identity is not None
+        os.kill(db_identity.pid, signal.SIGKILL)
+        deadline = time.time() + 5
+        while time.time() < deadline and runtime.status().state != "failed":
+            time.sleep(0.05)
+        assert runtime.status().state == "failed"
+        assert identity_matches(previous)
+        restarted = runtime.up()
+        assert restarted.state == "healthy"
+        assert not identity_matches(previous)
+        assert owned_processes(previous_marker) == ()
+        current, current_marker = _supervisor(env_dir)
+        assert current_marker != previous_marker
+        time.sleep(0.3)
+        assert identity_matches(current)
+        assert runtime.status().state == "healthy"
+        assert _fetch(restarted.preview_url) == b"web"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_up_refuses_to_restart_over_unresolved_cleanup(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    previous, marker = _supervisor(env_dir)
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        _record_supervisor(env_dir, victim.pid, 0)
+        with pytest.raises(DevError, match="unresolved cleanup"):
+            runtime.up()
+        assert victim.poll() is None
+        assert not identity_matches(previous)
+        assert owned_processes(marker) == ()
+        recorded = read_metadata(env_dir)
+        assert recorded is not None
+        assert recorded["marker"] == marker
+        assert recorded["state"] == "failed"
+        with pytest.raises(DevError, match="unresolved cleanup"):
+            runtime.up()
+        assert victim.poll() is None
+    finally:
+        victim.kill()
+        victim.wait(timeout=5)
+        runtime.down()
+    _ = state_home
+
+
+def test_status_stops_a_supervisor_hidden_by_a_stale_identity(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    status = runtime.up()
+    env_dir = environment_dir(root.resolve())
+    previous, marker = _supervisor(env_dir)
+    victim = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        monkeypatch.setattr("orchestra.conductor.dev.runtime._STOP_WAIT", 1.0)
+        _record_supervisor(env_dir, victim.pid, 99)
+        os.kill(previous.pid, signal.SIGSTOP)
+        assert runtime.status().state == "stopped"
+        assert not identity_matches(previous)
+        assert owned_processes(marker) == ()
+        with pytest.raises(OSError):
+            _fetch(status.preview_url)
+        assert victim.poll() is None
+    finally:
+        victim.kill()
+        victim.wait(timeout=5)
+        runtime.down()
+    _ = state_home
+
+
+def test_startup_wait_timeout_rolls_back_with_service_logs(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stalled = (
+        "import os, time\n"
+        "from pathlib import Path\n"
+        "Path(os.environ['ORCHESTRA_DEV_DATA'], 'stalled.pid').write_text(str(os.getpid()))\n"
+        "print('stalled-service-output', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    config = (
+        '[verify.unit]\nrunner = ["true", "{tests}", "{report}"]\n\n[dev]\npreview = "web"\n'
+        f"""
+[dev.services.db]
+argv = ["{sys.executable}", "serve.py"]
+cwd = "."
+depends_on = []
+readiness = "http"
+
+[dev.services.web]
+argv = ["{sys.executable}", "stalled.py"]
+cwd = "."
+depends_on = ["db"]
+readiness = {{ kind = "tcp", timeout = 60 }}
+"""
+    )
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE, "stalled.py": stalled})
+    runtime = DevRuntime(root)
+    monkeypatch.setattr("orchestra.conductor.dev.runtime._START_WAIT", 4.0)
+    try:
+        with pytest.raises(DevError) as caught:
+            runtime.up()
+        message = str(caught.value)
+        assert "timed out" in message
+        assert "service web (starting)" in message
+        assert "stalled-service-output" in message
+        env_dir = environment_dir(root.resolve())
+        metadata = read_metadata(env_dir)
+        assert metadata is not None
+        assert metadata["state"] == "failed"
+        assert metadata["supervisor"] is None
+        assert owned_processes(str(metadata["marker"])) == ()
+        stalled_pid = int((env_dir / "data" / "stalled.pid").read_text(encoding="utf-8"))
+        assert not cli_tool.process_alive(stalled_pid)
+        assert {service.health for service in runtime.status().services} == {"stopped"}
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_startup_timeout_during_preparation_stops_the_prepare_command(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config() + (f'prepare = ["{sys.executable}", "-c", "import time; time.sleep(60)"]\n')
+    root = _repo(tmp_path, "repo", config, {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    monkeypatch.setattr("orchestra.conductor.dev.runtime._START_WAIT", 3.0)
+    monkeypatch.setattr("orchestra.conductor.dev.runtime._STOP_WAIT", 1.0)
+    try:
+        with pytest.raises(DevError, match=r"service web \(preparing\)"):
+            runtime.up()
+        metadata = read_metadata(environment_dir(root.resolve()))
+        assert metadata is not None
+        assert owned_processes(str(metadata["marker"])) == ()
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_up_waits_for_a_late_supervisor_identity(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    hidden = {"count": 0}
+    original = cli_tool.process_marker
+
+    def late_marker(pid: int) -> str | None:
+        if hidden["count"] < 5:
+            hidden["count"] += 1
+            return None
+        return original(pid)
+
+    runtime = DevRuntime(root)
+    monkeypatch.setattr(cli_tool, "process_marker", late_marker)
+    try:
+        assert runtime.up().state == "healthy"
+        assert hidden["count"] == 5
+        supervisor, _marker = _supervisor(environment_dir(root.resolve()))
+        assert identity_matches(supervisor)
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_unverifiable_supervisor_is_stopped_and_reported(
+    tmp_path: Path, state_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    original = cli_tool.process_marker
+
+    def missing_marker(pid: int) -> str | None:
+        _ = pid
+        return None
+
+    monkeypatch.setattr("orchestra.conductor.dev.runtime.IDENTITY_WAIT", 0.3)
+    monkeypatch.setattr(cli_tool, "process_marker", missing_marker)
+    with pytest.raises(DevError, match="supervisor started without a verified identity"):
+        runtime.up()
+    monkeypatch.setattr(cli_tool, "process_marker", original)
+    metadata = read_metadata(environment_dir(root.resolve()))
+    assert metadata is not None
+    assert metadata["state"] == "failed"
+    assert owned_processes(str(metadata["marker"])) == ()
     _ = state_home

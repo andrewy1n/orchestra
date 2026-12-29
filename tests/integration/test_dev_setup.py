@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -8,6 +9,10 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
+from dashboard.dev.errors import DashboardDevError
+from dashboard.dev.prepare import LOCK_STAMP, prepare_frontend
 from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.review.visual_evidence import prepare_base_capture
 from orchestra.tools.git import Git
@@ -90,6 +95,64 @@ def test_prepare_failure_does_not_reuse_stale_build(tmp_path: Path) -> None:
     assert not (frontend / "dist" / "index.html").exists()
 
 
+def _unstamped_frontend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    frontend = tmp_path / "dashboard" / "frontend"
+    dependency = frontend / "dep"
+    dependency.mkdir(parents=True)
+    (dependency / "package.json").write_text(
+        json.dumps({"name": "dep", "version": "1.0.0"}), encoding="utf-8"
+    )
+    manifest = {"name": "fixture", "version": "1.0.0", "dependencies": {"dep": "file:dep"}}
+    (frontend / "package.json").write_text(json.dumps({**manifest, "private": True}))
+    lock = {
+        "name": "fixture",
+        "version": "1.0.0",
+        "lockfileVersion": 3,
+        "requires": True,
+        "packages": {
+            "": manifest,
+            "dep": {"version": "1.0.0"},
+            "node_modules/dep": {"resolved": "dep", "link": True},
+        },
+    }
+    (frontend / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+    binaries = frontend / "node_modules" / ".bin"
+    binaries.mkdir(parents=True)
+    (binaries / "vite").write_text("stale", encoding="utf-8")
+    (frontend / "node_modules" / "stale-package").mkdir()
+    monkeypatch.setenv("ORCHESTRA_DEV_WORKTREE", str(tmp_path))
+    monkeypatch.setenv("npm_config_cache", str(tmp_path / "npm-cache"))
+    monkeypatch.setenv("npm_config_offline", "true")
+    return frontend
+
+
+def test_missing_stamp_reinstalls_locked_dependencies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frontend = _unstamped_frontend(tmp_path, monkeypatch)
+    prepare_frontend(build=False)
+    modules = frontend / "node_modules"
+    assert not (modules / "stale-package").exists()
+    assert (modules / "dep" / "package.json").is_file()
+    digest = hashlib.sha256((frontend / "package-lock.json").read_bytes()).hexdigest()
+    assert (modules / LOCK_STAMP).read_text(encoding="utf-8").strip() == digest
+    (modules / "kept").write_text("kept", encoding="utf-8")
+    prepare_frontend(build=False)
+    assert (modules / "kept").is_file()
+
+
+def test_failed_install_without_a_stamp_records_no_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    frontend = _unstamped_frontend(tmp_path, monkeypatch)
+    manifest = json.loads((frontend / "package.json").read_text(encoding="utf-8"))
+    manifest["dependencies"]["unlocked"] = "1.0.0"
+    (frontend / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(DashboardDevError, match="npm ci failed"):
+        prepare_frontend(build=False)
+    assert not (frontend / "node_modules" / LOCK_STAMP).exists()
+
+
 def test_playwright_and_capture_allocate_distinct_ports_when_unset() -> None:
     script = """
 import { allocateLoopbackPort } from "./e2e/port.ts";
@@ -126,7 +189,19 @@ console.log(JSON.stringify({ first, second }));
     assert "reuseExistingServer: false" in capture
 
 
-def test_capture_uses_the_same_port_as_the_imported_playwright_config() -> None:
+def test_capture_uses_the_same_port_as_the_imported_playwright_config(tmp_path: Path) -> None:
+    tree = _fresh_checkout(tmp_path)
+    frontend = tree / "dashboard" / "frontend"
+    prepared = subprocess.run(
+        [sys.executable, "-m", "dashboard.dev", "prepare-deps"],
+        cwd=REPO,
+        env={**os.environ, "ORCHESTRA_DEV_WORKTREE": str(tree)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=1800,
+    )
+    assert prepared.returncode == 0, prepared.stdout + prepared.stderr
     script = """
 import e2e from "./playwright.config.ts";
 import capture from "./playwright.capture.config.ts";
@@ -139,23 +214,15 @@ console.log(JSON.stringify({
 }));
 """
     unset = {key: value for key, value in os.environ.items() if key != "E2E_PORT"}
+    command = ["node", "--experimental-strip-types", "--input-type=module", "-e", script]
     result = subprocess.run(
-        ["node", "--experimental-strip-types", "-e", script],
-        cwd=FRONTEND,
+        command,
+        cwd=frontend,
         capture_output=True,
         text=True,
         check=False,
         env=unset,
     )
-    if result.returncode != 0:
-        result = subprocess.run(
-            ["npx", "tsx", "-e", script],
-            cwd=FRONTEND,
-            capture_output=True,
-            text=True,
-            check=False,
-            env=unset,
-        )
     assert result.returncode == 0, result.stdout + result.stderr
     payload = json.loads(result.stdout.strip().splitlines()[-1])
     assert payload["e2eUrl"]
@@ -164,8 +231,8 @@ console.log(JSON.stringify({
     assert payload["published"]
     assert payload["e2eUrl"].endswith(f":{payload['published']}")
     reloaded = subprocess.run(
-        ["node", "--experimental-strip-types", "-e", script],
-        cwd=FRONTEND,
+        command,
+        cwd=frontend,
         capture_output=True,
         text=True,
         check=False,
@@ -202,31 +269,27 @@ def test_base_capture_command_prepares_the_frontend(tmp_path: Path) -> None:
     capture = config.checks["frontend-capture"]
     assert capture.command == "npm run capture"
     assert capture.cwd == "dashboard/frontend"
-    git = Git(REPO)
-    revision = git.merge_base("main", git.head())
-    tree = tmp_path / "merge-base"
-    cloned = subprocess.run(
-        ["git", "clone", "--no-checkout", str(REPO), str(tree)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert cloned.returncode == 0, cloned.stdout + cloned.stderr
-    checked_out = subprocess.run(
-        ["git", "-C", str(tree), "checkout", "--detach", revision],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert checked_out.returncode == 0, checked_out.stdout + checked_out.stderr
+    tree = _fresh_checkout(tmp_path)
     frontend = tree / "dashboard" / "frontend"
+    base_scripts = dict(scripts)
+    del base_scripts["prepare-e2e"]
+    del base_scripts["pree2e"]
+    base_scripts["precapture"] = scripts["precapture"].replace(
+        "npm run prepare-e2e", "npm run build"
+    )
+    (frontend / "package.json").write_text(
+        json.dumps({**package, "scripts": base_scripts}, indent=2), encoding="utf-8"
+    )
+    git = Git(tree)
+    git.text("commit", "-qam", "base without frontend preparation")
     assert not (frontend / "node_modules").exists()
     prepare_base_capture(REPO, tree, config)
     assert (frontend / "node_modules" / ".bin" / "vite").exists()
+    assert (frontend / "node_modules" / LOCK_STAMP).is_file()
     assert (frontend / "dist" / "index.html").is_file()
     assert capture.command is not None
     captured = subprocess.run(
-        ["sh", "-c", capture.command],
+        ["sh", "-c", f"{capture.command} -- --list"],
         cwd=tree / (capture.cwd or "."),
         capture_output=True,
         text=True,
@@ -234,5 +297,7 @@ def test_base_capture_command_prepares_the_frontend(tmp_path: Path) -> None:
         timeout=1800,
     )
     assert captured.returncode == 0, captured.stdout + captured.stderr
+    assert "screens.capture.ts" in captured.stdout
+    assert (tree / ".suite" / "capture").is_dir()
     assert (frontend / "node_modules").is_dir()
     assert (frontend / "dist" / "index.html").is_file()

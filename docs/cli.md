@@ -48,6 +48,12 @@ without starting services. Runtime metadata and logs live under
 `$XDG_STATE_HOME/orchestra/dev/<environment-id>/` (default
 `~/.local/state/orchestra/dev/<environment-id>/`) with parent-only permissions.
 
+`up` stops the processes left by a failed or stopped environment before it starts
+a new one. A startup that times out is rolled back, and the error names each
+pending service with its recent log output. Cleanup also stops any process that
+still carries the environment's owner marker, even when a recorded process
+identity is stale.
+
 `orchestra land --phase <phase> --cwd <phase-worktree>` runs
 `orchestra gate <phase>` first. When the gate fails, it prints each
 missing term, exits 5, and pushes nothing. It checks the HEAD of
