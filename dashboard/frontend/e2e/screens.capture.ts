@@ -67,27 +67,35 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 		});
 		const page = await context.newPage();
 		await page.clock.setFixedTime("2026-01-05T12:30:00Z");
-		const capture = async (screen: string): Promise<void> => {
-			await page.setViewportSize({ width, height: 900 });
-			await settle(page);
-			const hidden = await page.evaluate(() =>
-				Math.max(
-					0,
-					...[...document.querySelectorAll("body *")]
-						.filter(
-							(element) =>
-								/auto|scroll/.test(getComputedStyle(element).overflowY) &&
-								element.clientWidth > innerWidth / 2,
-						)
-						.map((element) => element.scrollHeight - element.clientHeight),
-				),
-			);
-			if (hidden > 0) {
-				await page.setViewportSize({ width, height: 900 + hidden });
+		const capture = async (
+			screen: string,
+			options: { fullPage?: boolean } = {},
+		): Promise<void> => {
+			const fullPage = options.fullPage ?? true;
+			if (fullPage) {
+				await page.setViewportSize({ width, height: 900 });
 				await settle(page);
+				const hidden = await page.evaluate(() =>
+					Math.max(
+						0,
+						...[...document.querySelectorAll("body *")]
+							.filter(
+								(element) =>
+									/auto|scroll/.test(getComputedStyle(element).overflowY) &&
+									element.clientWidth > innerWidth / 2,
+							)
+							.map((element) => element.scrollHeight - element.clientHeight),
+					),
+				);
+				if (hidden > 0) {
+					await page.setViewportSize({ width, height: 900 + hidden });
+					await settle(page);
+				}
+			} else {
+				await waitForLoaded(page);
 			}
 			const name = `${screen}-${width}.png`;
-			const shot = { animations: "disabled", fullPage: true } as const;
+			const shot = { animations: "disabled", fullPage } as const;
 			let previous: Buffer | undefined;
 			let current = await page.screenshot(shot);
 			await expect(async () => {
@@ -142,13 +150,44 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			}
 			await page.goto("/#/");
 			await expect(page.locator("[data-hub]")).toBeVisible();
-			await capture("work-environment");
+			await page.setViewportSize({ width, height: 900 });
+			await settle(page);
+			const branch = page.locator('[data-phase-branch="phase/bp-build"]');
+			await expect(branch).toBeVisible();
+			await branch.scrollIntoViewIfNeeded();
+			await branch.click();
+			const peek = page
+				.locator("[data-peek]")
+				.filter({ hasText: "Phase environment" });
+			await expect(peek).toBeVisible();
+			await expect(
+				peek.getByRole("link", { name: "View environment" }),
+			).toBeVisible();
+			await peek.scrollIntoViewIfNeeded();
+			await expect(peek).toBeVisible();
+			await capture("work-environment", { fullPage: false });
 			await page.goto(`${phaseUrl("bp-build")}/tab/build`);
-			await expect(page.locator("[data-phase-environment]")).toBeVisible();
-			await capture("phase-environment");
+			const environment = page.locator("[data-phase-environment]");
+			await expect(environment).toBeVisible();
+			await page.setViewportSize({ width, height: 900 });
+			await settle(page);
+			if ((await environment.getAttribute("open")) === null) {
+				await environment.locator("summary").click();
+			}
+			await expect(environment).toHaveAttribute("open", "");
+			await expect(environment.locator(".env-facts").first()).toBeVisible();
+			await environment.scrollIntoViewIfNeeded();
+			await environment.focus();
+			await expect(environment).toBeFocused();
+			await capture("phase-environment", { fullPage: false });
 			await page.goto(`${phaseUrl("bp-build")}/tab/review`);
-			await expect(page.locator("[data-review-launch]")).toBeVisible();
-			await capture("phase-review-launch");
+			const launch = page.locator("[data-review-launch]");
+			await expect(launch).toBeVisible();
+			await page.setViewportSize({ width, height: 900 });
+			await settle(page);
+			await launch.scrollIntoViewIfNeeded();
+			await expect(launch).toBeVisible();
+			await capture("phase-review-launch", { fullPage: false });
 			for (const state of REVIEW_STATES) {
 				await setReviewState(request, state);
 				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`);

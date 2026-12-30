@@ -168,10 +168,28 @@ export async function recordWalkthrough(
 		await click('[data-phase-row="bp-done"]');
 		await chapter("phase-done", "[data-phase-outcome]");
 		await openSection("work");
-		await chapter("work-environment", "[data-phase-branch]");
+		const branch = page.locator('[data-phase-branch="phase/bp-build"]');
+		await expect(branch).toBeVisible({ timeout: 4_000 });
+		await branch.scrollIntoViewIfNeeded();
+		await branch.click({ timeout: 4_000 });
+		await chapter("work-environment", "[data-peek] [data-view-environment]");
 		await page.goto(`${phaseUrl("bp-build")}/tab/build`, { timeout: 4_000 });
-		await chapter("phase-environment", "[data-phase-environment]");
+		const environment = page.locator("[data-phase-environment]");
+		await expect(environment).toBeVisible({ timeout: 4_000 });
+		if ((await environment.getAttribute("open")) === null) {
+			await environment.locator("summary").click({ timeout: 4_000 });
+		}
+		await expect(environment).toHaveAttribute("open", "");
+		await environment.scrollIntoViewIfNeeded();
+		await environment.focus();
+		await chapter(
+			"phase-environment",
+			"[data-phase-environment][open] .env-facts",
+		);
 		await page.goto(`${phaseUrl("bp-build")}/tab/review`, { timeout: 4_000 });
+		const launch = page.locator("[data-review-launch]");
+		await expect(launch).toBeVisible({ timeout: 4_000 });
+		await launch.scrollIntoViewIfNeeded();
 		await chapter("phase-review-launch", "[data-review-launch]");
 
 		await openSection("ideas");
