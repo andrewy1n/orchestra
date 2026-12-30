@@ -80,7 +80,8 @@ class CliAdapter(ABC):
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
         """Return None when the output holds no readable result."""
 
-    def environment(self) -> Mapping[str, str]:
+    def environment(self, job: AgentJob) -> Mapping[str, str]:
+        del job
         return {**os.environ, JOB_ENV: "1"}
 
     def stdin(self, prompt: str) -> str:
@@ -140,7 +141,7 @@ class CliAdapter(ABC):
                 )
 
     def run(self, job: AgentJob) -> AgentResult:
-        env = {**self.environment(), **job.extra_env}
+        env = {**self.environment(job), **job.extra_env}
         prompt = job.prompt_file.read_text(encoding="utf-8")
         started = time.monotonic()
         done = self._run_attempt(job, self.arguments(job, prompt), self.stdin(prompt), env)

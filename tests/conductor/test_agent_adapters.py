@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,7 +29,8 @@ PROMPT = "do the task\n"
 _STUB = """#!{python}
 import json, os, sys, time
 seen = {{"argv": sys.argv[1:], "stdin": sys.stdin.read(), "cwd": os.getcwd(),
-        "job": os.environ.get("ORCHESTRA_JOB"), "nested": os.environ.get("CLAUDECODE")}}
+        "job": os.environ.get("ORCHESTRA_JOB"), "nested": os.environ.get("CLAUDECODE"),
+        "opencode_config": os.environ.get("OPENCODE_CONFIG_CONTENT")}}
 with open({record!r}, "w") as handle:
     json.dump(seen, handle)
 sys.stdout.write({stdout!r})
@@ -175,6 +177,73 @@ def _cursor_argv(job: AgentJob) -> list[str]:
     return [*argv, *mode, "--", PROMPT]
 
 
+_ANTIGRAVITY_RESULT = {"status": "SUCCESS", "usage": {"total_tokens": 10}}
+
+
+def _antigravity_step(step_type: str, **fields: object) -> dict[str, object]:
+    return {"event": "step_update", "step_update": {"step_type": step_type, **fields}}
+
+
+def _antigravity_result(**fields: object) -> dict[str, object]:
+    return {"event": "result", "result": {**_ANTIGRAVITY_RESULT, **fields}}
+
+
+def _antigravity_read(path: str, state: str) -> dict[str, object]:
+    return _antigravity_step(
+        "tool",
+        tool_name="read_file",
+        state=state,
+        tool_info={"parameters": {"Path": path}},
+    )
+
+
+def _antigravity_failure(message: str) -> Output:
+    return Output(_jsonl(_antigravity_result(status="ERROR", error=message)), code=1)
+
+
+def _antigravity_argv(job: AgentJob) -> list[str]:
+    denied = ["command(canon)", "command(orchestra)"]
+    if job.tools == "read-only":
+        denied.append("write_file(*)")
+    argv = [
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--no-server",
+        "--dangerously-skip-permissions",
+        "--settings",
+        json.dumps({"permissions": {"deny": denied}}),
+    ]
+    if job.model:
+        argv += ["--model", job.model]
+    for directory in job.extra_dirs:
+        argv += ["--add-dir", str(directory)]
+    return argv
+
+
+def _opencode_event(kind: str, message: str = "m", **part: object) -> dict[str, object]:
+    return {"type": kind, "part": {"messageID": message, **part}}
+
+
+_OPENCODE_TEXT = _opencode_event("text", text="done")
+_OPENCODE_STOP = _opencode_event(
+    "step_finish",
+    reason="stop",
+    cost=0.25,
+    tokens={"input": 1, "output": 2, "reasoning": 3, "cache": {"read": 4, "write": 0}},
+)
+
+
+def _opencode_failure(message: str) -> Output:
+    return Output(_jsonl({"type": "error", "error": {"message": message}}), code=1)
+
+
+def _opencode_argv(job: AgentJob) -> list[str]:
+    model = ["--model", job.model] if job.model else []
+    return ["run", "--standalone", "--format", "json", "--auto", *model]
+
+
 SPECS = (
     Spec(
         adapter="claude-cli",
@@ -205,6 +274,32 @@ SPECS = (
         failure=_cursor_failure,
         argv=_cursor_argv,
         stdin="",
+    ),
+    Spec(
+        adapter="antigravity",
+        executable="agy",
+        success=Output(
+            _jsonl(
+                _antigravity_step("agent_response", text_delta="do"),
+                _antigravity_step("agent_response", text_delta="ne\n"),
+                _antigravity_result(),
+            )
+        ),
+        tokens_total=10,
+        cost_usd=None,
+        failure=_antigravity_failure,
+        argv=_antigravity_argv,
+        stdin=json.dumps({"event": "user", "message": {"content": PROMPT}}) + "\n",
+    ),
+    Spec(
+        adapter="opencode",
+        executable="opencode",
+        success=Output(_jsonl(_OPENCODE_TEXT, _OPENCODE_STOP)),
+        tokens_total=10,
+        cost_usd=0.25,
+        failure=_opencode_failure,
+        argv=_opencode_argv,
+        stdin=PROMPT,
     ),
 )
 
@@ -257,6 +352,8 @@ class Stub:
 CLAUDE_ONLY = pytest.mark.parametrize("stub", [SPECS[0]], indirect=True, ids=["claude-cli"])
 CODEX_ONLY = pytest.mark.parametrize("stub", [SPECS[1]], indirect=True, ids=["codex"])
 CURSOR_ONLY = pytest.mark.parametrize("stub", [SPECS[2]], indirect=True, ids=["cursor"])
+ANTIGRAVITY_ONLY = pytest.mark.parametrize("stub", [SPECS[3]], indirect=True, ids=["antigravity"])
+OPENCODE_ONLY = pytest.mark.parametrize("stub", [SPECS[4]], indirect=True, ids=["opencode"])
 
 
 @pytest.fixture(params=SPECS, ids=lambda spec: spec.adapter)
@@ -267,6 +364,7 @@ def stub(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     return Stub(request.param, tmp_path)
 
 
@@ -920,3 +1018,148 @@ def test_codex_records_resized_images_from_a_spawned_subagent(
     stub.install(Output(_jsonl(*_CODEX_STARTED, _CODEX_MESSAGE, _CODEX_COMPLETED)))
 
     assert stub.run(stub.job("read-only")).opened_paths == [str(shown)]
+
+
+@ANTIGRAVITY_ONLY
+def test_antigravity_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _jsonl(
+                _antigravity_step("agent_response", text_delta="Looking.\n"),
+                _antigravity_read("seen.png", "DONE"),
+                _antigravity_step("agent_response", text_delta="done\n"),
+                _antigravity_result(response="Looking.\ndone\n"),
+            )
+        )
+    )
+
+    assert stub.run(stub.job()).final_text == "done"
+
+
+@ANTIGRAVITY_ONLY
+def test_antigravity_review_records_only_successful_reads(stub: Stub) -> None:
+    events = [
+        _antigravity_read("seen.png", "ACTIVE"),
+        _antigravity_read("seen.png", "DONE"),
+        _antigravity_read("missing.png", "ERROR"),
+        _antigravity_step("agent_response", text_delta="done"),
+    ]
+    stub.install(Output(_jsonl(*events, _antigravity_result())))
+
+    assert stub.run(stub.job("read-only")).opened_paths == ["seen.png"]
+
+
+@ANTIGRAVITY_ONLY
+def test_antigravity_keeps_the_user_deny_rules(
+    stub: Stub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"deny": ["command(rm)"]}}))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    stub.install(stub.spec.success)
+
+    stub.run(stub.job())
+
+    argv = stub.seen()["argv"]
+    assert isinstance(argv, list)
+    rules = json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
+    assert rules == ["command(rm)", "command(canon)", "command(orchestra)"]
+
+
+@ANTIGRAVITY_ONLY
+@pytest.mark.parametrize(
+    "settings_text",
+    [
+        "not json",
+        "[]",
+        '{"permissions": null}',
+        '{"permissions": []}',
+        '{"permissions": {"deny": "command(rm)"}}',
+        '{"permissions": {"deny": null}}',
+        '{"permissions": {"deny": ["command(rm)", 1]}}',
+    ],
+)
+def test_antigravity_refuses_settings_whose_deny_rules_it_cannot_keep(
+    stub: Stub, tmp_path: Path, settings_text: str
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(settings_text)
+    stub.install(stub.spec.success)
+
+    with pytest.raises(ValueError, match=re.escape(str(settings))):
+        stub.run(stub.job())
+
+    assert not (stub.root / "seen.json").exists()
+
+
+@ANTIGRAVITY_ONLY
+@pytest.mark.parametrize("settings_text", ["{}", '{"permissions": {}}'])
+def test_antigravity_runs_when_the_user_has_no_deny_rules(
+    stub: Stub, tmp_path: Path, settings_text: str
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(settings_text)
+    stub.install(stub.spec.success)
+
+    assert stub.run(stub.job()).status == "ok"
+
+
+@OPENCODE_ONLY
+@pytest.mark.parametrize(
+    ("tools", "denied"),
+    [("edit", []), ("read-only", [("edit", "*")])],
+)
+def test_opencode_denies_store_commands_and_read_only_edits(
+    stub: Stub, tools: ToolMode, denied: list[tuple[str, str]]
+) -> None:
+    stub.install(stub.spec.success)
+
+    stub.run(stub.job(tools))
+
+    config = stub.seen()["opencode_config"]
+    assert isinstance(config, str)
+    rules = [("shell", "canon *"), ("shell", "orchestra *"), *denied]
+    assert json.loads(config) == {
+        "permissions": [
+            {"action": action, "resource": resource, "effect": "deny"} for action, resource in rules
+        ]
+    }
+
+
+@OPENCODE_ONLY
+def test_opencode_review_answers_from_the_last_message_and_records_reads(stub: Stub) -> None:
+    def read(path: str, status: str) -> dict[str, object]:
+        return _opencode_event(
+            "tool_use", tool="read", state={"status": status, "input": {"path": path}}
+        )
+
+    stub.install(
+        Output(
+            _jsonl(
+                _opencode_event("text", "first", text="Looking."),
+                read("seen.png", "completed"),
+                read("missing.png", "error"),
+                _opencode_event("step_finish", "first", reason="tool-calls"),
+                _OPENCODE_TEXT,
+                _OPENCODE_STOP,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert (result.final_text, result.opened_paths) == ("done", ["seen.png"])
+
+
+@OPENCODE_ONLY
+def test_opencode_output_that_stops_mid_turn_is_a_runner_fault(stub: Stub) -> None:
+    stub.install(
+        Output(_jsonl(_OPENCODE_TEXT, _opencode_event("step_finish", reason="tool-calls")))
+    )
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind) == ("error", "output")
