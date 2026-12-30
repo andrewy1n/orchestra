@@ -83,23 +83,23 @@ index = 0
 reason = "returns None when remote.json is absent so the store opens local SQLite"
 
 [[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend._select_rows"
+path = "orchestra/canon/sqlite_query.py"
+function = "_decoded_rows"
 catches = ["StoreError", "ValueError"]
 index = 0
 reason = "collects the unreadable row message in the caller's error list and skips the row"
 contract = "docs/guides/failure-contracts.md#Validation lists a malformed record"
 
 [[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend._materialized_record"
+path = "orchestra/canon/sqlite_integrity.py"
+function = "_materialized_record"
 catches = ["KeyError", "TypeError", "ValueError"]
 index = 0
 reason = "appends a malformed materialized record message to the integrity errors"
 
 [[handler]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend._check_history_row"
+path = "orchestra/canon/sqlite_integrity.py"
+function = "_check_history_row"
 catches = ["KeyError", "TypeError", "ValueError"]
 index = 0
 reason = "appends a malformed history snapshot message to the integrity errors"
@@ -1112,8 +1112,8 @@ index = 0
 reason = "serializes the stopped outcome and its cause for callers and the saved report"
 
 [[suppress]]
-path = "orchestra/canon/sqlite_backend.py"
-function = "SqliteBackend._migrate_record_refs"
+path = "orchestra/canon/sqlite_schema.py"
+function = "migrate_record_refs"
 catches = ["StoreError"]
 index = 0
 reason = "keeps the first error, which is raised again after the rollback"
