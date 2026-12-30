@@ -209,7 +209,9 @@ describe("node inspector", () => {
 		);
 		expect(header?.querySelector("h2")?.textContent).toBe("a");
 		expect(
-			[...(header?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
+			[...(header?.querySelectorAll("button") ?? [])].map((b) =>
+				b.getAttribute("aria-label"),
+			),
 		).toEqual(["Expand", "Close"]);
 	});
 

@@ -1,4 +1,7 @@
 <script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Maximize2 from "@lucide/svelte/icons/maximize-2";
+  import X from "@lucide/svelte/icons/x";
   import Label from "$lib/parts/Label.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
@@ -227,9 +230,31 @@
       </div>
       <div class="node-inspector-actions">
         {#if placement === "drawer"}
-          <button type="button" data-inspector-expand onclick={() => inspector.expand()}>Expand</button>
+          <button
+            type="button"
+            class="node-inspector-icon-btn"
+            data-inspector-expand
+            aria-label="Expand"
+            title="Expand"
+            onclick={() => inspector.expand()}
+          >
+            <Maximize2 size={15} strokeWidth={1.9} aria-hidden="true" />
+          </button>
         {/if}
-        <button type="button" data-inspector-close onclick={onclose}>{placement === "drawer" ? "Close" : "Back"}</button>
+        <button
+          type="button"
+          class="node-inspector-icon-btn"
+          data-inspector-close
+          aria-label={placement === "drawer" ? "Close" : "Back"}
+          title={placement === "drawer" ? "Close" : "Back"}
+          onclick={onclose}
+        >
+          {#if placement === "drawer"}
+            <X size={15} strokeWidth={1.9} aria-hidden="true" />
+          {:else}
+            <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+          {/if}
+        </button>
       </div>
     </header>
     {#if view.kind === "task" && view.deviation}
@@ -358,6 +383,7 @@
 <style>
   .node-inspector {
     display: flex;
+    flex: 1 0 auto;
     flex-direction: column;
     gap: 14px;
     min-width: 0;
@@ -373,7 +399,7 @@
 
   .node-inspector-actions {
     display: flex;
-    gap: 4px;
+    gap: 6px;
     flex-shrink: 0;
   }
 
@@ -388,6 +414,23 @@
 
   .node-inspector button:hover {
     background: color-mix(in oklab, var(--foreground) 12%, var(--card));
+  }
+
+  .node-inspector .node-inspector-icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--corner);
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+
+  .node-inspector .node-inspector-icon-btn:hover {
+    background: color-mix(in oklab, var(--foreground) 8%, var(--card));
+    color: var(--foreground);
   }
 
   .node-inspector h2 {
@@ -498,20 +541,25 @@
     color: var(--muted-foreground);
   }
 
+  .node-inspector [data-inspector-panel="transcript"],
+  .node-inspector [data-inspector-transcript] {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
   .node-inspector-transcript {
+    flex: 1 0 auto;
     margin: 0;
-    max-height: 320px;
+    min-height: 200px;
     overflow: auto;
-    padding: 7px 9px;
+    padding: 10px 12px;
     border-radius: var(--corner);
     background: var(--secondary);
     font-family: var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-  }
-
-  .node-inspector.is-wide .node-inspector-transcript {
-    max-height: none;
   }
 
   .node-inspector-files {
@@ -632,7 +680,7 @@
   .tx-step-output {
     margin: 6px 0 2px;
     padding: 6px 8px;
-    max-height: 140px;
+    max-height: 360px;
     overflow: auto;
     border: 1px solid var(--line);
     border-radius: var(--corner-small);
