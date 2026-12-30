@@ -34,29 +34,22 @@ def _view(store: Path, *args: str) -> str:
     return result.stdout
 
 
-def test_roadmap_shows_idea_kind(store, cli):
+def test_roadmap_shows_no_idea_kind(store, cli):
     _seed(cli)
     text = _view(store)
     dash = _section(text, "dashboard")
     line = next(row for row in dash.splitlines() if "**slow-query**" in row)
-    assert "evaluate" in line
+    assert "evaluate" not in line
+    assert "kind" not in line
     line = next(row for row in dash.splitlines() if "**new-panel**" in row)
-    assert "deliver" in line
-    cli_block = _section(text, "cli")
-    line = next(row for row in cli_block.splitlines() if "**compare-runs**" in row)
-    assert "evaluate" in line
+    assert "deliver" not in line
 
 
-def test_roadmap_filters_by_kind(store, cli):
+def test_roadmap_has_no_kind_filter(store, cli):
     _seed(cli)
-    text = _view(store, "--kind", "evaluate")
-    assert "**slow-query**" in _section(text, "dashboard")
-    assert "**new-panel**" not in text
-    assert "**compare-runs**" in _section(text, "cli")
-    assert "## cli" in text
-    empty = _view(store, "--kind", "nonexistent-kind")
-    assert "## dashboard" in empty
-    assert "**slow-query**" not in empty
+    result = run_orchestra(store, "view", "roadmap", "--kind", "evaluate")
+    assert result.returncode != 0
+    assert "--kind" in result.stderr
 
 
 def test_roadmap_filters_by_label(store, cli):

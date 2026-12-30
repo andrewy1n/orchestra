@@ -382,5 +382,9 @@ def test_late_findings_route_once(world: World, kind: str, record_type: str) -> 
         assert "repro" not in record["payload"]
         assert "## Observed" in record.get("body", "")
     else:
-        assert record["payload"]["kind"] == "deliver"
+        assert "kind" not in record["payload"]
+        assert "phase" not in record["payload"]
+        assert record["payload"]["source"] == "review:p1"
+        assert record.get("body", "").startswith("# Zero\n\n## Problem\n\nZero\n\n")
+        assert "## Success\n\nOne\n" in record.get("body", "")
     assert project.validate() == []

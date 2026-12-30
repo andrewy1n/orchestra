@@ -140,7 +140,7 @@ def test_stats_and_tune_read_history_and_leave_the_catalog_bytes_unchanged(world
     assert isinstance(proposals, list) and len(proposals) == 1
     assert catalog.read_bytes() == before
     (idea,) = _records(world, "tune:good")
-    assert idea["payload"]["kind"] == "deliver"
+    assert "kind" not in idea["payload"]
     _stdout(world, "levels", "tune")
     assert catalog.read_bytes() == before
     assert len(_records(world, "tune:good")) == 1

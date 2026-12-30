@@ -172,7 +172,7 @@ def test_command_parse_requires_arguments_in_an_inline_span_with_arguments(
 def test_command_parse_fills_placeholders_with_typed_samples(tmp_path: Path) -> None:
     text = fenced(
         "canon list --type <type> --limit <n> --format <format>",
-        "orchestra idea <title> --kind <kind>",
+        "orchestra idea open <title> --label <label>",
         "orchestra workflow brief --skill <skill>",
         "canon get --id <record id>",
         "canon list --limit <n> --bogus",

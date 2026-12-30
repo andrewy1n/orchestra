@@ -1,8 +1,8 @@
 ---
 name: triage-ideas
 description: >-
-  Lists open composer ideas that have no product area or no kind, presents
-  each with assign-area, create-area, set kind and labels, dismiss, or
+  Lists open composer ideas that have no product area, presents
+  each with assign-area, create-area, set labels, dismiss, or
   leave options, and records the user's choice. Use when the backlog needs area placement before align
   starts an idea as work.
 ---
@@ -20,7 +20,7 @@ Starting the work is `align`, then `deliver`. This skill never sets status
 ## Steps
 
 1. Run `orchestra handoff` if the handoff was not injected.
-2. List open ideas and keep those with no derived area or no `kind`. An
+2. List open ideas and keep those with no derived area. An
    idea has a derived area when it has an `area`, or when its `effort` has a
    placement. `orchestra view roadmap` shows ideas with no derived area
    under `untriaged`:
@@ -43,7 +43,7 @@ canon list --type composer:area --state active --full
 
 4. For each untriaged idea, show its subject, body, and source if any.
    Present five options: assign an existing area, create a new area,
-   set kind and labels, dismiss, or leave for later. For an idea that
+   set labels, dismiss, or leave for later. For an idea that
    already has an `effort` and no placement, offer **place the effort**
    in place of the two area options: run `orchestra place <effort-slug>
    <area-slug>`. Never set `area` on an idea that has an `effort`. Mark one option as recommended and say
@@ -77,8 +77,8 @@ canon supersede --type composer:idea --id <id> \
   --payload '{"area":"<area-slug>"}'
 ```
 
-7. When the user picks set kind and labels, show the label definitions
-   and supersede the idea. `kind` is `deliver` or `evaluate`.
+7. When the user picks set labels, show the label definitions
+   and supersede the idea. An idea needs no kind.
    Use `orchestra repair open` for wrong behavior or a flaky test.
    `labels` is optional:
 
@@ -91,7 +91,7 @@ canon supersede --type composer:idea --id <id> \
 ```bash
 canon supersede --type composer:idea --id <id> \
   --expected-revision <revision> \
-  --payload '{"kind":"<kind>","labels":["<label>"]}'
+  --payload '{"labels":["<label>"]}'
 ```
 
 8. When the user dismisses, ask for a reason: `duplicate`,

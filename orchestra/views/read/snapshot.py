@@ -414,11 +414,7 @@ def progress_needs(
 
 def _project_needs(ideas: list[Record], placements: Mapping[str, str]) -> list[NeedsYouItem]:
     return ideas_needs_items(
-        [
-            idea.record
-            for idea in open_ideas(ideas)
-            if not home_area(idea, placements) or not idea.kind
-        ]
+        [idea.record for idea in open_ideas(ideas) if not home_area(idea, placements)]
     )
 
 

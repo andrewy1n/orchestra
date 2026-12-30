@@ -23,7 +23,10 @@ request merges.
    a store is needed. If cwd is not git, say so and stop.
 2. Name focus from the user, an open idea, or the only live effort.
    When no effort exists, point at `init` and stop until the user wants
-   that effort.
+   that effort. When the focus is an open idea, read it with
+   `canon list --type composer:idea --subject <idea-subject> --exact-subject --state active --full`.
+   An idea that has a `## Question` and no pinned research waits for
+   research. Stop and say so.
 3. Grill against the current code. Name the domain probes that apply:
 
    - `ui`
@@ -72,7 +75,25 @@ canon create --type score:phase \
 orchestra artifact publish <phase-slug>-design <phase-artifact.md>
 ```
 
-6. Hand the settled phase to `deliver`, or to `plan` when the user wants to
+6. When the focus is an idea, write its missing `## Problem` and
+   `## Success` text with the user before you promote it. Replace the body
+   and keep the `# <title>` line, the other sections and the `## Question`:
+
+```bash
+canon supersede --type composer:idea --id <id> \
+  --expected-revision <revision> \
+  --body-file "<idea-body.md>"
+```
+
+   After the milestone or the phase exists, link the idea to it. The command
+   names each cause when the idea is not ready:
+
+```bash
+orchestra idea promote <idea-subject> --phase <phase-slug>
+orchestra idea promote <idea-subject> --milestone <milestone-slug>
+```
+
+7. Hand the settled phase to `deliver`, or to `plan` when the user wants to
    read the plan first.
 
 ## Do not

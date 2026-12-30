@@ -6,12 +6,13 @@ import json
 import re
 import time
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Literal, TextIO
 
 from orchestra.canon.errors import StaleWriteError, StoreError
+from orchestra.canon.fields import record_optional_blank_text, record_optional_text_list
 from orchestra.canon.index import RecordIndex
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.payload_view import payload_items
@@ -21,7 +22,7 @@ from orchestra.canon.schema import SchemaSet
 from orchestra.canon.sections import body_section, body_subsections
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError, validate_record
-from orchestra.composer.records import ARCHITECTURE_DECISION, AREA, COMPONENT, INTERFACE
+from orchestra.composer.records import ARCHITECTURE_DECISION, AREA, COMPONENT, IDEA, INTERFACE
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.landing.landing import phase_place, update_milestone_branch
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
@@ -30,13 +31,25 @@ from orchestra.config.project_config import load_project_config
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
 from orchestra.score.lookups import current_phases, live_work_items
-from orchestra.score.planning.artifacts import ArtifactError
+from orchestra.score.planning.artifacts import (
+    ArtifactError,
+    PinnedArtifact,
+    render_pinned_artifacts,
+    resolve_artifact_pins,
+)
 from orchestra.score.planning.blueprint import (
     BLUEPRINT_TYPE,
     compute_contract_sha256,
     contract_requirements,
     current_blueprint_record,
     read_blueprint,
+)
+from orchestra.score.planning.idea_origin import (
+    NewerRevision,
+    OriginIdea,
+    newer_revisions,
+    origin_ideas,
+    origin_pins,
 )
 from orchestra.score.planning.milestone import current_milestone, milestone_goal
 from orchestra.score.planning.phase import Phase, current_phase_model, landing_base_ref, read_phase
@@ -68,6 +81,7 @@ from orchestra.stage.deliver.routing import (
     configured_adapter,
     role_route,
 )
+from orchestra.stage.plan_review import named_artifacts
 from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
@@ -130,6 +144,10 @@ class _PlanningRecords:
     required: tuple[Phase, ...]
     repairs: tuple[Repair, ...]
     repair_evidence: tuple[Record, ...]
+    ideas: tuple[OriginIdea, ...] = ()
+    pins: tuple[str, ...] = ()
+    artifacts: tuple[PinnedArtifact, ...] = ()
+    pin_contents: dict[str, bytes] = field(default_factory=lambda: {})
 
     def used(self) -> list[Record]:
         phases = (self.phase, *self.earlier, *self.later, *self.required)
@@ -140,6 +158,7 @@ class _PlanningRecords:
             *self.context,
             *(repair.record for repair in self.repairs),
             *self.repair_evidence,
+            *(idea.record for idea in self.ideas),
         ]
 
     def concerns(self, record: Record) -> bool:
@@ -147,6 +166,14 @@ class _PlanningRecords:
         if record["record_type"] in CONTEXT_TYPES:
             return True
         milestone = self.milestone["subject"] if self.milestone is not None else None
+        if record["record_type"] == IDEA:
+            return (
+                record_optional_blank_text(record, "phase") == self.phase.subject
+                or (
+                    milestone is not None
+                    and record_optional_blank_text(record, "milestone") == milestone
+                )
+            ) and record_optional_blank_text(record, "status") == "promoted"
         if record["record_type"] == MILESTONE_TYPE:
             return record["subject"] == milestone
         if record["record_type"] != PHASE_TYPE:
@@ -160,7 +187,7 @@ class _PlanningRecords:
         return tuple((phase.subject, body_section(phase.body, "Outcome")) for phase in self.earlier)
 
 
-def _gather(phase: Phase, records: Sequence[Record]) -> _PlanningRecords:
+def _gather(project: Project, phase: Phase, records: Sequence[Record]) -> _PlanningRecords:
     if problems := outline_problems(phase.subject, records):
         raise PlanRefused("\n".join(problems))
     phases = {slug: read_phase(record) for slug, record in current_phases(records).items()}
@@ -190,6 +217,12 @@ def _gather(phase: Phase, records: Sequence[Record]) -> _PlanningRecords:
         if record["record_type"] in CONTEXT_TYPES and record["lifecycle_state"] == "active"
     )
     repairs = linked_repairs(phase.repairs, records)
+    ideas = origin_ideas(records, phase.subject, phase.milestone)
+    pins = origin_pins(ideas)
+    try:
+        artifacts, contents = resolve_artifact_pins(project, pins) if pins else ((), {})
+    except ArtifactError as error:
+        raise PlanRefused(f"pinned research cannot be read: {error}") from error
     return _PlanningRecords(
         phase,
         milestone,
@@ -199,6 +232,10 @@ def _gather(phase: Phase, records: Sequence[Record]) -> _PlanningRecords:
         tuple(required),
         repairs,
         linked_repair_evidence(repairs, records),
+        ideas,
+        pins,
+        artifacts,
+        contents,
     )
 
 
@@ -207,7 +244,30 @@ def _record_text(record: Record, body: str) -> str:
     return f"{heading}\n{json.dumps(dict(payload_items(record)))}\n\n{body}"
 
 
-def _prompt(inputs: _PlanningRecords, revision: str) -> str:
+def _origin_section(project: Project, inputs: _PlanningRecords) -> str:
+    parts = [
+        "## Origin ideas\n\nThe ideas that this phase comes from. The command pins the research "
+        "revisions below in the blueprint. Plan from these exact revisions."
+    ]
+    for idea in inputs.ideas:
+        lines = [f"### Idea {idea.subject}"]
+        lines.extend(
+            f"#### {name}\n\n{text}"
+            for name, text in (
+                ("Problem", idea.problem),
+                ("Success", idea.success),
+                ("Question", idea.question),
+            )
+            if text
+        )
+        parts.append("\n\n".join(lines))
+    if inputs.artifacts:
+        named = named_artifacts(project, inputs.artifacts)
+        parts.append("### Pinned research\n\n" + render_pinned_artifacts(tuple(named)))
+    return "\n\n".join(parts)
+
+
+def _prompt(project: Project, inputs: _PlanningRecords, revision: str) -> str:
     phase = inputs.phase
     parts = [
         f"# Plan phase {phase.subject} at {revision}",
@@ -229,6 +289,8 @@ def _prompt(inputs: _PlanningRecords, revision: str) -> str:
         parts.append(
             "## Milestone\n" + _record_text(inputs.milestone, inputs.milestone.get("body", ""))
         )
+    if inputs.ideas:
+        parts.append(_origin_section(project, inputs))
     phases = {other.id: other for other in (*inputs.earlier, *inputs.required)}
     if phases:
         parts.append("## Earlier phase outcomes")
@@ -294,10 +356,11 @@ class _Candidate:
 def _candidate(
     answer: plan_answer.Plan,
     response: str,
-    phase: Phase,
+    inputs: _PlanningRecords,
     records: Sequence[Record],
     schemas: SchemaSet,
 ) -> _Candidate:
+    phase = inputs.phase
     outline: Record = {**phase.record}
     outline.pop("derived", None)
     if answer.outline is not None:
@@ -318,8 +381,11 @@ def _candidate(
             **scope,
             "domain": answer.domain,
             "template_version": latest_template_version(),
-            "contract_sha256": compute_contract_sha256(contract),
+            "contract_sha256": compute_contract_sha256(
+                contract, pinned_contents=inputs.pin_contents
+            ),
             "requirements": [name for name, _ in contract_requirements(listed)],
+            **({"artifact_pins": list(inputs.pins)} if inputs.pins else {}),
         },
         body=body,
     )
@@ -374,13 +440,14 @@ def _rounds(
     loop: JobLoop,
     tree: Path,
     project: Project,
-    phase: Phase,
+    inputs: _PlanningRecords,
     records: Sequence[Record],
     prompt: str,
     revision: str,
     *,
     gaps: tuple[plan_review.Gap, ...] = (),
 ) -> _Candidate:
+    phase = inputs.phase
     schemas = project.schemas()
     feedback = ""
     problems: Sequence[str] = ()
@@ -401,7 +468,7 @@ def _rounds(
             answer = plan_answer.parse(result.final_text, gap_count=len(gaps))
             if isinstance(answer, plan_answer.Stop):
                 raise _Stopped(answer.reason, answer.question)
-            candidate = _candidate(answer, result.final_text, phase, records, schemas)
+            candidate = _candidate(answer, result.final_text, inputs, records, schemas)
             proposed = [
                 *(record for record in records if record["id"] != phase.id),
                 candidate.phase,
@@ -515,8 +582,8 @@ def _plan(
     base: str,
     revision: str,
 ) -> JsonObject:
-    prompt = _prompt(inputs, revision)
-    candidate = _rounds(loop, tree, project, inputs.phase, records, prompt, revision)
+    prompt = _prompt(project, inputs, revision)
+    candidate = _rounds(loop, tree, project, inputs, records, prompt, revision)
     gaps: tuple[plan_review.Gap, ...] = ()
     failure: str | None = None
     milestone = inputs.milestone
@@ -526,7 +593,7 @@ def _plan(
         tuple(sorted(map(read_work_item, candidate.items), key=lambda item: item.subject)),
         milestone_goal(milestone.get("body", "")) if milestone is not None else None,
         inputs.outcomes(),
-        (),
+        tuple(named_artifacts(project, inputs.artifacts)),
     )
     try:
         review, _ = plan_review.review_inputs(review_inputs, tree, revision, directory, loop)
@@ -549,7 +616,7 @@ def _plan(
             + "\n"
         )
         candidate = _rounds(
-            loop, tree, project, inputs.phase, records, revision_prompt, revision, gaps=gaps
+            loop, tree, project, inputs, records, revision_prompt, revision, gaps=gaps
         )
     answers: list[JsonValue] = [
         {**gap.record(), "number": answer.number, "status": answer.status, "reason": answer.reason}
@@ -559,7 +626,18 @@ def _plan(
         **_write(project, records, inputs, candidate, git, base, revision),
         "gaps": answers,
         "review_failure": failure,
+        "newer_revisions": _newer(records, inputs.ideas, ()),
     }
+
+
+def _newer(
+    records: Sequence[Record], ideas: Sequence[OriginIdea], pins: Sequence[str]
+) -> list[JsonValue]:
+    found: tuple[NewerRevision, ...] = newer_revisions(records, ideas, pins)
+    return [
+        {"idea": item.idea, "pin": item.pin, "subject": item.subject, "latest": item.latest}
+        for item in found
+    ]
 
 
 def _remove_tree(git: Git, tree: Path) -> None:
@@ -594,7 +672,13 @@ def _already_planned(
 ) -> PlanResult:
     if problems := blueprint_problems(records, slug, root, project=project, base_revision=revision):
         raise PlanRefused("\n".join(problems))
-    return PlanResult("already-planned", {"phase": slug})
+    model = current_phase_model(slug, records)
+    blueprint = current_blueprint_record(records, slug)
+    ideas = origin_ideas(records, slug, model.milestone if model is not None else None)
+    pins = record_optional_text_list(blueprint, "artifact_pins") if blueprint is not None else ()
+    return PlanResult(
+        "already-planned", {"phase": slug, "newer_revisions": _newer(records, ideas, pins)}
+    )
 
 
 def _locked_run(
@@ -628,7 +712,7 @@ def _locked_run(
     place = phase_place(phase, repo, base=None if planning else landing_base_ref(phase))
     if Git(place.repo).primary_checkout() != landing_repo:
         raise PlanRefused(f"Landing repo changed to {place.repo}")
-    inputs = _gather(phase, records) if planning else None
+    inputs = _gather(project, phase, records) if planning else None
     if planning and (problem := update_milestone_branch(landing_repo, place.base)):
         raise PlanRefused(problem)
     revision = git.branch_tip(place.base)

@@ -21,23 +21,16 @@ def test_init_documents_idea_routing_and_skip():
     assert "align" in lower
 
 
-def test_init_promotes_idea_after_effort_and_position():
+def test_init_promotes_the_idea_with_the_idea_command_after_the_phases():
+    text = _text("init")
     invs = extract_invocations((SKILLS / "init" / "SKILL.md").read_text())
-    idea_lists = [
-        inv for inv in invs if inv["subcommand"] == "list" and inv["type"] == "composer:idea"
-    ]
-    assert len(idea_lists) == 1
-    raw = idea_lists[0]["raw"]
-    assert "--exact-subject" in raw
-    assert "--full" in raw
-    promotes = [
+    assert not [
         inv
         for inv in invs
         if inv["subcommand"] == "supersede"
         and inv["type"] == "composer:idea"
         and (inv.get("payload") or {}).get("status") == "promoted"
     ]
-    assert len(promotes) == 1
-    payload = promotes[0]["payload"]
-    assert payload["effort"] == "<effort-slug>"
-    assert "phase" not in payload
+    assert "orchestra idea promote <idea-subject> --phase <phase-slug>" in text
+    assert "orchestra idea promote <idea-subject> --milestone <milestone-slug>" in text
+    assert text.index("create --type score:phase") < text.index("orchestra idea promote")

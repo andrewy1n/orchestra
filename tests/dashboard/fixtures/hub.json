@@ -221,7 +221,7 @@
         "kind": "ideas-to-triage",
         "phase": "",
         "prompt": "Run `triage-ideas`.",
-        "text": "2 open ideas have no area or no kind.",
+        "text": "2 open ideas have no area.",
         "title": "Triage 2 ideas",
         "updated_at": "<timestamp>"
       }
@@ -236,7 +236,7 @@
         "kind": "ideas-to-triage",
         "phase": "",
         "prompt": "Run `triage-ideas`.",
-        "text": "2 open ideas have no area or no kind.",
+        "text": "2 open ideas have no area.",
         "title": "Triage 2 ideas",
         "updated_at": "<timestamp>"
       }

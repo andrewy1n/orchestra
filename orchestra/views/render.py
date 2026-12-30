@@ -29,6 +29,7 @@ from orchestra.composer.records import (
     current_product_items,
     home_area,
     idea_state,
+    idea_target_lifecycle,
     is_retired_area,
     read_idea,
 )
@@ -329,7 +330,6 @@ ROADMAP = View(
                 "state",
                 "dismissed_reason",
                 "replaced_by",
-                "kind",
                 "labels",
                 "effort",
                 "source",
@@ -356,8 +356,7 @@ def derive_roadmap_ideas(
             derived.append(record)
             continue
         idea = read_idea(record)
-        phase = phases.get(idea.phase)
-        state = idea_state(idea, phase["lifecycle_state"] if phase is not None else None)
+        state = idea_state(idea, idea_target_lifecycle(idea, phases))
         fields: dict[str, JsonValue] = {"area": home_area(idea, placements)}
         if (idea.status == "dismissed" and not dismissed) or (
             state == "delivered" and not delivered
@@ -369,15 +368,15 @@ def derive_roadmap_ideas(
     return derived
 
 
-def filter_ideas(records: list[Record], kind: str | None, label: str | None) -> list[Record]:
-    if kind is None and label is None:
+def filter_ideas(records: list[Record], label: str | None) -> list[Record]:
+    if label is None:
         return records
 
     def keep(record: Record) -> bool:
         if record["record_type"] != IDEA:
             return True
         idea = read_idea(record)
-        return (kind is None or idea.kind == kind) and (label is None or label in idea.labels)
+        return label in idea.labels
 
     return [record for record in records if keep(record)]
 

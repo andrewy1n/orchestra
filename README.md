@@ -109,7 +109,7 @@ agent chat and through the web dashboard:
 | `plan` | Writes the blueprint contract and work items, runs `plan review`, and stops for approval |
 | `deliver` | Runs the detached build, review, verification, repair, and PR landing loop |
 | `close` | Verifies the recorded outcome and `Provides` contracts after merge, then closes the phase |
-| `triage-ideas` | Organizes parked ideas into product areas, kinds, and labels |
+| `triage-ideas` | Organizes parked ideas into product areas and labels |
 | `analyze-sessions` | Suggests workflow fixes from past session metrics |
 | `maintain` | Checks that the codebase's rules still help, and proposes concrete fixes |
 

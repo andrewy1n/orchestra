@@ -113,7 +113,7 @@ def _fence(text: str, language: str = "") -> str:
     return f"{mark}{language}\n{text.strip()}\n{mark}"
 
 
-def _artifact_names(project: Project, artifacts: Sequence[PinnedArtifact]) -> list[PinnedArtifact]:
+def named_artifacts(project: Project, artifacts: Sequence[PinnedArtifact]) -> list[PinnedArtifact]:
     named: list[PinnedArtifact] = []
     for artifact in artifacts:
         if artifact.revision_id is None:
@@ -167,7 +167,7 @@ def gather(project: Project, root: Path, slug: str) -> Inputs:
         tuple(sorted(map(read_work_item, items), key=lambda item: item.subject)),
         goal,
         tuple(outcomes),
-        tuple(_artifact_names(project, artifacts)),
+        tuple(named_artifacts(project, artifacts)),
     )
 
 

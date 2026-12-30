@@ -15,7 +15,11 @@ def _offered_reasons() -> list[str]:
     schemas = SchemaSet({"composer": load_module(COMPOSER_JSON)})
     values = schemas.get("composer:idea").fields["dismissed_reason"]["enum"]
     assert isinstance(values, list)
-    return [value for value in values if isinstance(value, str) and value != "unrecorded"]
+    return [
+        value
+        for value in values
+        if isinstance(value, str) and value not in ("unrecorded", "answered")
+    ]
 
 
 def test_backend_dismiss_reasons_match_the_schema() -> None:

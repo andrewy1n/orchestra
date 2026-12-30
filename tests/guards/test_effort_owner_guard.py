@@ -10,6 +10,7 @@ ROOTS = ("orchestra", "dashboard")
 OWNERS = frozenset(
     {
         Path("orchestra/score/planning/effort.py"),
+        Path("orchestra/score/planning/idea_origin.py"),
         Path("orchestra/composer/records.py"),
         Path("orchestra/conductor/phases/progress/effort_status.py"),
         Path("orchestra/conductor/phases/progress/attention.py"),

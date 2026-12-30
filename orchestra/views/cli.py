@@ -45,7 +45,6 @@ def _configure_view(view: argparse.ArgumentParser) -> None:
         action="store_true",
         help="Verification or stops: emit machine-readable JSON",
     )
-    view.add_argument("--kind", default=None, help="Roadmap: limit ideas to one kind")
     view.add_argument("--label", default=None, help="Roadmap: limit ideas to one label")
     view.add_argument("--delivered", action="store_true", help="Roadmap: show delivered ideas")
     view.add_argument("--dismissed", action="store_true", help="Roadmap: show dismissed ideas")
@@ -166,7 +165,7 @@ def _view(args: argparse.Namespace) -> int:
                 return 0
             text = views.render_view(
                 views.VIEWS[args.name],
-                views.filter_ideas(records, args.kind, args.label),
+                views.filter_ideas(records, args.label),
                 effort=args.effort,
                 statuses=None,
                 progress=open_phase_progress(project, records, check_branch=require_branch_read),

@@ -9,6 +9,7 @@ from canon_support import create, make_project
 from orchestra import cli
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.score.planning.artifact_records import publish
 from orchestra.tools import Git
 from orchestra.tuner.evidence.levels import CheckResult, build_check_run_payload
 
@@ -133,9 +134,11 @@ def test_propose_moving_a_slow_check_with_no_recent_failure_later(
     world.tune(capsys)
     idea = _only(world, "slow")
     assert idea["payload"]["status"] == "open"
-    assert idea["payload"]["kind"] == "deliver"
+    assert "kind" not in idea["payload"]
+    assert "phase" not in idea["payload"]
     assert idea["payload"]["labels"] == ["tooling"]
     body = idea.get("body") or ""
+    assert body.startswith("# Tune check slow\n\n## Problem\n\n")
     for word in ("slow", "later", "400", "20"):
         assert word in body, body
     assert open_store(world.store).validate() == []
@@ -356,3 +359,50 @@ def test_catalog_is_read_even_when_orchestra_toml_is_read_only(
     config.chmod(0o444)
     world.tune(capsys)
     assert config.read_text(encoding="utf-8") == CONFIG
+
+
+def test_a_repeat_run_changes_only_the_problem_and_keeps_the_other_sections_and_pins(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    first = _only(world, "slow")
+    store = open_store(world.store)
+    pin = publish(store, "research", world.repo / "research.md", b"# Findings\n")["id"]
+    body = (first.get("body") or "").rstrip() + "\n\n## Success\n\nThe check is quick.\n"
+    store.supersede(first["id"], payload={"artifact_pins": [pin]}, body=body)
+    world.runs("slow", 1, duration=SLOW)
+    world.tune(capsys)
+    (again,) = [idea for idea in world.ideas("slow") if idea["lifecycle_state"] == "active"]
+    text = again.get("body") or ""
+    assert text.startswith("# Tune check slow\n\n## Problem\n\n")
+    assert "## Success\n\nThe check is quick." in text
+    assert again["payload"]["artifact_pins"] == [pin]
+    assert "kind" not in again["payload"]
+    assert text.count("## Problem") == 1
+    assert open_store(world.store).validate() == []
+
+
+def test_a_repeat_run_with_the_same_proposal_writes_nothing(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    token = open_store(world.store).change_token()
+    world.tune(capsys)
+    assert open_store(world.store).change_token() == token
+
+
+def test_a_legacy_proposal_section_becomes_the_problem(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    store = open_store(world.store)
+    first = _only(world, "slow")
+    store.update(first["id"], body="# Tune check slow\n\n## Proposal\n\nOld text.")
+    world.tune(capsys)
+    text = _only(world, "slow").get("body") or ""
+    assert "## Proposal" not in text
+    assert "Old text." not in text
+    assert "## Problem" in text

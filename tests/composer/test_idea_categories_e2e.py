@@ -32,24 +32,25 @@ def _orchestra(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_idea_cannot_be_captured_without_a_kind(store, cli):
-    result = _orchestra(store, "idea", "No Kind")
-    assert result.returncode != 0
+def test_idea_can_be_opened_without_a_kind(store, cli):
+    result = _orchestra(store, "idea", "open", "No Kind")
+    assert result.returncode == 0, result.stdout + result.stderr
     listed = cli("list", "--type", "composer:idea", "--state", "active")
-    assert json.loads(listed.stdout)["records"] == []
+    assert [r["subject"] for r in json.loads(listed.stdout)["records"]] == ["no-kind"]
 
 
-def test_captured_idea_is_listed_by_kind_in_the_roadmap(store):
-    created = _orchestra(store, "idea", "Research Test", "--kind", "evaluate")
+def test_the_roadmap_has_no_kind_filter_and_no_kind_column(store):
+    created = _orchestra(store, "idea", "open", "Research Test", "--label", "docs")
     assert created.returncode == 0, created.stdout + created.stderr
-    shown = _orchestra(store, "view", "roadmap", "--kind", "evaluate")
+    refused = _orchestra(store, "view", "roadmap", "--kind", "evaluate")
+    assert refused.returncode != 0
+    assert "--kind" in refused.stderr
+    shown = _orchestra(store, "view", "roadmap", "--label", "docs")
     assert shown.returncode == 0, shown.stdout + shown.stderr
     assert "research-test" in shown.stdout
-    hidden = _orchestra(store, "view", "roadmap", "--kind", "deliver")
-    assert "research-test" not in hidden.stdout
+    assert "kind" not in shown.stdout.lower()
 
 
-def test_raw_create_of_an_open_idea_without_a_kind_is_rejected(store, idea_rules_env):
+def test_raw_create_of_an_open_idea_without_a_kind_is_accepted(store, idea_rules_env):
     result = _create_idea(store, idea_rules_env, "raw-idea", {"status": "open"})
-    assert result.returncode != 0
-    assert "needs a kind" in result.stdout + result.stderr
+    assert result.returncode == 0, result.stdout + result.stderr

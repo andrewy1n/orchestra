@@ -1,6 +1,6 @@
 {
   "namespace": "composer",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "retired_types": [
     "architecture-approval",
     "architecture-proposal",
@@ -72,7 +72,7 @@
       }
     },
     "idea": {
-      "purpose": "A product idea waiting to be triaged or promoted into an effort. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only. Dismissal reasons: `duplicate` repeats another idea. `done-elsewhere` was delivered by other work. `obsolete` no longer applies. `wont-do` is declined. `superseded` is replaced by a newer idea. `unrecorded` marks a legacy dismissal with no recorded reason.",
+      "purpose": "A product idea waiting to be researched, promoted or dismissed. The body starts with `# <title>` and may hold these optional sections: `## Problem` (what is wrong or missing today), `## Success` (what you can see or do when it is finished), `## Question` (what research must answer first) and `## Answer` (the result of that research). `artifact_pins` lists the exact `score:artifact` revisions that answer the question. A promoted idea names the `phase` or the `milestone` that carries its work. An idea needs no kind. Labels: `performance` is speed, size, or resource use. `flake` is a nondeterministic failure. `refactor` changes structure, not behavior. `tooling` is CI, lint, build, or dev scripts. `security` is a vulnerability, hardening, or an audit. `docs` is written documentation only. Dismissal reasons: `duplicate` repeats another idea. `done-elsewhere` was delivered by other work. `obsolete` no longer applies. `wont-do` is declined. `superseded` is replaced by a newer idea. `answered` closes an idea whose question the pinned research answered. `unrecorded` marks a legacy dismissal with no recorded reason.",
       "lifecycle": "current",
       "fields": {
         "status": {
@@ -119,12 +119,24 @@
             "obsolete",
             "wont-do",
             "superseded",
+            "answered",
             "unrecorded"
           ],
           "optional": true
         },
         "replaced_by": {
           "ref": "composer:idea",
+          "optional": true
+        },
+        "milestone": {
+          "ref": "score:milestone",
+          "optional": true
+        },
+        "artifact_pins": {
+          "list": {
+            "ref": "score:artifact",
+            "pin": true
+          },
           "optional": true
         }
       }

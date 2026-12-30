@@ -13,7 +13,12 @@ from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.score.lookups import latest_record
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
+from orchestra.score.planning.artifact_records import (
+    ARTIFACT_TYPE,
+    FORMATS,
+    BrokenArtifactChain,
+    artifact_chains,
+)
 from orchestra.score.planning.blueprint import BLUEPRINT_TYPE, read_blueprint
 from orchestra.tools.errors import OrchestraError
 from orchestra.views.read.store import catalog_records
@@ -148,41 +153,10 @@ def _links(revisions: Sequence[Record], key: str) -> tuple[str, ...]:
 
 
 def _chains(records: Sequence[Record]) -> dict[str, tuple[Record, ...]]:
-    """Revisions of each subject in publish order, first publish first."""
-    by_subject: dict[str, list[Record]] = defaultdict(list)
-    for record in records:
-        if record["record_type"] == ARTIFACT_TYPE:
-            by_subject[record["subject"]].append(record)
-    chains: dict[str, tuple[Record, ...]] = {}
-    for subject, group in by_subject.items():
-        ids = {record["id"] for record in group}
-        successors: dict[str, Record] = {}
-        roots: list[Record] = []
-        for record in group:
-            predecessors = [p for p in record["relationships"].get("supersedes", []) if p in ids]
-            if not predecessors:
-                roots.append(record)
-            elif predecessors[0] in successors:
-                raise CorruptArtifact(
-                    f"artifact revision {record['id']} forks the history of {subject!r}"
-                )
-            else:
-                successors[predecessors[0]] = record
-        ordered = roots[:1]
-        while ordered and ordered[-1]["id"] in successors:
-            ordered.append(successors[ordered[-1]["id"]])
-        if len(roots) != 1 or len(ordered) != len(group):
-            raise CorruptArtifact(
-                f"artifact subject {subject!r} has a broken revision chain: "
-                + ", ".join(sorted(ids))
-            )
-        chains[subject] = tuple(ordered)
-    return chains
-
-
-def latest_revisions(records: Sequence[Record]) -> dict[str, tuple[str, int]]:
-    """The latest revision id and ordinal of each artifact subject."""
-    return {subject: (chain[-1]["id"], len(chain)) for subject, chain in _chains(records).items()}
+    try:
+        return artifact_chains(records)
+    except BrokenArtifactChain as error:
+        raise CorruptArtifact(str(error)) from error
 
 
 def _usage(

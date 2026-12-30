@@ -39,7 +39,7 @@ def test_raw_create_of_a_dismissed_idea_without_a_reason_is_rejected(store, idea
 
 
 def test_idea_refuses_area_together_with_effort(store, cli):
-    result = _orchestra(store, "idea", "Both", "--kind", "deliver", "--area", "a", "--effort", "e")
+    result = _orchestra(store, "idea", "open", "Both", "--area", "a", "--effort", "e")
     assert result.returncode != 0
     assert "use either --area or --effort" in result.stderr
     listed = cli("list", "--type", "composer:idea", "--state", "active")

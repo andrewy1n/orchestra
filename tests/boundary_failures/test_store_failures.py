@@ -103,9 +103,9 @@ def test_a_pinned_store_with_a_malformed_config_fails_to_open_for_a_write(
     _write_config(b"{not json")(project.store_path)
     monkeypatch.setenv("ORCHESTRA_STORE", str(project.project_root))
 
-    result = _orchestra(project, "idea", "a title", "--kind", "deliver")
+    result = _orchestra(project, "idea", "open", "a title")
 
-    _assert_store_failure(result, "idea", "malformed JSON in config.json")
+    _assert_store_failure(result, "idea open", "malformed JSON in config.json")
 
 
 def test_a_store_binding_that_is_not_utf8_is_named(project: Project) -> None:

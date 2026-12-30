@@ -8,7 +8,7 @@ from orchestra.canon.fields import record_optional_text, record_required_text
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
 from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.composer.idea import slugify
+from orchestra.composer.idea import replace_section, slugify
 from orchestra.composer.records import IDEA
 from orchestra.config.project_config import ProjectConfig
 from orchestra.tuner.evidence.escapes import ESCAPE_TYPE
@@ -91,7 +91,17 @@ def _source(check: str) -> str:
 
 
 def _body(proposal: Proposal) -> str:
-    return f"# Tune check {proposal.check}\n\n## Proposal\n\n{proposal.detail}"
+    return f"# Tune check {proposal.check}\n\n## Problem\n\n{proposal.detail}"
+
+
+def _revised(existing: str, proposal: Proposal) -> str:
+    """The open idea's body with only its Problem text changed."""
+    current = (
+        existing.replace("## Proposal", "## Problem", 1)
+        if "## Problem" not in existing
+        else existing
+    )
+    return replace_section(current, "Problem", proposal.detail)
 
 
 def _free_subject(taken: set[str], check: str) -> str:
@@ -112,9 +122,10 @@ def write_ideas(project: Project, found: Sequence[Proposal]) -> list[JsonObject]
     written: list[JsonObject] = []
     for proposal in found:
         open_idea = _open_idea(ideas, proposal.check)
-        body = _body(proposal)
         if open_idea is not None:
-            if normalize_body(open_idea.get("body") or "") != normalize_body(body):
+            existing = open_idea.get("body") or ""
+            body = _revised(existing, proposal)
+            if normalize_body(existing) != normalize_body(body):
                 operations.append({"op": "update", "id": open_idea["id"], "body": body})
             written.append(_entry(proposal, open_idea["id"]))
             continue
@@ -122,12 +133,17 @@ def write_ideas(project: Project, found: Sequence[Proposal]) -> list[JsonObject]
         taken.add(subject)
         payload: JsonObject = {
             "status": "open",
-            "kind": "deliver",
             "source": _source(proposal.check),
             "labels": [LABEL],
         }
         operations.append(
-            {"op": "create", "type": IDEA, "subject": subject, "payload": payload, "body": body}
+            {
+                "op": "create",
+                "type": IDEA,
+                "subject": subject,
+                "payload": payload,
+                "body": _body(proposal),
+            }
         )
         written.append(_entry(proposal, subject))
     if operations:

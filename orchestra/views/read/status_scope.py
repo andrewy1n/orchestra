@@ -129,11 +129,7 @@ def _project_need_count(project: Project) -> int:
     placements = current_placements(
         [record for record in records if record["record_type"] == PLACEMENT]
     )
-    untriaged = [
-        idea.record
-        for idea in open_ideas(ideas)
-        if not home_area(idea, placements) or not idea.kind
-    ]
+    untriaged = [idea.record for idea in open_ideas(ideas) if not home_area(idea, placements)]
     return len(ideas_needs_items(untriaged))
 
 

@@ -89,5 +89,8 @@ def test_align_points_at_init_and_deliver():
     assert "until the user says go" in text
 
 
-def test_init_promotes_only_open_ideas():
-    assert "Promote only when the idea's `payload.status` is `open`" in _text("init")
+def test_init_promotes_with_the_idea_command():
+    text = _text("init")
+    assert "orchestra idea promote <idea-subject> --phase <phase-slug>" in text
+    assert "orchestra idea promote <idea-subject> --milestone <milestone-slug>" in text
+    assert "canon supersede --type composer:idea" not in text

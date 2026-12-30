@@ -36,8 +36,9 @@ after required CI passes. Report the result `deliver run` prints.
 Incidental work has no Landing section. A phase body that omits
 Landing is not ready for deliver.
 
-Capture ideas with kind `deliver` or `evaluate`. Use `orchestra repair open`
-for wrong behavior or a flaky test.
+Open an idea with `orchestra idea open <title>`. An idea needs no kind. Link a
+ready idea to its phase or milestone with `orchestra idea promote`. Use
+`orchestra repair open` for wrong behavior or a flaky test.
 
 ## Focus
 

@@ -10,7 +10,7 @@ import pytest
 from canon_support import make_project
 from conftest import REPO_ROOT
 
-from orchestra.composer.idea import IdeaError, capture
+from orchestra.composer.idea import IdeaError, open_idea
 
 
 def _run_idea(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -19,7 +19,7 @@ def _run_idea(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
         dict.fromkeys([str(REPO_ROOT), *filter(None, [env.get("PYTHONPATH")])])
     )
     return subprocess.run(
-        [sys.executable, "-m", "orchestra.cli", "idea", *args],
+        [sys.executable, "-m", "orchestra.cli", "idea", "open", *args],
         capture_output=True,
         text=True,
         cwd=str(store),
@@ -34,20 +34,20 @@ def _ideas(cli) -> list[dict]:
 
 
 def test_idea_refuses_area_with_effort(store, cli):
-    result = _run_idea(store, "Both", "--kind", "deliver", "--area", "a", "--effort", "e")
+    result = _run_idea(store, "Both", "--area", "a", "--effort", "e")
     assert result.returncode != 0
     assert "use either --area or --effort" in result.stderr
     assert _ideas(cli) == []
 
 
-def test_capture_refuses_area_with_effort(tmp_path):
+def test_open_refuses_area_with_effort(tmp_path):
     project = make_project(tmp_path / "repo")
     with pytest.raises(IdeaError, match="use either area or effort"):
-        capture(project, "Both", kind="deliver", area="a", effort="e")
+        open_idea(project, "Both", area="a", effort="e")
     assert not [r for r in project.records() if r["record_type"] == "composer:idea"]
 
 
 def test_idea_accepts_area_alone_and_effort_alone(store, cli):
     for args in (("--area", "a"), ("--effort", "e")):
-        result = _run_idea(store, f"Alone {args[0][2:]}", "--kind", "deliver", *args)
+        result = _run_idea(store, f"Alone {args[0][2:]}", *args)
         assert "use either" not in result.stderr

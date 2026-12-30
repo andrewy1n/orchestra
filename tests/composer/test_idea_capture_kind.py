@@ -15,7 +15,7 @@ def _run_idea(store: Path, *args: str) -> subprocess.CompletedProcess[str]:
         dict.fromkeys([str(REPO_ROOT), *filter(None, [env.get("PYTHONPATH")])])
     )
     return subprocess.run(
-        [sys.executable, "-m", "orchestra.cli", "idea", *args],
+        [sys.executable, "-m", "orchestra.cli", "idea", "open", *args],
         capture_output=True,
         text=True,
         cwd=str(store),
@@ -29,33 +29,30 @@ def _ideas(cli) -> list[dict]:
     return json.loads(result.stdout)["records"]
 
 
-def test_idea_requires_kind(store, cli):
+def test_idea_needs_no_kind(store, cli):
     result = _run_idea(store, "No Kind")
+    assert result.returncode == 0, result.stdout + result.stderr
+    (idea,) = _ideas(cli)
+    assert "kind" not in idea["payload"]
+    assert "labels" not in idea["payload"]
+
+
+def test_idea_has_no_kind_option(store, cli):
+    result = _run_idea(store, "Research It", "--kind", "evaluate")
     assert result.returncode != 0
     assert "--kind" in result.stderr
     assert _ideas(cli) == []
 
 
-def test_idea_writes_kind(store, cli):
-    result = _run_idea(store, "Research It", "--kind", "evaluate")
-    assert result.returncode == 0, result.stdout + result.stderr
-    (idea,) = _ideas(cli)
-    assert idea["payload"]["kind"] == "evaluate"
-    assert "labels" not in idea["payload"]
-
-
-def test_idea_capture_rejects_repair_kind_and_flake_label(store, cli):
-    assert _run_idea(store, "Bug", "--kind", "repair").returncode != 0
-    assert _run_idea(store, "Flaky", "--kind", "deliver", "--label", "flake").returncode != 0
+def test_idea_capture_rejects_the_flake_label(store, cli):
+    assert _run_idea(store, "Flaky", "--label", "flake").returncode != 0
     assert _ideas(cli) == []
 
 
 def test_idea_writes_repeated_labels(store, cli):
-    result = _run_idea(
-        store, "Tune It", "--kind", "deliver", "--label", "performance", "--label", "docs"
-    )
+    result = _run_idea(store, "Tune It", "--label", "performance", "--label", "docs")
     assert result.returncode == 0, result.stdout + result.stderr
     (idea,) = _ideas(cli)
     assert idea["payload"]["labels"] == ["performance", "docs"]
-    rejected = _run_idea(store, "Bad Label", "--kind", "deliver", "--label", "nonsense")
+    rejected = _run_idea(store, "Bad Label", "--label", "nonsense")
     assert rejected.returncode != 0

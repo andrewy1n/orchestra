@@ -28,18 +28,45 @@ def test_align_grills_with_domain_probes_and_waits_for_go():
     assert "score:phase" in text
 
 
-def test_triage_lists_ideas_without_area_or_kind():
+def test_triage_lists_only_ideas_without_an_area():
     text = _flat(skill_text("triage-ideas"))
-    assert "no derived area or no `kind`" in text
+    assert "keep those with no derived area." in text
     description = text.split("---")[1]
-    assert "kind" in description
+    assert "kind" not in description
+    assert "no kind" in text.lower()
 
 
-def test_triage_offers_set_kind_and_labels():
+def test_triage_offers_set_labels_without_a_kind():
     text = skill_text("triage-ideas")
-    assert "set kind and labels" in text
+    assert "set labels" in text
+    assert "set kind" not in text
     assert "canon supersede --type composer:idea" in _flat(text)
-    assert '"kind":"<kind>","labels":[' in _flat(text).replace(" ", "")
+    flat = _flat(text).replace(" ", "")
+    assert '--payload\'{"labels":["<label>"]}\'' in flat
+    assert '"kind"' not in flat
+
+
+def test_maintain_opens_ideas_with_no_kind():
+    text = _flat(skill_text("maintain"))
+    assert 'orchestra idea open "<idea title>"' in text
+    assert "It needs no kind." in text
+    assert '"kind"' not in text
+
+
+def test_align_writes_problem_and_success_then_promotes_with_the_command():
+    text = _flat(skill_text("align"))
+    assert "write its missing `## Problem` and `## Success` text with the user" in text
+    assert "orchestra idea promote <idea-subject> --phase <phase-slug>" in text
+    assert "orchestra idea promote <idea-subject> --milestone <milestone-slug>" in text
+    assert "canon supersede --type composer:idea" in text
+    assert text.index("score:phase") < text.index("orchestra idea promote")
+
+
+def test_plan_reads_the_origin_ideas_and_pins_their_research():
+    text = _flat(skill_text("plan"))
+    assert "origin idea" in text
+    assert "whose `phase` is the phase or whose `milestone` is its milestone" in text
+    assert "Pin the same revisions in the blueprint `artifact_pins`" in text
 
 
 def test_triage_shows_label_definitions():

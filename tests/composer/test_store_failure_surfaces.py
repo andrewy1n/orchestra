@@ -8,7 +8,7 @@ from canon_support import create, make_project
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.composer.idea import capture
+from orchestra.composer.idea import open_idea
 from orchestra.composer.placement import place
 
 
@@ -31,15 +31,15 @@ def _placements(project: Project) -> list[Record]:
     return [r for r in project.records() if r["record_type"] == "composer:placement"]
 
 
-def test_capture_surfaces_store_failure_instead_of_creating_a_duplicate(
+def test_open_surfaces_store_failure_instead_of_creating_a_duplicate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = make_project(tmp_path / "repo")
-    capture(project, "Same title", kind="deliver")
+    open_idea(project, "Same title")
     _fail_list(monkeypatch, "composer:idea")
 
     with pytest.raises(StoreError, match="injected read failure"):
-        capture(project, "Same title", kind="deliver")
+        open_idea(project, "Same title")
 
     assert len(_ideas(project)) == 1
 

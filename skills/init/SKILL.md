@@ -168,22 +168,19 @@ canon create --type score:phase \
    (integration test)", not only the outcome.
 
 8. When the routing line from `align` carries `idea: <subject>` (not
-   `none`), read that idea and supersede it to `promoted` with this
-   effort:
-   Promote only when the idea's `payload.status` is `open`; otherwise
-   skip the promotion and say so. Set `area` to `""`: supersede merges
-   the payload, and an idea holds an effort or an area, not both. The
-   effort's placement keeps the idea in its area.
+   `none`), link that idea to the work that step 7 wrote. Use the milestone
+   when the idea needs several phases, and the phase when it needs one. The
+   command takes the effort, clears the idea's own area and names each cause
+   when the idea is not ready, for example a missing `## Problem` or
+   `## Success`. Write that text with the user first, as `align` does:
 
 ```bash
-canon list --type composer:idea --subject <idea-subject> --exact-subject --state active --full
-
-canon supersede --type composer:idea --id <id> \
-  --expected-revision <revision> \
-  --payload '{"status":"promoted","effort":"<effort-slug>","area":""}'
+orchestra idea promote <idea-subject> --phase <phase-slug>
+orchestra idea promote <idea-subject> --milestone <milestone-slug>
 ```
 
-   Skip when the routing line has `idea: none`.
+   Skip when the routing line has `idea: none`. Skip and say so when the
+   effort has no phase, because an idea needs a phase or a milestone.
 
 9. Write the product statement and the capability items only after
    the user confirms them. A limit that is not a choice stays in the
