@@ -1098,9 +1098,39 @@ def seed_demo(
     seed_runs(store_root, now or datetime.now(UTC))
 
 
+FIXTURE_DEV_POLICY = """
+[dev]
+idle_timeout = 1800
+seed = "demo"
+preview = "web"
+
+[dev.services.web]
+argv = ["python3", "-m", "http.server", "0"]
+cwd = "."
+depends_on = []
+readiness = "tcp"
+"""
+
+
+def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = None) -> None:
+    """Commit trusted [dev] policy so discovery can bind fixture worktrees."""
+    path = store_root / "orchestra.toml"
+    text = path.read_text(encoding="utf-8") if path.is_file() else POLICY
+    if "[dev]" not in text:
+        path.write_text(text.rstrip() + "\n" + FIXTURE_DEV_POLICY, encoding="utf-8")
+    git = Git(store_root, env=env)
+    git.text("add", "orchestra.toml")
+    status = git.run("diff", "--cached", "--quiet")
+    if status.returncode != 0:
+        git.text("commit", "-qm", "fixture dev policy")
+
+
 def apply_seed(store_root: Path, seed_name: str, env: dict[str, str] | None = None) -> None:
     validate_seed(seed_name)
+    values = env or dict(os.environ)
     if seed_name == "empty":
         seed_empty(store_root, env)
-        return
-    seed_demo(store_root, env)
+    else:
+        seed_demo(store_root, env)
+    if values.get("ORCHESTRA_DEV_FIXTURE_DEV_POLICY") == "1":
+        commit_fixture_dev_policy(store_root, values)

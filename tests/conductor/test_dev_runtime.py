@@ -161,6 +161,45 @@ def test_two_worktrees_get_distinct_loopback_endpoints(tmp_path: Path, state_hom
     _ = state_home
 
 
+def test_inspect_does_not_renew_idle_activity(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    try:
+        runtime.up()
+        before = read_metadata(environment_dir(root))
+        assert before is not None
+        stamp = before["last_activity"]
+        observed = runtime.inspect()
+        logs = runtime.inspect_logs()
+        after = read_metadata(environment_dir(root))
+        assert observed.state == "healthy"
+        assert logs
+        assert after is not None
+        assert after["last_activity"] == stamp
+        runtime.status()
+        touched = read_metadata(environment_dir(root))
+        assert touched is not None
+        assert touched["last_activity"] != stamp
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_restart_preserves_environment_data(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    try:
+        runtime.up()
+        marker = environment_dir(root) / "data" / "keep.txt"
+        marker.write_text("kept", encoding="utf-8")
+        restarted = runtime.restart()
+        assert restarted.state == "healthy"
+        assert marker.read_text(encoding="utf-8") == "kept"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
 def test_repeated_up_reuses_the_same_environment(tmp_path: Path, state_home: Path) -> None:
     root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
     runtime = DevRuntime(root)

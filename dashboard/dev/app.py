@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,10 +18,19 @@ def install_fakes() -> None:
     patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
 
 
-def create_fixture_app(project: Project) -> FastAPI:
+def fixture_environment_controls() -> bool:
+    return os.environ.get("ORCHESTRA_E2E_ENVIRONMENT_CONTROLS") == "1"
+
+
+def create_fixture_app(project: Project, *, environment_controls: bool = False) -> FastAPI:
     install_fakes()
     pull_requests = PullRequestCache(project.project_root)
-    return create_app(project, pull_requests.current, pull_request_state=pull_requests.state)
+    return create_app(
+        project,
+        pull_requests.current,
+        pull_request_state=pull_requests.state,
+        environment_controls=environment_controls,
+    )
 
 
 def create_preview_app() -> FastAPI:
@@ -28,16 +38,12 @@ def create_preview_app() -> FastAPI:
     project = open_preview_store(data)
     bin_dir = fake_bin(data)
     if bin_dir.is_dir():
-        import os
-
         os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     _ = project_root(data)
     return create_fixture_app(project)
 
 
 def _required(name: str) -> str:
-    import os
-
     from dashboard.dev.errors import DashboardDevError
 
     value = os.environ.get(name)

@@ -230,6 +230,15 @@ same worktree. A sibling preview keeps running. Independent checks still run
 after cleanup. A crashed owner leaves metadata that the next delivery recovers.
 Cleanup failures are reported and do not stop unrelated services.
 
+The dashboard lists those worktrees at `GET /api/environments` and reads
+bounded service logs at `GET /api/environments/{id}/logs`. Both reads are
+passive: they do not start services, claim ownership, renew idle time or write
+Canon. `POST /api/environments/{id}/actions` starts, stops or restarts only a
+current human-owned phase runtime. Delivery-owned previews stay observable and
+read-only. Environment routes accept only a loopback peer and Host, reject
+proxy identity headers, and take service commands from the committed primary
+checkout policy. Disposable preview apps leave the control routes disabled.
+
 Set `[deliver] sandbox = "off"` to opt out of OS sandboxing and use the legacy
 post-hoc guard instead: parallel jobs run in private temporary clones and the
 driver fails the group if any unowned run worktree (including the primary

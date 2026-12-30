@@ -1193,3 +1193,84 @@ class RepairsResponse(Model):
 
 class RepairSignOffRequest(Model):
     head: str
+
+
+class EnvironmentHost(Model):
+    ownership: bool
+    sandbox: bool
+    reason: str
+
+
+class EnvironmentService(Model):
+    name: str
+    health: str
+    url: str
+
+
+class EnvironmentIdentity(Model):
+    device: int
+    inode: int
+
+
+class EnvironmentRow(Model):
+    id: str
+    generation: str
+    kind: Literal["primary", "phase", "task", "detached", "unknown"]
+    current: bool
+    branch: str
+    worktree: str
+    effort: str
+    phase: str
+    task: str
+    owner_class: Literal["human", "job", "none", "unknown"]
+    seed: str
+    state: str
+    health: str
+    availability: Literal["available", "unavailable", "removed", "replaced", "unknown"]
+    reason: str
+    actions: list[Literal["start", "stop", "restart"]]
+    identity: EnvironmentIdentity | None
+    services: list[EnvironmentService]
+    preview_url: str | None = None
+    sandbox: bool | None = None
+    elapsed_s: int | None = None
+    database_isolated: bool | None = None
+    cleanup: list[str] | None = None
+    stop_disclosure: str | None = None
+
+
+class EnvironmentsResponse(Model):
+    policy_revision: str
+    policy: Literal["trusted", "missing", "unavailable"]
+    reason: str
+    host: EnvironmentHost
+    environments: list[EnvironmentRow]
+
+
+class EnvironmentLogChunk(Model):
+    service: str
+    text: str
+
+
+class EnvironmentLogsResponse(Model):
+    id: str
+    generation: str
+    chunks: list[EnvironmentLogChunk]
+
+
+class EnvironmentActionRequest(Model):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    action: Literal["start", "stop", "restart"]
+    generation: str
+    policy_revision: str
+    confirm: bool = False
+
+
+class EnvironmentActionResponse(Model):
+    id: str
+    action: Literal["start", "stop", "restart"]
+    state: str
+    generation: str
+    health: str
+    environment: EnvironmentRow

@@ -298,6 +298,8 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
     covered.update({"/api/phase/review", "/api/phase/review/media"})
     # tests/dashboard/test_repairs_endpoint.py exercises both repairs reads.
     covered.update({"/api/repairs", "/api/repairs/{slug}"})
+    # tests/dashboard/test_environments.py exercises environment discovery and logs.
+    covered.update({"/api/environments", "/api/environments/{environment_id}/logs"})
     assert routes <= covered
 
 
