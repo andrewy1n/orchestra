@@ -56,7 +56,7 @@
   let nodes = $state.raw<Node[]>([]);
   let edges = $state.raw<Edge[]>([]);
 
-  const fitViewOptions = { padding: 0.12, minZoom: 0.2, maxZoom: 1 };
+  const fitViewOptions = { padding: 0.08, minZoom: 0.2, maxZoom: 1 };
   const decorationNodes = $derived<Node[]>(
     model.decorations.map((decoration) => ({
       id: `decoration:${decoration.id}`,
@@ -204,12 +204,12 @@
 
   .task-graph-stage {
     position: relative;
-    height: clamp(340px, calc(var(--graph-height, 0px) + 96px), 720px);
+    height: clamp(420px, max(calc(var(--graph-height, 0px) + 120px), 62dvh), 920px);
   }
 
   @media (max-width: 37.5rem) {
     .task-graph-stage {
-      height: 340px;
+      height: 360px;
     }
   }
 

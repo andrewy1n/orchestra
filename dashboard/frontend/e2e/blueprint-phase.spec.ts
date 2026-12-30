@@ -46,16 +46,7 @@ async function expectHeaderPinned(
 		node.scrollTop = node.scrollHeight;
 	});
 	expect(
-		await drawer.evaluate(
-			(node) =>
-				node.getBoundingClientRect().top <
-				Math.max(
-					(
-						document.querySelector("main") as HTMLElement
-					).getBoundingClientRect().top,
-					0,
-				),
-		),
+		await drawer.evaluate((node) => node.getBoundingClientRect().top >= 0),
 	).toBe(true);
 	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
 	expect(await isTopmost(drawer.getByRole("button", { name: "Close" }))).toBe(
