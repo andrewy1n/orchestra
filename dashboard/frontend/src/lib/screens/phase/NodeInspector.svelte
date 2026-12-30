@@ -15,8 +15,9 @@
   let {
     placement,
     wide = false,
+    back = false,
     onclose,
-  }: { placement: "drawer" | "dialog"; wide?: boolean; onclose: () => void } = $props();
+  }: { placement: "drawer" | "dialog"; wide?: boolean; back?: boolean; onclose: () => void } = $props();
 
   const view = $derived(inspector.view);
   let showRawTranscript = $state(false);
@@ -245,11 +246,11 @@
           type="button"
           class="node-inspector-icon-btn"
           data-inspector-close
-          aria-label={placement === "drawer" ? "Close" : "Back"}
-          title={placement === "drawer" ? "Close" : "Back"}
+          aria-label={placement === "drawer" && !back ? "Close" : "Back"}
+          title={placement === "drawer" && !back ? "Close" : "Back"}
           onclick={onclose}
         >
-          {#if placement === "drawer"}
+          {#if placement === "drawer" && !back}
             <X size={15} strokeWidth={1.9} aria-hidden="true" />
           {:else}
             <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />

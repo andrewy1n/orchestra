@@ -674,7 +674,7 @@ describe("node inspector", () => {
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
 		await settle();
-		expect(drawer()).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(document.activeElement).toBe(cell());
 
 		q('[data-cell="2:tests"]')?.click();
@@ -785,8 +785,13 @@ describe("node inspector", () => {
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
 		await settle();
-		expect(drawer()).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(document.activeElement).toBe(lane());
+		q("[data-build-drawer]")?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		await settle();
+		expect(drawer()).toBeNull();
 	});
 
 	it("renders structured NDJSON transcripts as a readable timeline with a raw toggle", async () => {

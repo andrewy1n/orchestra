@@ -1,4 +1,5 @@
 <script lang="ts">
+  import X from "@lucide/svelte/icons/x";
   import { untrack } from "svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { build } from "$lib/state/build.svelte";
@@ -33,14 +34,16 @@
       (inspector.selectedId ? stabilize.nodes.get(inspector.selectedId) : undefined),
   );
 
-  type BuildView = "waves" | "stabilize" | "activity";
+  type BuildView = "waves" | "activity";
 
   let view: BuildView = $state("waves");
+  let stabilizeOpen = $state(false);
 
   $effect(() => {
     inspector.phaseName;
     untrack(() => {
       view = "waves";
+      stabilizeOpen = false;
     });
   });
 
@@ -48,15 +51,40 @@
     inspector.view = inspected ? inspectNode(inspected, blueprint.requirements) : null;
   });
 
-  function show(next: BuildView) {
+  function show(next: BuildView | "stabilize") {
+    if (next === "stabilize") {
+      inspector.close();
+      view = "waves";
+      stabilizeOpen = !stabilizeOpen;
+      return;
+    }
+    stabilizeOpen = false;
     if (next === view) return;
-    if (next === "stabilize" || view === "stabilize") inspector.close();
     view = next;
   }
 
   function activate(id: string) {
-    if (id === STABILIZE_ID) show("stabilize");
-    else inspector.select(id);
+    if (id === STABILIZE_ID) {
+      inspector.close();
+      stabilizeOpen = true;
+    } else {
+      stabilizeOpen = false;
+      inspector.select(id);
+    }
+  }
+
+  function closeStabilize() {
+    stabilizeOpen = false;
+    queueMicrotask(() => {
+      for (const node of document.querySelectorAll<HTMLElement>(
+        "[data-graph-node], [data-build-view]",
+      )) {
+        if (node.dataset.graphNode === STABILIZE_ID) {
+          node.focus();
+          return;
+        }
+      }
+    });
   }
 
   function close() {
@@ -83,9 +111,12 @@
   function onKeydown(event: KeyboardEvent) {
     if (event.key === "Escape" && !inspector.expanded) {
       event.stopPropagation();
-      close();
+      if (inspector.open) close();
+      else if (stabilizeOpen) closeStabilize();
     }
   }
+
+  const drawerOpen = $derived(inspector.open || stabilizeOpen);
 </script>
 
 {#snippet activity()}
@@ -98,8 +129,8 @@
       <SectionHeading title="Tasks" />
       {#if model.show}
         <fieldset class="build-view-control" aria-label="Build view">
-          <button type="button" aria-pressed={view === "waves"} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
-          <button type="button" aria-pressed={view === "stabilize"} data-build-view="stabilize" onclick={() => show("stabilize")}>Stabilize{#if stabilize.rounds.length}<span class="build-view-count" data-stabilize-count>{stabilize.rounds.length}</span>{/if}</button>
+          <button type="button" aria-pressed={view === "waves" && !stabilizeOpen} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
+          <button type="button" aria-pressed={stabilizeOpen} data-build-view="stabilize" onclick={() => show("stabilize")}>Stabilize{#if stabilize.rounds.length}<span class="build-view-count" data-stabilize-count>{stabilize.rounds.length}</span>{/if}</button>
           <button type="button" aria-pressed={view === "activity"} data-build-view="activity" onclick={() => show("activity")}>Activity</button>
         </fieldset>
       {/if}
@@ -119,16 +150,35 @@
       {@render activity()}
     {:else}
       <div class="build-graph-split surface" data-build-graph-split>
-        {#if view === "waves"}
-          <TaskGraphBoard graph={model} selectedId={inspector.open ? inspector.selectedId : null} onselect={activate} />
-        {:else}
-          <div class="stabilize-pane"><StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} /></div>
-        {/if}
-        {#if inspector.open}
+        <TaskGraphBoard graph={model} selectedId={inspector.open ? inspector.selectedId : stabilizeOpen ? STABILIZE_ID : null} onselect={activate} />
+        {#if drawerOpen}
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-          <aside class="build-graph-drawer" aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
+          <aside class="build-graph-drawer" class:is-stabilize={stabilizeOpen && !inspector.open} aria-label="Node inspector" data-build-drawer onkeydown={onKeydown}>
             <div class="build-graph-drawer-panel">
-              <NodeInspector placement="drawer" onclose={close} />
+              {#if inspector.open}
+                <NodeInspector placement="drawer" back={stabilizeOpen} onclose={close} />
+              {:else}
+                <div class="stabilize-drawer">
+                  <header class="stabilize-drawer-head">
+                    <div class="min-w-0">
+                      <h2 tabindex="-1">Stabilize</h2>
+                      <div class="build-node-meta">
+                        {stabilize.rounds.length ? `${stabilize.rounds.length} ${stabilize.rounds.length === 1 ? "round" : "rounds"}` : "Phase verification"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="stabilize-drawer-close"
+                      aria-label="Close"
+                      title="Close"
+                      onclick={closeStabilize}
+                    >
+                      <X size={15} strokeWidth={1.9} aria-hidden="true" />
+                    </button>
+                  </header>
+                  <StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} />
+                </div>
+              {/if}
             </div>
           </aside>
         {/if}
@@ -162,6 +212,10 @@
     overflow-wrap: anywhere;
   }
 
+  .build-graph-drawer.is-stabilize {
+    width: min(540px, calc(100vw - 24px));
+  }
+
   .build-graph-drawer-panel {
     display: flex;
     flex-direction: column;
@@ -170,11 +224,52 @@
     padding: 0 20px 20px;
   }
 
-  .build-graph-drawer-panel > :global(.node-inspector > header) {
+  .build-graph-drawer-panel > :global(.node-inspector > header),
+  .stabilize-drawer-head {
     position: sticky;
     top: 0;
     z-index: 1;
-    padding-block: 16px 4px;
+    padding-block: 16px 8px;
     background: var(--drawer-bg);
+  }
+
+  .stabilize-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .stabilize-drawer-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .stabilize-drawer-head h2 {
+    margin: 0;
+    font-size: var(--text-base);
+    font-weight: 660;
+    line-height: 1.3;
+  }
+
+  .stabilize-drawer-close {
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--corner);
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+
+  .stabilize-drawer-close:hover {
+    background: color-mix(in oklab, var(--foreground) 8%, var(--card));
+    color: var(--foreground);
   }
 </style>

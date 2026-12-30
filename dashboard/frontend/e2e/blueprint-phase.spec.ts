@@ -49,7 +49,7 @@ async function expectHeaderPinned(
 		await drawer.evaluate((node) => node.getBoundingClientRect().top >= 0),
 	).toBe(true);
 	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
-	expect(await isTopmost(drawer.getByRole("button", { name: "Close" }))).toBe(
+	expect(await isTopmost(drawer.locator("[data-inspector-close]"))).toBe(
 		true,
 	);
 	await page.locator("main").evaluate((main) => {
@@ -325,7 +325,7 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expect(view.locator('[data-fact="duration"]')).toHaveText("40s");
 	await expect(view.locator(".stabilize-view")).toHaveAttribute(
 		"data-layout",
-		"split",
+		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
 
@@ -353,7 +353,7 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expect(drawer.locator('[data-inspector-field="Status"]')).toContainText(
 		"Recorded",
 	);
-	await drawer.getByRole("button", { name: "Close" }).click();
+	await drawer.getByRole("button", { name: "Back" }).click();
 
 	await view.locator('[data-cell="1:tests"]').click();
 	await expect(build.locator("[data-inspector-kind]")).toHaveAttribute(
@@ -384,13 +384,14 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expectHeaderPinned(page, drawer);
 	await expectNoHorizontalScroll(page);
 
+	await drawer.getByRole("button", { name: "Back" }).click();
+	await expect(view).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 900 });
 	await expect(view.locator(".stabilize-view")).toHaveAttribute(
 		"data-layout",
 		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
-	await drawer.getByRole("button", { name: "Close" }).click();
 	const lanes = view.locator("[data-round-lanes-scroll]");
 	await lanes.scrollIntoViewIfNeeded();
 	await lanes.evaluate((node) => {
@@ -407,7 +408,8 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	expect(reach.cost).toBeLessThanOrEqual(reach.panel + 0.5);
 	await expect(costHeader).toHaveText("Cost");
 	expect(await isTopmost(costHeader)).toBe(true);
-	await build.locator('[data-build-view="waves"]').click();
+	await drawer.getByRole("button", { name: "Close" }).click();
+	await expect(drawer).toHaveCount(0);
 	await expect(summary).toBeVisible();
 	await first.focus();
 	await page.keyboard.press("Enter");
