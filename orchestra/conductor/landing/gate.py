@@ -57,7 +57,7 @@ class Term:
 
 def _descent_tool_error(error: ToolError) -> DescentReadError:
     detail = error.stderr.strip() or str(error)
-    command = " ".join(error.argv) if error.argv else "git"
+    command = " ".join(error.argv) if error.argv else Git.executable
     return DescentReadError(f"{command} failed: {detail}")
 
 
