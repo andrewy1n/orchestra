@@ -48,6 +48,29 @@
 	font-size: var(--text-xs);
 }
 
+.phase-environment > summary,
+.review-launch,
+.review-launch p,
+.env-health,
+.phase-environment [data-environment-health] {
+	min-width: 0;
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.phase-environment [data-environment-health] {
+	flex: 1 1 12rem;
+}
+
+.phase-environment [data-environment-health][data-tone="ok"] {
+	color: var(--stage-done-text);
+}
+
+.phase-environment [data-environment-health][data-tone="bad"] {
+	color: var(--fail);
+}
+
 .env-view {
 	justify-self: start;
 }
@@ -94,8 +117,10 @@
 }
 
 .env-services li {
-	display: grid;
-	gap: 4px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 8px;
 	min-width: 0;
 }
 

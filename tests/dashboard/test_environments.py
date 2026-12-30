@@ -157,7 +157,7 @@ def test_lists_primary_phase_and_task_worktrees(world: Project) -> None:
     phase = _phase_row(payload)
     assert phase["availability"] == "available"
     assert phase["actions"] == ["start"]
-    assert phase["owner_class"] in {"none", "human"}
+    assert phase["owner_class"] == "none"
     task = next(row for row in rows if isinstance(row, dict) and row.get("task") == "t-one")
     assert task["actions"] == []
     primary = next(row for row in rows if isinstance(row, dict) and row.get("kind") == "primary")
@@ -537,6 +537,28 @@ def test_foreign_write_root_is_not_listed(world: Project, tmp_path: Path) -> Non
     assert all(
         str(foreign) not in str(row.get("worktree")) for row in rows if isinstance(row, dict)
     )
+
+
+def test_failed_setup_lists_the_recorded_reason(world: Project) -> None:
+    client = _client(world)
+    phase = _phase_row(_listed(client))
+    tree = Path(str(phase["worktree"]))
+    (tree / "serve.py").write_text("raise SystemExit('API setup failed')\n", encoding="utf-8")
+    started = client.post(
+        f"/api/environments/{phase['id']}/actions",
+        headers=POST_HEADERS,
+        json={
+            "action": "start",
+            "generation": phase["generation"],
+            "policy_revision": _listed(client)["policy_revision"],
+        },
+    )
+    assert started.status_code == 409, started.text
+    listed = _phase_row(_listed(client))
+    assert listed["state"] == "failed"
+    assert listed["reason"]
+    assert listed["reason"] != "Setup failed"
+    assert "exited" in str(listed["reason"]) or "API setup failed" in str(listed["reason"])
 
 
 def test_unknown_log_service_is_rejected(world: Project) -> None:

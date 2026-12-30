@@ -34,14 +34,22 @@
         Loading environment…
       {:else if !row}
         Environment data is missing.
+      {:else if row.availability === "removed"}
+        Worktree removed.
+      {:else if row.availability === "replaced"}
+        Worktree replaced.
+      {:else if row.availability !== "available" || !row.current}
+        {row.reason || healthSummary(row)}
       {:else if row.owner_class === "job"}
         Delivery owns this environment. The phase app stays with the job.
       {:else if starting}
         Starting the phase worktree…
       {:else if preview}
         Open the verified phase app in a separate tab.
-      {:else}
+      {:else if row.actions.includes("start")}
         Start the phase app locally from this worktree.
+      {:else}
+        {healthSummary(row)}
       {/if}
     </p>
     {#if row}

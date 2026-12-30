@@ -1092,19 +1092,21 @@ class DevRuntime:
             str(metadata.get("seed", "")),
             tuple(services),
             unresolved,
+            str(metadata.get("error", "")),
         )
 
     def _stopped_status(self, worktree: Path, config: DevConfig | None) -> EnvironmentStatus:
         seed = config.seed if config is not None else "default"
         return EnvironmentStatus(
             environment_id(worktree),
-            self._owner,
+            "",
             "stopped",
             str(worktree),
             "",
             seed,
             (),
             (),
+            "",
         )
 
     def _failure_message(self, root: Path, status: EnvironmentStatus) -> str:

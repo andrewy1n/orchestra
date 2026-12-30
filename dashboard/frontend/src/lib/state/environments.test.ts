@@ -76,6 +76,12 @@ describe("environment model", () => {
 
 	it("reports setup failure without treating missing data as healthy", () => {
 		expect(healthSummary(null)).toBe("Environment data is missing");
+		expect(healthSummary(row({ availability: "removed" }))).toBe(
+			"Worktree removed",
+		);
+		expect(
+			healthSummary(row({ state: "failed", reason: "API setup failed" })),
+		).toBe("API setup failed");
 		expect(
 			setupFailure(row({ state: "failed", reason: "API setup failed" })),
 		).toBe("API setup failed");

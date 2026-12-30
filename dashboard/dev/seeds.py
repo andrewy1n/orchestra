@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -1113,13 +1114,14 @@ readiness = "tcp"
 
 FIXTURE_PREVIEW = """\
 import os
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import sys
 from pathlib import Path
 
 HOST = os.environ["ORCHESTRA_DEV_HOST"]
 PORT = int(os.environ["ORCHESTRA_DEV_PORT"])
 WORKTREE = Path(os.environ["ORCHESTRA_DEV_WORKTREE"])
 DATA = Path(os.environ["ORCHESTRA_DEV_DATA"])
+REPO_ROOT = Path(__REPO_ROOT__)
 
 if (WORKTREE / ".fail-setup").exists():
     raise SystemExit("API setup failed. The database migration could not run.")
@@ -1129,38 +1131,51 @@ marker = DATA / "identity.txt"
 if not marker.exists():
     marker.write_text(WORKTREE.name, encoding="utf-8")
 
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        identity = marker.read_text(encoding="utf-8")
-        body = f"phase preview {WORKTREE.name} {identity}".encode()
-        self.send_response(200)
-        self.send_header("content-type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(body)
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
 
-    def do_POST(self):
-        self.send_response(403)
-        self.send_header("content-type", "text/plain; charset=utf-8")
-        self.end_headers()
-        self.wfile.write(b"environment controls are disabled")
+from dashboard.dev.app import create_fixture_app
+from orchestra.canon.workspace import Access, Workspace
+from orchestra.tools.git import Git
 
-    def log_message(self, format, *args):
-        print(format % args, flush=True)
+primary = Git(WORKTREE).primary_checkout()
+project = Workspace.resolve(primary, access=Access.READ).open()
+dashboard = create_fixture_app(project, environment_controls=False)
+app = FastAPI()
 
 
-ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+@app.get("/")
+def preview_root() -> PlainTextResponse:
+    identity = marker.read_text(encoding="utf-8")
+    return PlainTextResponse(f"phase preview {WORKTREE.name} {identity}")
+
+
+app.mount("/", dashboard)
+uvicorn.run(app, host=HOST, port=PORT, proxy_headers=False, log_level="warning")
 """
+
+
+def fixture_dev_policy() -> str:
+    """Return fixture [dev] policy that launches the preview with this interpreter."""
+    return FIXTURE_DEV_POLICY.replace(
+        'argv = ["python3", "fixture_preview.py"]',
+        f'argv = ["{sys.executable}", "fixture_preview.py"]',
+    )
 
 
 def install_fixture_preview(store_root: Path) -> None:
     """Write the fixture preview into the primary checkout and each worktree."""
-    (store_root / "fixture_preview.py").write_text(FIXTURE_PREVIEW, encoding="utf-8")
+    preview = FIXTURE_PREVIEW.replace("__REPO_ROOT__", repr(str(REPO_ROOT)))
+    (store_root / "fixture_preview.py").write_text(preview, encoding="utf-8")
     trees = store_root / ".worktrees"
     if trees.is_dir():
         for path in trees.iterdir():
             if path.is_dir():
-                (path / "fixture_preview.py").write_text(FIXTURE_PREVIEW, encoding="utf-8")
+                (path / "fixture_preview.py").write_text(preview, encoding="utf-8")
 
 
 def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = None) -> None:
@@ -1168,7 +1183,7 @@ def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = Non
     path = store_root / "orchestra.toml"
     text = path.read_text(encoding="utf-8") if path.is_file() else POLICY
     if "[dev]" not in text:
-        path.write_text(text.rstrip() + "\n" + FIXTURE_DEV_POLICY, encoding="utf-8")
+        path.write_text(text.rstrip() + "\n" + fixture_dev_policy(), encoding="utf-8")
     install_fixture_preview(store_root)
     git = Git(store_root, env=env)
     git.text("add", "orchestra.toml", "fixture_preview.py")

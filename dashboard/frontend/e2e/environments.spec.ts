@@ -37,6 +37,8 @@ async function phaseRow(page: Page, phase: string) {
 		state: string;
 		worktree: string;
 		branch: string;
+		reason: string;
+		owner_class: string;
 	};
 }
 
@@ -154,10 +156,14 @@ test("R5 Review starts the phase app and opens the verified URL", async ({
 	await expect(popup.locator("body")).toContainText(`phase preview ${BUILD}`);
 	const preview = await phaseRow(page, BUILD);
 	expect(preview.preview_url).toBeTruthy();
+	const previewOrigin = new URL(preview.preview_url ?? "").origin;
 	const denied = await page.request.post(
 		`${preview.preview_url}api/environments/${preview.id}/actions`,
 		{
-			headers: { "content-type": "application/json" },
+			headers: {
+				"content-type": "application/json",
+				origin: previewOrigin,
+			},
 			data: {
 				action: "stop",
 				generation: "x",
@@ -167,6 +173,7 @@ test("R5 Review starts the phase app and opens the verified URL", async ({
 		},
 	);
 	expect(denied.status()).toBe(403);
+	expect(await denied.text()).toMatch(/environment controls are disabled/i);
 	await popup.close();
 });
 
@@ -228,14 +235,20 @@ test("R4 blocked setup is explained and recovery restores inspection", async ({
 	).toBeVisible({
 		timeout: 30_000,
 	});
+	await expect
+		.poll(async () => (await phaseRow(page, BUILD)).state)
+		.toBe("failed");
+	const failed = await phaseRow(page, BUILD);
+	expect(failed.reason).toMatch(/API setup failed|database migration/i);
 	await page.goto("/#/");
 	const card = page
 		.locator("[data-phase-card]")
 		.filter({ hasText: "Building" });
-	if (await card.locator("[data-blocked]").count()) {
-		await card.locator("[data-blocked]").click();
-		await expect(page.locator("[data-peek]")).toContainText(/setup|failed/i);
-	}
+	await expect(card.locator("[data-blocked]")).toBeVisible();
+	await card.locator("[data-blocked]").click();
+	await expect(page.locator("[data-peek]")).toContainText(
+		/API setup failed|database migration/i,
+	);
 	await request.post(`/__e2e__/environment-setup/${BUILD}`, {
 		params: { fail: "0" },
 	});

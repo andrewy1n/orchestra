@@ -173,7 +173,11 @@ def test_failed_start_reports_cleanup(tmp_path: Path, state_home: Path) -> None:
     failed = _act(client, row, revision, "start")
     assert failed.status_code == 409, failed.text
     listed, _revision = _phase(client)
-    assert listed["state"] in {"failed", "stopped", "unknown"}
+    assert listed["state"] == "failed"
+    reason = str(listed.get("reason") or "")
+    assert reason
+    assert reason not in {"Setup failed", "Environment setup failed"}
+    assert "exited" in reason or "boom" in reason or "failed" in reason.lower()
     _ = (state_home, tree)
 
 

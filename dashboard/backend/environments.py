@@ -459,6 +459,9 @@ def _environment_row(
     generation = _generation_from(path, metadata)
     actions = _allowed_actions(kind, claim, availability, owner, status, policy, host)
     preview = _preview_url(status)
+    setup_error = _setup_error(status, metadata)
+    if not reason and status is not None and status.state == "failed" and setup_error:
+        reason = _concise_setup_error(setup_error)
     row: dict[str, object] = {
         "id": environment_id(path),
         "generation": generation,
@@ -614,11 +617,28 @@ def _allowed_actions(
     return ["start"]
 
 
+def _setup_error(status: EnvironmentStatus | None, metadata: JsonObject | None) -> str:
+    if status is not None and status.error:
+        return status.error
+    if metadata is not None and isinstance(metadata.get("error"), str):
+        return str(metadata.get("error"))
+    return ""
+
+
+def _concise_setup_error(error: str) -> str:
+    lines = [line.strip() for line in error.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if line.startswith(("Traceback", "File ", "~", "^", "The above exception")):
+            continue
+        return line
+    return error.strip()
+
+
 def _owner_class(status: EnvironmentStatus | None, metadata: JsonObject | None) -> OwnerClass:
     owner = ""
     if metadata is not None and isinstance(metadata.get("owner"), str):
         owner = str(metadata.get("owner"))
-    elif status is not None:
+    elif status is not None and metadata is not None:
         owner = status.owner
     if not owner:
         return "none"

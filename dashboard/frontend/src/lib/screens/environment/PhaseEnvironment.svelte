@@ -71,10 +71,11 @@
 >
   <summary>
     <strong>Phase environment</strong>
-    <Status
-      tone={row?.state === "healthy" ? "ok" : row?.state === "failed" ? "bad" : "dim"}
+    <span
+      class="env-health"
       data-environment-health
-    >{summary}</Status>
+      data-tone={row?.state === "healthy" ? "ok" : row?.state === "failed" ? "bad" : "dim"}
+    >{summary}</span>
     {#if environments.stale}<span class="env-stale">Stale</span>{/if}
   </summary>
   {#if environments.status === "error" && !row}
@@ -171,7 +172,7 @@
           {/if}
         {/if}
       </div>
-    {:else}
+    {:else if row.actions.includes("start")}
       <p class="empty-note">Start the dev server in Review.</p>
     {/if}
     {#if environments.actionError}
