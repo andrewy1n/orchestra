@@ -86,6 +86,7 @@ orchestra = ["_scripts/*.py"]
 "orchestra.score" = ["schemas/*.json"]
 "orchestra.composer" = ["schemas/*.json"]
 "orchestra.conductor" = ["schemas/*.json"]
+"orchestra.conductor.agents" = ["policies/*.toml"]
 "orchestra.conductor.briefs" = ["sections/*.md"]
 "orchestra.tuner" = ["schemas/*.json"]
 # `payload/{skills,agents,hosts}` are directory symlinks; the wheel builder dereferences them.
@@ -143,6 +144,8 @@ github-actions = "orchestra.conductor.landing.github_evidence:GitHubActionsAdapt
 claude-cli = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
 codex = "orchestra.conductor.agents.codex:CodexAdapter"
 cursor = "orchestra.conductor.agents.cursor:CursorAdapter"
+gemini = "orchestra.conductor.agents.gemini:GeminiAdapter"
+opencode = "orchestra.conductor.agents.opencode:OpenCodeAdapter"
 
 [project.entry-points."orchestra.canon.rules"]
 "composer.rules" = "orchestra.composer.idea_rules:composer_rules"
@@ -167,6 +170,8 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "claude-cli__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.claude_cli:ClaudeCliAdapter"
 "codex__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.codex:CodexAdapter"
 "cursor__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.cursor:CursorAdapter"
+"gemini__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.gemini:GeminiAdapter"
+"opencode__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.opencode:OpenCodeAdapter"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"
 "tuner.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.evidence.check_run_rules:tuner_rules"
 "conductor.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.packet_rules:conductor_rules"

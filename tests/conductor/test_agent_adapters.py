@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+import orchestra.conductor.agents.gemini
 from orchestra.conductor.agents import (
     AgentJob,
     AgentResult,
@@ -24,11 +25,14 @@ from orchestra.conductor.agents import (
 from orchestra.tools.sandbox import probe_sandbox
 
 PROMPT = "do the task\n"
+_POLICIES = Path(orchestra.conductor.agents.gemini.__file__).parent / "policies"
 
 _STUB = """#!{python}
 import json, os, sys, time
 seen = {{"argv": sys.argv[1:], "stdin": sys.stdin.read(), "cwd": os.getcwd(),
-        "job": os.environ.get("ORCHESTRA_JOB"), "nested": os.environ.get("CLAUDECODE")}}
+        "job": os.environ.get("ORCHESTRA_JOB"), "nested": os.environ.get("CLAUDECODE"),
+        "no_browser": os.environ.get("NO_BROWSER"),
+        "opencode_config": os.environ.get("OPENCODE_CONFIG_CONTENT")}}
 with open({record!r}, "w") as handle:
     json.dump(seen, handle)
 sys.stdout.write({stdout!r})
@@ -175,6 +179,63 @@ def _cursor_argv(job: AgentJob) -> list[str]:
     return [*argv, *mode, "--", PROMPT]
 
 
+_GEMINI_RESULT = {"type": "result", "status": "success", "stats": {"total_tokens": 10}}
+
+
+def _gemini_message(text: str) -> dict[str, object]:
+    return {"type": "message", "role": "assistant", "content": text, "delta": True}
+
+
+def _gemini_failure(message: str) -> Output:
+    return Output(
+        _jsonl({**_GEMINI_RESULT, "status": "error", "error": {"message": message}}), code=1
+    )
+
+
+def _gemini_argv(job: AgentJob) -> list[str]:
+    policy = "gemini-edit.toml" if job.tools == "edit" else "gemini-read-only.toml"
+    argv = [
+        "--output-format",
+        "stream-json",
+        "--skip-trust",
+        "--approval-mode",
+        "yolo",
+        "--policy",
+        str(_POLICIES / policy),
+        "--extensions",
+        "none",
+        "--allowed-mcp-server-names",
+        "none",
+    ]
+    if job.model:
+        argv += ["--model", job.model]
+    for directory in job.extra_dirs:
+        argv += ["--include-directories", str(directory)]
+    return argv
+
+
+def _opencode_event(kind: str, message: str = "m", **part: object) -> dict[str, object]:
+    return {"type": kind, "part": {"messageID": message, **part}}
+
+
+_OPENCODE_TEXT = _opencode_event("text", text="done")
+_OPENCODE_STOP = _opencode_event(
+    "step_finish",
+    reason="stop",
+    cost=0.25,
+    tokens={"input": 1, "output": 2, "reasoning": 3, "cache": {"read": 4, "write": 0}},
+)
+
+
+def _opencode_failure(message: str) -> Output:
+    return Output(_jsonl({"type": "error", "error": {"message": message}}), code=1)
+
+
+def _opencode_argv(job: AgentJob) -> list[str]:
+    model = ["--model", job.model] if job.model else []
+    return ["run", "--standalone", "--format", "json", "--auto", *model]
+
+
 SPECS = (
     Spec(
         adapter="claude-cli",
@@ -205,6 +266,26 @@ SPECS = (
         failure=_cursor_failure,
         argv=_cursor_argv,
         stdin="",
+    ),
+    Spec(
+        adapter="gemini",
+        executable="gemini",
+        success=Output(_jsonl(_gemini_message("do"), _gemini_message("ne"), _GEMINI_RESULT)),
+        tokens_total=10,
+        cost_usd=None,
+        failure=_gemini_failure,
+        argv=_gemini_argv,
+        stdin=PROMPT,
+    ),
+    Spec(
+        adapter="opencode",
+        executable="opencode",
+        success=Output(_jsonl(_OPENCODE_TEXT, _OPENCODE_STOP)),
+        tokens_total=10,
+        cost_usd=0.25,
+        failure=_opencode_failure,
+        argv=_opencode_argv,
+        stdin=PROMPT,
     ),
 )
 
@@ -257,6 +338,8 @@ class Stub:
 CLAUDE_ONLY = pytest.mark.parametrize("stub", [SPECS[0]], indirect=True, ids=["claude-cli"])
 CODEX_ONLY = pytest.mark.parametrize("stub", [SPECS[1]], indirect=True, ids=["codex"])
 CURSOR_ONLY = pytest.mark.parametrize("stub", [SPECS[2]], indirect=True, ids=["cursor"])
+GEMINI_ONLY = pytest.mark.parametrize("stub", [SPECS[3]], indirect=True, ids=["gemini"])
+OPENCODE_ONLY = pytest.mark.parametrize("stub", [SPECS[4]], indirect=True, ids=["opencode"])
 
 
 @pytest.fixture(params=SPECS, ids=lambda spec: spec.adapter)
@@ -920,3 +1003,106 @@ def test_codex_records_resized_images_from_a_spawned_subagent(
     stub.install(Output(_jsonl(*_CODEX_STARTED, _CODEX_MESSAGE, _CODEX_COMPLETED)))
 
     assert stub.run(stub.job("read-only")).opened_paths == [str(shown)]
+
+
+@GEMINI_ONLY
+def test_gemini_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+    stub.install(
+        Output(
+            _jsonl(
+                _gemini_message("Looking."),
+                {"type": "tool_use", "tool_id": "1", "tool_name": "read_file", "parameters": {}},
+                {"type": "tool_result", "tool_id": "1", "status": "success"},
+                _gemini_message("done"),
+                _GEMINI_RESULT,
+            )
+        )
+    )
+
+    assert stub.run(stub.job()).final_text == "done"
+
+
+@GEMINI_ONLY
+def test_gemini_review_records_only_successful_reads(stub: Stub) -> None:
+    def call(tool_id: str, path: str, status: str) -> list[dict[str, object]]:
+        return [
+            {
+                "type": "tool_use",
+                "tool_id": tool_id,
+                "tool_name": "read_file",
+                "parameters": {"file_path": path},
+            },
+            {"type": "tool_result", "tool_id": tool_id, "status": status},
+        ]
+
+    events = [*call("1", "seen.png", "success"), *call("2", "missing.png", "error")]
+    stub.install(Output(_jsonl(*events, _gemini_message("done"), _GEMINI_RESULT)))
+
+    assert stub.run(stub.job("read-only")).opened_paths == ["seen.png"]
+
+
+@GEMINI_ONLY
+def test_gemini_does_not_open_a_browser_to_log_in(stub: Stub) -> None:
+    stub.install(stub.spec.success)
+
+    stub.run(stub.job())
+
+    assert stub.seen()["no_browser"] == "true"
+
+
+@OPENCODE_ONLY
+@pytest.mark.parametrize(
+    ("tools", "denied"),
+    [("edit", []), ("read-only", [("edit", "*")])],
+)
+def test_opencode_denies_store_commands_and_read_only_edits(
+    stub: Stub, tools: ToolMode, denied: list[tuple[str, str]]
+) -> None:
+    stub.install(stub.spec.success)
+
+    stub.run(stub.job(tools))
+
+    config = stub.seen()["opencode_config"]
+    assert isinstance(config, str)
+    rules = [("shell", "canon *"), ("shell", "orchestra *"), *denied]
+    assert json.loads(config) == {
+        "permissions": [
+            {"action": action, "resource": resource, "effect": "deny"} for action, resource in rules
+        ]
+    }
+
+
+@OPENCODE_ONLY
+def test_opencode_review_answers_from_the_last_message_and_records_reads(stub: Stub) -> None:
+    def read(path: str, status: str) -> dict[str, object]:
+        return _opencode_event(
+            "tool_use", tool="read", state={"status": status, "input": {"path": path}}
+        )
+
+    stub.install(
+        Output(
+            _jsonl(
+                _opencode_event("text", "first", text="Looking."),
+                read("seen.png", "completed"),
+                read("missing.png", "error"),
+                _opencode_event("step_finish", "first", reason="tool-calls"),
+                _OPENCODE_TEXT,
+                _OPENCODE_STOP,
+            )
+        )
+    )
+
+    result = stub.run(stub.job("read-only"))
+
+    assert (result.final_text, result.opened_paths) == ("done", ["seen.png"])
+
+
+@OPENCODE_ONLY
+def test_opencode_output_that_stops_mid_turn_is_a_runner_fault(stub: Stub) -> None:
+    stub.install(
+        Output(_jsonl(_OPENCODE_TEXT, _opencode_event("step_finish", reason="tool-calls")))
+    )
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind) == ("error", "output")

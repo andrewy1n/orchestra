@@ -74,8 +74,10 @@ class ClaudeCliAdapter(CliAdapter):
             args += _DENIED_WHEN_READ_ONLY
         return args
 
-    def environment(self) -> Mapping[str, str]:
-        return {key: value for key, value in super().environment().items() if key != "CLAUDECODE"}
+    def environment(self, job: AgentJob) -> Mapping[str, str]:
+        return {
+            key: value for key, value in super().environment(job).items() if key != "CLAUDECODE"
+        }
 
     @contextmanager
     def sandbox_context(

@@ -1,0 +1,5 @@
+[[rule]]
+toolName = "run_shell_command"
+commandPrefix = ["canon", "orchestra"]
+decision = "deny"
+priority = 900

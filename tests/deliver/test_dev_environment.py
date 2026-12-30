@@ -178,10 +178,10 @@ class _ClientAdapter(CliAdapter):
         _ = job
         return Reply(stdout, False) if stdout else None
 
-    def environment(self) -> dict[str, str]:
+    def environment(self, job: AgentJob) -> dict[str, str]:
         state = os.environ["XDG_STATE_HOME"]
         return {
-            **super().environment(),
+            **super().environment(job),
             "XDG_CACHE_HOME": f"{state}-cache",
             "XDG_DATA_HOME": f"{state}-data",
         }
@@ -500,7 +500,7 @@ def test_adapter_restrictions_and_job_flag_stay_intact(tmp_path: Path) -> None:
     args = adapter.arguments(job, "prompt")
     assert "Bash(orchestra *)" in args
     assert "Bash(canon *)" in args
-    env = adapter.environment()
+    env = adapter.environment(job)
     assert env["ORCHESTRA_JOB"] == "1"
     merged = {**env, **job.extra_env}
     assert merged["ORCHESTRA_DEV_CLIENT"] == "/tmp/client"
