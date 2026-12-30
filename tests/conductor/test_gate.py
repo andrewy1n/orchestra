@@ -353,6 +353,21 @@ def test_head_that_does_not_descend_from_review_refuses(store: Path, cli: Cli) -
     assert not phase.term("reviewer-pass-at-head").holds
 
 
+def test_gate_fails_when_descent_git_read_fails(store: Path, cli: Cli) -> None:
+    unknown = "f" * 40
+    phase = seed(store, cli, review=False, runner_check=False)
+    worktree = phase.repo / ".worktrees" / PHASE
+    git(phase.repo, "worktree", "add", "-q", str(worktree), "phase/x")
+    phase.review(revision=unknown)
+    with pytest.raises(gate.DescentReadError, match="merge-base"):
+        phase.term("reviewer-pass-at-head")
+    result = _orchestra(store, "gate", PHASE)
+    assert result.returncode == 2
+    assert "merge-base" in result.stderr
+    assert unknown in result.stderr or "not a valid" in result.stderr.lower()
+    assert "reviewer-pass-at-head" not in result.stdout
+
+
 def test_no_worktree_reviewer_holds_without_a_descent_term(phase: Phase) -> None:
     terms = {t.name: t for t in gate.gate_terms(open_store(phase.store), PHASE)}
     assert "head-descends-from-review" not in terms

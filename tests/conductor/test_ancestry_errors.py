@@ -12,7 +12,8 @@ from conductor_support import PHASE as GATE_PHASE
 from conductor_support import Cli, seed
 from conftest import REPO_ROOT, git
 
-from orchestra.canon.project import Project
+from orchestra.canon.project import Project, open_store
+from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.landing import phase_place
 from orchestra.conductor.tasks import wave
 from orchestra.score.planning.phase import read_phase
@@ -179,14 +180,14 @@ def _gate_world(store: Path, cli: Cli, reviewed: str = ""):
 
 
 def test_gate_unknown_revision_term_names_the_git_failure(store: Path, cli: Cli) -> None:
-    phase = _gate_world(store, cli, UNKNOWN)
-    term = phase.term("reviewer-pass-at-head")
-    assert not term.holds
-    assert "does not descend" not in term.detail
-    assert GIT_FAILURE.search(term.detail)
+    _gate_world(store, cli, UNKNOWN)
+    with pytest.raises(gate.DescentReadError, match=GIT_FAILURE):
+        gate.gate_terms(open_store(store), GATE_PHASE)
     result = _gate_orchestra(store)
-    assert result.returncode == 1
-    assert GIT_FAILURE.search(result.stdout)
+    assert result.returncode == 2
+    assert GIT_FAILURE.search(result.stderr)
+    assert "does not descend" not in result.stderr
+    assert "reviewer-pass-at-head" not in result.stdout
 
 
 def test_gate_valid_negative_keeps_the_does_not_descend_detail(store: Path, cli: Cli) -> None:

@@ -8,6 +8,7 @@ import pytest
 from conftest import git, make_git_repo
 
 from orchestra.conductor.landing import gate
+from orchestra.conductor.landing.landing import LandingPlace
 
 
 def _commit(repo: Path, path: str, text: str, message: str) -> None:
@@ -112,11 +113,32 @@ def test_missing_base_ref_reports_the_git_failure(repo: Path) -> None:
     reviewed = _rev(repo)
     _commit(repo, "phase.txt", "edited\n", "phase edit")
 
-    term = gate._descent_term(repo, reviewed, base="no-such-base")
+    with pytest.raises(gate.DescentReadError, match="merge-base") as caught:
+        gate._descent_term(repo, reviewed, base="no-such-base")
 
-    assert not term.holds
-    assert "merge-base" in term.detail
-    assert "paths changed after review" not in term.detail
+    assert "paths changed after review" not in str(caught.value)
+
+
+def test_failing_descent_git_read_raises_the_git_error(repo: Path) -> None:
+    unknown = "f" * 40
+
+    with pytest.raises(gate.DescentReadError) as caught:
+        gate._descent_term(repo, unknown, base="main")
+
+    message = str(caught.value)
+    assert "merge-base" in message
+    assert "is-ancestor" in message
+    assert unknown in message or "not a valid" in message.lower()
+
+
+def test_sign_off_covers_raises_when_descent_git_read_fails(repo: Path) -> None:
+    signed = _rev(repo)
+    _commit(repo, "phase.txt", "edited\n", "phase edit")
+    head = _rev(repo)
+    place = LandingPlace(repo, repo, "phase", "no-such-base")
+
+    with pytest.raises(gate.DescentReadError, match="merge-base"):
+        gate.sign_off_covers(place, head)(signed)
 
 
 def test_detail_names_the_base_ref(repo: Path) -> None:

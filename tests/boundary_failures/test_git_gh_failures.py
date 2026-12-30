@@ -99,7 +99,9 @@ def test_gate_reports_git_stderr_when_the_review_diff_fails(
     fail_tool("git", "diff --name-only", GIT_STDERR)
 
     assert main(["gate", PHASE, "--cwd", str(phase.repo), "--store", str(phase.store)]) != 0
-    assert GIT_STDERR in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert GIT_STDERR in captured.err
+    assert "reviewer-pass-at-head" not in captured.out
 
 
 def test_gate_reports_git_stderr_when_the_base_comparison_fails(
@@ -113,7 +115,9 @@ def test_gate_reports_git_stderr_when_the_base_comparison_fails(
     fail_tool("git", f"..{reviewed}", GIT_STDERR)
 
     assert main(["gate", PHASE, "--cwd", str(phase.repo), "--store", str(phase.store)]) != 0
-    assert GIT_STDERR in capsys.readouterr().out
+    captured = capsys.readouterr()
+    assert GIT_STDERR in captured.err
+    assert "reviewer-pass-at-head" not in captured.out
 
 
 @pytest.mark.parametrize("fragment", ["--version", "pr list", "pr create", "pr view", "pr checks"])
