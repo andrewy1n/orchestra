@@ -5,6 +5,7 @@
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
   import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
+  import PhaseEnvironment from "../environment/PhaseEnvironment.svelte";
   import BuildStatusBar from "./BuildStatusBar.svelte";
   import { buildModel } from "./buildModel";
   import { inspectNode } from "./inspectorModel";
@@ -162,6 +163,7 @@
     {/if}
   </section>
   {#if build.data}<RunTimeline data={build.data} />{/if}
+  <PhaseEnvironment />
 </div>
 
 <style>

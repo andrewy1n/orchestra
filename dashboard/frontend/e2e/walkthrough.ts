@@ -167,6 +167,12 @@ export async function recordWalkthrough(
 		await chapter("milestone", "[data-milestone-title]");
 		await click('[data-phase-row="bp-done"]');
 		await chapter("phase-done", "[data-phase-outcome]");
+		await openSection("work");
+		await chapter("work-environment", "[data-phase-branch]");
+		await page.goto(`${phaseUrl("bp-build")}/tab/build`, { timeout: 4_000 });
+		await chapter("phase-environment", "[data-phase-environment]");
+		await page.goto(`${phaseUrl("bp-build")}/tab/review`, { timeout: 4_000 });
+		await chapter("phase-review-launch", "[data-review-launch]");
 
 		await openSection("ideas");
 		await chapter("ideas", '[data-open-idea="work-walkthrough"]');

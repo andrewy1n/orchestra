@@ -196,7 +196,7 @@ describe("node inspector", () => {
 			[...document.querySelectorAll("[data-build-drawer] [role=tab]")].map(
 				(tab) => tab.textContent?.replace(/\s*\(\d+\)/, ""),
 			),
-		).toEqual(["Summary", "Attempts", "Transcript"]);
+		).toEqual(["Summary", "Environment", "Attempts", "Transcript"]);
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
@@ -516,10 +516,10 @@ describe("node inspector", () => {
 			new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
 		);
 		await settle();
-		expect(q("#drawer-tab-attempts")?.getAttribute("aria-selected")).toBe(
+		expect(q("#drawer-tab-environment")?.getAttribute("aria-selected")).toBe(
 			"true",
 		);
-		expect(document.activeElement?.id).toBe("drawer-tab-attempts");
+		expect(document.activeElement?.id).toBe("drawer-tab-environment");
 	});
 
 	it("R3 closes the drawer with Escape and returns focus to the node", async () => {
@@ -694,7 +694,7 @@ describe("node inspector", () => {
 			[...document.querySelectorAll("[data-build-drawer] [role=tab]")].map(
 				(tab) => tab.textContent?.replace(/\s*\(\d+\)/, ""),
 			),
-		).toEqual(["Summary", "Attempts", "Transcript"]);
+		).toEqual(["Summary", "Environment", "Attempts", "Transcript"]);
 	});
 
 	it("R6 opens a repair lane and shows its attempts, transcript, expand, and focus return", async () => {

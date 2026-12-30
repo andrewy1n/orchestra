@@ -24,6 +24,11 @@ const PAGES = [
 		"[data-repair-page] .surface",
 	],
 	["Artifacts", "/#/artifacts", "main .artifact-card"],
+	[
+		"phase environment",
+		"/#/phase/e2e-bp/bp-build/tab/build",
+		"[data-phase-environment]",
+	],
 ] as const;
 
 async function expectSeparateSurfaces(page: Page): Promise<void> {

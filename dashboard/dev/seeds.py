@@ -1105,11 +1105,62 @@ seed = "demo"
 preview = "web"
 
 [dev.services.web]
-argv = ["python3", "-m", "http.server", "0"]
+argv = ["python3", "fixture_preview.py"]
 cwd = "."
 depends_on = []
 readiness = "tcp"
 """
+
+FIXTURE_PREVIEW = """\
+import os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOST = os.environ["ORCHESTRA_DEV_HOST"]
+PORT = int(os.environ["ORCHESTRA_DEV_PORT"])
+WORKTREE = Path(os.environ["ORCHESTRA_DEV_WORKTREE"])
+DATA = Path(os.environ["ORCHESTRA_DEV_DATA"])
+
+if (WORKTREE / ".fail-setup").exists():
+    raise SystemExit("API setup failed. The database migration could not run.")
+
+DATA.mkdir(parents=True, exist_ok=True)
+marker = DATA / "identity.txt"
+if not marker.exists():
+    marker.write_text(WORKTREE.name, encoding="utf-8")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        identity = marker.read_text(encoding="utf-8")
+        body = f"phase preview {WORKTREE.name} {identity}".encode()
+        self.send_response(200)
+        self.send_header("content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        self.send_response(403)
+        self.send_header("content-type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"environment controls are disabled")
+
+    def log_message(self, format, *args):
+        print(format % args, flush=True)
+
+
+ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+"""
+
+
+def install_fixture_preview(store_root: Path) -> None:
+    """Write the fixture preview into the primary checkout and each worktree."""
+    (store_root / "fixture_preview.py").write_text(FIXTURE_PREVIEW, encoding="utf-8")
+    trees = store_root / ".worktrees"
+    if trees.is_dir():
+        for path in trees.iterdir():
+            if path.is_dir():
+                (path / "fixture_preview.py").write_text(FIXTURE_PREVIEW, encoding="utf-8")
 
 
 def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = None) -> None:
@@ -1118,11 +1169,13 @@ def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = Non
     text = path.read_text(encoding="utf-8") if path.is_file() else POLICY
     if "[dev]" not in text:
         path.write_text(text.rstrip() + "\n" + FIXTURE_DEV_POLICY, encoding="utf-8")
+    install_fixture_preview(store_root)
     git = Git(store_root, env=env)
-    git.text("add", "orchestra.toml")
+    git.text("add", "orchestra.toml", "fixture_preview.py")
     status = git.run("diff", "--cached", "--quiet")
     if status.returncode != 0:
         git.text("commit", "-qm", "fixture dev policy")
+    install_fixture_preview(store_root)
 
 
 def apply_seed(store_root: Path, seed_name: str, env: dict[str, str] | None = None) -> None:

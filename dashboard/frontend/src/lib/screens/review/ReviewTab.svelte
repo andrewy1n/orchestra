@@ -3,6 +3,7 @@
   import { review } from "$lib/state/review.svelte";
   import type { ProofView } from "../../../api-types";
   import type { RefContext } from "../../../links";
+  import ReviewLaunch from "../environment/ReviewLaunch.svelte";
   import MarkdownBlock from "../phase/MarkdownBlock.svelte";
   import ChangeBars from "./ChangeBars.svelte";
   import ChangeMap from "./ChangeMap.svelte";
@@ -54,6 +55,7 @@
         {#if data.github_error}{data.github_error}{/if}
       </p>
     {/if}
+    <ReviewLaunch {effort} {phase} />
     <FindingsList view={findingsView(data)} />
     {#if data.demo_state === "available" && data.demos}
       {#key data.demos.digest}
@@ -71,6 +73,9 @@
         <p class="m-0 text-sm text-muted-foreground">The walkthrough and screens are unavailable for this head.</p>
       </section>
     {/if}
+  {/if}
+  {#if data === null}
+    <ReviewLaunch {effort} {phase} />
   {/if}
   {#if landed}
     <section data-outcome-landed>

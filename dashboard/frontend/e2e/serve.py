@@ -15,7 +15,7 @@ from unittest.mock import patch
 import uvicorn
 from fastapi import HTTPException
 
-from dashboard.dev.app import create_fixture_app, fixture_environment_controls
+from dashboard.dev.app import create_fixture_app
 from dashboard.dev.clock import FixedDatetime, seed_clock
 from dashboard.dev.fakes import write_fake_gh
 from dashboard.dev.seeds import (
@@ -28,6 +28,7 @@ from dashboard.dev.seeds import (
     SERVED_AT,
     TASK,
     WIDE_PHASE,
+    commit_fixture_dev_policy,
     seed,
     seed_runs,
 )
@@ -76,7 +77,7 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
             patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
-    app = create_fixture_app(target, environment_controls=fixture_environment_controls())
+    app = create_fixture_app(target, environment_controls=True)
 
     @app.post("/__e2e__/review/{subject}")
     def set_review_state(subject: str, state: str) -> dict[str, str]:
@@ -87,6 +88,20 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         else:
             raise HTTPException(status_code=404)
         return {"state": state}
+
+    @app.post("/__e2e__/environment-setup/{phase}")
+    def set_environment_setup(phase: str, fail: str = "0") -> dict[str, str]:
+        if not phase.replace("-", "").isalnum():
+            raise HTTPException(status_code=404)
+        tree = Path.cwd() / ".worktrees" / phase
+        if not tree.is_dir():
+            raise HTTPException(status_code=404)
+        flag = tree / ".fail-setup"
+        if fail == "1":
+            flag.write_text("fail\n", encoding="utf-8")
+        elif flag.exists():
+            flag.unlink()
+        return {"phase": phase, "fail": fail}
 
     @app.post("/__e2e__/publish/{subject}")
     def publish_fixture(subject: str, revision: str) -> dict[str, str]:
@@ -108,7 +123,7 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         return {"revision": created["id"]}
 
     # create_app mounts the UI at /, which would otherwise match this route first.
-    for _ in range(2):
+    for _ in range(3):
         app.router.routes.insert(0, app.router.routes.pop())
     bind_strict(port)
     uvicorn.run(app, host="127.0.0.1", port=port)
@@ -139,6 +154,9 @@ def main() -> int:
     }
     store_root = Path(tempfile.mkdtemp(prefix="dashboard-e2e-"))
     bin_dir = Path(tempfile.mkdtemp(prefix="dashboard-e2e-bin-"))
+    state_home = store_root / ".xdg-state"
+    state_home.mkdir()
+    env["XDG_STATE_HOME"] = str(state_home)
     server: ProcessHandle | None = None
 
     def stop(_signum: int, _frame: object) -> None:
@@ -162,6 +180,7 @@ def main() -> int:
                 seed(store_root, env)
             if args.blueprints:
                 seed_runs(store_root, now)
+            commit_fixture_dev_policy(store_root, env)
         write_fake_gh(bin_dir, now)
         server = CliTool(
             store_root, env={**env, "PATH": os.pathsep.join([str(bin_dir), env.get("PATH", "")])}

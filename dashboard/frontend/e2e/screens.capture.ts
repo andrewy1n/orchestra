@@ -140,6 +140,15 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				await openTab(page, tab);
 				await capture(`phase-${tab}`);
 			}
+			await page.goto("/#/");
+			await expect(page.locator("[data-hub]")).toBeVisible();
+			await capture("work-environment");
+			await page.goto(`${phaseUrl("bp-build")}/tab/build`);
+			await expect(page.locator("[data-phase-environment]")).toBeVisible();
+			await capture("phase-environment");
+			await page.goto(`${phaseUrl("bp-build")}/tab/review`);
+			await expect(page.locator("[data-review-launch]")).toBeVisible();
+			await capture("phase-review-launch");
 			for (const state of REVIEW_STATES) {
 				await setReviewState(request, state);
 				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`);

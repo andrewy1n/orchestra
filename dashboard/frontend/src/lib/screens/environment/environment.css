@@ -1,0 +1,159 @@
+.phase-card .peek-hint.branch {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	border: 0;
+	padding: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	overflow-wrap: anywhere;
+}
+
+.env-copy {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2px 8px;
+	align-items: start;
+}
+
+.env-copy .peek-label {
+	grid-column: 1 / -1;
+}
+
+.env-copy code,
+.env-facts code,
+.env-services code {
+	overflow-wrap: anywhere;
+	font-family: var(--mono);
+	font-size: var(--text-xs);
+}
+
+.env-copy-btn,
+.env-log-toggle {
+	min-width: 32px;
+	min-height: 32px;
+	border: 0;
+	border-radius: var(--corner);
+	background: none;
+	color: var(--ink);
+	cursor: pointer;
+}
+
+.env-copy-fallback,
+.env-stale,
+.env-health {
+	color: var(--text-muted);
+	font-size: var(--text-xs);
+}
+
+.env-view {
+	justify-self: start;
+}
+
+.phase-environment {
+	padding: 16px 22px 20px;
+}
+
+.phase-environment > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px 12px;
+	cursor: pointer;
+}
+
+.env-facts {
+	display: grid;
+	gap: 10px;
+	margin: 14px 0 0;
+}
+
+.env-facts > div {
+	display: grid;
+	gap: 2px;
+}
+
+.env-facts dt {
+	color: var(--text-muted);
+	font-size: var(--text-xs);
+}
+
+.env-facts dd {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.env-services {
+	display: grid;
+	gap: 10px;
+	margin: 14px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.env-services li {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+}
+
+.env-logs {
+	max-height: 12rem;
+	margin: 0;
+	overflow: auto;
+	padding: 8px 10px;
+	border-radius: var(--corner);
+	background: var(--sunken);
+	font-family: var(--mono);
+	font-size: var(--text-xs);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.env-actions,
+.review-launch,
+.review-launch-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.env-actions,
+.review-launch {
+	margin-top: 14px;
+}
+
+.review-launch {
+	justify-content: space-between;
+}
+
+.review-launch p {
+	margin: 4px 0 0;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+.task-environment {
+	display: grid;
+	gap: 10px;
+}
+
+@media (pointer: coarse) {
+	.env-copy-btn,
+	.env-log-toggle,
+	.phase-card .peek-hint.branch,
+	.review-launch button,
+	.env-actions button {
+		min-height: 44px;
+	}
+}
+
+@media (max-width: 320px) {
+	.phase-environment,
+	.review-launch {
+		padding-inline: 0;
+	}
+}
