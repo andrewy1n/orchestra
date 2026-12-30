@@ -163,7 +163,7 @@
 .pc-meta {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
+	align-items: center;
 	gap: 2px 16px;
 	color: var(--text-muted);
 	font-size: var(--text-xs);

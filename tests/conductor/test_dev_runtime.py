@@ -161,6 +161,56 @@ def test_two_worktrees_get_distinct_loopback_endpoints(tmp_path: Path, state_hom
     _ = state_home
 
 
+def test_inspect_reports_no_owner_until_the_environment_starts(
+    tmp_path: Path, state_home: Path
+) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root, owner="human")
+    observed = runtime.inspect()
+    assert observed.state == "stopped"
+    assert observed.owner == ""
+    _ = state_home
+
+
+def test_inspect_does_not_renew_idle_activity(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    try:
+        runtime.up()
+        before = read_metadata(environment_dir(root))
+        assert before is not None
+        stamp = before["last_activity"]
+        observed = runtime.inspect()
+        logs = runtime.inspect_logs()
+        after = read_metadata(environment_dir(root))
+        assert observed.state == "healthy"
+        assert logs
+        assert after is not None
+        assert after["last_activity"] == stamp
+        runtime.status()
+        touched = read_metadata(environment_dir(root))
+        assert touched is not None
+        assert touched["last_activity"] != stamp
+    finally:
+        runtime.down()
+    _ = state_home
+
+
+def test_restart_preserves_environment_data(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    try:
+        runtime.up()
+        marker = environment_dir(root) / "data" / "keep.txt"
+        marker.write_text("kept", encoding="utf-8")
+        restarted = runtime.restart()
+        assert restarted.state == "healthy"
+        assert marker.read_text(encoding="utf-8") == "kept"
+    finally:
+        runtime.down()
+    _ = state_home
+
+
 def test_repeated_up_reuses_the_same_environment(tmp_path: Path, state_home: Path) -> None:
     root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
     runtime = DevRuntime(root)
@@ -369,6 +419,24 @@ def test_status_and_logs_keep_a_failed_state(tmp_path: Path, state_home: Path) -
     recorded = read_metadata(env_dir)
     assert recorded is not None
     assert recorded["state"] == "failed"
+    runtime.down()
+    _ = state_home
+
+
+def test_inspect_keeps_the_recorded_setup_error(tmp_path: Path, state_home: Path) -> None:
+    root = _repo(tmp_path, "repo", _config(), {"serve.py": _SERVE})
+    runtime = DevRuntime(root)
+    runtime.up()
+    env_dir = environment_dir(root.resolve())
+    metadata = read_metadata(env_dir)
+    assert metadata is not None
+    failed = dict(metadata)
+    failed["state"] = "failed"
+    failed["error"] = "a service exited"
+    write_metadata(env_dir, failed)
+    observed = runtime.inspect()
+    assert observed.state == "failed"
+    assert observed.error == "a service exited"
     runtime.down()
     _ = state_home
 

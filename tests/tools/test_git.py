@@ -317,6 +317,26 @@ def test_add_worktree(tmp_path: Path) -> None:
     assert run.calls[-1] == ("git", "worktree", "add", "/wt/feat", "feat")
 
 
+def test_worktrees_parses_porcelain_listing(tmp_path: Path) -> None:
+    listing = (
+        "worktree /repo\n"
+        "HEAD aaa\n"
+        "branch refs/heads/main\n"
+        "\n"
+        "worktree /repo/.worktrees/phase\n"
+        "HEAD bbb\n"
+        "detached\n"
+        "prunable gitdir file points to non-existent location\n"
+    )
+    run = scripted(Git, {("git", "worktree", "list", "--porcelain"): listing})
+    found = Git(tmp_path, run=run).worktrees()
+    assert [item.path for item in found] == [Path("/repo"), Path("/repo/.worktrees/phase")]
+    assert found[0].branch == "main"
+    assert found[0].detached is False
+    assert found[1].detached is True
+    assert found[1].prunable is True
+
+
 def test_git_has_no_default_timeout(tmp_path: Path) -> None:
     seen: list[float | None] = []
 

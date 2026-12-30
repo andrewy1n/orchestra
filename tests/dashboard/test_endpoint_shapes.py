@@ -655,6 +655,14 @@ def test_every_route_is_covered(seeded):
             ("POST", "/api/repairs/{slug}/sign-off"),
         }
     )
+    # test_environments.py checks environment discovery, logs and actions.
+    covered.update(
+        {
+            ("GET", "/api/environments"),
+            ("GET", "/api/environments/{environment_id}/logs"),
+            ("POST", "/api/environments/{environment_id}/actions"),
+        }
+    )
     assert routes <= covered | needs_project_config
 
 

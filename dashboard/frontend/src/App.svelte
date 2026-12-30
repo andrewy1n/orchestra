@@ -20,6 +20,7 @@
   import { routePhase } from "$lib/state/areas";
   import { bindAreas } from "$lib/state/areas.svelte";
   import { bindBuild } from "$lib/state/build.svelte";
+  import { bindEnvironments } from "$lib/state/environments.svelte";
   import { bindHub } from "$lib/state/hub.svelte";
   import { bindIdeas } from "$lib/state/ideas.svelte";
   import { handleKey } from "$lib/state/keys";
@@ -48,6 +49,7 @@
   bindOverlay();
   bindPhase();
   bindBuild();
+  bindEnvironments();
   bindReview();
 
   const effort = $derived(polling.effort);

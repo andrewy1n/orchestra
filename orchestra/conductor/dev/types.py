@@ -22,6 +22,7 @@ class EnvironmentStatus:
     seed: str
     services: tuple[ServiceStatus, ...]
     unresolved: tuple[str, ...]
+    error: str = ""
 
     def as_json(self) -> dict[str, object]:
         return {
@@ -31,6 +32,7 @@ class EnvironmentStatus:
             "worktree": self.worktree,
             "preview_url": self.preview_url,
             "seed": self.seed,
+            "error": self.error,
             "unresolved": list(self.unresolved),
             "services": [
                 {

@@ -175,6 +175,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Environments */
+        get: operations["environments_api_environments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{environment_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Actions */
+        post: operations["actions_api_environments__environment_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/environments/{environment_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Logs */
+        get: operations["logs_api_environments__environment_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -1003,6 +1054,138 @@ export interface components {
             release_ready: boolean;
             /** Tasks */
             tasks: components["schemas"]["TaskRow"][];
+        };
+        /** EnvironmentActionResponse */
+        EnvironmentActionResponse: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "start" | "stop" | "restart";
+            environment: components["schemas"]["EnvironmentRow"];
+            /** Generation */
+            generation: string;
+            /** Health */
+            health: string;
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+        };
+        /** EnvironmentHost */
+        EnvironmentHost: {
+            /** Ownership */
+            ownership: boolean;
+            /** Reason */
+            reason: string;
+            /** Sandbox */
+            sandbox: boolean;
+        };
+        /** EnvironmentIdentity */
+        EnvironmentIdentity: {
+            /** Device */
+            device: number;
+            /** Inode */
+            inode: number;
+        };
+        /** EnvironmentLogChunk */
+        EnvironmentLogChunk: {
+            /** Service */
+            service: string;
+            /** Text */
+            text: string;
+        };
+        /** EnvironmentLogsResponse */
+        EnvironmentLogsResponse: {
+            /** Chunks */
+            chunks: components["schemas"]["EnvironmentLogChunk"][];
+            /** Generation */
+            generation: string;
+            /** Id */
+            id: string;
+        };
+        /** EnvironmentRow */
+        EnvironmentRow: {
+            /** Actions */
+            actions: ("start" | "stop" | "restart")[];
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "unavailable" | "removed" | "replaced" | "unknown";
+            /** Branch */
+            branch: string;
+            /** Cleanup */
+            cleanup?: string[] | null;
+            /** Current */
+            current: boolean;
+            /** Database Isolated */
+            database_isolated?: boolean | null;
+            /** Effort */
+            effort: string;
+            /** Elapsed S */
+            elapsed_s?: number | null;
+            /** Generation */
+            generation: string;
+            /** Health */
+            health: string;
+            /** Id */
+            id: string;
+            identity: components["schemas"]["EnvironmentIdentity"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "primary" | "phase" | "task" | "detached" | "unknown";
+            /**
+             * Owner Class
+             * @enum {string}
+             */
+            owner_class: "human" | "job" | "none" | "unknown";
+            /** Phase */
+            phase: string;
+            /** Preview Url */
+            preview_url?: string | null;
+            /** Reason */
+            reason: string;
+            /** Sandbox */
+            sandbox?: boolean | null;
+            /** Seed */
+            seed: string;
+            /** Services */
+            services: components["schemas"]["EnvironmentService"][];
+            /** State */
+            state: string;
+            /** Stop Disclosure */
+            stop_disclosure?: string | null;
+            /** Task */
+            task: string;
+            /** Worktree */
+            worktree: string;
+        };
+        /** EnvironmentService */
+        EnvironmentService: {
+            /** Health */
+            health: string;
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
+        };
+        /** EnvironmentsResponse */
+        EnvironmentsResponse: {
+            /** Environments */
+            environments: components["schemas"]["EnvironmentRow"][];
+            host: components["schemas"]["EnvironmentHost"];
+            /**
+             * Policy
+             * @enum {string}
+             */
+            policy: "trusted" | "missing" | "unavailable";
+            /** Policy Revision */
+            policy_revision: string;
+            /** Reason */
+            reason: string;
         };
         /** ErrorBody */
         ErrorBody: {
@@ -2551,6 +2734,14 @@ export type DeliverEvent = components['schemas']['DeliverEvent'];
 export type DeliverResponse = components['schemas']['DeliverResponse'];
 export type DeliverTotals = components['schemas']['DeliverTotals'];
 export type EffortSummary = components['schemas']['EffortSummary'];
+export type EnvironmentActionResponse = components['schemas']['EnvironmentActionResponse'];
+export type EnvironmentHost = components['schemas']['EnvironmentHost'];
+export type EnvironmentIdentity = components['schemas']['EnvironmentIdentity'];
+export type EnvironmentLogChunk = components['schemas']['EnvironmentLogChunk'];
+export type EnvironmentLogsResponse = components['schemas']['EnvironmentLogsResponse'];
+export type EnvironmentRow = components['schemas']['EnvironmentRow'];
+export type EnvironmentService = components['schemas']['EnvironmentService'];
+export type EnvironmentsResponse = components['schemas']['EnvironmentsResponse'];
 export type ErrorBody = components['schemas']['ErrorBody'];
 export type EventCount = components['schemas']['EventCount'];
 export type EventGroup = components['schemas']['EventGroup'];
@@ -3220,6 +3411,253 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    environments_api_environments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    actions_api_environments__environment_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Action
+                     * @enum {string}
+                     */
+                    action: "start" | "stop" | "restart";
+                    /**
+                     * Confirm
+                     * @default false
+                     */
+                    confirm?: boolean;
+                    /** Generation */
+                    generation: string;
+                    /** Policy Revision */
+                    policy_revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentActionResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    logs_api_environments__environment_id__logs_get: {
+        parameters: {
+            query?: {
+                service?: string | null;
+            };
+            header?: never;
+            path: {
+                environment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentLogsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
