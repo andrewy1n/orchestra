@@ -49,9 +49,7 @@ async function expectHeaderPinned(
 		await drawer.evaluate((node) => node.getBoundingClientRect().top >= 0),
 	).toBe(true);
 	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
-	expect(await isTopmost(drawer.locator("[data-inspector-close]"))).toBe(
-		true,
-	);
+	expect(await isTopmost(drawer.locator("[data-inspector-close]"))).toBe(true);
 	await page.locator("main").evaluate((main) => {
 		main.scrollTop = 0;
 		(document.scrollingElement as HTMLElement).scrollTop = 0;
@@ -313,10 +311,6 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await summary.click();
 	const view = build.locator("[data-stabilize-view]");
 	await expect(view).toBeVisible();
-	await expect(build.locator('[data-build-view="stabilize"]')).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
 	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
 		"data-round-detail",
 		"2",

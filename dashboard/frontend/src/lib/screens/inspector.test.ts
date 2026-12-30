@@ -285,15 +285,16 @@ describe("node inspector", () => {
 		q('[data-graph-node="stabilize"]')?.click();
 		await settle();
 		expect(q("[data-stabilize-view]")).not.toBeNull();
-		expect(
-			q('[data-build-view="stabilize"]')?.getAttribute("aria-pressed"),
-		).toBe("true");
-		q('[data-build-view="waves"]')?.click();
+		q("[data-stabilize-expand]")?.click();
+		await settle();
+		expect(q('[data-detail="stabilize"] [data-stabilize-view]')).not.toBeNull();
+		q('[data-detail="stabilize"] [data-stabilize-back]')?.click();
+		await settle();
+		expect(q('[data-detail="stabilize"]')).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
+		q("[data-stabilize-close]")?.click();
 		await settle();
 		expect(q("[data-stabilize-view]")).toBeNull();
-		q('[data-build-view="stabilize"]')?.click();
-		await settle();
-		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 

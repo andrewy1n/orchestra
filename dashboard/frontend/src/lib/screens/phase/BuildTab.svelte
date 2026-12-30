@@ -1,6 +1,9 @@
 <script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import X from "@lucide/svelte/icons/x";
   import { untrack } from "svelte";
+  import * as Dialog from "$lib/components/ui/dialog";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
@@ -38,12 +41,15 @@
 
   let view: BuildView = $state("waves");
   let stabilizeOpen = $state(false);
+  let stabilizeExpanded = $state(false);
+  let stabilizeExpandButton: HTMLButtonElement | null = $state(null);
 
   $effect(() => {
     inspector.phaseName;
     untrack(() => {
       view = "waves";
       stabilizeOpen = false;
+      stabilizeExpanded = false;
     });
   });
 
@@ -51,15 +57,11 @@
     inspector.view = inspected ? inspectNode(inspected, blueprint.requirements) : null;
   });
 
-  function show(next: BuildView | "stabilize") {
-    if (next === "stabilize") {
-      inspector.close();
-      view = "waves";
-      stabilizeOpen = !stabilizeOpen;
-      return;
-    }
+  function show(next: BuildView) {
     stabilizeOpen = false;
+    stabilizeExpanded = false;
     if (next === view) return;
+    if (next === "activity") inspector.close();
     view = next;
   }
 
@@ -69,20 +71,31 @@
       stabilizeOpen = true;
     } else {
       stabilizeOpen = false;
+      stabilizeExpanded = false;
       inspector.select(id);
     }
   }
 
   function closeStabilize() {
     stabilizeOpen = false;
+    stabilizeExpanded = false;
     queueMicrotask(() => {
       for (const node of document.querySelectorAll<HTMLElement>(
-        "[data-graph-node], [data-build-view]",
+        "[data-graph-node]",
       )) {
         if (node.dataset.graphNode === STABILIZE_ID) {
           node.focus();
           return;
         }
+      }
+    });
+  }
+
+  function collapseStabilize() {
+    stabilizeExpanded = false;
+    queueMicrotask(() => {
+      if (stabilizeExpandButton?.isConnected) {
+        stabilizeExpandButton.focus();
       }
     });
   }
@@ -129,8 +142,7 @@
       <SectionHeading title="Tasks" />
       {#if model.show}
         <fieldset class="build-view-control" aria-label="Build view">
-          <button type="button" aria-pressed={view === "waves" && !stabilizeOpen} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
-          <button type="button" aria-pressed={stabilizeOpen} data-build-view="stabilize" onclick={() => show("stabilize")}>Stabilize{#if stabilize.rounds.length}<span class="build-view-count" data-stabilize-count>{stabilize.rounds.length}</span>{/if}</button>
+          <button type="button" aria-pressed={view === "waves"} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
           <button type="button" aria-pressed={view === "activity"} data-build-view="activity" onclick={() => show("activity")}>Activity</button>
         </fieldset>
       {/if}
@@ -166,17 +178,33 @@
                         {stabilize.rounds.length ? `${stabilize.rounds.length} ${stabilize.rounds.length === 1 ? "round" : "rounds"}` : "Phase verification"}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      class="stabilize-drawer-close"
-                      aria-label="Close"
-                      title="Close"
-                      onclick={closeStabilize}
-                    >
-                      <X size={15} strokeWidth={1.9} aria-hidden="true" />
-                    </button>
+                    <div class="stabilize-drawer-actions">
+                      <button
+                        type="button"
+                        class="stabilize-drawer-icon-btn"
+                        data-stabilize-expand
+                        aria-label="Expand"
+                        title="Expand"
+                        bind:this={stabilizeExpandButton}
+                        onclick={() => (stabilizeExpanded = true)}
+                      >
+                        <Maximize2 size={15} strokeWidth={1.9} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        class="stabilize-drawer-icon-btn"
+                        data-stabilize-close
+                        aria-label="Close"
+                        title="Close"
+                        onclick={closeStabilize}
+                      >
+                        <X size={15} strokeWidth={1.9} aria-hidden="true" />
+                      </button>
+                    </div>
                   </header>
-                  <StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} />
+                  {#if !stabilizeExpanded}
+                    <StabilizeView model={stabilize} onselect={(id) => inspector.select(id)} />
+                  {/if}
                 </div>
               {/if}
             </div>
@@ -187,6 +215,43 @@
   </section>
   {#if build.data}<RunTimeline data={build.data} />{/if}
 </div>
+
+<Dialog.Root open={stabilizeExpanded && stabilizeOpen && !inspector.open} onOpenChange={(open) => { if (!open) collapseStabilize(); }}>
+  {#if stabilizeExpanded && stabilizeOpen && !inspector.open}
+    <Dialog.Content
+      showCloseButton={false}
+      class="detail-panel flex flex-col h-[calc(100dvh-2rem)] sm:max-w-5xl"
+      data-detail="stabilize"
+      aria-labelledby="stabilize-dialog-title"
+      aria-describedby={undefined}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+    >
+      <div class="detail-body min-h-0 flex-1 overflow-y-auto">
+        <div class="stabilize-drawer">
+          <header class="stabilize-drawer-head">
+            <div class="min-w-0">
+              <h2 id="stabilize-dialog-title" tabindex="-1">Stabilize</h2>
+              <div class="build-node-meta">
+                {stabilize.rounds.length ? `${stabilize.rounds.length} ${stabilize.rounds.length === 1 ? "round" : "rounds"}` : "Phase verification"}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="stabilize-drawer-icon-btn"
+              data-stabilize-back
+              aria-label="Back"
+              title="Back"
+              onclick={collapseStabilize}
+            >
+              <ArrowLeft size={15} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          </header>
+          <StabilizeView model={stabilize} onselect={(id) => { stabilizeExpanded = false; inspector.select(id); }} />
+        </div>
+      </div>
+    </Dialog.Content>
+  {/if}
+</Dialog.Root>
 
 <style>
   .build-graph-split {
@@ -254,7 +319,13 @@
     line-height: 1.3;
   }
 
-  .stabilize-drawer-close {
+  .stabilize-drawer-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .stabilize-drawer-icon-btn {
     display: inline-grid;
     place-items: center;
     flex-shrink: 0;
@@ -268,7 +339,7 @@
     cursor: pointer;
   }
 
-  .stabilize-drawer-close:hover {
+  .stabilize-drawer-icon-btn:hover {
     background: color-mix(in oklab, var(--foreground) 8%, var(--card));
     color: var(--foreground);
   }
