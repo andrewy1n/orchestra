@@ -142,6 +142,8 @@ def list_environments(project: Project) -> dict[str, object]:
     for path, claim in claims.items():
         if _claim_key(path) in seen:
             continue
+        if not _in_project(project, path):
+            continue
         environments.append(_missing_claim_row(path, claim, policy, host))
     environments.sort(key=lambda item: str(item.get("worktree", "")))
     return {
@@ -191,7 +193,7 @@ def run_action(
         raise WriteError("environment is busy", 409)
     try:
         row, runtime, policy = _resolve_target(project, target_id)
-        _revalidate(row, generation, policy_revision, policy)
+        _revalidate(row, action, generation, policy_revision, policy)
         if action == "stop" and not confirm:
             raise WriteError("stopping services requires confirmation", 400)
         if action == "stop" and row.get("state") not in {"healthy", "starting", "failed"}:
@@ -249,6 +251,7 @@ def _resolve_target(
 
 def _revalidate(
     row: Mapping[str, object],
+    action: str,
     generation: str,
     policy_revision: str,
     policy: TrustedPolicy,
@@ -268,6 +271,8 @@ def _revalidate(
     actions = row.get("actions")
     if not isinstance(actions, list) or not actions:
         raise WriteError("environment has no allowed actions", 403)
+    if action not in actions:
+        raise WriteError("environment action is not allowed", 409)
     path = Path(str(row["worktree"]))
     identity = row.get("identity")
     if not path.exists():
@@ -305,6 +310,19 @@ def _claim_key(path: Path) -> Path:
     return path.resolve() if path.exists() else path
 
 
+def _claim_path(project: Project, raw: str) -> Path:
+    path = Path(raw)
+    if not path.is_absolute():
+        path = project.project_root / path
+    return path
+
+
+def _in_project(project: Project, path: Path) -> bool:
+    root = project.project_root.resolve()
+    candidate = path.resolve() if path.exists() else path
+    return candidate == root or candidate.is_relative_to(root)
+
+
 def _record_claims(project: Project, records: list[Record]) -> dict[Path, BoundTarget]:
     claims: dict[Path, list[BoundTarget]] = {}
     phases = current_phases(records)
@@ -337,14 +355,18 @@ def _record_claims(project: Project, records: list[Record]) -> dict[Path, BoundT
         if record["record_type"] != WORK_ITEM_TYPE:
             continue
         item = read_work_item(record)
+        if is_inactive(record["lifecycle_state"]):
+            continue
         if not item.phase or item.phase not in phases:
+            continue
+        if is_inactive(phases[item.phase]["lifecycle_state"]):
             continue
         phase = read_phase(phases[item.phase])
         assigned = task_assignment(record, assignments)
         if item.write_root:
-            path = Path(item.write_root)
+            path = _claim_path(project, item.write_root)
         elif assigned is not None and assigned.write_root:
-            path = Path(assigned.write_root)
+            path = _claim_path(project, assigned.write_root)
         else:
             try:
                 place = phase_place(phase, project.project_root)
@@ -406,15 +428,12 @@ def _environment_row(
         availability = "removed"
         reason = "worktree is missing"
     else:
-        try:
-            if Git(path).common_dir() != common:
-                availability = "unknown"
-                reason = "worktree belongs to another repository"
-            elif path.resolve() != path:
-                availability = "replaced"
-                reason = "worktree path is not pinned"
-        except (ToolError, OSError) as error:
-            raise WriteError(f"cannot verify worktree identity: {error}", 500) from error
+        if Git(path).common_dir() != common:
+            availability = "unknown"
+            reason = "worktree belongs to another repository"
+        elif path.resolve() != path:
+            availability = "replaced"
+            reason = "worktree path is not pinned"
     claim = claims.get(_claim_key(path))
     kind: Kind
     resolved = path.resolve() if exists else path
@@ -474,7 +493,7 @@ def _environment_row(
     row.update(evidence)
     if "stop" in actions:
         row["stop_disclosure"] = (
-            "Stopping services discards disposable environment data in this worktree."
+            "Stopping services keeps disposable environment data in this worktree."
         )
     if claim is not None and not claim.current:
         row["current"] = False

@@ -416,6 +416,129 @@ def test_stop_requires_confirmation(world: Project) -> None:
     assert stopped.status_code == 200, stopped.text
 
 
+def test_logs_reject_missing_fetch_site(world: Project) -> None:
+    client = _client(world)
+    phase = _phase_row(_listed(client))
+    response = client.get(f"/api/environments/{phase['id']}/logs")
+    assert response.status_code == 403
+
+
+def test_post_rejects_tailscale_identity(world: Project) -> None:
+    client = _client(world)
+    payload = _listed(client)
+    phase = _phase_row(payload)
+    response = client.post(
+        f"/api/environments/{phase['id']}/actions",
+        headers={**POST_HEADERS, "Tailscale-User-Login": "reviewer@example.com"},
+        json={
+            "action": "start",
+            "generation": phase["generation"],
+            "policy_revision": payload["policy_revision"],
+        },
+    )
+    assert response.status_code == 403
+
+
+def test_restart_is_rejected_when_stopped(world: Project) -> None:
+    client = _client(world)
+    payload = _listed(client)
+    phase = _phase_row(payload)
+    response = client.post(
+        f"/api/environments/{phase['id']}/actions",
+        headers=POST_HEADERS,
+        json={
+            "action": "restart",
+            "generation": phase["generation"],
+            "policy_revision": payload["policy_revision"],
+        },
+    )
+    assert response.status_code == 409
+    listed = _phase_row(_listed(client))
+    assert listed["state"] == "stopped"
+    assert listed["actions"] == ["start"]
+
+
+def test_stop_keeps_dataset_and_discloses_it(world: Project) -> None:
+    client = _client(world)
+    payload = _listed(client)
+    phase = _phase_row(payload)
+    started = client.post(
+        f"/api/environments/{phase['id']}/actions",
+        headers=POST_HEADERS,
+        json={
+            "action": "start",
+            "generation": phase["generation"],
+            "policy_revision": payload["policy_revision"],
+        },
+    )
+    assert started.status_code == 200, started.text
+    listed = _phase_row(_listed(client))
+    assert listed["stop_disclosure"] == (
+        "Stopping services keeps disposable environment data in this worktree."
+    )
+    marker = environment_dir(Path(str(listed["worktree"]))) / "data" / "keep.txt"
+    marker.write_text("kept", encoding="utf-8")
+    stopped = client.post(
+        f"/api/environments/{listed['id']}/actions",
+        headers=POST_HEADERS,
+        json={
+            "action": "stop",
+            "generation": listed["generation"],
+            "policy_revision": payload["policy_revision"],
+            "confirm": True,
+        },
+    )
+    assert stopped.status_code == 200, stopped.text
+    assert marker.read_text(encoding="utf-8") == "kept"
+
+
+def test_lists_detached_worktrees(world: Project) -> None:
+    tree = world.project_root / ".worktrees" / "detached-one"
+    Git(world.project_root).add_detached_worktree(tree, "HEAD")
+    rows = _listed(_client(world))["environments"]
+    assert isinstance(rows, list)
+    detached = next(row for row in rows if isinstance(row, dict) and row.get("kind") == "detached")
+    assert detached["worktree"] == str(tree)
+    assert detached["actions"] == []
+
+
+def test_done_phase_is_historical(world: Project) -> None:
+    phase = next(record for record in world.records() if record["subject"] == "p-one")
+    world.update(
+        phase["id"],
+        record_type="score:phase",
+        transition="done",
+        expected_revision=phase["revision"],
+    )
+    listed = _phase_row(_listed(_client(world)))
+    assert listed["current"] is False
+    assert listed["actions"] == []
+
+
+def test_foreign_write_root_is_not_listed(world: Project, tmp_path: Path) -> None:
+    foreign = tmp_path / "foreign-tree"
+    foreign.mkdir()
+    world.create(
+        record_type="score:work-item",
+        subject="t-foreign",
+        payload={
+            "title": "Foreign",
+            "phase": "p-one",
+            "kind": "deliver",
+            "assignee": "",
+            "effort": "alpha",
+            "requirements": ["R1"],
+            "write_root": str(foreign),
+        },
+        body="## Description\n\nDo the task.\n",
+    )
+    rows = _listed(_client(world))["environments"]
+    assert isinstance(rows, list)
+    assert all(
+        str(foreign) not in str(row.get("worktree")) for row in rows if isinstance(row, dict)
+    )
+
+
 def test_unknown_log_service_is_rejected(world: Project) -> None:
     client = _client(world)
     phase = _phase_row(_listed(client))
