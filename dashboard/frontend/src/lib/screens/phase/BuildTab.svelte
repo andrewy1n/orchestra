@@ -163,6 +163,8 @@
   }
 
   .build-graph-drawer-panel {
+    display: flex;
+    flex-direction: column;
     height: 100%;
     overflow-y: auto;
     padding: 0 20px 20px;
