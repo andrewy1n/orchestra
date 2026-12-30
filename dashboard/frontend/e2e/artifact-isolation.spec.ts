@@ -165,7 +165,7 @@ for (const extension of ["html", "md", "svg", "mmd"]) {
 		}
 		expect(dialogs).toEqual([]);
 		expect(tokenRequests).toEqual([]);
-		await expect(page).toHaveTitle("Orchestra dashboard");
+		await expect(page).toHaveTitle("Orchestra");
 		expect(new URL(page.url()).hash).toBe(hash);
 	});
 }
