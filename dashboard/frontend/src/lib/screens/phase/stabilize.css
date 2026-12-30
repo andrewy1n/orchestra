@@ -177,6 +177,10 @@
 	color: var(--muted-foreground);
 }
 
+.stabilize-view[data-layout="split"] .stabilize-legend {
+	max-width: 240px;
+}
+
 .stabilize-legend i {
 	display: inline-block;
 	width: 14px;

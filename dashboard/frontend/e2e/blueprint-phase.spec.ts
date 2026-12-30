@@ -323,6 +323,26 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	);
 	await expectNoHorizontalScroll(page);
 
+	const dialog = page.locator('[data-detail="stabilize"]');
+	await build.locator("[data-stabilize-expand]").click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"split",
+	);
+	const failingCell = dialog
+		.locator('.stabilize-cell[data-state="failing"]')
+		.first();
+	expect(
+		await failingCell.evaluate(
+			(node) => getComputedStyle(node).backgroundColor,
+		),
+	).not.toBe("rgba(0, 0, 0, 0)");
+	await expectNoHorizontalScroll(page);
+	await dialog.locator("[data-stabilize-back]").click();
+	await expect(dialog).toHaveCount(0);
+	await expect(view).toBeVisible();
+
 	await view.locator('[data-round-column="1"] button').click();
 	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
 		"data-round-detail",
@@ -386,6 +406,16 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
+	await build.locator("[data-stabilize-expand]").click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"stacked",
+	);
+	await expectNoHorizontalScroll(page);
+	await dialog.locator("[data-stabilize-back]").click();
+	await expect(dialog).toHaveCount(0);
+	await expect(view).toBeVisible();
 	const lanes = view.locator("[data-round-lanes-scroll]");
 	await lanes.scrollIntoViewIfNeeded();
 	await lanes.evaluate((node) => {

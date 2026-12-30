@@ -226,7 +226,7 @@
       aria-describedby={undefined}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
-      <div class="detail-body min-h-0 flex-1 overflow-y-auto">
+      <div class="stabilize-dialog-body min-h-0 flex-1 overflow-y-auto">
         <div class="stabilize-drawer">
           <header class="stabilize-drawer-head">
             <div class="min-w-0">
@@ -295,7 +295,11 @@
     top: 0;
     z-index: 1;
     padding-block: 16px 8px;
-    background: var(--drawer-bg);
+    background: var(--drawer-bg, var(--card));
+  }
+
+  .stabilize-dialog-body {
+    padding: 0 24px 24px;
   }
 
   .stabilize-drawer {
