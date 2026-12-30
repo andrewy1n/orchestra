@@ -121,10 +121,10 @@
     cursor: pointer;
     grid-template-rows: auto 1fr auto;
     align-items: stretch;
-    gap: 4px;
+    gap: 5px;
     width: 100%;
     height: 100%;
-    padding: 9px 11px;
+    padding: 10px 12px;
     border: 1px solid transparent;
     border-radius: var(--radius);
     background: color-mix(in oklab, var(--foreground) 7%, var(--card));
@@ -173,19 +173,20 @@
 
   .bn-title {
     display: -webkit-box;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
     overflow-wrap: anywhere;
     font-size: var(--text-sm);
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.28;
   }
 
   .bn-meta {
     display: flex;
-    gap: 14px;
+    gap: 12px;
+    min-width: 0;
     overflow: hidden;
     color: var(--muted-foreground);
     font-size: var(--text-xs);
