@@ -4,6 +4,7 @@ import {
 	cleanupLabel,
 	healthSummary,
 	isEnvironmentsResponse,
+	isolationLabel,
 	loopbackPreview,
 	phaseEnvironment,
 	setupFailure,
@@ -38,6 +39,18 @@ function row(over: Partial<EnvironmentRow> = {}): EnvironmentRow {
 describe("environment model", () => {
 	it("shortens a branch to its last segment", () => {
 		expect(shortenBranch("phase/bp-build")).toBe("bp-build");
+		expect(shortenBranch("phase/a-very-long-worktree-environment-name")).toBe(
+			"a-very-long-worktree-environment-name",
+		);
+	});
+
+	it("keeps the seed out of the database label", () => {
+		expect(isolationLabel(row({ database_isolated: true, seed: "demo" }))).toBe(
+			"Isolated data",
+		);
+		expect(isolationLabel(row({ database_isolated: false }))).toBe(
+			"Shared data",
+		);
 	});
 
 	it("matches one phase or task and rejects ambiguous rows", () => {

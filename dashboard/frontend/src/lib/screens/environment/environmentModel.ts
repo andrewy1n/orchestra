@@ -30,8 +30,7 @@ export function shortenBranch(branch: string): string {
 	const trimmed = branch.trim();
 	if (!trimmed) return "";
 	const parts = trimmed.split("/").filter(Boolean);
-	const leaf = parts.at(-1) ?? trimmed;
-	return leaf.length > 28 ? `${leaf.slice(0, 25)}…` : leaf;
+	return parts.at(-1) ?? trimmed;
 }
 
 export function phaseEnvironment(
@@ -121,7 +120,7 @@ export function isolationLabel(row: EnvironmentRow | null): string {
 		return "";
 	}
 	if (!row.database_isolated) return "Shared data";
-	return row.seed ? `Isolated with ${row.seed} data` : "Isolated data";
+	return "Isolated data";
 }
 
 export function cleanupLabel(row: EnvironmentRow | null): string {

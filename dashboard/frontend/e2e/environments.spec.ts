@@ -108,6 +108,44 @@ test("R4 Work identifies the phase branch and opens the matching environment", a
 	await expect(page.locator("[data-phase-environment]")).toBeFocused();
 });
 
+test("environment facts keep one label and copy beside the value", async ({
+	page,
+}) => {
+	await page.goto(`${phaseUrl(BUILD)}/tab/build`);
+	const panel = page.locator("[data-phase-environment]");
+	await expect(panel).toBeVisible();
+	await expect(panel.locator("summary .env-chevron")).toBeVisible();
+	const factLabels = await panel.locator(".env-facts dt").allTextContents();
+	expect(factLabels.length).toBeGreaterThan(0);
+	expect(new Set(factLabels).size).toBe(factLabels.length);
+	await expect(panel.locator(".env-facts .peek-label")).toHaveCount(0);
+	const copyGap = await panel
+		.locator(".env-copy")
+		.first()
+		.evaluate((copy) => {
+			const code = copy.querySelector("code");
+			const button = copy.querySelector("button");
+			if (!code || !button) return Number.POSITIVE_INFINITY;
+			return (
+				button.getBoundingClientRect().left - code.getBoundingClientRect().right
+			);
+		});
+	expect(copyGap).toBeGreaterThanOrEqual(0);
+	expect(copyGap).toBeLessThan(24);
+
+	await page.goto("/#/");
+	const branch = page.locator("[data-phase-branch]").first();
+	await branch.hover();
+	const peek = page
+		.locator("[data-peek]")
+		.filter({ hasText: "Phase environment" });
+	await expect(peek).toBeVisible();
+	const peekLabels = await peek.locator(".env-facts dt").allTextContents();
+	expect(peekLabels).toEqual(["Branch", "Worktree"]);
+	await expect(peek.locator(".peek-label")).toHaveCount(0);
+	await expect(peek.locator("[data-view-environment] svg")).toBeVisible();
+});
+
 test("R4 task segments and the inspector show task environment details", async ({
 	page,
 	request,
@@ -132,6 +170,13 @@ test("R4 task segments and the inspector show task environment details", async (
 		"true",
 	);
 	await expect(page.locator("[data-task-environment]")).toBeVisible();
+	const taskLabels = await page
+		.locator("[data-task-environment] .env-facts dt")
+		.allTextContents();
+	expect(new Set(taskLabels).size).toBe(taskLabels.length);
+	await expect(
+		page.locator("[data-task-environment] .env-facts .peek-label"),
+	).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(page.locator("[data-build-drawer]")).toHaveCount(0);
 	await expect(node).toBeFocused();

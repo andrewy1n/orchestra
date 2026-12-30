@@ -1,10 +1,11 @@
 <script lang="ts">
+  import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import GitBranch from "@lucide/svelte/icons/git-branch";
   import Peek from "$lib/parts/Peek.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { environments } from "$lib/state/environments.svelte";
   import type { HubItem } from "../../../api-types";
-  import CopyValue from "./CopyValue.svelte";
+  import EnvFacts, { type EnvFact } from "./EnvFacts.svelte";
   import {
     healthSummary,
     sandboxLabel,
@@ -18,6 +19,12 @@
   const short = $derived(shortenBranch(branch));
   const sandbox = $derived(sandboxLabel(row));
   const health = $derived(healthSummary(row));
+  const facts = $derived.by((): EnvFact[] => {
+    if (!row || !branch) return [];
+    const items: EnvFact[] = [{ label: "Branch", value: branch, copy: true }];
+    if (row.worktree) items.push({ label: "Worktree", value: row.worktree, copy: true });
+    return items;
+  });
 
   function viewEnvironment(event: MouseEvent) {
     event.preventDefault();
@@ -37,21 +44,23 @@
         aria-label={`Phase branch ${branch}`}
       >
         <GitBranch size={13} aria-hidden="true" />
-        {short}
+        <span>{short}</span>
       </button>
     {/snippet}
-    <strong>Phase environment</strong>
-    <CopyValue label="Branch" value={branch} />
-    {#if row.worktree}
-      <CopyValue label="Worktree" value={row.worktree} />
-    {/if}
-    {#if sandbox}<span>{sandbox}</span>{/if}
-    <Status tone={row.state === "healthy" ? "ok" : row.state === "failed" ? "bad" : "dim"}>{health}</Status>
-    <a
-      class="env-view"
-      data-view-environment
-      href={environments.environmentHref(item.effort, item.subject)}
-      onclick={viewEnvironment}
-    >View environment</a>
+    <div class="env-peek">
+      <strong>Phase environment</strong>
+      <EnvFacts {facts} />
+      {#if sandbox}<span class="env-peek-note">{sandbox}</span>{/if}
+      <Status tone={row.state === "healthy" ? "ok" : row.state === "failed" ? "bad" : "dim"}>{health}</Status>
+      <a
+        class="env-view"
+        data-view-environment
+        href={environments.environmentHref(item.effort, item.subject)}
+        onclick={viewEnvironment}
+      >
+        View environment
+        <ArrowRight size={13} aria-hidden="true" />
+      </a>
+    </div>
   </Peek>
 {/if}

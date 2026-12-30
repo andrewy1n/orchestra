@@ -2,11 +2,16 @@
   import Check from "@lucide/svelte/icons/check";
   import Copy from "@lucide/svelte/icons/copy";
 
-  let { label, value }: { label: string; value: string } = $props();
+  let {
+    label,
+    value,
+    labelled = false,
+  }: { label: string; value: string; labelled?: boolean } = $props();
 
   let copied = $state(false);
   let fallback = $state("");
   let codeEl: HTMLElement | undefined = $state();
+  const parts = $derived(value.split("/"));
 
   async function copy() {
     fallback = "";
@@ -30,9 +35,13 @@
   }
 </script>
 
-<div class="env-copy">
-  <span class="peek-label">{label}</span>
-  <code bind:this={codeEl}>{value}</code>
+<div class="env-copy" class:labelled>
+  {#if labelled}
+    <span class="peek-label">{label}</span>
+  {/if}
+  <code bind:this={codeEl}
+    >{#each parts as part, index (index)}{part}{#if index < parts.length - 1}/<wbr />{/if}{/each}</code
+  >
   <button type="button" class="env-copy-btn" aria-label={`Copy ${label}`} onclick={() => void copy()}>
     {#if copied}
       <Check size={14} aria-hidden="true" />

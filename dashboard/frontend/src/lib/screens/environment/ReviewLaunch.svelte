@@ -13,6 +13,28 @@
   const starting = $derived(
     !!row && (row.state === "starting" || environments.busyId === row.id),
   );
+  const health = $derived(row ? healthSummary(row) : "");
+  const explanation = $derived.by(() => {
+    if (environments.status === "loading" && !row) return "Loading environment…";
+    if (!row) return "Environment data is missing.";
+    if (row.availability === "removed") return "Worktree removed.";
+    if (row.availability === "replaced") return "Worktree replaced.";
+    if (row.availability !== "available" || !row.current) {
+      return row.reason || healthSummary(row);
+    }
+    if (row.owner_class === "job") {
+      return "Delivery owns this environment. The phase app stays with the job.";
+    }
+    if (starting) return "Starting the phase worktree…";
+    if (preview) return "Open the verified phase app in a separate tab.";
+    if (row.actions.includes("start")) {
+      return "Start the phase app locally from this worktree.";
+    }
+    return healthSummary(row);
+  });
+  const showHealth = $derived(
+    !!row && health.replace(/\.$/, "") !== explanation.replace(/\.$/, ""),
+  );
 
   async function start() {
     if (!row || starting) return;
@@ -26,35 +48,17 @@
   }
 </script>
 
-<section class="review-launch" data-review-launch>
-  <div>
-    <strong>Phase app</strong>
-    <p>
-      {#if environments.status === "loading" && !row}
-        Loading environment…
-      {:else if !row}
-        Environment data is missing.
-      {:else if row.availability === "removed"}
-        Worktree removed.
-      {:else if row.availability === "replaced"}
-        Worktree replaced.
-      {:else if row.availability !== "available" || !row.current}
-        {row.reason || healthSummary(row)}
-      {:else if row.owner_class === "job"}
-        Delivery owns this environment. The phase app stays with the job.
-      {:else if starting}
-        Starting the phase worktree…
-      {:else if preview}
-        Open the verified phase app in a separate tab.
-      {:else if row.actions.includes("start")}
-        Start the phase app locally from this worktree.
-      {:else}
-        {healthSummary(row)}
+<section class="surface review-launch" data-review-launch>
+  <div class="review-launch-copy">
+    <div class="review-launch-head">
+      <strong>Phase app</strong>
+      {#if showHealth}
+        <span class="env-health" data-tone={row?.state === "healthy" ? "ok" : row?.state === "failed" ? "bad" : "dim"}>
+          {health}
+        </span>
       {/if}
-    </p>
-    {#if row}
-      <span class="env-health">{healthSummary(row)}</span>
-    {/if}
+    </div>
+    <p>{explanation}</p>
   </div>
   <div class="review-launch-actions">
     {#if preview}
