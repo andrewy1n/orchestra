@@ -16,7 +16,7 @@ from orchestra.tuner.evidence.check_signing import sign_result, verify_result
 ROOT = Path(__file__).resolve().parents[2]
 SECRET = "TUNER_SIGNING_KEY"
 LEVELS = [
-    ("post-merge", "post-merge", {"test-canon", "test-tuner", "semgrep-scan"}),
+    ("post-merge", "post-merge", {"test-canon", "test-config", "test-tuner", "semgrep-scan"}),
     (
         "scheduled",
         "schedule",
