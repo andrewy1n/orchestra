@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import sys
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -1098,9 +1099,107 @@ def seed_demo(
     seed_runs(store_root, now or datetime.now(UTC))
 
 
+FIXTURE_DEV_POLICY = """
+[dev]
+idle_timeout = 1800
+seed = "demo"
+preview = "web"
+
+[dev.services.web]
+argv = ["python3", "fixture_preview.py"]
+cwd = "."
+depends_on = []
+readiness = "tcp"
+"""
+
+FIXTURE_PREVIEW = """\
+import os
+import sys
+from pathlib import Path
+
+HOST = os.environ["ORCHESTRA_DEV_HOST"]
+PORT = int(os.environ["ORCHESTRA_DEV_PORT"])
+WORKTREE = Path(os.environ["ORCHESTRA_DEV_WORKTREE"])
+DATA = Path(os.environ["ORCHESTRA_DEV_DATA"])
+REPO_ROOT = Path(__REPO_ROOT__)
+
+if (WORKTREE / ".fail-setup").exists():
+    raise SystemExit("API setup failed. The database migration could not run.")
+
+DATA.mkdir(parents=True, exist_ok=True)
+marker = DATA / "identity.txt"
+if not marker.exists():
+    marker.write_text(WORKTREE.name, encoding="utf-8")
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.responses import PlainTextResponse
+
+from dashboard.dev.app import create_fixture_app, install_fakes
+from orchestra.canon.workspace import Access, Workspace
+from orchestra.tools.git import Git
+
+primary = Git(WORKTREE).primary_checkout()
+project = Workspace.resolve(primary, access=Access.READ).open()
+install_fakes()
+dashboard = create_fixture_app(project, environment_controls=False)
+app = FastAPI()
+
+
+@app.get("/")
+def preview_root() -> PlainTextResponse:
+    identity = marker.read_text(encoding="utf-8")
+    return PlainTextResponse(f"phase preview {WORKTREE.name} {identity}")
+
+
+app.mount("/", dashboard)
+uvicorn.run(app, host=HOST, port=PORT, proxy_headers=False, log_level="warning")
+"""
+
+
+def fixture_dev_policy() -> str:
+    """Return fixture [dev] policy that launches the preview with this interpreter."""
+    return FIXTURE_DEV_POLICY.replace(
+        'argv = ["python3", "fixture_preview.py"]',
+        f'argv = ["{sys.executable}", "fixture_preview.py"]',
+    )
+
+
+def install_fixture_preview(store_root: Path) -> None:
+    """Write the fixture preview into the primary checkout and each worktree."""
+    preview = FIXTURE_PREVIEW.replace("__REPO_ROOT__", repr(str(REPO_ROOT)))
+    (store_root / "fixture_preview.py").write_text(preview, encoding="utf-8")
+    trees = store_root / ".worktrees"
+    if trees.is_dir():
+        for path in trees.iterdir():
+            if path.is_dir():
+                (path / "fixture_preview.py").write_text(preview, encoding="utf-8")
+
+
+def commit_fixture_dev_policy(store_root: Path, env: dict[str, str] | None = None) -> None:
+    """Commit trusted [dev] policy so discovery can bind fixture worktrees."""
+    path = store_root / "orchestra.toml"
+    text = path.read_text(encoding="utf-8") if path.is_file() else POLICY
+    if "[dev]" not in text:
+        path.write_text(text.rstrip() + "\n" + fixture_dev_policy(), encoding="utf-8")
+    install_fixture_preview(store_root)
+    git = Git(store_root, env=env)
+    git.text("add", "orchestra.toml", "fixture_preview.py")
+    status = git.run("diff", "--cached", "--quiet")
+    if status.returncode != 0:
+        git.text("commit", "-qm", "fixture dev policy")
+    install_fixture_preview(store_root)
+
+
 def apply_seed(store_root: Path, seed_name: str, env: dict[str, str] | None = None) -> None:
     validate_seed(seed_name)
+    values = env or dict(os.environ)
     if seed_name == "empty":
         seed_empty(store_root, env)
-        return
-    seed_demo(store_root, env)
+    else:
+        seed_demo(store_root, env)
+    if values.get("ORCHESTRA_DEV_FIXTURE_DEV_POLICY") == "1":
+        commit_fixture_dev_policy(store_root, values)

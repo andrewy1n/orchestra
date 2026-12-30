@@ -31,6 +31,7 @@ from dashboard.backend.server.routes_artifacts import (
     ARTIFACT_CONTENT_PATH as ARTIFACT_CONTENT_PATH,
 )
 from dashboard.backend.server.routes_artifacts import register_artifacts_routes
+from dashboard.backend.server.routes_environments import register_environment_routes
 from dashboard.backend.server.routes_events import register_events_routes
 from dashboard.backend.server.routes_phase import (
     MEDIA_PATH as MEDIA_PATH,
@@ -102,6 +103,8 @@ def create_app(
     read_pull_requests: Callable[[], PullRequestListing] = no_pull_requests,
     read_projects: Callable[[], schemas.ProjectsResponse] = no_projects,
     pull_request_state: Callable[[], ListingState] = pull_requests_off,
+    *,
+    environment_controls: bool = True,
 ) -> FastAPI:
     """Return a FastAPI app serving the read/write API (and built UI) for ``target``.
 
@@ -127,6 +130,7 @@ def create_app(
         start_merge_fn=lambda project, body: start_merge(project, body),
     )
     register_artifacts_routes(app, reader)
+    register_environment_routes(app, target, controls=environment_controls)
 
     if DIST.is_dir():
         if (assets := DIST / "assets").is_dir():

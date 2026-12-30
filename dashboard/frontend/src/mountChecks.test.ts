@@ -33,6 +33,17 @@ function recordedFor(url: URL): Recorded | undefined {
 			return RECORDED.architecture;
 		case "/api/hub":
 			return RECORDED.hub;
+		case "/api/environments":
+			return {
+				status: 200,
+				body: {
+					environments: [],
+					host: { ownership: true, reason: "", sandbox: true },
+					policy: "missing",
+					policy_revision: "",
+					reason: "",
+				},
+			};
 		case "/api/phase":
 			return q.get("effort") === "alpha" && q.get("phase") === "p-one"
 				? RECORDED.phase

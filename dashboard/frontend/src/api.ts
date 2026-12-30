@@ -93,7 +93,7 @@ export async function postJson<T>(path: string, body: unknown): Promise<T> {
 			response,
 			`POST ${apiUrl(path)} failed: ${response.status}`,
 		);
-		throw new Error(message);
+		throw new ApiError(message, response.status);
 	}
 	return (await response.json()) as T;
 }

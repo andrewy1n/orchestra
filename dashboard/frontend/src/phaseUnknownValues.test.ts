@@ -18,6 +18,14 @@ function respond(url: URL, phase: PhaseResponse): unknown {
 			return deliver({});
 		case "/api/phase":
 			return phase;
+		case "/api/environments":
+			return {
+				environments: [],
+				host: { ownership: true, reason: "", sandbox: true },
+				policy: "missing",
+				policy_revision: "",
+				reason: "",
+			};
 		default:
 			return {};
 	}

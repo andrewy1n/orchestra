@@ -195,6 +195,15 @@ function stubRequests(
 				detail: { id: "t-cap", subject: "cap", title: "Cap task" },
 			});
 		}
+		if (url.includes("/api/environments")) {
+			return json({
+				environments: [],
+				host: { ownership: true, reason: "", sandbox: true },
+				policy: "missing",
+				policy_revision: "",
+				reason: "",
+			});
+		}
 		throw new Error(`Unexpected request: ${url}`);
 	});
 	vi.stubGlobal("fetch", fetcher);
@@ -222,6 +231,15 @@ describe("Work data loading", () => {
 		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url === "/api/hub") return json(work(title));
+			if (url.includes("/api/environments")) {
+				return json({
+					environments: [],
+					host: { ownership: true, reason: "", sandbox: true },
+					policy: "missing",
+					policy_revision: "",
+					reason: "",
+				});
+			}
 			throw new Error(`Unexpected request: ${url}`);
 		});
 		vi.stubGlobal("fetch", fetcher);

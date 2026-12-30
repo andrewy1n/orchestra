@@ -3,8 +3,11 @@
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Peek from "$lib/parts/Peek.svelte";
   import StageDots from "$lib/parts/StageDots.svelte";
+  import { environments } from "$lib/state/environments.svelte";
   import type { HubItem } from "../../api-types";
   import { firstSentence, relativeTime } from "../../hubText";
+  import BranchPeek from "./environment/BranchPeek.svelte";
+  import { setupFailure } from "./environment/environmentModel";
   import PhaseOrigins from "./PhaseOrigins.svelte";
   import { plainReasons, stageNote } from "./work/blockers";
   import PhaseStatus from "./work/PhaseStatus.svelte";
@@ -18,16 +21,24 @@
   const titles = $derived(new Map(preview.tasks.map((task) => [task.subject, task.title])));
   const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked") ?? false);
   const blockers = $derived(item.progress?.blockers.items ?? []);
-  const blocked = $derived(blockers.length > 0 || blockedStage);
+  const environment = $derived(environments.phaseRow(item.effort, item.subject));
+  const setupBlock = $derived(setupFailure(environment));
+  const blocked = $derived(blockers.length > 0 || blockedStage || !!setupBlock);
   const reasons = $derived(
-    plainReasons(blockers.length ? blockers : progress?.reason ? [progress.reason] : [], titles),
+    plainReasons(
+      [
+        ...(blockers.length ? blockers : progress?.reason ? [progress.reason] : []),
+        ...(setupBlock ? [setupBlock] : []),
+      ],
+      titles,
+    ),
   );
   const unlisted = $derived(
     blockers.filter((detail) =>
       !draftChecksInAttention.includes(detail) || (blockedStage && detail === progress?.reason),
     ),
   );
-  const visibleReason = $derived(plainReasons(unlisted, titles)[0]?.text);
+  const visibleReason = $derived(plainReasons(unlisted, titles)[0]?.text || setupBlock);
   const note = $derived(progress?.reason ? stageNote(progress.reason, titles) : "");
   const problem = $derived(firstSentence(preview.problem.replaceAll("`", "").replace(/^\s*[-*]\s+/, ""), 260));
   const heading = $derived(firstSentence(item.title));
@@ -94,6 +105,7 @@
               </p>
             </Peek>
           {/if}
+          <BranchPeek {item} />
           <span data-reason>{item.running ? `Updated ${relativeTime(item.updated_at)}` : item.reason}</span>
           {#if progress?.repairs}<span data-repairs>{progress.repairs.label}</span>{/if}
         </div>
@@ -110,7 +122,12 @@
     {#if progress}
       <div class="pc-progress" data-phase-progress>
         <StageDots stages={progress.stages} current={progress.current} {note} />
-        <TaskSegments progress={progress.tasks} tasks={preview.tasks} />
+        <TaskSegments
+          progress={progress.tasks}
+          tasks={preview.tasks}
+          effort={item.effort}
+          phase={item.subject}
+        />
       </div>
     {:else}
       <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>

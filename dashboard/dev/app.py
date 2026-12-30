@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,16 +12,30 @@ from dashboard.dev.fakes import fake_phase_review, fake_start_merge
 from dashboard.dev.store import fake_bin, open_preview_store, project_root
 from orchestra.canon.project import Project
 
+_fakes_installed = False
+
 
 def install_fakes() -> None:
+    global _fakes_installed
+    if _fakes_installed:
+        return
     patch("dashboard.backend.review.phase_review", fake_phase_review).start()
     patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
+    _fakes_installed = True
 
 
-def create_fixture_app(project: Project) -> FastAPI:
-    install_fakes()
+def fixture_environment_controls() -> bool:
+    return os.environ.get("ORCHESTRA_E2E_ENVIRONMENT_CONTROLS") == "1"
+
+
+def create_fixture_app(project: Project, *, environment_controls: bool = False) -> FastAPI:
     pull_requests = PullRequestCache(project.project_root)
-    return create_app(project, pull_requests.current, pull_request_state=pull_requests.state)
+    return create_app(
+        project,
+        pull_requests.current,
+        pull_request_state=pull_requests.state,
+        environment_controls=environment_controls,
+    )
 
 
 def create_preview_app() -> FastAPI:
@@ -28,16 +43,13 @@ def create_preview_app() -> FastAPI:
     project = open_preview_store(data)
     bin_dir = fake_bin(data)
     if bin_dir.is_dir():
-        import os
-
         os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     _ = project_root(data)
+    install_fakes()
     return create_fixture_app(project)
 
 
 def _required(name: str) -> str:
-    import os
-
     from dashboard.dev.errors import DashboardDevError
 
     value = os.environ.get(name)
