@@ -1,8 +1,15 @@
 <script lang="ts">
   import Peek from "$lib/parts/Peek.svelte";
+  import { environments } from "$lib/state/environments.svelte";
   import type { PreviewTask, TaskProgress } from "../../../api-types";
+  import { cleanupLabel, sandboxLabel, taskEnvironment } from "../environment/environmentModel";
 
-  let { progress, tasks }: { progress: TaskProgress; tasks: PreviewTask[] } = $props();
+  let {
+    progress,
+    tasks,
+    effort = "",
+    phase = "",
+  }: { progress: TaskProgress; tasks: PreviewTask[]; effort?: string; phase?: string } = $props();
 
   const ORDER = { done: 0, running: 1, ready: 2, waiting: 2 } as const;
   const WORDS: Record<string, string> = {
@@ -28,6 +35,7 @@
   {#if progress.total > 0}
     <div class="pc-segments">
       {#each ordered as task (task.subject)}
+        {@const environment = taskEnvironment(environments.rows, effort, phase, task.subject)}
         <Peek side="top" align="center">
           {#snippet trigger(props)}
             <button
@@ -43,6 +51,9 @@
           {#if task.wave !== null}<span>Wave {task.wave}</span>{/if}
           {#if task.model}<span>Model {task.model}</span>{/if}
           {#if task.attempts > 0}<span>Retries: {task.attempts}</span>{/if}
+          {#if environment?.branch}<span data-task-branch>Branch {environment.branch}</span>{/if}
+          {#if sandboxLabel(environment)}<span>{sandboxLabel(environment)}</span>{/if}
+          {#if cleanupLabel(environment)}<span data-task-cleanup>{cleanupLabel(environment)}</span>{/if}
         </Peek>
       {/each}
     </div>

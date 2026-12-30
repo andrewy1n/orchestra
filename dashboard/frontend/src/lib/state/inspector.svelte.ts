@@ -10,6 +10,7 @@ export const TRANSCRIPT_POLL_MS = 2000;
 
 export const INSPECTOR_TABS = [
 	{ id: "summary", label: "Summary" },
+	{ id: "environment", label: "Environment" },
 	{ id: "attempts", label: "Attempts" },
 	{ id: "transcript", label: "Transcript" },
 ] as const;

@@ -243,6 +243,18 @@ Delivery recovery and job cleanup stop each leftover or finished preview on its
 own. A cleanup or metadata failure is recorded and returned to the caller. Other
 job environments keep running, and the caller does not treat cleanup as success.
 
+## Environment discovery isolates a broken worktree
+
+Dashboard environment listing records one unreadable or replaced worktree as an
+unavailable entry and still returns the other worktrees of the selected project.
+The broken entry has no controls. A failure to list the project's Git worktrees
+or read its records still fails the request.
+
+## Environment discovery skips a phase with no landing
+
+A phase record with no `## Landing` section has no worktree to bind. Discovery
+leaves that phase unbound and still lists the registered Git worktrees.
+
 ## Deliver lands a Draft when the demonstration seal fails
 
 When the blueprint declares `### Demonstrations`, `finish` checks that the retained demonstration digest matches the reviewed digest before it lands a Ready pull request.

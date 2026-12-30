@@ -6,6 +6,7 @@
   import Status from "$lib/parts/Status.svelte";
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
   import { md } from "$lib/state/refs";
+  import TaskEnvironment from "../environment/TaskEnvironment.svelte";
   import { nodeTone } from "./buildStatus";
   import { type AttemptRow, type Fact, NOT_RECORDED, type TouchesSummary, type TranscriptSource } from "./inspectorModel";
   import MarkdownBlock from "./MarkdownBlock.svelte";
@@ -305,6 +306,8 @@
               <p class="build-node-meta m-0" data-inspector-unavailable>No planned attributes for this node.</p>
             {/if}
           </div>
+        {:else if inspector.tab === "environment"}
+          <TaskEnvironment task={view.subject} />
         {:else if inspector.tab === "attempts"}
           <div class="node-inspector-sections">
             {#if view.attempts.length}
