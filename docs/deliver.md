@@ -57,14 +57,14 @@ next to its prompt.
 | `claude-cli` | `claude -p` | No edit tool | Edit tools | Tokens and cost |
 | `codex` | `codex exec` | `--sandbox read-only` | `--sandbox workspace-write` | Tokens |
 | `cursor` | `cursor-agent -p` | `--mode ask` | `--force` | None |
-| `gemini` | `gemini` | No edit tool | Edit tools | Tokens |
+| `antigravity` | `agy` | No file writes | File writes | Tokens |
 | `opencode` | `opencode run` | No edit tool | Edit tools | Tokens and cost |
 
 The model of the runner goes to its adapter. `claude-cli` jobs load no MCP
 server. `codex` jobs ignore your Codex user config. They have network access and
-can write to your user cache directory. `gemini` jobs load no extension and no
-MCP server. Log in to `gemini` or set `GEMINI_API_KEY` before a run, because a
-job cannot log in. `opencode` jobs need OpenCode 2. Each job starts a private
+can write to your user cache directory. Run `agy login` before a run
+with `antigravity`, because a job cannot log in. Name an `antigravity` model as
+`agy models` prints it. `opencode` jobs need OpenCode 2. Each job starts a private
 server and approves each permission that your config does not deny. Name an
 `opencode` model as `provider/model`.
 
@@ -178,7 +178,7 @@ Every job runs with `ORCHESTRA_JOB=1`. It turns the orchestra hooks off. It make
 `canon` and `orchestra` refuse each command that writes the store. Read commands
 work. A test suite that writes a temporary store clears the variable first.
 A job that cannot run a check finishes the change and names the command in its report.
-`claude-cli`, `gemini` and `opencode` also deny `canon` and `orchestra` to the job.
+`claude-cli`, `antigravity` and `opencode` also deny `canon` and `orchestra` to the job.
 
 ## Sandboxing and write checks
 

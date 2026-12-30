@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-import orchestra.conductor.agents.gemini
 from orchestra.conductor.agents import (
     AgentJob,
     AgentResult,
@@ -25,13 +24,11 @@ from orchestra.conductor.agents import (
 from orchestra.tools.sandbox import probe_sandbox
 
 PROMPT = "do the task\n"
-_POLICIES = Path(orchestra.conductor.agents.gemini.__file__).parent / "policies"
 
 _STUB = """#!{python}
 import json, os, sys, time
 seen = {{"argv": sys.argv[1:], "stdin": sys.stdin.read(), "cwd": os.getcwd(),
         "job": os.environ.get("ORCHESTRA_JOB"), "nested": os.environ.get("CLAUDECODE"),
-        "no_browser": os.environ.get("NO_BROWSER"),
         "opencode_config": os.environ.get("OPENCODE_CONFIG_CONTENT")}}
 with open({record!r}, "w") as handle:
     json.dump(seen, handle)
@@ -179,38 +176,48 @@ def _cursor_argv(job: AgentJob) -> list[str]:
     return [*argv, *mode, "--", PROMPT]
 
 
-_GEMINI_RESULT = {"type": "result", "status": "success", "stats": {"total_tokens": 10}}
+_ANTIGRAVITY_RESULT = {"status": "SUCCESS", "usage": {"total_tokens": 10}}
 
 
-def _gemini_message(text: str) -> dict[str, object]:
-    return {"type": "message", "role": "assistant", "content": text, "delta": True}
+def _antigravity_step(step_type: str, **fields: object) -> dict[str, object]:
+    return {"event": "step_update", "step_update": {"step_type": step_type, **fields}}
 
 
-def _gemini_failure(message: str) -> Output:
-    return Output(
-        _jsonl({**_GEMINI_RESULT, "status": "error", "error": {"message": message}}), code=1
+def _antigravity_result(**fields: object) -> dict[str, object]:
+    return {"event": "result", "result": {**_ANTIGRAVITY_RESULT, **fields}}
+
+
+def _antigravity_read(path: str, state: str) -> dict[str, object]:
+    return _antigravity_step(
+        "tool",
+        tool_name="read_file",
+        state=state,
+        tool_info={"parameters": {"Path": path}},
     )
 
 
-def _gemini_argv(job: AgentJob) -> list[str]:
-    policy = "gemini-edit.toml" if job.tools == "edit" else "gemini-read-only.toml"
+def _antigravity_failure(message: str) -> Output:
+    return Output(_jsonl(_antigravity_result(status="ERROR", error=message)), code=1)
+
+
+def _antigravity_argv(job: AgentJob) -> list[str]:
+    denied = ["command(canon)", "command(orchestra)"]
+    if job.tools == "read-only":
+        denied.append("write_file(*)")
     argv = [
+        "--input-format",
+        "stream-json",
         "--output-format",
         "stream-json",
-        "--skip-trust",
-        "--approval-mode",
-        "yolo",
-        "--policy",
-        str(_POLICIES / policy),
-        "--extensions",
-        "none",
-        "--allowed-mcp-server-names",
-        "none",
+        "--no-server",
+        "--dangerously-skip-permissions",
+        "--settings",
+        json.dumps({"permissions": {"deny": denied}}),
     ]
     if job.model:
         argv += ["--model", job.model]
     for directory in job.extra_dirs:
-        argv += ["--include-directories", str(directory)]
+        argv += ["--add-dir", str(directory)]
     return argv
 
 
@@ -268,14 +275,20 @@ SPECS = (
         stdin="",
     ),
     Spec(
-        adapter="gemini",
-        executable="gemini",
-        success=Output(_jsonl(_gemini_message("do"), _gemini_message("ne"), _GEMINI_RESULT)),
+        adapter="antigravity",
+        executable="agy",
+        success=Output(
+            _jsonl(
+                _antigravity_step("agent_response", text_delta="do"),
+                _antigravity_step("agent_response", text_delta="ne\n"),
+                _antigravity_result(),
+            )
+        ),
         tokens_total=10,
         cost_usd=None,
-        failure=_gemini_failure,
-        argv=_gemini_argv,
-        stdin=PROMPT,
+        failure=_antigravity_failure,
+        argv=_antigravity_argv,
+        stdin=json.dumps({"event": "user", "message": {"content": PROMPT}}) + "\n",
     ),
     Spec(
         adapter="opencode",
@@ -338,7 +351,7 @@ class Stub:
 CLAUDE_ONLY = pytest.mark.parametrize("stub", [SPECS[0]], indirect=True, ids=["claude-cli"])
 CODEX_ONLY = pytest.mark.parametrize("stub", [SPECS[1]], indirect=True, ids=["codex"])
 CURSOR_ONLY = pytest.mark.parametrize("stub", [SPECS[2]], indirect=True, ids=["cursor"])
-GEMINI_ONLY = pytest.mark.parametrize("stub", [SPECS[3]], indirect=True, ids=["gemini"])
+ANTIGRAVITY_ONLY = pytest.mark.parametrize("stub", [SPECS[3]], indirect=True, ids=["antigravity"])
 OPENCODE_ONLY = pytest.mark.parametrize("stub", [SPECS[4]], indirect=True, ids=["opencode"])
 
 
@@ -350,6 +363,7 @@ def stub(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("CLAUDECODE", "1")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     return Stub(request.param, tmp_path)
 
 
@@ -1005,16 +1019,15 @@ def test_codex_records_resized_images_from_a_spawned_subagent(
     assert stub.run(stub.job("read-only")).opened_paths == [str(shown)]
 
 
-@GEMINI_ONLY
-def test_gemini_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+@ANTIGRAVITY_ONLY
+def test_antigravity_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
     stub.install(
         Output(
             _jsonl(
-                _gemini_message("Looking."),
-                {"type": "tool_use", "tool_id": "1", "tool_name": "read_file", "parameters": {}},
-                {"type": "tool_result", "tool_id": "1", "status": "success"},
-                _gemini_message("done"),
-                _GEMINI_RESULT,
+                _antigravity_step("agent_response", text_delta="Looking.\n"),
+                _antigravity_read("seen.png", "DONE"),
+                _antigravity_step("agent_response", text_delta="done\n"),
+                _antigravity_result(response="Looking.\ndone\n"),
             )
         )
     )
@@ -1022,32 +1035,35 @@ def test_gemini_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
     assert stub.run(stub.job()).final_text == "done"
 
 
-@GEMINI_ONLY
-def test_gemini_review_records_only_successful_reads(stub: Stub) -> None:
-    def call(tool_id: str, path: str, status: str) -> list[dict[str, object]]:
-        return [
-            {
-                "type": "tool_use",
-                "tool_id": tool_id,
-                "tool_name": "read_file",
-                "parameters": {"file_path": path},
-            },
-            {"type": "tool_result", "tool_id": tool_id, "status": status},
-        ]
-
-    events = [*call("1", "seen.png", "success"), *call("2", "missing.png", "error")]
-    stub.install(Output(_jsonl(*events, _gemini_message("done"), _GEMINI_RESULT)))
+@ANTIGRAVITY_ONLY
+def test_antigravity_review_records_only_successful_reads(stub: Stub) -> None:
+    events = [
+        _antigravity_read("seen.png", "ACTIVE"),
+        _antigravity_read("seen.png", "DONE"),
+        _antigravity_read("missing.png", "ERROR"),
+        _antigravity_step("agent_response", text_delta="done"),
+    ]
+    stub.install(Output(_jsonl(*events, _antigravity_result())))
 
     assert stub.run(stub.job("read-only")).opened_paths == ["seen.png"]
 
 
-@GEMINI_ONLY
-def test_gemini_does_not_open_a_browser_to_log_in(stub: Stub) -> None:
+@ANTIGRAVITY_ONLY
+def test_antigravity_keeps_the_user_deny_rules(
+    stub: Stub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"deny": ["command(rm)"]}}))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
     stub.install(stub.spec.success)
 
     stub.run(stub.job())
 
-    assert stub.seen()["no_browser"] == "true"
+    argv = stub.seen()["argv"]
+    assert isinstance(argv, list)
+    rules = json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
+    assert rules == ["command(rm)", "command(canon)", "command(orchestra)"]
 
 
 @OPENCODE_ONLY
