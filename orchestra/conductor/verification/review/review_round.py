@@ -9,7 +9,6 @@ from pathlib import Path, PurePosixPath
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config, load_review_rules
 from orchestra.conductor.verification.review import repeat_review
 from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
@@ -20,6 +19,7 @@ from orchestra.conductor.verification.review.reviewer import (
     render_reviewer_output,
     validate_reviewer_output,
 )
+from orchestra.config.project_config import load_project_config, load_review_rules
 from orchestra.tools import Git
 from orchestra.tuner.meta.diff import parse_hunks
 

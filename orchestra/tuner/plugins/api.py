@@ -10,11 +10,11 @@ from orchestra.canon.extensions import (
     PluginDescriptor,
     list_plugins,
 )
-from orchestra.canon.project_config import (
+from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import (
     ProjectConfig,
     StageName,
 )
-from orchestra.canon.types import JsonObject
 from orchestra.tuner.plugins.runner import run_tests
 from orchestra.tuner.plugins.technique import (
     ReplayRequest,

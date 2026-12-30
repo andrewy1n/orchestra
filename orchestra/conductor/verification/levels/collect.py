@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from orchestra.canon.project import NewEvent, Project, Record
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, JsonValue, get_list
 from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.records import (
@@ -15,6 +14,7 @@ from orchestra.conductor.verification.levels.records import (
     write_check_runs,
 )
 from orchestra.conductor.verification.levels.runner import AWAITING_INPUT, PASS, SKIP
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.catalog.select import select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE
 

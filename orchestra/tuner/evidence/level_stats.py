@@ -6,8 +6,8 @@ from functools import cache
 from pathlib import Path
 from statistics import median
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, Record
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git
 from orchestra.tuner.catalog import paths_in_scope, select_checks
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE

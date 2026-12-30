@@ -6,18 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.canon.agent_config import (
-    AgentSettings,
-    load_agent_settings,
-    load_agent_settings_at_revision,
-)
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    ProjectConfig,
-    load_project_config,
-    load_project_config_at_revision,
-)
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import (
     Landing,
@@ -31,6 +21,16 @@ from orchestra.conductor.landing.worktree_setup import WorktreeSetupError, add_w
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
 from orchestra.conductor.verification.repair_proof import runner_problem, start_problems
+from orchestra.config.agent_config import (
+    AgentSettings,
+    load_agent_settings,
+    load_agent_settings_at_revision,
+)
+from orchestra.config.project_config import (
+    ProjectConfig,
+    load_project_config,
+    load_project_config_at_revision,
+)
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.planning.blueprint import (

@@ -7,13 +7,6 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from orchestra.canon.project_config import (
-    DevConfig,
-    DevReadiness,
-    DevReadinessKind,
-    DevService,
-    load_project_config,
-)
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.confine import service_policy, wrap_service
@@ -39,6 +32,13 @@ from orchestra.conductor.dev.store import (
     read_metadata,
     read_policy,
     write_metadata,
+)
+from orchestra.config.project_config import (
+    DevConfig,
+    DevReadiness,
+    DevReadinessKind,
+    DevService,
+    load_project_config,
 )
 from orchestra.tools.cli_tool import (
     OWNER_ENV,

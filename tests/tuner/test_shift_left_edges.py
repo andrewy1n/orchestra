@@ -13,7 +13,6 @@ import pytest
 
 import orchestra.canon.workspace as workspace
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.cli import coverage_map_commands
@@ -25,6 +24,7 @@ from orchestra.conductor.verification.levels.runner import (
     ReuseLookupError,
     run_trigger,
 )
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
 from orchestra.tools.command_kit import CommandError
 from orchestra.tools.errors import ToolError, ToolNotFoundError

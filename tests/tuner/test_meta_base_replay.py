@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git, ProcessHandle
 from orchestra.tuner.meta import base_replay
 from orchestra.tuner.meta.base_replay import BaseReplayPlugin
@@ -360,7 +360,7 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
 
 
 def test_validate_config_requires_advisory_disposition() -> None:
-    from orchestra.canon.project_config import CheckSpec
+    from orchestra.config.project_config import CheckSpec
 
     config = replace(
         _config(RUNNER),

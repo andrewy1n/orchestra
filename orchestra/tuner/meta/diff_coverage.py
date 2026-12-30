@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import ClassVar
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import CliTool, Git, RunFn, RunTimeout, pinned_code, run_subprocess
 from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files

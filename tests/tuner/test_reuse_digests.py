@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import CheckSpec
+from orchestra.config.project_config import CheckSpec
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import paths_in_scope
 from orchestra.tuner.evidence.digests import (

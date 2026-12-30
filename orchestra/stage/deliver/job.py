@@ -16,7 +16,6 @@ from pathlib import Path
 
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.telemetry import read_run_state
@@ -30,6 +29,7 @@ from orchestra.conductor.landing.merge_request import (
     write_merge_request,
 )
 from orchestra.conductor.phases.progress.close import pending_close
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.evidence import post_merge_blockers

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     DEFAULT_LONE_TASK_INLINE_MINUTES,
     DEFAULT_SMALL_WAVE_BUDGET_MINUTES,
 )

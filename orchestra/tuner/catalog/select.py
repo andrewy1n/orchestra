@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     CheckSpec,
     LevelSpec,
     ProjectConfig,

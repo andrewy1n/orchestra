@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.briefs.render import read_section
+from orchestra.config.project_config import CheckSpec
 from orchestra.score.planning.phase_contract import DEVIATION_CAUSES
 from orchestra.stage.deliver.evidence import BLOCKER_KINDS
 

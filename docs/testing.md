@@ -32,6 +32,7 @@ their own fixture boundaries.
 
 ```bash
 uv run pytest -q -n auto --confcutdir=tests/canon tests/canon
+uv run pytest -q -n auto tests/config
 uv run pytest -q -n auto --confcutdir=tests/tuner tests/tuner
 uv run pytest -q -n auto tests/guards
 uv run pytest -q -n auto tests/conductor

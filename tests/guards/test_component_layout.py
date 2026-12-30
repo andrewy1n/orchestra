@@ -14,6 +14,7 @@ ROOTS = {
     "orchestra.composer": "composer",
     "orchestra.stage": "stage",
     "orchestra.canon": "canon",
+    "orchestra.config": "config",
     "orchestra.metrics": "metrics",
     "orchestra.sessions": "sessions",
     "orchestra.tools": "tools",
@@ -26,7 +27,17 @@ ROOTS = {
 
 
 PLACED = frozenset(
-    {"score", "conductor", "composer", "stage", "installer", "dashboard", "tuner", "tools"}
+    {
+        "score",
+        "conductor",
+        "composer",
+        "stage",
+        "installer",
+        "dashboard",
+        "tuner",
+        "tools",
+        "config",
+    }
 )
 
 NOT_PLACED: dict[str, str] = {

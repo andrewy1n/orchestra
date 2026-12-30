@@ -9,8 +9,8 @@ from typing import TypeGuard
 import pytest
 import yaml
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing import ci_parity
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.evidence.check_signing import sign_result, verify_result
 
 ROOT = Path(__file__).resolve().parents[2]

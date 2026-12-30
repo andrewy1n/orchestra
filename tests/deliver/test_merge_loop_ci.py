@@ -9,7 +9,6 @@ from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeClock, Fake
 from deliver_support import PHASE, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.landing.merge_evidence import (
     CheckEvidence,
@@ -17,6 +16,7 @@ from orchestra.conductor.landing.merge_evidence import (
     EvidenceSnapshot,
     RequiredCheck,
 )
+from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver import Delivered, deliver
 from orchestra.tools.github import GitHubCheck, GitHubPullRequestDetails, GitHubRun
 from orchestra.views.cli import architecture_context, render_brief

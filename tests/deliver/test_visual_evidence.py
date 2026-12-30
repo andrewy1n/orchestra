@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.conductor.landing.visual_report import build_visual_report
 from orchestra.conductor.verification.review.visual_evidence import (
     Chapter,
@@ -18,6 +17,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     read_visual_evidence,
     visual_digest,
 )
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 
 CONFIG = """

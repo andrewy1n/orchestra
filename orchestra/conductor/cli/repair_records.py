@@ -152,10 +152,10 @@ def _configure_prove(parser: argparse.ArgumentParser) -> None:
 
 def _prove(args: argparse.Namespace) -> int:
     from orchestra.canon.job import inside_job
-    from orchestra.canon.project_config import load_project_config
     from orchestra.canon.workspace import Access
     from orchestra.conductor.landing.landing import phase_place
     from orchestra.conductor.verification.repair_proof import prove_repairs
+    from orchestra.config.project_config import load_project_config
     from orchestra.score.planning.phase import current_phase_model
     from orchestra.tools import Git
     from orchestra.tools.errors import OrchestraError

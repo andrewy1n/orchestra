@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.project import open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import load_project_config
 from orchestra.tools.git import Git
 from scripts import benchmark_cli as benchmark
 

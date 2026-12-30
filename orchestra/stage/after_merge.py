@@ -6,7 +6,10 @@ from pathlib import Path
 
 from orchestra.canon.fields import record_optional_text, record_required_text
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
+from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.composer.records import current_area
+from orchestra.conductor.landing.landing import LANDING, Landing, read_landing
+from orchestra.config.project_config import (
     AREA_TRIGGERS,
     DEFAULT_GATE,
     LevelSpec,
@@ -15,9 +18,6 @@ from orchestra.canon.project_config import (
     effective_gate,
     load_project_config_at_revision,
 )
-from orchestra.canon.types import JsonObject, JsonValue, Record
-from orchestra.composer.records import current_area
-from orchestra.conductor.landing.landing import LANDING, Landing, read_landing
 from orchestra.score.lookups import corrected_ids, current_phases
 from orchestra.score.planning.phase import read_phase
 from orchestra.stage.repair_sources import RepairSourceError, open_check_repairs

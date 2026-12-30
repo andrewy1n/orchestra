@@ -25,10 +25,14 @@ from test_verification_plan import (
 
 from orchestra.canon.extensions import list_plugins, resolve_plugin
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig, effective_disposition, load_project_config
 from orchestra.conductor.verification.check_run_detail import plugin_body_lines
 from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
 from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.config.project_config import (
+    ProjectConfig,
+    effective_disposition,
+    load_project_config,
+)
 from orchestra.tuner.plugins.api import BuiltinPlugin, registered_plugin_ids
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

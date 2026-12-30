@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config_at_revision
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import ProjectConfigError, load_project_config_at_revision
 from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 from orchestra.tuner.plugins.evidence_kind import DEFAULT_RUNNER as DEFAULT_RUNNER

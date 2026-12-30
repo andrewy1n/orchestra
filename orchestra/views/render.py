@@ -13,11 +13,6 @@ from orchestra.canon.field_values import field_value, integer_field, named_field
 from orchestra.canon.fields import record_optional_text_list, with_fields
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    DEFAULT_EXECUTOR_SETTINGS,
-    ExecutorSettings,
-    executor_settings_at,
-)
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonValue, Record
 from orchestra.composer.idea_facts import (
@@ -51,6 +46,11 @@ from orchestra.conductor.tasks.task_detail import ASSIGNMENT_AMENDMENT_TYPE
 from orchestra.conductor.verification.requirements import RequirementIndex, requirement_status
 from orchestra.conductor.verification.standing_constraints import (
     standing_constraint_status,
+)
+from orchestra.config.project_config import (
+    DEFAULT_EXECUTOR_SETTINGS,
+    ExecutorSettings,
+    executor_settings_at,
 )
 from orchestra.score.facts.detail_facts import (
     ACCEPTANCE_TYPE,

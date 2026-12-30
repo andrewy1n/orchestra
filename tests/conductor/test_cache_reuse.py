@@ -9,12 +9,12 @@ from canon_support import make_project, seed_effort
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels import job, run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.collect import collect_run
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.levels.runner import CheckOutcome
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.evidence.digests import reset_tool_versions
 
 CONFIG = """\

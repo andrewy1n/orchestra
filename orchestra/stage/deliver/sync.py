@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol, TextIO, runtime_checkable
 
-from orchestra.canon.project_config import DeliverSettings, ProjectConfig, load_project_config
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.landing.landing import MILESTONE_PREFIX, update_milestone_branch
 from orchestra.conductor.landing.merge_evidence import (
@@ -14,6 +13,7 @@ from orchestra.conductor.landing.merge_evidence import (
     ci_issues,
     collect_evidence,
 )
+from orchestra.config.project_config import DeliverSettings, ProjectConfig, load_project_config
 from orchestra.stage import plan_review
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.build_loop import resolve_conflict

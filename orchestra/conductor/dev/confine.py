@@ -8,9 +8,9 @@ from collections.abc import Mapping, Sequence
 from importlib import metadata
 from pathlib import Path
 
-from orchestra.canon.project_config import DevConfig, is_string_mapping, load_toml
 from orchestra.conductor.dev.paths import service_cwd
 from orchestra.conductor.dev.store import DATA_DIR, TMP_DIR
+from orchestra.config.project_config import DevConfig, is_string_mapping, load_toml
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import (
     SandboxError,

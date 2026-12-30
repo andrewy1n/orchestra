@@ -16,14 +16,14 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from orchestra.canon.project_config import (
+from orchestra.conductor.verification.levels.budget import verification_slot
+from orchestra.config.project_config import (
     CheckSpec,
     ProjectConfig,
     ProjectConfigError,
     is_string_mapping,
     string_list,
 )
-from orchestra.conductor.verification.levels.budget import verification_slot
 from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tools.errors import OrchestraError, ToolError

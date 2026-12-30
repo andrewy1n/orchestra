@@ -8,10 +8,10 @@ from deliver_run_support import Call, FakeClock, FakeRunner, needs_work
 from deliver_support import PHASE, git
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.landing.merge_evidence import EvidenceSnapshot
+from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver import Delivered, deliver
 from orchestra.views.cli import architecture_context, render_brief
 from tests.deliver.test_merge_loop_base import decisions, reasons

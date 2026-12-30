@@ -6,7 +6,6 @@ import json
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from orchestra.canon.project_config import load_project_config_at_revision
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
@@ -29,6 +28,7 @@ from orchestra.conductor.landing.review_comments import (
     select_comments,
 )
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
+from orchestra.config.project_config import load_project_config_at_revision
 from orchestra.score.lookups import corrected_ids
 from orchestra.stage.deliver import triage, verify_loop
 from orchestra.stage.deliver.context import JobFailed, Run

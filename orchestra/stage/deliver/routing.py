@@ -9,11 +9,11 @@ from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from orchestra.canon.agent_config import AgentSettings, Policy, RunnerSpec
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentAdapter, AgentJob, AgentResult, load_adapter
 from orchestra.conductor.agents.ledger import Clock, Ledger
 from orchestra.conductor.agents.selection import Route, Selection, route_for, select_runner
+from orchestra.config.agent_config import AgentSettings, Policy, RunnerSpec
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver.progress import (
     Progress,

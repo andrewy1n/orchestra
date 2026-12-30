@@ -13,7 +13,6 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.pull_requests import PhaseReviewCache, ReviewRead
 from orchestra.canon.check_run import read_check_run as recorded_check
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config, load_project_config_at_revision
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.agents.telemetry import phase_deliver_dir, read_run_state
@@ -38,6 +37,7 @@ from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.conductor.verification.review.reviewer import parse_recorded_review
+from orchestra.config.project_config import load_project_config, load_project_config_at_revision
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git, ToolError
 from orchestra.tools.github import PULL_REQUEST_DETAIL_FIELDS, GitHubGh, GitHubPullRequestDetails

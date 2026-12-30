@@ -10,8 +10,8 @@ from canon_support import create, make_project
 
 from orchestra import cli
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.tuner.evidence.level_stats import check_stats
 from orchestra.tuner.evidence.levels import CheckResult, build_check_run_payload

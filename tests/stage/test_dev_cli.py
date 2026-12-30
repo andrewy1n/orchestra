@@ -127,7 +127,7 @@ def test_invalid_idle_timeout_is_rejected(
 
 
 def test_idle_timeout_defaults_to_1800(tmp_path: Path) -> None:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
 
     root = _repo(tmp_path, _base_config())
     loaded = load_project_config(root)

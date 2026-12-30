@@ -8,8 +8,8 @@ from conductor_support import PHASE, Cli, Phase, seed
 from conftest import git
 
 from orchestra.canon.project import open_store
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.conductor.landing import gate, landing
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.score.planning.phase import current_phase_model
 
 CATALOG = """

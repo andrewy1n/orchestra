@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import DeliverSettings, ProjectConfigError, load_project_config
+from orchestra.config.project_config import DeliverSettings, ProjectConfigError, load_project_config
 
 BASE = '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n'
 

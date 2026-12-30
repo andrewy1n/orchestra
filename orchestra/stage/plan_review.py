@@ -10,12 +10,12 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TextIO, TypeGuard
 
-from orchestra.canon.agent_config import AgentSettings, load_agent_settings
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
+from orchestra.config.agent_config import AgentSettings, load_agent_settings
+from orchestra.config.project_config import load_project_config
 from orchestra.score.lookups import current_phases, live_work_items
 from orchestra.score.planning.artifacts import (
     PinnedArtifact,

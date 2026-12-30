@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.meta.paths import matches_any
 from orchestra.tuner.meta.trust_surface import TrustSurfacePlugin

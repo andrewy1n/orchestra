@@ -8,8 +8,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git
 from orchestra.tuner.authoring.lint import has_outcome_signal
 from orchestra.tuner.meta.diff import ChangedFile, changed_files, hunks

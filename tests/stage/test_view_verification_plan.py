@@ -9,11 +9,11 @@ import pytest
 from canon_support import make_project, seed_effort
 
 from orchestra.canon.project import open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels.quarantine import (
     quarantine_payload,
     sign_quarantine,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git
 from orchestra.views.render import ViewError
 from orchestra.views.verification import phase_verification_plan

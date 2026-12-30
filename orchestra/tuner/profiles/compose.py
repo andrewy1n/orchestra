@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeGuard
 
-from orchestra.canon.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
+from orchestra.config.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.tuner.profiles.contract import FirstLevel, ProfileError, ProposedCheck, Setup
 from orchestra.tuner.profiles.discovery import Discovery
 

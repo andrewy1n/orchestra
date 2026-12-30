@@ -7,12 +7,6 @@ import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import (
-    DevConfig,
-    ProjectConfigError,
-    load_project_config,
-    load_project_config_at_revision,
-)
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.agents.types import ToolMode
 from orchestra.conductor.dev.channel import (
@@ -27,6 +21,12 @@ from orchestra.conductor.dev.confine import capture_outputs
 from orchestra.conductor.dev.paths import AssignedWorktree, PathError
 from orchestra.conductor.dev.runtime import DevRuntime
 from orchestra.conductor.dev.store import remove_tree
+from orchestra.config.project_config import (
+    DevConfig,
+    ProjectConfigError,
+    load_project_config,
+    load_project_config_at_revision,
+)
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.sandbox import probe_sandbox
 

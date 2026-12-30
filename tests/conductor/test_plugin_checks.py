@@ -15,7 +15,6 @@ from canon_support import make_project
 from test_levels_cli import BASE, _run
 
 from orchestra.canon import extensions
-from orchestra.canon import project_config as project_config_module
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels import job, run_trigger
@@ -23,6 +22,7 @@ from orchestra.conductor.verification.levels import plugin_run as plugin_run_mod
 from orchestra.conductor.verification.levels import worker as worker_module
 from orchestra.conductor.verification.levels.calibration import known_calibration, phase_calibration
 from orchestra.conductor.verification.levels.runner import CheckOutcome, run_single
+from orchestra.config import project_config as project_config_module
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tuner.meta.output import envelope
 from orchestra.tuner.plugins.api import PluginContext

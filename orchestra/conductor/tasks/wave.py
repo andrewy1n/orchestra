@@ -11,12 +11,6 @@ from uuid import uuid4
 from orchestra.canon import record_payload
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    DEFAULT_EXECUTOR_SETTINGS,
-    ExecutorSettings,
-    ProjectConfigError,
-    executor_settings_at,
-)
 from orchestra.canon.types import DerivedValues, JsonObject, Record
 from orchestra.conductor.landing.landing import (
     LandingPlace,
@@ -31,6 +25,12 @@ from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF, task_check_r
 from orchestra.conductor.verification.check import run_check
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, acceptance_latest
 from orchestra.conductor.verification.requirements import requirement_status, verified_requirements
+from orchestra.config.project_config import (
+    DEFAULT_EXECUTOR_SETTINGS,
+    ExecutorSettings,
+    ProjectConfigError,
+    executor_settings_at,
+)
 from orchestra.score.facts.work_item_facts import executor_task
 from orchestra.score.lookups import (
     acceptances_of,

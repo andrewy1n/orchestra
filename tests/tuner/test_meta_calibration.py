@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tuner.meta.base_replay import BaseReplayPlugin
 from orchestra.tuner.meta.churn import ChurnAuditPlugin
 from orchestra.tuner.meta.diff_coverage import DiffCoveragePlugin

@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import load_project_config_at_revision
 from orchestra.conductor.verification.path_match import is_protected
+from orchestra.config.project_config import load_project_config_at_revision
 from orchestra.tools import Git
 
 

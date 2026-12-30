@@ -12,8 +12,8 @@ from orchestra.canon.extensions import (
     resolve_plugin,
     validate_plugin_config,
 )
-from orchestra.canon.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.tools.errors import OrchestraError
 
 Verdict = Literal["pass", "fail", "error", "skip"]

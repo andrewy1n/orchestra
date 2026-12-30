@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import (
     ReplayRequest,

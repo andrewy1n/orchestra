@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon import project_config
-from orchestra.canon.project_config import (
+from orchestra.config import project_config
+from orchestra.config.project_config import (
     ProjectConfigError,
     load_project_config,
 )

@@ -14,7 +14,6 @@ from PIL import Image
 
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing import land
@@ -30,6 +29,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     record_reviewed_images,
     visual_digest,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.artifact_records import export, history
 from orchestra.tools import Git
 from orchestra.tools.github import GitHubCheck

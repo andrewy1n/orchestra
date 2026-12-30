@@ -16,7 +16,6 @@ from orchestra.canon.index import RecordIndex
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.payload_view import payload_items
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.record import base_record, normalize_body
 from orchestra.canon.schema import SchemaSet
 from orchestra.canon.sections import body_section, body_subsections
@@ -27,6 +26,7 @@ from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.landing.landing import phase_place, update_milestone_branch
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
+from orchestra.config.project_config import load_project_config
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
 from orchestra.score.lookups import current_phases, live_work_items

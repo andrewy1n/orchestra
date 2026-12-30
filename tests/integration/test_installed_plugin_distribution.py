@@ -33,7 +33,7 @@ _RUN_CHECK_PLUGIN = """
 import json, sys
 from pathlib import Path
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import load_project_config_at_revision
+from orchestra.config.project_config import load_project_config_at_revision
 from orchestra.tuner.plugins.api import PluginContext
 
 root, revision = Path(sys.argv[1]), sys.argv[2]

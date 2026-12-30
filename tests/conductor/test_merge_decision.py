@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig, ProjectConfigError, load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.gate import Term
 from orchestra.conductor.landing.github_evidence import actions_check_ids
@@ -23,6 +22,7 @@ from orchestra.conductor.landing.merge_request import (
     remove_merge_request,
     write_merge_request,
 )
+from orchestra.config.project_config import ProjectConfig, ProjectConfigError, load_project_config
 from orchestra.tools.github import GitHubPullRequestDetails
 
 HEAD = "a" * 40

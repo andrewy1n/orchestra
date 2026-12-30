@@ -7,8 +7,8 @@ import pytest
 from canon_support import create, make_project
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.land_levels import run_land_levels
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.evidence.check_signing import sign_result
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE

@@ -6,16 +6,16 @@ import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    ProjectConfigError,
-    load_project_config,
-    load_review_rules,
-)
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.review.review_round import judge_review
 from orchestra.conductor.verification.review.reviewer import (
     parse_recorded_review,
     validate_reviewer_output,
+)
+from orchestra.config.project_config import (
+    ProjectConfigError,
+    load_project_config,
+    load_review_rules,
 )
 from orchestra.tools import Git
 

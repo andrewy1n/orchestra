@@ -14,7 +14,6 @@ from typing import Literal, TextIO
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.job import refuse_job_write
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.agents.ledger import Clock
@@ -28,6 +27,7 @@ from orchestra.conductor.landing.landing import (
     phase_place,
 )
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.phase_touches import phase_patterns
 from orchestra.stage import deliver

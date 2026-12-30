@@ -14,7 +14,6 @@ from pathlib import Path
 
 from orchestra.canon.field_values import field_value
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.landing import LandingPlace, phase_place
 from orchestra.conductor.landing.work_commit import is_unversioned_store_path
@@ -35,6 +34,7 @@ from orchestra.conductor.verification.repair_proof import (
     sign_off_status,
     sign_offs,
 )
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.score.lookups import corrected_ids, live_work_items
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.repair import linked_repairs

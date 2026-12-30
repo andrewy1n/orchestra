@@ -17,7 +17,6 @@ from deliver_run_support import FakeClock
 from deliver_support import PHASE, add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.agents import AgentJob
 from orchestra.conductor.agents.base import CliAdapter, Reply
 from orchestra.conductor.agents.claude_cli import ClaudeCliAdapter
@@ -34,6 +33,7 @@ from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.conductor.dev.store import read_metadata
 from orchestra.conductor.verification.review.demo_evidence import capture_demo_evidence
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.blueprint import DemoSpec
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run

@@ -12,7 +12,8 @@ from orchestra.canon.extensions import (
     compute_execution_identity,
     resolve_plugin,
 )
-from orchestra.canon.project_config import (
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import (
     CONFIG_PATH,
     PluginName,
     ProjectConfig,
@@ -20,7 +21,6 @@ from orchestra.canon.project_config import (
     StageName,
     load_project_config_at_revision,
 )
-from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.git import Git
 from orchestra.tuner.evidence.signing.sign import sign
 from orchestra.tuner.evidence.signing.sign import verify as verify_signature

@@ -6,7 +6,7 @@ import sys
 import threading
 from pathlib import Path
 
-from orchestra.canon.project_config import CheckSpec
+from orchestra.config.project_config import CheckSpec
 from orchestra.tools import CliTool, Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.catalog import normalize_scope, paths_in_scope

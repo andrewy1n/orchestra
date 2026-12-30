@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.contract_rules import RepoFacts
 from orchestra.score.planning.phase import current_phase_model, landing_base_ref
 from orchestra.tools.errors import ToolError

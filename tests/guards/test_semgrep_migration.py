@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from orchestra.canon.project_config import load_project_config
+from orchestra.config.project_config import load_project_config
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECK = "semgrep-assertion-baseline"

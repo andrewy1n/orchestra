@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import load_project_config
+from orchestra.config.project_config import load_project_config
 
 PYTHON = {
     "pyproject.toml": '[tool.ruff]\n\n[tool.basedpyright]\ntypeCheckingMode = "basic"\n',

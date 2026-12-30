@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 
 CHECK = '[verify.unit]\nrunner = ["pytest", "{tests}", "{report}"]\n[checks.c]\nkind = "static"\ncommand = "scan -o {sarif}"\nsarif = true\n'
 

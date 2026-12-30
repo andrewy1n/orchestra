@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import StageName, load_project_config_at_revision
 from orchestra.conductor.verification.review.review_technique import ReviewTechnique
+from orchestra.config.project_config import StageName, load_project_config_at_revision
 from orchestra.tuner.plugins import api as plugins
 from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 

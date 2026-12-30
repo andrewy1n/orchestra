@@ -11,11 +11,11 @@ from canon_support import create, make_project
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import is_string_mapping
 from orchestra.canon.sections import body_sections
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_checks import run_task_checks
+from orchestra.config.project_config import is_string_mapping
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.selection import impacted

@@ -26,9 +26,9 @@ from conductor_support import (
 from conftest import REPO_ROOT, git
 
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.cli import main as cli_main
 from orchestra.conductor.landing import gate, landing
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import current_phase_model
 
 OTHER_HEAD = "b" * 40

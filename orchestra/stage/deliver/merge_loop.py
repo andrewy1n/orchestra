@@ -11,11 +11,6 @@ from typing import Literal, Protocol, runtime_checkable
 
 from orchestra.canon.fields import record_optional_text
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    DeliverSettings,
-    ProjectConfig,
-    load_project_config_at_revision,
-)
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.canon.workspace import Workspace
@@ -45,6 +40,11 @@ from orchestra.conductor.landing.repair_round import RepairFailure
 from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.phases.progress.close import close_phase, pending_close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.config.project_config import (
+    DeliverSettings,
+    ProjectConfig,
+    load_project_config_at_revision,
+)
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.build_loop import resolve_files

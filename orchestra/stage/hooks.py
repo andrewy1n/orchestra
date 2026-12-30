@@ -481,9 +481,9 @@ def _edit_section(outcome: CheckOutcome) -> str:
 
 
 def _edit_feedback(fmt: str, stdin: TextIO) -> str | None:
-    from orchestra.canon.project_config import CONFIG_PATH
     from orchestra.conductor.verification.levels.edit import run_edit
     from orchestra.conductor.verification.levels.runner import PASS, SKIP
+    from orchestra.config.project_config import CONFIG_PATH
 
     data = read_hook_input(stdin)
     start = _edit_start(fmt, data)

@@ -319,7 +319,7 @@ def test_repair_brief_output_for_valid_check_runs_is_unchanged(world: World) -> 
 
 
 def _failures(world: World) -> list[str]:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
 
     found = repair_round.collect_store_failures(
         world.project.records(),

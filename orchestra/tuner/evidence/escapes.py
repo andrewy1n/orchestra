@@ -7,8 +7,8 @@ from orchestra.canon.fields import (
     record_optional_text_list,
     record_required_text,
 )
-from orchestra.canon.project_config import DEFAULT_GATE, ProjectConfig, effective_gate
 from orchestra.canon.types import Record
+from orchestra.config.project_config import DEFAULT_GATE, ProjectConfig, effective_gate
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 
 ESCAPE_TYPE = "tuner:escape"

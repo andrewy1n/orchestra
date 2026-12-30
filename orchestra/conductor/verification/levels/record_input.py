@@ -8,8 +8,8 @@ from pathlib import Path
 
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.project import Project, Record
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
 from orchestra.tuner.plugins.technique import validate_technique_result
 

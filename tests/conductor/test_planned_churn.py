@@ -7,7 +7,7 @@ from pathlib import Path
 
 from canon_support import create, make_project, seed_effort
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git
 from orchestra.tuner.meta.churn import ChurnAuditPlugin
 from orchestra.tuner.plugins.api import PluginContext

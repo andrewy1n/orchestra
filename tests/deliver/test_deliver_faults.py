@@ -18,11 +18,11 @@ from deliver_run_support import (
 from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, add_item, git, make_world
 
 from orchestra import cli
-from orchestra.canon.agent_config import load_agent_settings
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents import AgentResult, ErrorKind
 from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
+from orchestra.config.agent_config import load_agent_settings
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run

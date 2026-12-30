@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 import pytest
 
-from orchestra.canon.project_config import is_string_mapping, load_toml
+from orchestra.config.project_config import is_string_mapping, load_toml
 from orchestra.tools import Git
 from tests.guard_scan import DEFAULT_ROOTS, scan_python
 

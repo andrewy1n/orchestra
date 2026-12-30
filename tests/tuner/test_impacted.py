@@ -12,7 +12,7 @@ from unittest.mock import patch
 import pytest
 
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git, pinned_code
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult

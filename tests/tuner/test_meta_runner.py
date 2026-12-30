@@ -5,8 +5,8 @@ from dataclasses import replace
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tuner.meta.runner import meta_runner, parse_source
 
 UNIT = ("python", "-m", "pytest", "--confcutdir=tests/canon", "{tests}", "--junitxml={report}")

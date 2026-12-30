@@ -115,7 +115,7 @@ items = fetch_plugin_ideas("acme-ideas", {"project": "orchestra"})
 Register a class that implements `VerificationTechnique` and a `run` method. The class must validate its configuration, declare its execution settings, return `TechniqueResult`, and validate its output.
 
 ```python
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.config.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult

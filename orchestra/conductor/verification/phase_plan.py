@@ -6,7 +6,6 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.phase_diff import Unavailable, phase_diff
 from orchestra.conductor.verification.plan import (
@@ -14,6 +13,7 @@ from orchestra.conductor.verification.plan import (
     resolve_verification_plan,
     unrunnable_constraints,
 )
+from orchestra.config.project_config import ProjectConfig, load_project_config_at_revision
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.effort import current_effort
 from orchestra.score.planning.phase import Phase

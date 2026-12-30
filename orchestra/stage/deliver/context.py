@@ -11,7 +11,6 @@ from typing import Literal
 
 from orchestra.canon.derive import attach_derived_all
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import DeliverSettings
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents import (
     READ_ONLY_ROLES,
@@ -24,6 +23,7 @@ from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.phases.progress.close import task_worktrees
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.config.project_config import DeliverSettings
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.dev_session import JobDevSession, SessionError

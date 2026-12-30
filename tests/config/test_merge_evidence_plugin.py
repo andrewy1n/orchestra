@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from orchestra.canon.extensions import PLUGIN_GROUPS
-from orchestra.canon.project_config import load_project_config
+from orchestra.config.project_config import load_project_config
 
 
 def test_ci_evidence_selects_a_plugin_independently_of_landing(tmp_path: Path) -> None:

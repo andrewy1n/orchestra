@@ -9,7 +9,6 @@ from typing import Literal
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.gate import format_missing, gate_terms_for, missing_terms
 from orchestra.conductor.landing.landing import (
@@ -35,6 +34,7 @@ from orchestra.conductor.verification.requirements import (
     is_verified,
     requirement_status,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.score.lookups import (
     closing_work_item,
     current_phase,

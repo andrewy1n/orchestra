@@ -30,13 +30,13 @@ def _configure_check(parser: argparse.ArgumentParser) -> None:
 def _check(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import RecordShapeError, StoreError
     from orchestra.canon.project import StoreBindingError
-    from orchestra.canon.project_config import ProjectConfigError
     from orchestra.canon.workspace import Access
     from orchestra.conductor.phases.progress.blueprint_check import (
         blueprint_notices,
         blueprint_problems,
     )
     from orchestra.conductor.phases.progress.close import CloseError
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.score.lookups import current_phase
     from orchestra.score.planning.artifacts import ArtifactError
 

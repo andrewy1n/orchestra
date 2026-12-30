@@ -9,11 +9,6 @@ import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    TRIGGERS,
-    ProjectConfigError,
-    load_project_config,
-)
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
@@ -24,6 +19,11 @@ from orchestra.conductor.verification.phase_plan import load_phase_plan
 from orchestra.conductor.verification.plan import VerificationPlan
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.conductor.verification.standing_constraints import criterion_id
+from orchestra.config.project_config import (
+    TRIGGERS,
+    ProjectConfigError,
+    load_project_config,
+)
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck

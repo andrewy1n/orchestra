@@ -63,12 +63,12 @@ def _configure_brief(brief: argparse.ArgumentParser) -> None:
 
 def _handoff(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
-    from orchestra.canon.project_config import ProjectConfigError
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.conductor.phases.progress.phase_progress import (
         PhaseProgressError,
         open_phase_progress,
     )
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.tools.errors import ToolError
     from orchestra.views import render as views
     from orchestra.views.read.landing import require_branch_read
@@ -119,12 +119,12 @@ def _architecture(args: argparse.Namespace, root: Path, records: list[Record]) -
 
 def _view(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
-    from orchestra.canon.project_config import ProjectConfigError
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.conductor.phases.progress.phase_progress import (
         PhaseProgressError,
         open_phase_progress,
     )
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.tools.errors import ToolError
     from orchestra.views import render as views
     from orchestra.views.read.landing import require_branch_read
@@ -206,9 +206,9 @@ def _stops(args: argparse.Namespace, root: Path) -> int:
 
 def _brief(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import RecordShapeError, StoreError
-    from orchestra.canon.project_config import ProjectConfigError
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.conductor.phases.progress.phase_progress import PhaseProgressError
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.score.planning.artifacts import ArtifactError
     from orchestra.views import render as views
 

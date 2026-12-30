@@ -6,11 +6,11 @@ from statistics import median
 
 from orchestra.canon.fields import record_optional_text, record_required_text
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.record import normalize_body
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.composer.idea import slugify
 from orchestra.composer.records import IDEA
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tuner.evidence.escapes import ESCAPE_TYPE
 from orchestra.tuner.evidence.level_stats import flaky_revisions, level_runs
 from orchestra.tuner.evidence.records import LevelRun

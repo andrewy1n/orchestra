@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Literal, TypeGuard
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing.demo_media import DemoManifest, read_demo_media
@@ -53,6 +52,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     reviewed_images,
     visual_digest,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.blueprint import DemoSpec, blueprint_demonstrations
 from orchestra.stage.deliver import prompts

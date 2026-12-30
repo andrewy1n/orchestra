@@ -9,7 +9,6 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels.runner import (
     OUTPUT_TAIL_LIMIT,
     TIMEOUT,
@@ -18,6 +17,7 @@ from orchestra.conductor.verification.levels.runner import (
     TriggerRun,
     run_check,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import CliTool, RunTimeout
 from orchestra.tools.cli_tool import ProcessHandle
 from orchestra.tools.errors import ToolTimeoutError

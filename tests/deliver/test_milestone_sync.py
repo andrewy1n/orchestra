@@ -10,13 +10,13 @@ import pytest
 from deliver_run_support import Call, FakeClock, FakeRunner
 from deliver_support import git, make_world
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.conductor.landing.merge_evidence import (
     CheckEvidence,
     CheckState,
     EvidenceSnapshot,
     RequiredCheck,
 )
+from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver.routing import NO_FLAGS
 from orchestra.stage.deliver.sync import SyncResult, sync_main
 from orchestra.tools.git import Git
