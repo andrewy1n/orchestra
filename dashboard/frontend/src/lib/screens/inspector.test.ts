@@ -285,15 +285,16 @@ describe("node inspector", () => {
 		q('[data-graph-node="stabilize"]')?.click();
 		await settle();
 		expect(q("[data-stabilize-view]")).not.toBeNull();
-		expect(
-			q('[data-build-view="stabilize"]')?.getAttribute("aria-pressed"),
-		).toBe("true");
-		q('[data-build-view="waves"]')?.click();
+		q("[data-stabilize-expand]")?.click();
+		await settle();
+		expect(q('[data-detail="stabilize"] [data-stabilize-view]')).not.toBeNull();
+		q('[data-detail="stabilize"] [data-stabilize-back]')?.click();
+		await settle();
+		expect(q('[data-detail="stabilize"]')).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
+		q("[data-stabilize-close]")?.click();
 		await settle();
 		expect(q("[data-stabilize-view]")).toBeNull();
-		q('[data-build-view="stabilize"]')?.click();
-		await settle();
-		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
@@ -674,7 +675,7 @@ describe("node inspector", () => {
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
 		await settle();
-		expect(drawer()).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(document.activeElement).toBe(cell());
 
 		q('[data-cell="2:tests"]')?.click();
@@ -785,8 +786,13 @@ describe("node inspector", () => {
 			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
 		);
 		await settle();
-		expect(drawer()).toBeNull();
+		expect(q("[data-stabilize-view]")).not.toBeNull();
 		expect(document.activeElement).toBe(lane());
+		q("[data-build-drawer]")?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		await settle();
+		expect(drawer()).toBeNull();
 	});
 
 	it("renders structured NDJSON transcripts as a readable timeline with a raw toggle", async () => {

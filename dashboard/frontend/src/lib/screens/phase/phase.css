@@ -316,7 +316,9 @@ header.phase-head .status {
 	}
 }
 
-[data-tab-build] {
+[data-tab-build],
+[data-detail="node-inspector"],
+[data-detail="stabilize"] {
 	--build-info: var(--stage-now-text);
 	--build-success: var(--stage-done-text);
 	--build-failure: var(--fail);

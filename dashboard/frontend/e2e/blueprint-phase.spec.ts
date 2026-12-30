@@ -49,9 +49,7 @@ async function expectHeaderPinned(
 		await drawer.evaluate((node) => node.getBoundingClientRect().top >= 0),
 	).toBe(true);
 	expect(await isTopmost(drawer.locator("h2"))).toBe(true);
-	expect(await isTopmost(drawer.getByRole("button", { name: "Close" }))).toBe(
-		true,
-	);
+	expect(await isTopmost(drawer.locator("[data-inspector-close]"))).toBe(true);
 	await page.locator("main").evaluate((main) => {
 		main.scrollTop = 0;
 		(document.scrollingElement as HTMLElement).scrollTop = 0;
@@ -313,10 +311,6 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await summary.click();
 	const view = build.locator("[data-stabilize-view]");
 	await expect(view).toBeVisible();
-	await expect(build.locator('[data-build-view="stabilize"]')).toHaveAttribute(
-		"aria-pressed",
-		"true",
-	);
 	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
 		"data-round-detail",
 		"2",
@@ -325,9 +319,29 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expect(view.locator('[data-fact="duration"]')).toHaveText("40s");
 	await expect(view.locator(".stabilize-view")).toHaveAttribute(
 		"data-layout",
-		"split",
+		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
+
+	const dialog = page.locator('[data-detail="stabilize"]');
+	await build.locator("[data-stabilize-expand]").click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"split",
+	);
+	const failingCell = dialog
+		.locator('.stabilize-cell[data-state="failing"]')
+		.first();
+	expect(
+		await failingCell.evaluate(
+			(node) => getComputedStyle(node).backgroundColor,
+		),
+	).not.toBe("rgba(0, 0, 0, 0)");
+	await expectNoHorizontalScroll(page);
+	await dialog.locator("[data-stabilize-back]").click();
+	await expect(dialog).toHaveCount(0);
+	await expect(view).toBeVisible();
 
 	await view.locator('[data-round-column="1"] button').click();
 	await expect(view.locator("[data-round-detail]")).toHaveAttribute(
@@ -353,7 +367,7 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expect(drawer.locator('[data-inspector-field="Status"]')).toContainText(
 		"Recorded",
 	);
-	await drawer.getByRole("button", { name: "Close" }).click();
+	await drawer.getByRole("button", { name: "Back" }).click();
 
 	await view.locator('[data-cell="1:tests"]').click();
 	await expect(build.locator("[data-inspector-kind]")).toHaveAttribute(
@@ -384,13 +398,24 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	await expectHeaderPinned(page, drawer);
 	await expectNoHorizontalScroll(page);
 
+	await drawer.getByRole("button", { name: "Back" }).click();
+	await expect(view).toBeVisible();
 	await page.setViewportSize({ width: 390, height: 900 });
 	await expect(view.locator(".stabilize-view")).toHaveAttribute(
 		"data-layout",
 		"stacked",
 	);
 	await expectNoHorizontalScroll(page);
-	await drawer.getByRole("button", { name: "Close" }).click();
+	await build.locator("[data-stabilize-expand]").click();
+	await expect(dialog).toBeVisible();
+	await expect(dialog.locator(".stabilize-view")).toHaveAttribute(
+		"data-layout",
+		"stacked",
+	);
+	await expectNoHorizontalScroll(page);
+	await dialog.locator("[data-stabilize-back]").click();
+	await expect(dialog).toHaveCount(0);
+	await expect(view).toBeVisible();
 	const lanes = view.locator("[data-round-lanes-scroll]");
 	await lanes.scrollIntoViewIfNeeded();
 	await lanes.evaluate((node) => {
@@ -407,7 +432,8 @@ test("@r2 the task graph keeps its height and Stabilize opens the inspector", as
 	expect(reach.cost).toBeLessThanOrEqual(reach.panel + 0.5);
 	await expect(costHeader).toHaveText("Cost");
 	expect(await isTopmost(costHeader)).toBe(true);
-	await build.locator('[data-build-view="waves"]').click();
+	await drawer.getByRole("button", { name: "Close" }).click();
+	await expect(drawer).toHaveCount(0);
 	await expect(summary).toBeVisible();
 	await first.focus();
 	await page.keyboard.press("Enter");
