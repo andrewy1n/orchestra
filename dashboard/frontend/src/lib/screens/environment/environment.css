@@ -25,6 +25,8 @@
 }
 
 .env-copy {
+	--env-copy-line: calc(var(--text-xs) * 1.45);
+	--env-copy-hit: 28px;
 	display: inline-grid;
 	grid-template-columns: minmax(0, max-content) auto;
 	gap: 2px 6px;
@@ -32,6 +34,7 @@
 	justify-content: start;
 	width: max-content;
 	max-width: 100%;
+	vertical-align: top;
 }
 
 .env-copy.labelled .peek-label {
@@ -44,6 +47,10 @@
 	overflow-wrap: break-word;
 	font-family: var(--mono);
 	font-size: var(--text-xs);
+}
+
+.env-copy code {
+	line-height: 1.45;
 }
 
 .env-copy-btn,
@@ -59,6 +66,13 @@
 	background: none;
 	color: var(--text-muted);
 	cursor: pointer;
+}
+
+.env-copy-btn {
+	align-self: start;
+	min-width: var(--env-copy-hit);
+	min-height: var(--env-copy-hit);
+	margin-block: calc((var(--env-copy-line) - var(--env-copy-hit)) / 2);
 }
 
 .env-copy-btn:hover,
@@ -334,10 +348,31 @@
 
 	.env-service {
 		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"name health"
+			"url logs";
+		align-items: center;
 	}
 
-	.env-service code {
-		grid-column: 1 / -1;
+	.env-service strong {
+		grid-area: name;
+	}
+
+	.env-service .status {
+		grid-area: health;
+		justify-self: end;
+	}
+
+	.env-service code,
+	.env-service > span:not(.status) {
+		grid-area: url;
+		min-width: 0;
+	}
+
+	.env-log-toggle {
+		grid-area: logs;
+		align-self: start;
+		justify-self: end;
 	}
 
 	.phase-sections > .review-launch,
@@ -347,6 +382,10 @@
 }
 
 @media (pointer: coarse) {
+	.env-copy {
+		--env-copy-hit: 44px;
+	}
+
 	.env-copy-btn,
 	.env-log-toggle,
 	.phase-card .peek-hint.branch,

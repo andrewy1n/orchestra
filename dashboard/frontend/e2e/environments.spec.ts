@@ -132,6 +132,21 @@ test("environment facts keep one label and copy beside the value", async ({
 		});
 	expect(copyGap).toBeGreaterThanOrEqual(0);
 	expect(copyGap).toBeLessThan(24);
+	const copyAlign = async (root: ReturnType<Page["locator"]>) =>
+		root.locator(".env-copy").evaluateAll((copies) =>
+			copies.map((copy) => {
+				const code = copy.querySelector("code");
+				const glyph = copy.querySelector("button svg");
+				if (!code || !glyph) return Number.POSITIVE_INFINITY;
+				const codeBox = code.getBoundingClientRect();
+				const glyphBox = glyph.getBoundingClientRect();
+				const line = Math.min(codeBox.height, 18);
+				return Math.abs(
+					glyphBox.top + glyphBox.height / 2 - (codeBox.top + line / 2),
+				);
+			}),
+		);
+	expect(Math.max(...(await copyAlign(panel)))).toBeLessThan(2);
 
 	await page.goto("/#/");
 	const branch = page.locator("[data-phase-branch]").first();
@@ -144,6 +159,7 @@ test("environment facts keep one label and copy beside the value", async ({
 	expect(peekLabels).toEqual(["Branch", "Worktree"]);
 	await expect(peek.locator(".peek-label")).toHaveCount(0);
 	await expect(peek.locator("[data-view-environment] svg")).toBeVisible();
+	expect(Math.max(...(await copyAlign(peek)))).toBeLessThan(2);
 });
 
 test("R4 task segments and the inspector show task environment details", async ({
@@ -362,6 +378,29 @@ test("environment logs stay escaped text", async ({ page }) => {
 		timeout: 30_000,
 	});
 	await page.goto(`${phaseUrl(BUILD)}/tab/build`);
+	await page.setViewportSize({ width: 390, height: 800 });
+	const service = page
+		.locator("[data-environment-services] .env-service")
+		.first();
+	await expect(service).toBeVisible();
+	const layout = await service.evaluate((row) => {
+		const url = row.querySelector("code");
+		const logs = row.querySelector(".env-log-toggle");
+		if (!url || !logs) return null;
+		const urlBox = url.getBoundingClientRect();
+		const logsBox = logs.getBoundingClientRect();
+		return {
+			urlTop: urlBox.top,
+			logsTop: logsBox.top,
+			urlRight: urlBox.right,
+			logsLeft: logsBox.left,
+		};
+	});
+	expect(layout).toBeTruthy();
+	expect(Math.abs((layout?.logsTop ?? 0) - (layout?.urlTop ?? 0))).toBeLessThan(
+		8,
+	);
+	expect(layout?.logsLeft ?? 0).toBeGreaterThan(layout?.urlRight ?? 0);
 	await page.getByRole("button", { name: "Logs" }).click();
 	const logs = page.locator("[data-environment-logs]").first();
 	await expect(logs).toBeVisible();
