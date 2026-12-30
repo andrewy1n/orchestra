@@ -12,16 +12,16 @@ from dashboard.dev.fakes import fake_phase_review, fake_start_merge
 from dashboard.dev.store import fake_bin, open_preview_store, project_root
 from orchestra.canon.project import Project
 
-_FAKES_INSTALLED = False
+_fakes_installed = False
 
 
 def install_fakes() -> None:
-    global _FAKES_INSTALLED
-    if _FAKES_INSTALLED:
+    global _fakes_installed
+    if _fakes_installed:
         return
     patch("dashboard.backend.review.phase_review", fake_phase_review).start()
     patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
-    _FAKES_INSTALLED = True
+    _fakes_installed = True
 
 
 def fixture_environment_controls() -> bool:
