@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -1064,6 +1065,46 @@ def test_antigravity_keeps_the_user_deny_rules(
     assert isinstance(argv, list)
     rules = json.loads(argv[argv.index("--settings") + 1])["permissions"]["deny"]
     assert rules == ["command(rm)", "command(canon)", "command(orchestra)"]
+
+
+@ANTIGRAVITY_ONLY
+@pytest.mark.parametrize(
+    "settings_text",
+    [
+        "not json",
+        "[]",
+        '{"permissions": null}',
+        '{"permissions": []}',
+        '{"permissions": {"deny": "command(rm)"}}',
+        '{"permissions": {"deny": null}}',
+        '{"permissions": {"deny": ["command(rm)", 1]}}',
+    ],
+)
+def test_antigravity_refuses_settings_whose_deny_rules_it_cannot_keep(
+    stub: Stub, tmp_path: Path, settings_text: str
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(settings_text)
+    stub.install(stub.spec.success)
+
+    with pytest.raises(ValueError, match=re.escape(str(settings))):
+        stub.run(stub.job())
+
+    assert not (stub.root / "seen.json").exists()
+
+
+@ANTIGRAVITY_ONLY
+@pytest.mark.parametrize("settings_text", ["{}", '{"permissions": {}}'])
+def test_antigravity_runs_when_the_user_has_no_deny_rules(
+    stub: Stub, tmp_path: Path, settings_text: str
+) -> None:
+    settings = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(settings_text)
+    stub.install(stub.spec.success)
+
+    assert stub.run(stub.job()).status == "ok"
 
 
 @OPENCODE_ONLY

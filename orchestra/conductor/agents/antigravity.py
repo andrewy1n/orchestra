@@ -24,9 +24,22 @@ def _user_denied() -> tuple[str, ...]:
     value = read_json(settings.read_text(encoding="utf-8"))
     if not is_object(value):
         raise ValueError(f"cannot read Antigravity settings: {settings}")
-    permissions = value.get("permissions")
-    denied = permissions.get("deny") if is_object(permissions) else None
-    return tuple(rule for rule in denied if isinstance(rule, str)) if is_array(denied) else ()
+    if "permissions" not in value:
+        return ()
+    permissions = value["permissions"]
+    if not is_object(permissions):
+        raise ValueError(f"`permissions` is not an object in Antigravity settings: {settings}")
+    if "deny" not in permissions:
+        return ()
+    denied = permissions["deny"]
+    if not is_array(denied):
+        raise ValueError(f"`permissions.deny` is not a list in Antigravity settings: {settings}")
+    rules = tuple(rule for rule in denied if isinstance(rule, str))
+    if len(rules) != len(denied):
+        raise ValueError(
+            f"`permissions.deny` has a non-string rule in Antigravity settings: {settings}"
+        )
+    return rules
 
 
 class _Antigravity(CliTool):

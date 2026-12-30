@@ -64,7 +64,8 @@ The model of the runner goes to its adapter. `claude-cli` jobs load no MCP
 server. `codex` jobs ignore your Codex user config. They have network access and
 can write to your user cache directory. Run `agy login` before a run
 with `antigravity`, because a job cannot log in. Name an `antigravity` model as
-`agy models` prints it. `opencode` jobs need OpenCode 2. Each job starts a private
+`agy models` prints it. `antigravity` jobs can load your Antigravity MCP servers
+and plugins. `opencode` jobs need OpenCode 2. Each job starts a private
 server and approves each permission that your config does not deny. Name an
 `opencode` model as `provider/model`.
 
