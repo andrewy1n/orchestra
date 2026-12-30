@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from orchestra.canon.check_run import CheckRun
-from orchestra.canon.project_config import CheckSpec
+from orchestra.config.project_config import CheckSpec
 from orchestra.tuner.evidence.check_signing import verify_result
 
 

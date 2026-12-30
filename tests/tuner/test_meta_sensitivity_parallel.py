@@ -138,7 +138,7 @@ def test_workers_one_keeps_the_budget_limits() -> None:
 
 @pytest.mark.parametrize("workers", [0, 5, True, "4"])
 def test_workers_must_be_an_integer_from_one_to_four(workers: JsonValue) -> None:
-    from orchestra.canon.project_config import CheckSpec
+    from orchestra.config.project_config import CheckSpec
 
     config = replace(
         _config(RUNNER),

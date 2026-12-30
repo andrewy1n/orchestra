@@ -9,8 +9,8 @@ from textwrap import dedent
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError
 from orchestra.tuner.meta import sensitivity
@@ -573,7 +573,7 @@ def test_validate_config_rejects_an_invalid_meta_runner() -> None:
 
 
 def test_validate_config_requires_advisory_disposition() -> None:
-    from orchestra.canon.project_config import CheckSpec
+    from orchestra.config.project_config import CheckSpec
 
     config = replace(
         _config(RUNNER),

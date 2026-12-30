@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import PurePosixPath
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonValue
+from orchestra.config.project_config import ProjectConfig
 
 PLUGIN_ID = "test-impacted"
 _TABLE = f"[verify.{PLUGIN_ID}]"

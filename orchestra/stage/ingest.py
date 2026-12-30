@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.repair_settle import Settlement, settle_check_repairs
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.stage.after_merge import failure_findings
 from orchestra.tools.cli_tool import RunFn, run_subprocess
 from orchestra.tools.errors import OrchestraError, ToolError

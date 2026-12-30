@@ -7,12 +7,12 @@ import pytest
 
 from orchestra.canon.check_run import read_check_run
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.validation import ValidationError
 from orchestra.cli import main
 from orchestra.conductor.landing.repair_round import collect_store_failures
 from orchestra.conductor.verification.repair_records import open_repair, sign_off
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.repair import REPAIR_TYPE, read_repair
 from orchestra.tools import Git
 

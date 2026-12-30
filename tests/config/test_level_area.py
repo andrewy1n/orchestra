@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     TRIGGERS,
     ProjectConfig,
     ProjectConfigError,

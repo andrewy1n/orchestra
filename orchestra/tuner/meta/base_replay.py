@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git
 from orchestra.tuner.meta.advisory import require_advisory
 from orchestra.tuner.meta.changed_tests import (

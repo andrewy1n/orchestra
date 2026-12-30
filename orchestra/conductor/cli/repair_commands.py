@@ -118,8 +118,8 @@ def _plan(args: argparse.Namespace) -> int:
     try:
         records = project.records()
         head: str | None = None
-        from orchestra.canon.project_config import load_project_config
         from orchestra.conductor.landing.landing import phase_place
+        from orchestra.config.project_config import load_project_config
         from orchestra.score.planning.phase import current_phase_model
 
         if not Git(start).is_repository():

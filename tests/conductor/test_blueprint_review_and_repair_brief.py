@@ -14,7 +14,6 @@ from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.content import content_digest
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import is_string_mapping, load_project_config, load_toml
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.review import repair_brief
 from orchestra.conductor.verification.review.repair_brief import (
@@ -23,6 +22,7 @@ from orchestra.conductor.verification.review.repair_brief import (
 )
 from orchestra.conductor.verification.review.repeat_review import scoped_prior_review
 from orchestra.conductor.verification.review.review_brief import build_review_brief
+from orchestra.config.project_config import is_string_mapping, load_project_config, load_toml
 from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.blueprint import compute_contract_sha256

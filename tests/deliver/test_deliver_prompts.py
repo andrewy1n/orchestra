@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from deliver_run_support import succeeded
 
-from orchestra.canon.agent_config import RunnerSpec
-from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.evidence.evidence import parse_evidence
+from orchestra.config.agent_config import RunnerSpec
+from orchestra.config.project_config import CheckSpec
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.evidence import BLOCKER_KINDS, blocker_in, task_evidence
 from orchestra.stage.deliver.routing import Pick, RoutedResult

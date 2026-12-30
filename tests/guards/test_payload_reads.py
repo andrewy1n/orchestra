@@ -195,7 +195,7 @@ def test_guard_runs_in_the_ci_test_job() -> None:
 
 
 def test_guard_data_is_protected() -> None:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
 
     patterns = load_project_config(REPO_ROOT).trust_surface_paths
     for relative in ("tests/payload_read_baseline.json", "tests/payload_readers.txt"):

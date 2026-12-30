@@ -10,8 +10,8 @@ from typing import ClassVar
 import pytest
 
 from orchestra.canon import extensions
-from orchestra.canon.project_config import DEFAULT_RUNNER, ProjectConfig
 from orchestra.canon.types import JsonObject, get_object, get_string
+from orchestra.config.project_config import DEFAULT_RUNNER, ProjectConfig
 from orchestra.tuner.authoring.audit import run_audit
 from orchestra.tuner.authoring.lint import find_new_skips
 from orchestra.tuner.evidence.verdict import run_verdict

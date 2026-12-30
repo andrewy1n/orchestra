@@ -6,7 +6,7 @@ import ast
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.config.project_config import ProjectConfig
 
 META_TABLE = "meta"
 

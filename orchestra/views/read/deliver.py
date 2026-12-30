@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from orchestra.canon.agent_config import AgentSettings, Policy, load_agent_settings
 from orchestra.canon.lifecycle import is_superseded
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.agents.ledger import (
@@ -42,6 +41,7 @@ from orchestra.conductor.agents.telemetry import (
 )
 from orchestra.conductor.tasks.assignment import referenced_work_item
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE, report_facts
+from orchestra.config.agent_config import AgentSettings, Policy, load_agent_settings
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, WorkItem, read_work_item
 from orchestra.tools.git import Git
 

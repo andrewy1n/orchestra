@@ -21,7 +21,6 @@ from deliver_run_support import (
 from deliver_support import EFFORT, PHASE, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonValue
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.agents.telemetry import read_events
@@ -33,6 +32,7 @@ from orchestra.conductor.landing.repair_round import (
 )
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.repair import REPAIR_TYPE
 from orchestra.stage.deliver import verify_loop
 from orchestra.stage.deliver.build_loop import build

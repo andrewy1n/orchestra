@@ -7,14 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.agent_config import (
-    AgentSettings,
-    Policy,
-    ProfileSpec,
-    Quota,
-    RunnerSpec,
-    TierSpec,
-)
 from orchestra.conductor.agents.ledger import (
     JobEnd,
     JobStart,
@@ -31,6 +23,14 @@ from orchestra.conductor.agents.selection import (
     select_runner,
 )
 from orchestra.conductor.agents.types import ErrorKind
+from orchestra.config.agent_config import (
+    AgentSettings,
+    Policy,
+    ProfileSpec,
+    Quota,
+    RunnerSpec,
+    TierSpec,
+)
 from orchestra.tools.git import Git
 
 NOW = 1_000_000.0

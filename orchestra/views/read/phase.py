@@ -7,7 +7,6 @@ from datetime import datetime
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
-from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.assessment_facts import (
@@ -26,6 +25,7 @@ from orchestra.conductor.verification.requirements import (
     RequirementStatus,
     requirement_status,
 )
+from orchestra.config.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.score.facts.elapsed import TimedTask, phase_elapsed
 from orchestra.score.facts.work_item_facts import (
     decision_choice,

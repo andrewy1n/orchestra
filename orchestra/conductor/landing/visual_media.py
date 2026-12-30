@@ -12,11 +12,11 @@ from typing import Literal, TypedDict
 
 from PIL import Image
 
-from orchestra.canon.project_config import is_string_mapping, string_list
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     VisualEvidenceError,
 )
+from orchestra.config.project_config import is_string_mapping, string_list
 from orchestra.tools.cli_tool import ProcessLock
 
 

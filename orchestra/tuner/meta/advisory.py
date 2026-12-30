@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from orchestra.canon.project_config import ProjectConfig
+from orchestra.config.project_config import ProjectConfig
 
 ADVISORY_PLUGINS = ("meta-base-replay", "meta-diff-coverage", "meta-sensitivity")
 

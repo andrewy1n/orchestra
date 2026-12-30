@@ -10,9 +10,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace, data_dir
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git, ToolError, pinned_code, pytest_output, run_subprocess
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome

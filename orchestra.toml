@@ -8,6 +8,7 @@ runner = ["uv", "run", "python", "-m", "pytest", "-p", "no:rerunfailures", "-p",
 base = "main"
 full_suite = [
   "test-canon",
+  "test-config",
   "test-tuner",
   "test-guards",
   "test-conductor",
@@ -28,6 +29,7 @@ source_roots = ["orchestra", "dashboard/backend"]
 max_map_age_days = 2
 batches = [
   ["--confcutdir=tests/canon", "tests/canon"],
+  ["tests/config"],
   ["--confcutdir=tests/tuner", "tests/tuner"],
   ["tests/guards"],
   ["tests/conductor"],
@@ -250,6 +252,20 @@ fidelity = "unit"
 command = "uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon"
 scope = [
   "tests/canon/**", "orchestra/**", "dashboard/backend/**", ".canon/**", "tests/*.py",
+  "tests/fixtures/**", "scripts/**", ".github/workflows/**", "AGENTS.md",
+  "docs/plugins.md", "examples/third-party-plugins/**", "pytest.ini",
+  "pyproject.toml", "uv.lock", "orchestra.toml",
+]
+cache = true
+tools = ["uv", "git"]
+
+[checks.test-config]
+kind = "dynamic"
+dimension = "regression"
+fidelity = "unit"
+command = "uv run pytest -q -p no:cacheprovider -n auto tests/config"
+scope = [
+  "tests/config/**", "orchestra/**", "dashboard/backend/**", ".canon/**", "tests/*.py",
   "tests/fixtures/**", "scripts/**", ".github/workflows/**", "AGENTS.md",
   "docs/plugins.md", "examples/third-party-plugins/**", "pytest.ini",
   "pyproject.toml", "uv.lock", "orchestra.toml",
@@ -690,6 +706,7 @@ checks = [
   "semgrep-assertion-baseline",
   "semgrep-scan",
   "test-canon",
+  "test-config",
   "test-tuner",
   "frontend-install",
   "frontend-lint",
@@ -743,7 +760,7 @@ checks = [
 trigger = "post-merge"
 area = "engineering"
 budget = 1800
-checks = ["test-canon", "test-tuner", "semgrep-scan"]
+checks = ["test-canon", "test-config", "test-tuner", "semgrep-scan"]
 
 [levels.scheduled]
 trigger = "schedule"
@@ -775,6 +792,7 @@ checks = [
   "semgrep-assertion-baseline",
   "semgrep-scan",
   "test-canon",
+  "test-config",
   "test-tuner",
   "frontend-install",
   "frontend-lint",

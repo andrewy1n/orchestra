@@ -14,14 +14,6 @@ from typing import Literal
 
 from orchestra.canon.fields import record_optional_text
 from orchestra.canon.payload_view import payload_field_equals
-from orchestra.canon.project_config import (
-    CheckSpec,
-    Dimension,
-    Disposition,
-    Fidelity,
-    ProjectConfig,
-    effective_disposition,
-)
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence import head_evidence
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest
@@ -31,6 +23,14 @@ from orchestra.conductor.verification.standing_constraints import (
     criterion_id,
     pinned_constraints,
     touched_surfaces,
+)
+from orchestra.config.project_config import (
+    CheckSpec,
+    Dimension,
+    Disposition,
+    Fidelity,
+    ProjectConfig,
+    effective_disposition,
 )
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.blueprint import Blueprint

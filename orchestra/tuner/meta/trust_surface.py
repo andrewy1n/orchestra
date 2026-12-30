@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 
-from orchestra.canon.project_config import (
+from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import (
     ProjectConfig,
     load_project_config_at_revision,
 )
-from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools import Git
 from orchestra.tuner.meta.diff import ChangedFile, added_lines, changed_files
 from orchestra.tuner.meta.output import outcome, require_calibration

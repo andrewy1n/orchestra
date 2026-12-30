@@ -11,11 +11,6 @@ from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_repair
 from orchestra.canon.field_values import field_value
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    ProjectConfig,
-    effective_disposition,
-    load_project_config,
-)
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import (
     LandingPlace,
@@ -44,6 +39,11 @@ from orchestra.conductor.verification.review.repair_brief import (
 from orchestra.conductor.verification.review.reviewer import (
     finding_fingerprint,
     parse_recorded_review,
+)
+from orchestra.config.project_config import (
+    ProjectConfig,
+    effective_disposition,
+    load_project_config,
 )
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import current_phase_model

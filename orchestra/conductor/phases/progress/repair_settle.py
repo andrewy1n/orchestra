@@ -15,7 +15,6 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import AREA_TRIGGERS
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.landing.landing import (
     LANDING,
@@ -38,6 +37,7 @@ from orchestra.conductor.verification.repair_proof import (
     sign_off_status,
     sign_offs,
 )
+from orchestra.config.project_config import AREA_TRIGGERS
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import (
     DEFAULT_LANDING_BASE,

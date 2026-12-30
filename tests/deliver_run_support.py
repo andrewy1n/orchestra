@@ -12,10 +12,10 @@ from pathlib import Path
 from deliver_support import PHASE
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
+from orchestra.config.project_config import load_project_config
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress

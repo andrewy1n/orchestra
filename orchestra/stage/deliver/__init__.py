@@ -10,7 +10,6 @@ from typing import TextIO
 
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
@@ -21,6 +20,7 @@ from orchestra.conductor.landing.landing import LandingPlaceError, latest_landin
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import job, preflight
 from orchestra.stage.deliver.build_loop import build

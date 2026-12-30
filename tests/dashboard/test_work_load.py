@@ -17,9 +17,9 @@ from orchestra.canon import project as project_mod
 from orchestra.canon import record as record_mod
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.phases.progress.phase_progress import PhaseProgress
+from orchestra.config.project_config import DEFAULT_EXECUTOR_SETTINGS, ExecutorSettings
 from orchestra.views.read import snapshot as snapshot_mod
 from orchestra.views.read import store
 from orchestra.views.read.phase import PhaseEvidence

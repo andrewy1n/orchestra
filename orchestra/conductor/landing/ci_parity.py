@@ -8,7 +8,7 @@ from typing import TypeGuard
 
 import yaml
 
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     CI_WORKFLOW_TRIGGERS,
     ProjectConfig,
     load_project_config,

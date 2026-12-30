@@ -22,7 +22,7 @@ def _configure_fetch(parser: argparse.ArgumentParser) -> None:
 def _build(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
     from orchestra.tuner.selection.coverage_map import build_coverage_map
     from orchestra.tuner.selection.settings import pytest_batches
 
@@ -48,8 +48,8 @@ def _build(args: argparse.Namespace) -> int:
 def _fetch(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.project import StoreBindingError
-    from orchestra.canon.project_config import load_project_config
     from orchestra.canon.workspace import Access, data_dir
+    from orchestra.config.project_config import load_project_config
     from orchestra.tuner.selection.coverage_map_fetch import fetch_coverage_map
     from orchestra.tuner.selection.settings import base_branch, schedule_workflow
 

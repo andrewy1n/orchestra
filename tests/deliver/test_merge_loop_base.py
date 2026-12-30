@@ -9,10 +9,10 @@ from deliver_run_support import Call, FakeRunner
 from deliver_support import PHASE, git
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing.merge_evidence import EvidenceSnapshot
 from orchestra.conductor.landing.merge_request import write_merge_request
+from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver import log_directory
 from orchestra.stage.deliver.prompts import base_job_name
 from tests.deliver.test_merge_loop_ci import (

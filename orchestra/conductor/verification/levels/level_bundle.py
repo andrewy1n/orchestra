@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.records import RESULT_BY_STATUS, check_kind
 from orchestra.conductor.verification.levels.runner import (
@@ -11,6 +10,7 @@ from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
     TriggerRun,
 )
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.evidence.bundle import sign_bundle, write_bundle
 from orchestra.tuner.evidence.digests import execution_digest, scope_digest

@@ -10,9 +10,9 @@ from deliver_support import PHASE, git
 
 from orchestra.canon import record_payload
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.conductor.landing.merge_evidence import EvidenceSnapshot
 from orchestra.conductor.landing.merge_request import write_merge_request
+from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver import log_directory
 from orchestra.stage.ingest import Commit, Ingested
 from orchestra.tools.github import GitHubError

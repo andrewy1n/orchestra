@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     DEFAULT_DOMAIN_PROFILES,
     DEFAULT_EXECUTOR_SETTINGS,
     DEFAULT_LONE_TASK_INLINE_MINUTES,

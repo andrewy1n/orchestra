@@ -6,7 +6,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import DIMENSIONS, load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.external_comments import render_external_comments
 from orchestra.conductor.landing.gate import Term, evidence_head
@@ -21,6 +20,7 @@ from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation, VerificationPlan
 from orchestra.conductor.verification.review.reviewer import ReviewerFinding, parse_recorded_review
+from orchestra.config.project_config import DIMENSIONS, load_project_config
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
 

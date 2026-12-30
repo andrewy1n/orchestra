@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.check_run_detail import (
     blocking_meta_gaps,
@@ -30,6 +29,7 @@ from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
     parse_recorded_review,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import Phase, read_phase
 from orchestra.tools import Git
 from orchestra.tools.errors import ToolError

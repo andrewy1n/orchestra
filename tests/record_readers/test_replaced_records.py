@@ -25,13 +25,13 @@ from fastapi.testclient import TestClient
 from dashboard.backend.server.app import create_app
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.revision import with_revision
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.cli import main
 from orchestra.conductor.landing import github_pr, merge_evidence
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.task_landing import land_and_close
+from orchestra.config.project_config import ProjectConfig
 from orchestra.score.workflow.workflow_reviews import Step, step_input_fingerprint
 from orchestra.views.read import store as view_store
 

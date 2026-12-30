@@ -22,7 +22,7 @@ def configure(parser: argparse.ArgumentParser) -> None:
 
 
 def handle(args: argparse.Namespace) -> int:
-    from orchestra.canon.project_config import CONFIG_PATH
+    from orchestra.config.project_config import CONFIG_PATH
     from orchestra.tools import Git
     from orchestra.tuner.profiles.compose import CATALOG_EXISTS, compose, has_catalog
     from orchestra.tuner.profiles.contract import ProfileError

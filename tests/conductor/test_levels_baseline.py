@@ -7,8 +7,8 @@ import pytest
 from test_levels_cli import _run
 from test_sarif_checks import CHECK, GONE, Project, _report
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.ci_parity import workflow_problems
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.evidence.sarif import baseline_path, load_baseline
 

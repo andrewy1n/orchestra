@@ -11,12 +11,6 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.errors import StoreError
-from orchestra.canon.project_config import (
-    DEFAULT_GATE,
-    CheckSpec,
-    LevelSpec,
-    load_project_config,
-)
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import base_run, budget
@@ -32,6 +26,12 @@ from orchestra.conductor.verification.levels.sarif_check import (
     judge_sarif,
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.config.project_config import (
+    DEFAULT_GATE,
+    CheckSpec,
+    LevelSpec,
+    load_project_config,
+)
 from orchestra.tools import CliTool, Git, RunTimeout, pinned_code, pytest_output
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks

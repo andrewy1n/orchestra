@@ -10,7 +10,6 @@ from typing import Literal, Protocol, runtime_checkable
 from orchestra.canon.extensions import resolve_plugin, validate_plugin_config
 from orchestra.canon.fields import record_optional_text
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing import gate
 from orchestra.conductor.landing.landing import (
@@ -19,6 +18,7 @@ from orchestra.conductor.landing.landing import (
     phase_place,
     proof_packet,
 )
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.score.lookups import corrected_ids
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.workflow.workflow_blockers import is_open_finding

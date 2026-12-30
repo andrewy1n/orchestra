@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Generic, Protocol, TypeVar
 
 from dashboard.backend.shipped import ListingState
-from orchestra.canon.project_config import load_project_config
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import RunFn, ToolError, run_subprocess
 from orchestra.tools.github import GitHubGh
 from orchestra.views.read.pull_requests import PullRequestListing

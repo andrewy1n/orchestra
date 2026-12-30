@@ -6,7 +6,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.schema import check_migrations
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.landing.gate import Term, format_missing, missing_terms
@@ -19,6 +18,7 @@ from orchestra.conductor.landing.merge_evidence import (
 )
 from orchestra.conductor.verification.path_match import is_protected
 from orchestra.conductor.verification.repair_proof import SIGN_OFF_TERM
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools.github import GitHubPullRequestDetails
 from orchestra.tuner.catalog import paths_in_scope
 

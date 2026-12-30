@@ -14,8 +14,8 @@ import pytest
 
 from dashboard.dev.errors import DashboardDevError
 from dashboard.dev.prepare import LOCK_STAMP, prepare_frontend
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.review.visual_evidence import prepare_base_capture
+from orchestra.config.project_config import load_project_config
 from orchestra.tools.git import Git
 
 REPO = Path(__file__).resolve().parents[2]

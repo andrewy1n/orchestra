@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import load_project_config
+from orchestra.config.project_config import load_project_config
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"

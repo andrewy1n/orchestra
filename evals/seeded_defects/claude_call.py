@@ -10,7 +10,6 @@ from pathlib import Path
 
 from evals.seeded_defects.cases import Case
 from evals.seeded_defects.trees import build_case_tree
-from orchestra.canon.project_config import load_review_rules
 from orchestra.conductor.verification.review.review_brief import repo_rules_section
 from orchestra.conductor.verification.review.reviewer import (
     ParsedReviewerOutput,
@@ -19,6 +18,7 @@ from orchestra.conductor.verification.review.reviewer import (
     git_phase_diff,
     validate_reviewer_output,
 )
+from orchestra.config.project_config import load_review_rules
 from orchestra.tools import CliTool, JsonValue, RunFn, ToolError
 
 CALLS_PER_CASE = 3

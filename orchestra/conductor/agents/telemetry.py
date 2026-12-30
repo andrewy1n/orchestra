@@ -15,9 +15,9 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, TypeVar, get_args
 
-from orchestra.canon.agent_config import POLICIES, Policy
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.conductor.agents.types import ErrorKind, Status
+from orchestra.config.agent_config import POLICIES, Policy
 from orchestra.tools.cli_tool import read_json
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.git import Git

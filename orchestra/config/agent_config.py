@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
-from orchestra.canon.project_config import (
+from orchestra.config.project_config import (
     CONFIG_PATH,
     DeliverSettings,
     ProjectConfigError,

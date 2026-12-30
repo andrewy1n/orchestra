@@ -20,11 +20,6 @@ from dashboard.backend.server.service import WriteError
 from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES, is_inactive
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    DevConfig,
-    ProjectConfigError,
-    load_project_config_at_revision,
-)
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.dev.paths import (
     AssignedWorktree,
@@ -42,6 +37,11 @@ from orchestra.conductor.landing.landing import (
     task_worktree,
 )
 from orchestra.conductor.tasks.assignment import ASSIGNMENT, task_assignment
+from orchestra.config.project_config import (
+    DevConfig,
+    ProjectConfigError,
+    load_project_config_at_revision,
+)
 from orchestra.score.lookups import current_phases
 from orchestra.score.planning.phase import read_phase
 from orchestra.score.planning.work_item import (

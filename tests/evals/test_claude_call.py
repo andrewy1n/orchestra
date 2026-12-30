@@ -17,8 +17,8 @@ from evals.seeded_defects.claude_call import (
     plan_calls,
     review_call,
 )
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.conductor.verification.review.review_brief import repo_rules_section
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools.testing import ScriptedRun
 
 FIXTURE = Path(__file__).parent / "fixtures" / "claude_haiku_review.json"

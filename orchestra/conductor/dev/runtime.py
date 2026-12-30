@@ -9,12 +9,6 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
-from orchestra.canon.project_config import (
-    DevConfig,
-    DevService,
-    ProjectConfigError,
-    load_project_config,
-)
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
 from orchestra.conductor.dev.confine import (
@@ -59,6 +53,12 @@ from orchestra.conductor.dev.types import (
     EnvironmentStatus,
     LogChunk,
     ServiceStatus,
+)
+from orchestra.config.project_config import (
+    DevConfig,
+    DevService,
+    ProjectConfigError,
+    load_project_config,
 )
 from orchestra.tools import pinned_code
 from orchestra.tools.cli_tool import (

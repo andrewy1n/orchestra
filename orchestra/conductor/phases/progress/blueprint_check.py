@@ -6,13 +6,13 @@ from pathlib import Path
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
 from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
 from orchestra.conductor.verification.path_match import is_protected
 from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts

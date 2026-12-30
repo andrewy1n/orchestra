@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing import ci_parity
+from orchestra.config.project_config import load_project_config
 from orchestra.tuner.catalog.scope import paths_in_scope
 from orchestra.tuner.catalog.select import select_checks
 
@@ -30,7 +30,7 @@ SPLIT_SUITES = {
     "test-integration": ("integration", "system", ("integration",)),
     "test-packaging": ("integration", "installed", ("packaging",)),
 }
-PYTHON_SUITES = {"test-canon", "test-tuner", *SPLIT_SUITES}
+PYTHON_SUITES = {"test-canon", "test-config", "test-tuner", *SPLIT_SUITES}
 
 
 def test_repo_has_no_separate_check_list_file() -> None:
@@ -270,7 +270,7 @@ def test_live_repository_inputs_select_their_consuming_suites() -> None:
     assert "python-policy" in _scoped_checks(
         "phase-verify", "orchestra/conductor/.basedpyright/baseline.json"
     )
-    assert {"test-canon", "test-tuner"} <= _scoped_checks(
+    assert {"test-canon", "test-config", "test-tuner"} <= _scoped_checks(
         "phase-verify", ".github/workflows/ci.yml"
     )
     assert "test-canon" in _scoped_checks("phase-verify", "examples/third-party-plugins/README.md")

@@ -4,8 +4,8 @@ from collections.abc import Mapping, Sequence
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE
 from orchestra.canon.project import NewEvent, Project, Record
-from orchestra.canon.project_config import CheckSpec
 from orchestra.conductor.verification.levels.runner import FAIL, PASS, SKIP, TIMEOUT
+from orchestra.config.project_config import CheckSpec
 from orchestra.tuner.evidence.levels import (
     CheckKind,
     CheckResult,

@@ -12,9 +12,9 @@ from test_land_sequence import FakeGh, land_through
 from test_levels_cli import BASE, _run, _start, _wait_done, created
 from test_sarif_checks import GONE, _fingerprints, _report
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.evidence.sarif import (
     Baseline,

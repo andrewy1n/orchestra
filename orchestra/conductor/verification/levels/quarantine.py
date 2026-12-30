@@ -6,9 +6,9 @@ from pathlib import Path
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project, StoreBindingError
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Access, StoreNotReady, Workspace
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.evidence.quarantine import (
     QUARANTINE_TYPE,

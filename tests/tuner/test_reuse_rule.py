@@ -4,8 +4,8 @@ import subprocess
 from dataclasses import replace
 from pathlib import Path
 
-from orchestra.canon.project_config import CheckSpec
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.config.project_config import CheckSpec
 from orchestra.tuner.evidence import check_signing
 from orchestra.tuner.evidence.records import CheckRun, read_check_run
 from orchestra.tuner.evidence.reuse import find_reusable, is_reusable

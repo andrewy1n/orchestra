@@ -10,11 +10,6 @@ import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run, read_check_runs
 from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    DEFAULT_EXECUTOR_SETTINGS,
-    ExecutorSettings,
-    executor_settings_at,
-)
 from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import Record
 from orchestra.conductor.tasks.assignment import (
@@ -33,6 +28,11 @@ from orchestra.conductor.tasks.task_detail import (
     related_text,
     report_facts,
     timeline_entries,
+)
+from orchestra.config.project_config import (
+    DEFAULT_EXECUTOR_SETTINGS,
+    ExecutorSettings,
+    executor_settings_at,
 )
 from orchestra.score.facts.detail_facts import ACCEPTANCE_TYPE, WORK_ITEM_TYPE
 from orchestra.score.facts.work_item_facts import (

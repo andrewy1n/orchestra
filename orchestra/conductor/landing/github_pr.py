@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.landing.landing import ChangeArea, pull_request_body
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git, ToolError
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.github import (

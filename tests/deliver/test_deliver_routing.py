@@ -21,12 +21,12 @@ from deliver_run_support import (
 from deliver_support import PHASE, add_blueprint, add_item, make_world
 
 from orchestra import cli
-from orchestra.canon.agent_config import RunnerSpec
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import READ_ONLY_ROLES, AgentJob, AgentResult, JobRole
 from orchestra.conductor.agents.ledger import JobEnd, Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import read_events
+from orchestra.config.agent_config import RunnerSpec
 from orchestra.stage.deliver import deliver, preflight
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.routing import NoRunner, Router, role_route

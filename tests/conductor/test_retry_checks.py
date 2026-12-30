@@ -6,10 +6,10 @@ import pytest
 from canon_support import make_project, seed_effort
 from test_levels_cli import BASE, _run, _start, _wait_done, created
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
 from orchestra.conductor.verification.levels.runner import CheckOutcome, Reuse
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 
 __all__ = ["created"]

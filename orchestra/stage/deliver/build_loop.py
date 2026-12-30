@@ -11,13 +11,13 @@ from functools import partial
 from pathlib import Path
 
 from orchestra.canon.fields import record_required_text
-from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.conductor.agents.base import is_array, is_object
 from orchestra.conductor.landing.landing import task_branch
 from orchestra.conductor.tasks import wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_checks import OUTSIDE_THE_DIFF
 from orchestra.conductor.tasks.task_landing import land_and_close
+from orchestra.config.project_config import CheckSpec, load_project_config
 from orchestra.score.planning.work_item import WorkItem
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import (

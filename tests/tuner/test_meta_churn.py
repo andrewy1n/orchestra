@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig
 from orchestra.canon.types import JsonObject
+from orchestra.config.project_config import ProjectConfig
 from orchestra.tools import Git, ToolError
 from orchestra.tuner.authoring.lint import find_no_assert
 from orchestra.tuner.meta.churn import ChurnAuditPlugin

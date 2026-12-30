@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tuner.profiles.compose import compose, has_catalog
 from orchestra.tuner.profiles.contract import (
     Detection,

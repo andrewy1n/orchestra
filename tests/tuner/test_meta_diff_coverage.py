@@ -10,7 +10,7 @@ from textwrap import dedent
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig, load_project_config
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.meta.diff import changed_files
 from orchestra.tuner.meta.diff_coverage import (

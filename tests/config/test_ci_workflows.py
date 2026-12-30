@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfig, ProjectConfigError, load_project_config
+from orchestra.config.project_config import ProjectConfig, ProjectConfigError, load_project_config
 
 BASE = """
 [verify.unit]

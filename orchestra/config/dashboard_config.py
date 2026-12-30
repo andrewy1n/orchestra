@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from orchestra.canon.agent_config import read_local_config
-from orchestra.canon.project_config import ProjectConfigError, string_list, toml_table
+from orchestra.config.agent_config import read_local_config
+from orchestra.config.project_config import ProjectConfigError, string_list, toml_table
 
 
 def merge_users(primary: Path) -> tuple[str, ...]:

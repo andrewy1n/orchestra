@@ -6,7 +6,6 @@ import json
 import sys
 from pathlib import Path
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.plugin_run import (
     PluginRun,
@@ -14,6 +13,7 @@ from orchestra.conductor.verification.levels.plugin_run import (
     invoke,
     request_from_json,
 )
+from orchestra.config.project_config import load_project_config
 
 
 def run(directory: Path) -> int:

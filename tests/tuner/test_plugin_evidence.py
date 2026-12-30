@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from orchestra.canon.extensions import PluginDescriptor, compute_execution_identity
-from orchestra.canon.project_config import DEFAULT_RUNNER, load_project_config_at_revision
 from orchestra.conductor.verification.review.review_technique import ReviewTechnique
+from orchestra.config.project_config import DEFAULT_RUNNER, load_project_config_at_revision
 from orchestra.tuner.plugins import api as plugins
 from orchestra.tuner.plugins.manifest import runner_digest
 from orchestra.tuner.plugins.plugin_evidence import (

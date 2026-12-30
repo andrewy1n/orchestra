@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from orchestra.canon.project_config import ProjectConfig, load_review_rules
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.review.reviewer import (
     canonical_review,
     validate_reviewer_output,
 )
+from orchestra.config.project_config import ProjectConfig, load_review_rules
 from orchestra.tuner.plugins.api import PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 

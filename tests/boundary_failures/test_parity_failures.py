@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.cli import main
 from orchestra.conductor.landing import ci_parity
+from orchestra.config.project_config import ProjectConfigError
 
 CONFIG = """
 [verify.unit]

@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.project_config import load_project_config
 from orchestra.conductor.dev import DevError, DevRuntime, EnvironmentStatus
 from orchestra.conductor.dev.confine import ConfineError, service_policy, wrap_service
 from orchestra.conductor.dev.paths import environment_dir
@@ -26,6 +25,7 @@ from orchestra.conductor.dev.store import (
     read_metadata,
     write_metadata,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import cli_tool
 from orchestra.tools.cli_tool import (
     ProcessIdentity,

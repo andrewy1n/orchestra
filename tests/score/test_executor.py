@@ -126,7 +126,7 @@ def test_lone_task_above_threshold_runs_as_subagent() -> None:
 
 
 def test_lone_task_default_threshold_is_ten_minutes() -> None:
-    from orchestra.canon.project_config import DEFAULT_LONE_TASK_INLINE_MINUTES
+    from orchestra.config.project_config import DEFAULT_LONE_TASK_INLINE_MINUTES
 
     assert DEFAULT_LONE_TASK_INLINE_MINUTES == 10
     task = ExecutorTask("lone", size="L", estimate_minutes=10)

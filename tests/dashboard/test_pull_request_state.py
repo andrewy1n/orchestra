@@ -16,9 +16,9 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.pull_requests import PullRequestCache
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools import JsonValue, RunFn
 from orchestra.tools.github import GitHubGh, GitHubPullRequest
 from orchestra.tools.testing import ScriptedRun

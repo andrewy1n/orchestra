@@ -13,10 +13,10 @@ from fastapi import Request
 
 from dashboard.backend.server.schemas import PhaseMergeRequest, PhaseMergeResponse
 from dashboard.backend.server.service import WriteError
-from orchestra.canon.dashboard_config import merge_users
 from orchestra.canon.project import CANON_STORE_ENV, Project
-from orchestra.canon.project_config import ProjectConfigError
 from orchestra.canon.workspace import ORCHESTRA_STORE_ENV
+from orchestra.config.dashboard_config import merge_users
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools import CliTool, Git, ToolError
 
 

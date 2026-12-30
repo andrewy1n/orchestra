@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from test_verification_plan import BASE, HEAD, _blueprint, _check_run, _config, _phase
 
-from orchestra.canon.project_config import CheckSpec, LevelSpec, ProjectConfig
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing.github_evidence import GitHubActionsAdapter
 from orchestra.conductor.landing.merge_evidence import (
@@ -21,6 +20,7 @@ from orchestra.conductor.verification.evidence.head_evidence import EvidenceInde
 from orchestra.conductor.verification.levels.level_bundle import require_clean_head
 from orchestra.conductor.verification.plan import Obligation, resolve_verification_plan
 from orchestra.conductor.verification.policy import dirty_pass_decision
+from orchestra.config.project_config import CheckSpec, LevelSpec, ProjectConfig
 from orchestra.tools import Git
 from orchestra.tools.github import GitHubGh
 

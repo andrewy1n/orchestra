@@ -7,9 +7,9 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from orchestra.canon.agent_config import AgentSettings, Policy, Quota, RunnerSpec
 from orchestra.conductor.agents.ledger import Clock, JobEnd, JobStart, LedgerLine
 from orchestra.conductor.agents.types import ErrorKind
+from orchestra.config.agent_config import AgentSettings, Policy, Quota, RunnerSpec
 
 DropStep = Literal["exclude", "needs", "min_context", "failed", "paused", "quota"]
 

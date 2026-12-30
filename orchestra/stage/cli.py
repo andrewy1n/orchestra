@@ -210,8 +210,8 @@ def _configure_tune(parser: argparse.ArgumentParser) -> None:
 
 def _tune(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
-    from orchestra.canon.project_config import ProjectConfigError, load_project_config
     from orchestra.canon.workspace import Access, open_for_command
+    from orchestra.config.project_config import ProjectConfigError, load_project_config
     from orchestra.stage.level_tune import proposals, write_ideas
 
     root = Path(args.cwd).expanduser() if args.cwd else Path.cwd()

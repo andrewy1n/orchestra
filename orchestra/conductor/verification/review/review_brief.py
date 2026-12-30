@@ -13,15 +13,6 @@ from orchestra.canon.check_run import read_check_run
 from orchestra.canon.errors import StoreError
 from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import (
-    AFTER_IMAGES,
-    BEFORE_IMAGES,
-    ProjectConfig,
-    is_string_mapping,
-    load_project_config,
-    load_review_rules,
-    load_toml,
-)
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing.demo_media import DemoManifest
 from orchestra.conductor.verification.check_run_detail import (
@@ -37,6 +28,15 @@ from orchestra.conductor.verification.review.repair_brief import (
     read_pinned_constraints,
 )
 from orchestra.conductor.verification.review.visual_evidence import ImagePair, VisualEvidence
+from orchestra.config.project_config import (
+    AFTER_IMAGES,
+    BEFORE_IMAGES,
+    ProjectConfig,
+    is_string_mapping,
+    load_project_config,
+    load_review_rules,
+    load_toml,
+)
 from orchestra.score.lookups import readable_acceptances
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,

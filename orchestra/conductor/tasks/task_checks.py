@@ -8,7 +8,6 @@ from pathlib import Path
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
@@ -27,6 +26,7 @@ from orchestra.conductor.verification.levels.runner import (
     git_paths,
 )
 from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.work_item import WorkItem

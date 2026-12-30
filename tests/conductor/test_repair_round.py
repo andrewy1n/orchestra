@@ -11,7 +11,6 @@ import pytest
 from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing import repair_round
 from orchestra.conductor.landing.repair_round import (
@@ -30,6 +29,7 @@ from orchestra.conductor.landing.repair_round import (
 from orchestra.conductor.landing.worktree_setup import WorktreeSetupError
 from orchestra.conductor.phases.progress import close
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.tools.errors import ToolError
 from tests.interfaces.interfaces_support import invoke
@@ -1115,7 +1115,7 @@ def test_an_outside_the_diff_check_failure_does_not_enter_repair(tmp_path: Path)
 
 
 def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
 
     project, root, _tree, head = _seed_phase_repo(tmp_path)
     (root / "orchestra.toml").write_text(

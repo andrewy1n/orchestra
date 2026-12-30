@@ -5,13 +5,13 @@ from pathlib import Path
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.project import NewEvent, Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
 from orchestra.conductor.verification.levels.calibration import known_calibration
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.runner import Reuse
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.evidence.check_signing import SignFailure, signing_key, try_sign_result
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE

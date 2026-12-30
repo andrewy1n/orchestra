@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from orchestra.canon.agent_config import (
+from orchestra.config.agent_config import (
     AgentSettings,
     ProfileSpec,
     Quota,
@@ -12,7 +12,7 @@ from orchestra.canon.agent_config import (
     TierSpec,
     load_agent_settings,
 )
-from orchestra.canon.project_config import ProjectConfigError
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools.git import Git
 
 BASE = '[verify.unit]\nrunner = ["pytest", "{tests}", "--junitxml={report}"]\n'

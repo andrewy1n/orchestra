@@ -10,7 +10,6 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin, validate_plugin_config
 from orchestra.canon.job import refuse_job_write
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import ProjectConfig, load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.telemetry import phase_deliver_dir
@@ -37,6 +36,7 @@ from orchestra.conductor.landing.visual_report import landing_visual_section, pu
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.conductor.verification.review.demo_evidence import verify_demo_seal
+from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import blueprint_demonstrations, current_blueprint
 from orchestra.score.planning.phase import current_phase_model

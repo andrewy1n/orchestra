@@ -74,6 +74,22 @@ jobs:
       - run: uv sync --locked --group dev
       - run: uv run pytest -q -p no:cacheprovider -n auto --confcutdir=tests/canon tests/canon
 
+  test-config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.11"
+          enable-cache: true
+      - run: uv sync --locked --group dev
+      - run: uv run pytest -q -p no:cacheprovider -n auto tests/config
+
   test-tuner:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -16,8 +16,8 @@ from types import FrameType
 from typing import ClassVar
 
 from orchestra.canon.extensions import resolve_plugin
-from orchestra.canon.project_config import CheckSpec, ProjectConfig
 from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.config.project_config import CheckSpec, ProjectConfig
 from orchestra.tools import CliTool, pinned_code
 from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext

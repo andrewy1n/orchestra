@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 from canon_support import make_project, seed_effort
 
-from orchestra.canon.project_config import (
+from orchestra.canon.types import JsonObject, Record
+from orchestra.conductor.landing.landing import phase_place
+from orchestra.conductor.verification.check import run_standing_constraint_check
+from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
+from orchestra.conductor.verification.standing_constraints import (
+    criterion_id,
+    phase_changed_paths,
+)
+from orchestra.config.project_config import (
     DEFAULT_DOMAIN_PROFILES,
     DEFAULT_RUNNER,
     CheckSpec,
@@ -15,14 +23,6 @@ from orchestra.canon.project_config import (
     ProjectConfigError,
     TrustSurfaceSpec,
     VerificationConfig,
-)
-from orchestra.canon.types import JsonObject, Record
-from orchestra.conductor.landing.landing import phase_place
-from orchestra.conductor.verification.check import run_standing_constraint_check
-from orchestra.conductor.verification.plan import VerificationPlan, resolve_verification_plan
-from orchestra.conductor.verification.standing_constraints import (
-    criterion_id,
-    phase_changed_paths,
 )
 from orchestra.score.planning.blueprint import Blueprint, compute_contract_sha256, read_blueprint
 from orchestra.score.planning.phase import Phase, current_phase_model

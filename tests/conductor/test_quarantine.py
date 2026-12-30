@@ -22,9 +22,9 @@ from test_land_sequence import FakeGh, land_through
 from test_levels_cli import _run, _wait_done
 
 from orchestra.canon.project import Project, open_store
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import JsonObject, Record
 from orchestra.conductor.verification.levels.quarantine import read_quarantined
+from orchestra.config.project_config import load_project_config
 from orchestra.tools import Git
 from orchestra.tuner.catalog import select_checks
 from orchestra.tuner.evidence.quarantine import QUARANTINE_TYPE, active_quarantines

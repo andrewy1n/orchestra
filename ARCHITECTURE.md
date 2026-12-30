@@ -13,6 +13,7 @@ trade-offs. The import contracts in `pyproject.toml` are the allowed directions.
 |---|---|---|
 | `orchestra` | — | CLI entry point, views, sessions, and metrics |
 | `orchestra.canon` | — | Record store and the `canon` CLI |
+| `orchestra.config` | — | Parsed `orchestra.toml` project, agent, and dashboard configuration |
 | `orchestra.composer` | `composer` | Product areas, ideas, and placements |
 | `orchestra.score` | `score` | Work planning record types |
 | `orchestra.conductor` | `conductor` | Dispatch: gate, land, repair record writes and fix rounds, levels, reviewer |

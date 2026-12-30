@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from orchestra.canon.project_config import AREA_TRIGGERS, ProjectConfig, load_project_config
+from orchestra.config.project_config import AREA_TRIGGERS, ProjectConfig, load_project_config
 from orchestra.tuner.catalog import (
     FIRED_TRIGGERS,
     resolve_gate,

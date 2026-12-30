@@ -15,10 +15,10 @@ from dashboard.backend.server import schemas
 from dashboard.backend.server.app import create_app
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import CheckSpec, load_project_config
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.records import new_check_run, write_check_runs
+from orchestra.config.project_config import CheckSpec, load_project_config
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.blueprint import compute_contract_sha256

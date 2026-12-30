@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from orchestra.canon.project_config import ProjectConfigError, load_project_config
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.tools import Git
 from orchestra.tools.cli_tool import CliTool, RunTimeout
 from orchestra.tools.errors import OrchestraError, ToolError

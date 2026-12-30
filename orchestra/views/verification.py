@@ -5,17 +5,17 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from orchestra.canon.project_config import (
-    DIMENSIONS,
-    Dimension,
-    Disposition,
-    load_project_config_at_revision,
-)
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.landing.landing import LandingPlaceError, phase_place
 from orchestra.conductor.verification.phase_diff import Unavailable
 from orchestra.conductor.verification.phase_plan import load_phase_plan, phase_quarantines
 from orchestra.conductor.verification.plan import Obligation, VerificationPlan
+from orchestra.config.project_config import (
+    DIMENSIONS,
+    Dimension,
+    Disposition,
+    load_project_config_at_revision,
+)
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools.git import Git
 from orchestra.views.render import ViewError

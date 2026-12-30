@@ -13,7 +13,6 @@ from PIL import Image
 
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
-from orchestra.canon.project_config import load_project_config
 from orchestra.canon.types import Record
 from orchestra.conductor.landing.visual_media import has_visual_media, save_visual_media
 from orchestra.conductor.verification.review.review_brief import visual_applies
@@ -26,6 +25,7 @@ from orchestra.conductor.verification.review.visual_evidence import (
     reviewed_images,
     visual_digest,
 )
+from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, export, history, publish
 from orchestra.tools import Git
 

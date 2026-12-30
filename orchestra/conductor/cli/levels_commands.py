@@ -170,7 +170,7 @@ def _require_bundle_flags(args: argparse.Namespace) -> None:
 
 
 def _warnings(root: Path) -> list[str]:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
     from orchestra.tuner.catalog.select import validate_catalog
 
     try:
@@ -202,7 +202,7 @@ def _parity(args: argparse.Namespace) -> int:
 
 
 def _runs_plugin(root: Path, check_id: str) -> bool:
-    from orchestra.canon.project_config import load_project_config
+    from orchestra.config.project_config import load_project_config
 
     try:
         check = load_project_config(root).checks.get(check_id)
@@ -258,8 +258,8 @@ def _warn_stale(outcome: CheckOutcome, warnings: list[str]) -> None:
 
 
 def _baseline(args: argparse.Namespace) -> int:
-    from orchestra.canon.project_config import load_project_config
     from orchestra.conductor.verification.levels.sarif_check import rewrite_baseline
+    from orchestra.config.project_config import load_project_config
 
     root = work_dir(args).resolve()
     try:
@@ -276,9 +276,9 @@ def _baseline(args: argparse.Namespace) -> int:
 
 
 def _quarantine(args: argparse.Namespace) -> int:
-    from orchestra.canon.project_config import load_project_config
     from orchestra.canon.workspace import Access
     from orchestra.conductor.verification.levels import quarantine
+    from orchestra.config.project_config import load_project_config
 
     root = work_dir(args).resolve()
     try:
@@ -437,8 +437,8 @@ def _cancel(args: argparse.Namespace) -> int:
 
 
 def _stats(args: argparse.Namespace) -> int:
-    from orchestra.canon.project_config import load_project_config
     from orchestra.canon.workspace import Access
+    from orchestra.config.project_config import load_project_config
     from orchestra.tuner.evidence.level_stats import check_stats
 
     root = work_dir(args).resolve()
@@ -494,11 +494,11 @@ def _collect(args: argparse.Namespace) -> int:
 
 
 def _refuse_visual_review(args: argparse.Namespace, root: Path, phase: str, revision: str) -> None:
-    from orchestra.canon.project_config import load_project_config
     from orchestra.canon.workspace import Access
     from orchestra.conductor.landing.landing import landing_base
     from orchestra.conductor.verification.evidence.head_evidence import is_review_check
     from orchestra.conductor.verification.review.review_brief import visual_applies
+    from orchestra.config.project_config import load_project_config
 
     config = load_project_config(root)
     check = config.checks.get(args.check)
