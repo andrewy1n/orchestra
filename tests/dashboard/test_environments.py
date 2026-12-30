@@ -379,6 +379,15 @@ def test_fixture_controls_default_off(world: Project) -> None:
     assert denied.status_code == 403
 
 
+def test_fixture_app_leaves_production_review_unpatched(world: Project) -> None:
+    create_fixture_app(world)
+    response = _client(world).get(
+        "/api/phase/review",
+        params={"effort": "alpha", "phase": "p-one"},
+    )
+    assert response.status_code == 404, response.text
+
+
 def test_stop_requires_confirmation(world: Project) -> None:
     client = _client(world)
     payload = _listed(client)

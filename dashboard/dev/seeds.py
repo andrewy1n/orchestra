@@ -1138,12 +1138,13 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import PlainTextResponse
 
-from dashboard.dev.app import create_fixture_app
+from dashboard.dev.app import create_fixture_app, install_fakes
 from orchestra.canon.workspace import Access, Workspace
 from orchestra.tools.git import Git
 
 primary = Git(WORKTREE).primary_checkout()
 project = Workspace.resolve(primary, access=Access.READ).open()
+install_fakes()
 dashboard = create_fixture_app(project, environment_controls=False)
 app = FastAPI()
 

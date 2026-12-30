@@ -12,10 +12,16 @@ from dashboard.dev.fakes import fake_phase_review, fake_start_merge
 from dashboard.dev.store import fake_bin, open_preview_store, project_root
 from orchestra.canon.project import Project
 
+_FAKES_INSTALLED = False
+
 
 def install_fakes() -> None:
+    global _FAKES_INSTALLED
+    if _FAKES_INSTALLED:
+        return
     patch("dashboard.backend.review.phase_review", fake_phase_review).start()
     patch("dashboard.backend.server.app.start_merge", fake_start_merge).start()
+    _FAKES_INSTALLED = True
 
 
 def fixture_environment_controls() -> bool:
@@ -23,7 +29,6 @@ def fixture_environment_controls() -> bool:
 
 
 def create_fixture_app(project: Project, *, environment_controls: bool = False) -> FastAPI:
-    install_fakes()
     pull_requests = PullRequestCache(project.project_root)
     return create_app(
         project,
@@ -40,6 +45,7 @@ def create_preview_app() -> FastAPI:
     if bin_dir.is_dir():
         os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
     _ = project_root(data)
+    install_fakes()
     return create_fixture_app(project)
 
 
