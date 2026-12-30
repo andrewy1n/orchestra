@@ -231,34 +231,6 @@ index = 0
 reason = "applies no quarantine and warns when the Landing repo cannot be compared with the store repository"
 
 [[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_descent_term"
-catches = ["OSError", "RuntimeError"]
-index = 0
-reason = "returns a failed term saying the worktree HEAD cannot be resolved"
-
-[[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_descent_term"
-catches = ["ToolError"]
-index = 0
-reason = "returns a failed term carrying the failed git command and its stderr"
-
-[[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_descent_term"
-catches = ["ToolError"]
-index = 1
-reason = "returns a failed term carrying the failed git command and its stderr"
-
-[[handler]]
-path = "orchestra/conductor/landing/gate.py"
-function = "_descent_term"
-catches = ["RuntimeError"]
-index = 0
-reason = "returns a failed term carrying the runtime error message"
-
-[[handler]]
 path = "orchestra/conductor/landing/land.py"
 function = "GitHubPRAdapter.run"
 catches = ["DirtyTreeError"]

@@ -40,8 +40,12 @@ from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.repair import linked_repairs
 from orchestra.score.workflow.workflow_blockers import is_open_finding
 from orchestra.tools import Git
-from orchestra.tools.errors import ToolError
+from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tuner.catalog import select_checks
+
+
+class DescentReadError(OrchestraError, ValueError):
+    """A gate descent git read failed."""
 
 
 @dataclass(frozen=True)
@@ -51,21 +55,30 @@ class Term:
     detail: str = ""
 
 
+def _descent_tool_error(error: ToolError) -> DescentReadError:
+    detail = error.stderr.strip() or str(error)
+    command = " ".join(error.argv) if error.argv else Git.executable
+    return DescentReadError(f"{command} failed: {detail}")
+
+
 def _changed_paths(git: Git, rev_range: str) -> set[str]:
     result = git.run("diff", "--name-only", "--no-renames", "-z", rev_range)
     if result.returncode != 0:
-        raise RuntimeError(f"git diff {rev_range} failed: {result.stderr.strip()}")
+        raise DescentReadError(f"git diff {rev_range} failed: {result.stderr.strip()}")
     return {path for path in result.stdout.split("\0") if path}
 
 
 def _paths_needing_review(
     git: Git, reviewed: str, head: str, base: str, paths: list[str]
 ) -> list[str]:
-    fork = git.merge_base(head, base)
-    if fork == head:
-        return paths
-    phase_touched = _changed_paths(git, f"{git.merge_base(reviewed, base)}..{reviewed}")
-    base_differs = _changed_paths(git, f"{fork}..{head}")
+    try:
+        fork = git.merge_base(head, base)
+        if fork == head:
+            return paths
+        phase_touched = _changed_paths(git, f"{git.merge_base(reviewed, base)}..{reviewed}")
+        base_differs = _changed_paths(git, f"{fork}..{head}")
+    except ToolError as error:
+        raise _descent_tool_error(error) from error
     return [path for path in paths if path in base_differs or path in phase_touched]
 
 
@@ -79,31 +92,26 @@ def _descent_term(
     name = "head-descends-from-review"
     if not reviewed:
         return Term(name, False, "no review check-run")
-    try:
-        head = head or git_at(worktree).head()
-    except (OSError, RuntimeError) as exc:
-        return Term(name, False, f"cannot resolve the worktree HEAD: {exc}")
     git = git_at(worktree)
+    try:
+        head = head or git.head()
+    except ToolError as error:
+        raise _descent_tool_error(error) from error
+    except OSError as error:
+        raise DescentReadError(f"git rev-parse HEAD failed: {error}") from error
     try:
         descends = git.is_ancestor(reviewed, head)
     except ToolError as error:
-        detail = error.stderr.strip() or str(error)
-        return Term(name, False, f"{' '.join(error.argv)} failed: {detail}")
+        raise _descent_tool_error(error) from error
     if not descends:
         return Term(name, False, f"worktree HEAD {head} does not descend from {reviewed}")
     diff = git.run("diff", "--name-only", "--no-renames", "-z", f"{reviewed}..{head}")
     if diff.returncode != 0:
-        return Term(name, False, f"git diff {reviewed}..{head} failed: {diff.stderr.strip()}")
+        raise DescentReadError(f"git diff {reviewed}..{head} failed: {diff.stderr.strip()}")
     changed = [path for path in diff.stdout.split("\0") if path]
     other = [path for path in changed if not is_unversioned_store_path(path)]
     if other:
-        try:
-            other = _paths_needing_review(git, reviewed, head, base, other)
-        except ToolError as error:
-            detail = error.stderr.strip() or str(error)
-            return Term(name, False, f"{' '.join(error.argv)} failed: {detail}")
-        except RuntimeError as exc:
-            return Term(name, False, str(exc))
+        other = _paths_needing_review(git, reviewed, head, base, other)
     if other:
         return Term(
             name,

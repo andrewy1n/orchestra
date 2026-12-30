@@ -10,6 +10,7 @@ from dashboard.backend.server.service import WriteError
 from orchestra.canon.errors import RecordShapeError as CanonShapeError
 from orchestra.canon.registry import RegistryError
 from orchestra.conductor.agents.telemetry import TelemetryError
+from orchestra.conductor.landing.gate import DescentReadError
 from orchestra.tuner.evidence.record_facts import RecordShapeError
 from orchestra.views.read import artifacts, store
 
@@ -41,6 +42,10 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(TelemetryError)
     async def _broken_run_log(_request: Request, exc: TelemetryError) -> JSONResponse:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    @app.exception_handler(DescentReadError)
+    async def _descent_read_error(_request: Request, exc: DescentReadError) -> JSONResponse:
         return JSONResponse({"error": str(exc)}, status_code=500)
 
     @app.exception_handler(WriteError)
