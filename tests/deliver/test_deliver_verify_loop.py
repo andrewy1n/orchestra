@@ -874,6 +874,58 @@ def test_a_review_finding_after_three_check_rounds_still_gets_a_round(tmp_path: 
     ] == ["one", "two", "three", "review"]
 
 
+def test_a_later_repair_brief_keeps_the_end_of_a_long_reply_and_the_retry(
+    tmp_path: Path,
+) -> None:
+    first = "n" * 2500 + "\nFINAL-FIRST\n## Summary\nkeep-quoted"
+    retry = "RETRY-DONE"
+    refused = False
+
+    def repair(call: Call) -> str:
+        nonlocal refused
+        _touch(call)
+        hold = call.cwd / "HOLD"
+        if "The commit was refused" in call.prompt:
+            hold.unlink(missing_ok=True)
+            return retry
+        if not refused:
+            refused = True
+            hold.write_text("x\n")
+            return first
+        return "Fixed later."
+
+    runner = FakeRunner(
+        _behaviour(
+            repair=repair,
+            reviews=[
+                needs_work(),
+                needs_work()
+                .replace("a.py:1", "repair-0.txt:1")
+                .replace("requirement: R1", "requirement: R2"),
+                REVIEW_PASS,
+            ],
+        )
+    )
+    project, repo, run = _built(tmp_path, runner)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\ntest ! -e HOLD || { echo hold; exit 1; }\n")
+    hook.chmod(0o755)
+
+    assert verify(run) is None
+
+    one, two = [call.prompt for call in runner.calls if call.role == "repair"][1:3]
+    done = phase_repair_passes(project.records(), PHASE)[0]
+    history = two.split("## Prior Repair Passes", 1)[1]
+    assert "The commit was refused" in one
+    assert "> ... (truncated)" in done.report
+    assert "> FINAL-FIRST" in done.report
+    assert "> ## Summary" in done.report
+    assert "> RETRY-DONE" in done.report
+    assert "FINAL-FIRST" in history
+    assert "RETRY-DONE" in history
+    assert done.report.count("n") < 2500
+
+
 def test_a_later_repair_job_reads_the_full_review_and_the_earlier_rounds(tmp_path: Path) -> None:
     observed = "a is silent " + "x" * verify_loop.OUTPUT_LIMIT + " END-OF-FIRST"
     latest = "b is silent " + "y" * verify_loop.OUTPUT_LIMIT

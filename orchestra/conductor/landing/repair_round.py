@@ -57,6 +57,7 @@ FailureSource = Literal["check", "finding"]
 BreakerOutcome = Literal["continue", "stalled", "contract-contradiction"]
 
 REPORT_LIMIT = 2000
+_REPORT_TRUNCATED = "... (truncated)"
 
 
 class RepairRoundError(OrchestraError, RuntimeError):
@@ -684,16 +685,31 @@ def _cleanup_lanes(
             repo_git.delete_branch(branch)
 
 
-def _report_section(lanes: Sequence[str], reports: Mapping[str, str]) -> str:
+def _clip_report(text: str) -> str:
+    stripped = text.strip()
+    if len(stripped) <= REPORT_LIMIT:
+        return stripped
+    return f"{_REPORT_TRUNCATED}\n{stripped[-REPORT_LIMIT:]}"
+
+
+def _reply_parts(report: str | Sequence[str]) -> tuple[str, ...]:
+    if isinstance(report, str):
+        return (report,) if report.strip() else ()
+    return tuple(part for part in report if part.strip())
+
+
+def _report_section(lanes: Sequence[str], reports: Mapping[str, str | Sequence[str]]) -> str:
     """Quote each line, so that a heading in a reply cannot start a record section."""
-    blocks = [
-        "\n".join(
-            f"> {line}".rstrip()
-            for line in [f"**{lane}**", *reports[lane].strip()[:REPORT_LIMIT].splitlines()]
+    blocks: list[str] = []
+    for lane in lanes:
+        parts = [_clip_report(part) for part in _reply_parts(reports.get(lane, ""))]
+        if not parts:
+            continue
+        blocks.append(
+            "\n".join(
+                f"> {line}".rstrip() for line in [f"**{lane}**", *"\n\n".join(parts).splitlines()]
+            )
         )
-        for lane in lanes
-        if reports.get(lane, "").strip()
-    ]
     return "\n## Repair report\n\n" + "\n\n".join(blocks) + "\n" if blocks else ""
 
 
@@ -711,7 +727,7 @@ def end_repair_round(
     summary: str = "",
     duration_s: float | None = None,
     integrate: bool = True,
-    reports: Mapping[str, str] | None = None,
+    reports: Mapping[str, str | Sequence[str]] | None = None,
 ) -> RepairRoundEnd:
     """Optionally integrate repair lanes and log one `conductor:repair-pass`."""
     refuse_job_write(project.store_path)

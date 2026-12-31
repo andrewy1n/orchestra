@@ -630,12 +630,14 @@ def _lane(entry: object, path: Path) -> StartedLane:
     )
 
 
-def _repair_lanes(run: Run, current: _Round) -> tuple[list[tuple[str, Blocker]], dict[str, str]]:
+def _repair_lanes(
+    run: Run, current: _Round
+) -> tuple[list[tuple[str, Blocker]], dict[str, tuple[str, ...]]]:
     """Return the blockers and the reply of each repair job by lane."""
     replies: dict[str, list[str]] = {lane.name: [] for lane in current.lanes}
 
-    def reports() -> dict[str, str]:
-        return {name: "\n\n".join(texts) for name, texts in replies.items()}
+    def reports() -> dict[str, tuple[str, ...]]:
+        return {name: tuple(texts) for name, texts in replies.items()}
 
     def prompt_of(lane: StartedLane, extra: str = "") -> str:
         output = _failure_output(run, current.base_revision, lane.failure_fingerprints)

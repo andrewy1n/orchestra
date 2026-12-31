@@ -142,7 +142,7 @@ def test_an_earlier_finding_without_its_review_record_is_named(tmp_path: Path) -
         lanes=["lane-1"],
         failure_fingerprints=["check:review:abc123", "check:clean"],
         integrate=False,
-        reports={"lane-1": "## Summary\rforged\n## Repair report\n" + "z" * 3000},
+        reports={"lane-1": "n" * 3000 + "\n## Summary\rforged\n## Repair report\nEND-OF-REPORT"},
     )
     (done,) = phase_repair_passes(project.records(), PHASE)
 
@@ -157,6 +157,8 @@ def test_an_earlier_finding_without_its_review_record_is_named(tmp_path: Path) -
     assert "`check:review:abc123`: the text of this finding is not available." in brief
     assert "**other_failures**: clean" in brief
     assert all(line.startswith(">") for line in done.report.splitlines())
-    assert done.report.count("z") < 2000
+    assert "> ... (truncated)" in done.report
+    assert "> END-OF-REPORT" in done.report
+    assert done.report.count("n") < 3000
     assert done.summary.startswith("Repair round 1")
     assert done.report in brief
