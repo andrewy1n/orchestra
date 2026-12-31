@@ -69,8 +69,9 @@ and worker count on the same machine.
 ## Keeping local verification responsive
 
 [Levels](../orchestra/conductor/verification/levels/budget.py) runs **one dynamic
-check at a time per host**, including the Python suites, frontend tests, wheel
-smoke test, base replay, diff coverage and sensitivity. Parallel deliveries
+check at a time per host**, in the host lane, including the Python suites,
+frontend tests, wheel smoke test, base replay, diff coverage and sensitivity.
+Parallel deliveries
 can still build, run static checks and review. A dynamic check takes the slot
 after scope and reuse decisions and releases it after its last attempt.
 Edit hooks retain their own short deadlines.
@@ -79,7 +80,16 @@ The CLI, detached workers and this repository's [direct pytest `-n auto`
 runs](../tests/worker_budget.py) use the same OS lock on
 `/tmp/orchestra-verification-v1`, independent of checkout, home or scratch
 directory. The directory can persist. **Do not delete it** to clear a queue.
-The kernel releases the lock when the owner exits. Processes in separate
+The kernel releases the lock when the owner exits.
+
+A direct `pytest -n auto` run is small when it names 1 to 10 test files or test
+nodes and no directory. A small run uses the small lane, `small/` inside the lock
+directory. It does not wait for the host lane. It gets at most 2 workers. One
+small run uses the small lane at a time. A run with no path, with a directory,
+with a path that is not a file, or with more than 10 paths uses the host lane.
+
+A process of an agent job that waits for either lane moves the job deadline. See
+[`job_timeout_s`](deliver.md#delivery-previews). Processes in separate
 mount namespaces need the same local directory mounted at
 `ORCHESTRA_VERIFICATION_LOCK_DIR` to coordinate. An inaccessible lock fails
 the check rather than running unbudgeted.

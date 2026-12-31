@@ -791,7 +791,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
     )
 
 
-def test_fingerprint_changes_when_a_deliver_log_or_transcript_changes(tmp_path: Path) -> None:
+def test_fingerprint_follows_logs_and_which_transcripts_exist(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     first = deliver_fingerprint(repo)
     assert deliver_fingerprint(repo) == first
@@ -805,9 +805,18 @@ def test_fingerprint_changes_when_a_deliver_log_or_transcript_changes(tmp_path: 
     assert deliver_fingerprint(repo) == with_phase
 
     transcript.write_text("trace\nmore\n", encoding="utf-8")
-    grown = deliver_fingerprint(repo)
-    assert grown != with_phase
-    assert deliver_fingerprint(repo) == grown
+    assert deliver_fingerprint(repo) == with_phase
+
+    transcript.unlink()
+    assert deliver_fingerprint(repo) != with_phase
+    transcript.write_text("trace\n", encoding="utf-8")
+
+    note = directory / "0001-build.md"
+    note.write_text("one\n", encoding="utf-8")
+    with_note = deliver_fingerprint(repo)
+    note.write_text("one\ntwo\n", encoding="utf-8")
+    assert deliver_fingerprint(repo) != with_note
+    note.unlink()
 
     jobs = directory / "jobs.jsonl"
     jobs.write_text('{"event":"end"}\n', encoding="utf-8")
@@ -977,3 +986,19 @@ def test_review_verify_events_do_not_count_as_verify_rounds(tmp_path: Path) -> N
     )
 
     assert phase_deliver_view(repo, PHASE).totals.verify_rounds == 1
+
+
+@pytest.mark.parametrize("max_bytes", [6, 100])
+def test_transcript_tail_reads_a_file_that_is_still_being_written(
+    tmp_path: Path, max_bytes: int
+) -> None:
+    repo = _repo(tmp_path)
+    directory = phase_deliver_dir(repo, PHASE)
+    directory.mkdir(parents=True)
+    with (directory / "0001-build.transcript").open("wb") as writer:
+        writer.write("running é".encode()[:-1])
+        writer.flush()
+
+        tail = read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=max_bytes)
+
+    assert tail.text.endswith("ng \ufffd")

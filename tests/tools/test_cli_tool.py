@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -328,3 +329,87 @@ def test_process_wait_timeout_raises_tool_timeout_error(tmp_path: Path) -> None:
             process.wait(timeout=0)
     finally:
         process.wait(timeout=5)
+
+
+def test_tree_output_reaches_the_file_while_the_command_runs(tmp_path: Path) -> None:
+    output, release = tmp_path / "out", tmp_path / "release"
+    script = (
+        "import sys, time, pathlib\n"
+        "print('first', flush=True)\n"
+        f"while not pathlib.Path({str(release)!r}).exists(): time.sleep(0.02)\n"
+        "print('last')\n"
+        "print('noise', file=sys.stderr)\n"
+    )
+    seen: list[str] = []
+
+    def watch() -> None:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and not (output.is_file() and output.read_text()):
+            time.sleep(0.02)
+        seen.append(output.read_text())
+        release.touch()
+
+    watcher = threading.Thread(target=watch)
+    watcher.start()
+    attempt = PythonTool(tmp_path, timeout=20).attempt_tree(["-c", script], None, output=output)
+    watcher.join()
+
+    assert seen == ["first\n"]
+    assert (attempt.stdout, attempt.stderr) == ("first\nlast\n", "noise\n")
+
+
+def test_tree_output_is_kept_when_the_command_times_out(tmp_path: Path) -> None:
+    output = tmp_path / "out"
+    script = "import time\nprint('kept', flush=True)\ntime.sleep(30)\n"
+
+    attempt = PythonTool(tmp_path, timeout=1).attempt_tree(["-c", script], None, output=output)
+
+    assert attempt.timed_out
+    assert attempt.stdout == output.read_text() == "kept\n"
+
+
+def test_tree_output_is_kept_when_the_run_is_interrupted(tmp_path: Path) -> None:
+    output = tmp_path / "out"
+    script = "import time\nprint('kept', flush=True)\ntime.sleep(30)\n"
+
+    def interrupt() -> bool:
+        if output.read_text():
+            raise KeyboardInterrupt
+        return False
+
+    with pytest.raises(KeyboardInterrupt):
+        PythonTool(tmp_path, timeout=20).attempt_tree(
+            ["-c", script], None, output=output, paused=interrupt
+        )
+
+    assert output.read_text() == "kept\n"
+
+
+def test_a_command_that_cannot_start_leaves_no_output_file(tmp_path: Path) -> None:
+    output = tmp_path / "out"
+
+    attempt = FakeTool(tmp_path / "missing").attempt_tree([], None, output=output)
+
+    assert attempt.returncode is None
+    assert not output.exists()
+
+
+def test_a_pausable_command_receives_input_larger_than_a_pipe(tmp_path: Path) -> None:
+    script = "import sys, time\ntime.sleep(0.5)\nprint(len(sys.stdin.read()))\n"
+
+    attempt = PythonTool(tmp_path, timeout=20).attempt_tree(
+        ["-c", script], "x" * 1_000_000, paused=lambda: False
+    )
+
+    assert attempt.stdout == "1000000\n"
+
+
+@pytest.mark.parametrize(("paused", "timed_out"), [(True, False), (False, True)])
+def test_a_paused_command_gets_its_limit_moved(
+    tmp_path: Path, paused: bool, timed_out: bool
+) -> None:
+    attempt = PythonTool(tmp_path, timeout=1).attempt_tree(
+        ["-c", "import time; time.sleep(1.5)"], None, paused=lambda: paused
+    )
+
+    assert attempt.timed_out is timed_out

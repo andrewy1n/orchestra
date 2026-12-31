@@ -265,6 +265,13 @@ sandbox_writable_paths = []   # optional extra writable directories
 builder_checks = []           # optional ids of command checks that a builder runs
 ```
 
+`job_timeout_s` limits one agent job. A process of the job can wait for a
+[verification lane](testing.md#keeping-local-verification-responsive). The
+deadline moves by the time that at least one process of the job waits. The total
+move is at most one extra `job_timeout_s`. The timeout message names the limit
+and the credited wait. The job transcript receives the runner output while the
+job runs.
+
 A build job runs the command of each `builder_checks` entry before it finishes. A
 fix or repair job does not. List suites that a change to one file can break
 anywhere, such as architecture guards. The command must hold no placeholder.

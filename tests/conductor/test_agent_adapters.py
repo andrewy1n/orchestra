@@ -80,14 +80,7 @@ def _claude_failure(message: str) -> Output:
 
 
 def _claude_argv(job: AgentJob) -> list[str]:
-    stream = job.role == "review"
-    argv = [
-        "-p",
-        "--output-format",
-        "stream-json" if stream else "json",
-        *(["--verbose"] if stream else []),
-        "--strict-mcp-config",
-    ]
+    argv = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
     if job.model:
         argv += ["--model", job.model]
     if job.extra_dirs:
@@ -163,12 +156,7 @@ def _cursor_failure(message: str) -> Output:
 
 
 def _cursor_argv(job: AgentJob) -> list[str]:
-    argv = [
-        "-p",
-        "--output-format",
-        "stream-json" if job.role == "review" else "json",
-        "--trust",
-    ]
+    argv = ["-p", "--output-format", "stream-json", "--trust"]
     if job.model:
         argv += ["--model", job.model]
     for directory in job.extra_dirs:
@@ -1237,3 +1225,54 @@ def test_opencode_output_that_stops_mid_turn_is_a_runner_fault(stub: Stub) -> No
     result = stub.run(stub.job())
 
     assert (result.status, result.error_kind) == ("error", "output")
+
+
+@CURSOR_ONLY
+def test_a_cursor_build_keeps_a_blocked_line_written_before_a_tool_call(stub: Stub) -> None:
+    def said(text: str) -> dict[str, object]:
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    text = "BLOCKED item: environment: no tool\nI'll check once more."
+    stub.install(
+        Output(
+            _stream(
+                said("BLOCKED item: environment: no tool\n"),
+                {"type": "tool_call", "subtype": "completed", "tool_call": {}},
+                said("I'll check once more."),
+                {**_CURSOR_RESULT, "result": text},
+            )
+        )
+    )
+
+    assert stub.run(stub.job()).final_text == text
+
+
+@CLAUDE_ONLY
+def test_a_claude_build_reports_the_paths_it_read(stub: Stub) -> None:
+    read = {"type": "tool_use", "id": "r", "name": "Read", "input": {"file_path": "a.py"}}
+    stub.install(
+        Output(
+            _stream(
+                {"type": "assistant", "message": {"content": [read]}},
+                {
+                    "type": "user",
+                    "message": {"content": [{"type": "tool_result", "tool_use_id": "r"}]},
+                },
+                _CLAUDE_RESULT,
+            )
+        )
+    )
+
+    assert stub.run(stub.job()).opened_paths == ["a.py"]
+
+
+@pytest.mark.parametrize("stub", [SPECS[0], SPECS[2]], indirect=True, ids=["claude", "cursor"])
+def test_a_crashed_build_is_not_named_by_what_its_stream_quotes(stub: Stub) -> None:
+    stream = _stream({"type": "user", "message": {"content": "HTTP 401: rate limit"}})
+    stub.install(Output(stream, code=1))
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind) == ("error", "crash")
+    assert result.transcript is not None
+    assert result.transcript.read_text() == stream

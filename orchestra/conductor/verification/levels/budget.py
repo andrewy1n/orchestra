@@ -1,4 +1,4 @@
-"""One host-wide lane for disk- and CPU-intensive verification."""
+"""Host-wide lanes for disk- and CPU-intensive verification."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ import sys
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
-from pathlib import Path
 
+from orchestra.tools import queue_wait
 from orchestra.tools.cli_tool import ProcessHandle, ProcessLock
 
-LOCK_DIR = "ORCHESTRA_VERIFICATION_LOCK_DIR"
+LOCK_DIR = queue_wait.LOCK_DIR
 OWNER = "ORCHESTRA_VERIFICATION_OWNER"
 WORKERS = "PYTEST_XDIST_AUTO_NUM_WORKERS"
 QueueCallback = Callable[[str | None], None]
@@ -55,13 +55,15 @@ def _inherited() -> bool:
 
 
 @contextmanager
-def verification_slot(name: str, on_queue: QueueCallback | None = None) -> Generator[float]:
+def verification_slot(
+    name: str, on_queue: QueueCallback | None = None, *, small: bool = False
+) -> Generator[float]:
     if _inherited():
         yield 0.0
         return
-    directory = Path(os.environ.get(LOCK_DIR, "/tmp/orchestra-verification-v1"))
-    if not directory.is_absolute():
-        raise ValueError(f"{LOCK_DIR} must be an absolute directory")
+    if small:
+        queue_wait.lane_directory(os.environ).mkdir(exist_ok=True)
+    directory = queue_wait.lane_directory(os.environ, small=small)
     with ProcessLock.open(directory) as lock:
         waited = 0.0
         if not lock.acquire(blocking=False):
@@ -71,7 +73,8 @@ def verification_slot(name: str, on_queue: QueueCallback | None = None) -> Gener
             else:
                 on_queue(name)
             try:
-                lock.acquire()
+                with queue_wait.signalled():
+                    lock.acquire()
             finally:
                 if on_queue is not None:
                     on_queue(None)
