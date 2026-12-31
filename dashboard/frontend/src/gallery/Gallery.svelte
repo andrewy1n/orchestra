@@ -239,7 +239,7 @@
     </Tabs.Root>
   </Sample>
 
-  <Sample title="KindBadge" use="The kind of an idea or effort.">
+  <Sample title="KindBadge" use="The kind of an effort.">
     <div class="flex flex-wrap gap-6">
       {#each kinds as kind (kind)}<KindBadge {kind} />{/each}
     </div>

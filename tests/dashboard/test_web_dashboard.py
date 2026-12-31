@@ -142,13 +142,21 @@ def _snapshot(target) -> snapshot_mod.Snapshot:
 @contextmanager
 def _running(store):
     target = open_store(store)
-    yield TestClient(create_app(target), raise_server_exceptions=False), target
+    yield (
+        TestClient(
+            create_app(target),
+            base_url="http://localhost",
+            client=("127.0.0.1", 12345),
+            raise_server_exceptions=False,
+        ),
+        target,
+    )
 
 
 def _request(
     method: str, client: TestClient, path: str, payload: dict | None = None
 ) -> tuple[int, bytes]:
-    response = client.request(method, path, json=payload)
+    response = client.request(method, path, json=payload, headers={"origin": "http://localhost"})
     return response.status_code, response.content
 
 
@@ -233,7 +241,11 @@ def test_structured_dismissal(
     _seed(cli, defs)
     with _running(store) as (client, target):
         item = _backlog_item(_snapshot(target))
-        response = client.post(f"/api/ideas/{item.subject}/dismiss", json={"reason": "wont-do"})
+        response = client.post(
+            f"/api/ideas/{item.subject}/dismiss",
+            json={"reason": "wont-do"},
+            headers={"origin": "http://localhost"},
+        )
         assert response.is_success, response.text
         (successor,) = (
             row

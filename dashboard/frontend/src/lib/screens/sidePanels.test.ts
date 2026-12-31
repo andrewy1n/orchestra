@@ -176,12 +176,11 @@ function backlogRow(): Element {
 }
 
 describe("backlog row idea fields", () => {
-	it("backlog row shows kind chip", async () => {
+	it("R4 backlog row shows no kind badge", async () => {
 		serveBacklog({ kind: "repair", labels: [], area: "", state: "open" });
 		await mountAt(effortHref("invoices"));
-		expect(backlogRow().querySelector("[data-idea-kind]")?.textContent).toBe(
-			"Repair",
-		);
+		expect(backlogRow().textContent).toContain("Backlog item");
+		expect(backlogRow().querySelector("[data-idea-kind]")).toBeNull();
 	});
 
 	it("backlog row shows label chips", async () => {
@@ -235,8 +234,7 @@ describe("backlog row idea fields", () => {
 		await mountAt(effortHref("invoices"));
 		const bare = document.querySelector("[data-backlog=b2]");
 		expect(bare).toBeTruthy();
-		expect(backlogRow().querySelector("[data-idea-kind]")).toBeTruthy();
-		expect(bare?.querySelector("[data-idea-kind]")).toBeNull();
+		expect(backlogRow().querySelector("[data-idea-label]")).toBeTruthy();
 		expect(bare?.querySelector("[data-idea-label]")).toBeNull();
 		expect(bare?.querySelector("[data-idea-area]")).toBeNull();
 	});

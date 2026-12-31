@@ -489,6 +489,80 @@ def test_a_job_that_outruns_its_timeout_keeps_its_partial_output(stub: Stub) -> 
 
 
 @CLAUDE_ONLY
+@pytest.mark.parametrize("code", [0, 1])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "You've hit your 5-hour limit · resets 5:50pm (America/Los_Angeles)",
+        "You've hit your weekly limit · resets 5:50pm (America/Los_Angeles)",
+        "You've hit your session limit",
+        "You've hit your Opus limit",
+        "You've hit your Sonnet limit",
+        "You've hit your limit",
+        "You've hit your monthly spend limit",
+        "You've hit your channel's monthly spend limit.",
+        "You've reached your Fable limit for this week.",
+        "You've hit your fast limit",
+        "You're out of usage credits",
+        "You\u2019ve hit your 5-hour limit",
+        "You\u2019re out of usage credits",
+    ],
+    ids=[
+        "5-hour",
+        "weekly",
+        "session",
+        "opus",
+        "sonnet",
+        "unnamed",
+        "monthly-spend",
+        "channel-spend",
+        "fable",
+        "fast",
+        "usage-credits",
+        "curly-5-hour",
+        "curly-usage-credits",
+    ],
+)
+def test_claude_names_a_plan_limit_as_a_rate_limit(stub: Stub, message: str, code: int) -> None:
+    stub.install(Output(stub.spec.failure(message).stdout, code=code))
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind, result.final_text) == ("error", "rate_limit", message)
+
+
+@CLAUDE_ONLY
+@pytest.mark.parametrize("code", [0, 1])
+def test_claude_names_a_plan_limit_printed_without_a_result(stub: Stub, code: int) -> None:
+    stub.install(Output(stderr="You've hit your 5-hour limit · resets 5:50pm", code=code))
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind) == ("error", "rate_limit")
+
+
+@CLAUDE_ONLY
+@pytest.mark.parametrize(
+    "message",
+    [
+        "the test ran past the 45 s limit",
+        "the file is over the line limit",
+        "I reached the limit of 100 files",
+        "You've hit your limit of 100 files",
+        "You've hit your line limit",
+        "the session limit test still fails",
+        "the weekly limit field is missing",
+    ],
+)
+def test_claude_keeps_other_limits_as_a_model_failure(stub: Stub, message: str) -> None:
+    stub.install(stub.spec.failure(message))
+
+    result = stub.run(stub.job())
+
+    assert (result.status, result.error_kind) == ("error", "none")
+
+
+@CLAUDE_ONLY
 def test_claude_reads_the_result_from_a_message_list(stub: Stub) -> None:
     stub.install(Output(json.dumps([{"type": "system"}, _CLAUDE_RESULT])))
 

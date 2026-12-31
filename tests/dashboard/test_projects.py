@@ -27,7 +27,11 @@ class World:
         self.launch = _project(root / "alpha")
         self.other = _project(root / "beta")
         self.built: list[Path] = []
-        self.client = TestClient(ProjectApps(self.launch, self.build(self.launch), self.build))
+        self.client = TestClient(
+            ProjectApps(self.launch, self.build(self.launch), self.build),
+            base_url="http://localhost",
+            client=("127.0.0.1", 12345),
+        )
 
     def build(self, project: Project) -> FastAPI:
         self.built.append(project.project_root)
@@ -115,6 +119,7 @@ def test_a_write_reaches_only_the_project_in_the_path(world: World) -> None:
     response = world.client.post(
         f"/p/beta/api/ideas/{idea['subject']}/dismiss",
         json={"reason": "wont-do"},
+        headers={"origin": "http://localhost"},
     )
     assert response.status_code == 200, response.text
     assert world.launch.change_token() == launched

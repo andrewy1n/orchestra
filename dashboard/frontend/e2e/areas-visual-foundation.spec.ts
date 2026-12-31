@@ -52,37 +52,6 @@ test("@r9 keeps the staff mark and Orchestra wordmark visible in both appearance
 	await expect(page.locator(".brand svg")).toBeVisible();
 });
 
-test("@r10 uses labeled icons for all three idea kinds", async ({ page }) => {
-	await page.route("**/api/areas", (route) =>
-		route.fulfill({
-			json: [
-				{
-					subject: "e2e-area",
-					title: "E2E area",
-					scope: "",
-					ideas: ["deliver", "evaluate", "repair"].map((kind) => ({
-						subject: `idea-${kind}`,
-						text: `Idea ${kind}`,
-						kind,
-						status: "open",
-						labels: [],
-					})),
-				},
-			],
-		}),
-	);
-	await page.goto("/#/area/e2e-area");
-	for (const [label, icon] of [
-		["Deliver", "package"],
-		["Evaluate", "flask-conical"],
-		["Repair", "wrench"],
-	]) {
-		const badge = page.locator("[data-idea-kind]").filter({ hasText: label });
-		await expect(badge).toBeVisible();
-		await expect(badge.locator(`svg.lucide-${icon}`)).toBeVisible();
-	}
-});
-
 test.describe("connected Areas explorer", () => {
 	test.beforeEach(async ({ page }) => {
 		const idea = {
@@ -245,6 +214,47 @@ test.describe("connected Areas explorer", () => {
 		await expect(
 			page.locator('[data-explorer-effort="unassigned-effort"]'),
 		).not.toContainText("Original delivery idea");
+	});
+
+	test("@r10 uses labeled icons for all three effort kinds and none for ideas", async ({
+		page,
+	}) => {
+		await page.route("**/api/snapshot", async (route) => {
+			const upstream = await route.fetch();
+			const snapshot: SnapshotResponse = await upstream.json();
+			const seeded = snapshot.efforts.find(
+				(effort) => effort.effort === "e2e-alpha",
+			);
+			if (!seeded) throw new Error("E2E snapshot is missing e2e-alpha");
+			snapshot.efforts.splice(
+				0,
+				snapshot.efforts.length,
+				...["deliver", "evaluate", "repair"].map((kind) => ({
+					...seeded,
+					effort: `kind-${kind}`,
+					kind,
+					area: "e2e-area",
+					phases: [],
+					origin_ideas: [],
+					needs_you: [],
+				})),
+			);
+			await route.fulfill({ response: upstream, json: snapshot });
+		});
+		await page.reload();
+		await page.locator('[data-area-choice="e2e-area"]').click();
+		for (const [kind, label, icon] of [
+			["deliver", "Deliver", "package"],
+			["evaluate", "Evaluate", "flask-conical"],
+			["repair", "Repair", "wrench"],
+		]) {
+			const badge = page.locator(
+				`[data-explorer-effort="kind-${kind}"] [data-kind="${kind}"]`,
+			);
+			await expect(badge).toContainText(label);
+			await expect(badge.locator(`svg.lucide-${icon}`)).toBeVisible();
+		}
+		await expect(page.locator("[data-idea-kind]")).toHaveCount(0);
 	});
 
 	test("@r12 clicking a phase row opens the phase page", async ({ page }) => {

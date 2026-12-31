@@ -1,18 +1,15 @@
 <script lang="ts">
-  import KindBadge from "$lib/parts/KindBadge.svelte";
   import Label from "$lib/parts/Label.svelte";
 
   let {
-    kind = "",
     labels = [],
     area = "",
     effort = "",
-  }: { kind?: string; labels?: string[]; area?: string; effort?: string } = $props();
+  }: { labels?: string[]; area?: string; effort?: string } = $props();
 </script>
 
-{#if kind || labels.length || area || effort}
+{#if labels.length || area || effort}
   <span class="idea-meta" data-idea-meta>
-    {#if kind}<span data-idea-kind><KindBadge {kind} /></span>{/if}
     {#each labels as label}
       <Label data-idea-label>{label}</Label>
     {/each}

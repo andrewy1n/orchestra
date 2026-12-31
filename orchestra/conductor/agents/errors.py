@@ -6,10 +6,20 @@ import re
 
 from orchestra.conductor.agents.types import ErrorKind
 
+_CLAUDE_PLAN_LIMIT = (
+    r"you['\u2019]ve (?:hit|reached) your "
+    r"(?:(?:5-hour|session|weekly|opus|sonnet|fable|fast|(?:channel['\u2019]s )?monthly spend) )?"
+    r"limit\b(?! of\b)"
+    r"|you['\u2019]re out of usage credits"
+)
+
 _NAMED: tuple[tuple[ErrorKind, re.Pattern[str]], ...] = (
     (
         "rate_limit",
-        re.compile(r"rate[ _-]?limit|usage[ _-]?limit|quota|overload|\b429\b", re.IGNORECASE),
+        re.compile(
+            rf"rate[ _-]?limit|usage[ _-]?limit|quota|overload|\b429\b|{_CLAUDE_PLAN_LIMIT}",
+            re.IGNORECASE,
+        ),
     ),
     (
         "auth",

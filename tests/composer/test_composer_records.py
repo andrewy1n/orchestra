@@ -121,3 +121,9 @@ def test_idea_text_is_its_most_readable_line(subject: str, body: str, expected: 
     record = _record("composer:idea", subject, {"status": "open"}, "i1", "2026-01-01T00:00:00Z")
     record["body"] = body
     assert read_idea(record).text == expected
+
+
+def test_a_title_equal_to_its_subject_is_the_idea_text() -> None:
+    record = _record("composer:idea", "dashboard", {"status": "open"}, "i1", "2026-01-01T00:00:00Z")
+    record["body"] = "# dashboard\n\n## Problem\n\nSlow today.\n"
+    assert read_idea(record).text == "dashboard"

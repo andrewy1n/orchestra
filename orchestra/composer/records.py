@@ -121,7 +121,8 @@ def _idea_text(record: Record) -> str:
     lines = [line.strip() for line in (record.get("body") or "").splitlines() if line.strip()]
     if lines and lines[0].startswith("# "):
         title = lines[0].removeprefix("# ").strip()
-        if title and title != subject:
+        generated = subject.startswith("review-follow-up-")
+        if title and not (generated and title == subject):
             return title
     text = [line for line in lines if not line.startswith("#")]
     if subject.startswith("review-follow-up-"):
