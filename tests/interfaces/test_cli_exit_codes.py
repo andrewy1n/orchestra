@@ -647,7 +647,7 @@ LIGHT_COMPONENTS = [
         "Zed",
         "--area",
         "nope",
-        err="no composer:area record with subject 'nope'",
+        err="unknown or retired area 'nope'",
     ),
     orchestra("idea_no_store", "bare", 2, "idea", "open", "A thing", err=NO_STORE),
     orchestra(

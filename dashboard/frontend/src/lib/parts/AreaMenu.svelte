@@ -14,13 +14,14 @@
     value = $bindable(),
     options,
     label = "Area",
-  }: { value: string; options: AreaOption[]; label?: string } = $props();
+    tone = "muted",
+  }: { value: string; options: AreaOption[]; label?: string; tone?: "muted" | "plain" } = $props();
 
   const current = $derived(options.find((option) => option.value === value)?.label ?? value);
 </script>
 
 <DropdownMenu.Root>
-  <DropdownMenu.Trigger class="area-menu-trigger" aria-label={`${label}: ${current}`} data-area-menu>
+  <DropdownMenu.Trigger class="area-menu-trigger" data-tone={tone} aria-label={`${label}: ${current}`} data-area-menu>
     {current}
     <ChevronDown size={13} aria-hidden="true" />
   </DropdownMenu.Trigger>
@@ -49,6 +50,14 @@
     color: var(--text-muted);
     font-size: var(--text-sm);
     white-space: nowrap;
+  }
+
+  :global(.area-menu-trigger[data-tone="plain"]) {
+    color: var(--ink);
+    font-weight: 500;
+    text-decoration: underline;
+    text-decoration-color: var(--text-muted);
+    text-underline-offset: 4px;
   }
 
   :global(.area-menu-trigger:hover),

@@ -390,8 +390,7 @@ test("a rough idea shows Finish idea and names its missing section", async ({
 	page,
 }) => {
 	await page.goto(`/#/ideas/${ROUGH}`);
-	const finish = page.getByRole("link", { name: "Finish idea" });
-	await expect(finish).toHaveAttribute("href", `#/ideas/${ROUGH}`);
+	const finish = page.getByRole("button", { name: "Finish idea" });
 	await expect(page.locator("[data-item-action]")).toContainText(
 		"Needs a success statement",
 	);
@@ -403,6 +402,8 @@ test("a rough idea shows Finish idea and names its missing section", async ({
 	);
 	await finish.click();
 	await expect(page).toHaveURL(new RegExp(`#/ideas/${ROUGH}$`));
+	await expect(page.getByRole("button", { name: "Save" })).toBeVisible();
+	await page.getByRole("button", { name: "Cancel" }).click();
 });
 
 test("a closed idea shows no main action and keeps its record", async ({

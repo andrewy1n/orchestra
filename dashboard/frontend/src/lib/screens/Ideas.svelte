@@ -9,8 +9,9 @@
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
   import type { IdeaDetail } from "../../api-types";
   import { ideaHref, readIdeaFilters } from "../../ideas";
-  import { ideas } from "../state/ideas.svelte";
+  import { ideas, reloadIdeas } from "../state/ideas.svelte";
   import { navigation } from "../state/route.svelte";
+  import NewIdea from "./NewIdea.svelte";
 
   const marks: Record<IdeaDetail["stage"], Pick<ListGroup, "icon" | "tone">> = {
     ready: { icon: ArrowUp, tone: "done" },
@@ -59,6 +60,11 @@
     {groups}
     {areas}
     initialArea={readIdeaFilters(navigation.route).area}
+    action={newIdea}
     data-ideas-index
   />
 {/if}
+
+{#snippet newIdea()}
+  <NewIdea {areas} oncreated={() => void reloadIdeas()} />
+{/snippet}

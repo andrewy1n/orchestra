@@ -539,7 +539,11 @@
 				"superseded"
 			],
 			"replacement_reasons": ["duplicate", "superseded"],
-			"can_dismiss": true
+			"can_dismiss": true,
+			"can_edit": true,
+			"revision": "<rev:composer:idea:park-me>",
+			"question_locked": false,
+			"areas": [{ "subject": "billing", "title": "Billing" }]
 		}
 	},
 	"error-idea-unknown": {

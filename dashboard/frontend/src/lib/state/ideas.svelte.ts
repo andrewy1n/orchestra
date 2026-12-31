@@ -26,6 +26,17 @@ function isIdeas(data: unknown): data is IdeasResponse {
 	);
 }
 
+export async function reloadIdeas(): Promise<void> {
+	try {
+		const data = await getJson<IdeasResponse>("ideas");
+		ideas.data = isIdeas(data) ? data : null;
+		ideas.error = ideas.data ? "" : "Unexpected Ideas response.";
+	} catch (error: unknown) {
+		ideas.data = null;
+		ideas.error = error instanceof Error ? error.message : String(error);
+	}
+}
+
 export function bindIdeas(): void {
 	ideas.reset();
 	const active = $derived(

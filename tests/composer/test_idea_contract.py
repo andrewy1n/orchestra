@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -211,6 +212,18 @@ def test_the_stage_comes_from_one_function(payload: JsonObject, text: str, stage
     record = stored(payload, text)
     assert read_idea_stage(record) == stage
     assert idea_stage(read_idea(record)) == stage
+
+
+def test_the_stage_matches_the_shared_case_file() -> None:
+    path = Path(__file__).with_name("idea_stage_cases.json")
+    for item in json.loads(path.read_text()):
+        payload: JsonObject = {"status": item["status"]}
+        if item["pins"]:
+            payload["artifact_pins"] = ["rec-pin"]
+        text = body(problem=item["problem"], success=item["success"], question=item["question"])
+        record = stored(payload, text)
+        assert idea_stage(read_idea(record)) == item["stage"]
+        assert read_idea_stage(record) == item["stage"]
 
 
 def test_a_record_that_cannot_be_read_gives_an_error_that_names_it() -> None:

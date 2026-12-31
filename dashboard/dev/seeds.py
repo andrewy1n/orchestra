@@ -330,6 +330,10 @@ IDEA_MILESTONE = "plan-the-whole-milestone-in-one-place"
 IDEA_PHASE_OF_MILESTONE = "write-the-outcomes-before-the-phase-ends"
 IDEA_ANSWERED = "do-check-runs-need-a-write-budget"
 IDEA_DISMISSED = "drop-the-old-walkthrough-recorder"
+IDEA_PINNED = "keep-the-pinned-research-with-the-question"
+IDEA_EFFORT = "file-the-effort-idea-under-its-area"
+IDEA_UNTITLED = "idea-without-a-title-line"
+AREA_OTHER = "e2e-other"
 
 
 def seed_ideas(project: Project, milestone: str | None) -> None:
@@ -429,6 +433,36 @@ def seed_ideas(project: Project, milestone: str | None) -> None:
         success="The recorder is gone.",
     )
     idea.dismiss(project, IDEA_DISMISSED, "obsolete")
+    project.create(
+        record_type="composer:area",
+        subject=AREA_OTHER,
+        payload={"title": "Other area", "icon": "compass"},
+        body="## Scope\n\nA second area for the idea forms.\n",
+    )
+    idea.open_idea(
+        project,
+        "Keep the pinned research with the question",
+        area=AREA,
+        labels=["docs"],
+        problem="A later edit could detach the question from its notes.",
+        success="The pins, labels and extra body stay after a save.",
+        question="Which notes answer this question?",
+        body="## Notes\n\nKeep this extra section.\n",
+    )
+    idea.research(project, IDEA_PINNED, [notes["id"]])
+    idea.open_idea(
+        project,
+        "File the effort idea under its area",
+        effort=EFFORT,
+        problem="The idea has an effort and no area of its own.",
+        success="The area menu starts at the area of the effort.",
+    )
+    project.create(
+        record_type="composer:idea",
+        subject=IDEA_UNTITLED,
+        payload={"status": "open", "area": AREA},
+        body="An idea whose body has no title line.\n\n## Problem\n\nThe first line is not a heading.\n",
+    )
 
 
 def seed_repairs(project: Project, head: str) -> None:

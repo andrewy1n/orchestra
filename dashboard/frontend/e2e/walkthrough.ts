@@ -196,6 +196,18 @@ export async function recordWalkthrough(
 		await chapter("ideas", '[data-item-row="work-walkthrough"]');
 		await click('[data-item-row="work-walkthrough"] a.title');
 		await chapter("idea-detail", "[data-idea-page]");
+		await openSection("ideas");
+		await click("[data-new-idea]");
+		await chapter("idea-form", "[data-new-idea-form]");
+		await page.keyboard.press("Escape");
+		await page.goto(
+			"/#/ideas/record-which-host-and-session-wrote-each-record",
+			{
+				timeout: 4_000,
+			},
+		);
+		await click("[data-edit-idea]");
+		await chapter("idea-edit", "[data-save-idea]");
 		await openSection("repairs");
 		await chapter("repairs", "[data-repairs-index] .surface");
 		await click('main a[href="#/repairs/walkthrough-limit"]');

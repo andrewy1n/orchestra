@@ -24,6 +24,7 @@
 
 <script lang="ts">
   import SearchIcon from "@lucide/svelte/icons/search";
+  import type { Snippet } from "svelte";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { relativeTime } from "../../hubText";
   import AreaMenu, { type AreaOption } from "./AreaMenu.svelte";
@@ -36,6 +37,7 @@
     groups,
     areas = [],
     initialArea = null,
+    action,
     ...rest
   }: {
     title: string;
@@ -43,6 +45,7 @@
     groups: ListGroup[];
     areas?: AreaOption[];
     initialArea?: string | null;
+    action?: Snippet;
     [key: `data-${string}`]: string | boolean;
   } = $props();
 
@@ -88,7 +91,10 @@
 </script>
 
 <section class="page item-list" {...rest}>
-  <h1>{title}</h1>
+  <div class="top">
+    <h1>{title}</h1>
+    {@render action?.()}
+  </div>
   <Tabs.Root bind:value={tab} class="gap-0">
     <div class="bar">
       <Tabs.List variant="line" aria-label={`State of the ${noun}`}>
@@ -138,6 +144,13 @@
     min-width: 0;
     max-width: 65rem;
     margin-inline: auto;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
   }
 
   .bar {

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from asyncio import to_thread
+
 from fastapi import FastAPI, Query, Request
 from pydantic import TypeAdapter, ValidationError
 
 from dashboard.backend.server import schemas
-from dashboard.backend.server.errors import ERRORS
+from dashboard.backend.server.errors import ERRORS, SERVER_ERROR
+from dashboard.backend.server.merge_action import authorize
 from dashboard.backend.server.service import Reader, WriteError
 from orchestra.composer.architecture import SCOPE_KINDS, Scope, UnknownScopeError
 
@@ -27,6 +30,11 @@ async def _json_body(request: Request) -> dict[str, object]:
     return TypeAdapter(dict[str, object]).validate_python(value)
 
 
+async def _authorize_write(request: Request, reader: Reader, action: str) -> None:
+    if not await to_thread(authorize, request, reader.target.project_root):
+        raise WriteError(f"{action} origin or Tailscale login is forbidden", 403)
+
+
 def register_work_routes(app: FastAPI, reader: Reader) -> None:
     @app.get("/api/snapshot", response_model=schemas.SnapshotResponse, responses=ERRORS)
     def snapshot() -> schemas.SnapshotResponse:
@@ -39,6 +47,39 @@ def register_work_routes(app: FastAPI, reader: Reader) -> None:
     @app.get("/api/ideas", response_model=schemas.IdeasResponse, responses=ERRORS)
     def ideas() -> schemas.IdeasResponse:
         return reader.ideas()
+
+    @app.post(
+        "/api/ideas",
+        response_model=schemas.IdeaDetail,
+        responses={
+            **ERRORS,
+            **SERVER_ERROR,
+            403: {"model": schemas.ErrorBody},
+            415: {"model": schemas.ErrorBody},
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": schemas.IdeaCreateRequest.model_json_schema()}
+                },
+            },
+        },
+    )
+    async def create_idea(request: Request) -> schemas.IdeaDetail:
+        await _authorize_write(request, reader, "idea")
+        try:
+            body = schemas.IdeaCreateRequest.model_validate(await request.json())
+        except (ValidationError, ValueError) as exc:
+            raise WriteError("invalid idea JSON", 400) from exc
+        return await to_thread(
+            reader.create_idea,
+            body.title,
+            (body.area or "").strip() or None,
+            body.problem,
+            body.success,
+            body.question,
+        )
 
     @app.get("/api/product", response_model=schemas.ProductResponse, responses=ERRORS)
     def product() -> schemas.ProductResponse:
@@ -91,4 +132,39 @@ def register_work_routes(app: FastAPI, reader: Reader) -> None:
             raise WriteError("invalid dismissal JSON", 400) from exc
         return reader.dismiss_idea(
             subject, body.reason.strip(), (body.replaced_by or "").strip() or None
+        )
+
+    @app.post(
+        "/api/ideas/{subject}/edit",
+        response_model=schemas.IdeaDetail,
+        responses={
+            **ERRORS,
+            **SERVER_ERROR,
+            403: {"model": schemas.ErrorBody},
+            415: {"model": schemas.ErrorBody},
+        },
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {"schema": schemas.IdeaEditRequest.model_json_schema()}
+                },
+            },
+        },
+    )
+    async def edit_idea(subject: str, request: Request) -> schemas.IdeaDetail:
+        await _authorize_write(request, reader, "idea")
+        try:
+            body = schemas.IdeaEditRequest.model_validate(await request.json())
+        except (ValidationError, ValueError) as exc:
+            raise WriteError("invalid idea JSON", 400) from exc
+        return await to_thread(
+            reader.edit_idea,
+            subject,
+            body.title,
+            body.area,
+            body.problem,
+            body.success,
+            body.question,
+            body.revision,
         )

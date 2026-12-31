@@ -1,17 +1,27 @@
-"""Open, research, answer, promote and dismiss composer ideas."""
+"""Open, edit, research, answer, promote and dismiss composer ideas."""
 
 from __future__ import annotations
 
 import re
 from collections.abc import Mapping, Sequence
 
-from orchestra.canon.errors import RecordShapeError, StoreError
+from orchestra.canon.errors import RecordShapeError, StaleWriteError, StoreError
 from orchestra.canon.lifecycle import OPEN_STAGED_STATES, is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError
-from orchestra.composer.records import IDEA, Idea, idea_stage, read_idea
+from orchestra.composer.records import (
+    AREA,
+    IDEA,
+    PLACEMENT,
+    Idea,
+    current_placements,
+    home_area,
+    idea_stage,
+    is_retired_area,
+    read_idea,
+)
 from orchestra.score.lookups import current_phase, current_phases
 from orchestra.score.planning.artifact_records import ARTIFACT_TYPE
 from orchestra.score.planning.blueprint import current_blueprint_record
@@ -28,6 +38,10 @@ _BIG_HEADING = re.compile(r"^#{1,2}(?:\s|$)")
 
 
 class IdeaError(OrchestraError):
+    pass
+
+
+class IdeaConflict(IdeaError):
     pass
 
 
@@ -78,6 +92,28 @@ def replace_section(body: str, name: str, text: str) -> str:
     return normalize_body("\n".join([*lines, "", *block]))
 
 
+def remove_section(body: str, name: str) -> str:
+    """Drop one `## name` section when the form clears it."""
+    found = _section_lines(body, name)
+    if found is None:
+        return normalize_body(body)
+    lines = body.splitlines()
+    start, end = found
+    del lines[start:end]
+    return normalize_body("\n".join(lines))
+
+
+def set_title_line(body: str, title: str) -> str:
+    """Write or replace the `# <title>` first line, and keep the rest of the body."""
+    heading = f"# {title}"
+    lines = body.splitlines()
+    if lines and lines[0].startswith("# "):
+        lines[0] = heading
+        return normalize_body("\n".join(lines))
+    rest = body.strip()
+    return normalize_body(heading if not rest else f"{heading}\n\n{rest}")
+
+
 def _compose(title: str, sections: Mapping[str, str | None], extra: str | None) -> str:
     parts = [f"# {title}"]
     parts.extend(f"## {name}\n\n{text}" for name, text in sections.items() if text)
@@ -109,14 +145,35 @@ def _open_idea_record(project: Project, subject: str, verb: str) -> tuple[Record
 
 
 def _supersede(
-    project: Project, record: Record, payload: JsonObject, body: str | None = None
+    project: Project,
+    record: Record,
+    payload: JsonObject,
+    body: str | None = None,
+    expected_revision: str | None = None,
 ) -> Record:
     try:
         return project.supersede(
-            record["id"], payload=payload, body=body, expected_revision=record["revision"]
+            record["id"],
+            payload=payload,
+            body=body,
+            expected_revision=record["revision"]
+            if expected_revision is None
+            else expected_revision,
         )["record"]
+    except StaleWriteError as exc:
+        if expected_revision is not None:
+            raise IdeaConflict("the idea has changed since the edit started") from exc
+        raise IdeaError(str(exc)) from exc
     except (StoreError, ValidationError) as exc:
         raise IdeaError(str(exc)) from exc
+
+
+def require_area(project: Project, area: str | None) -> None:
+    if not area:
+        return
+    found = project.find(AREA, area)
+    if found is None or is_inactive(found["lifecycle_state"]) or is_retired_area(found):
+        raise IdeaError(f"unknown or retired area {area!r}")
 
 
 def open_idea(
@@ -146,6 +203,7 @@ def open_idea(
         },
         body,
     )
+    require_area(project, area)
     payload: JsonObject = {"status": "open"}
     for name, value in (("area", area), ("effort", effort), ("source", source)):
         if value is not None:
@@ -156,6 +214,52 @@ def open_idea(
         return project.create(record_type=IDEA, subject=slug, payload=payload, body=text)
     except (StoreError, ValidationError) as exc:
         raise IdeaError(str(exc)) from exc
+
+
+def edit_idea(
+    project: Project,
+    subject: str,
+    *,
+    title: str,
+    area: str,
+    problem: str | None,
+    success: str | None,
+    question: str | None,
+    expected_revision: str,
+) -> Record:
+    record, idea = _open_idea_record(project, subject, "edit")
+    if record["revision"] != expected_revision:
+        raise IdeaConflict("the idea has changed since the edit started")
+    cleaned_title = title.strip()
+    if not cleaned_title:
+        raise IdeaError("title is empty")
+    if any(_BIG_HEADING.match(line) for line in cleaned_title.splitlines()):
+        raise IdeaError("title text must not hold a level 1 or level 2 heading")
+    problem_text = _clean("Problem", problem)
+    success_text = _clean("Success", success)
+    question_text = _clean("Question", question)
+    if idea.artifact_pins and (question_text or "") != idea.question:
+        raise IdeaError("the question cannot change while the idea has pinned research")
+    records = project.records()
+    placements = current_placements([item for item in records if item["record_type"] == PLACEMENT])
+    shown = home_area(idea, placements)
+    chosen = area.strip()
+    payload: JsonObject = {}
+    if chosen != shown:
+        require_area(project, chosen)
+        payload["area"] = chosen
+        if idea.effort:
+            payload["effort"] = ""
+    body = set_title_line(record.get("body") or "", cleaned_title)
+    for name, text in (
+        ("Problem", problem_text),
+        ("Success", success_text),
+        ("Question", question_text),
+    ):
+        body = replace_section(body, name, text) if text else remove_section(body, name)
+    if not payload and normalize_body(body) == normalize_body(record.get("body") or ""):
+        return record
+    return _supersede(project, record, payload, body, expected_revision)
 
 
 def research(project: Project, subject: str, revisions: Sequence[str]) -> Record:

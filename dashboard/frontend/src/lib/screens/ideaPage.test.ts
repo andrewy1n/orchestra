@@ -38,6 +38,11 @@ function idea(over: Partial<IdeaDetail>): IdeaDetail {
 		dismiss_reasons: ["obsolete", "duplicate"],
 		replacement_reasons: ["duplicate"],
 		can_dismiss: true,
+		can_edit: true,
+		revision:
+			"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		question_locked: false,
+		areas: [],
 		...over,
 	};
 }
@@ -143,9 +148,8 @@ describe("IdeaPage", () => {
 				prompts: none,
 			}),
 		);
-		const finish = page.querySelector<HTMLAnchorElement>("[data-finish-idea]")!;
+		const finish = page.querySelector<HTMLButtonElement>("[data-finish-idea]")!;
 		expect(text(finish)).toBe("Finish idea");
-		expect(finish.getAttribute("href")).toBe("#/ideas/park-me");
 		expect(text(page.querySelector('[data-idea-section="success"]'))).toContain(
 			"Not written yet",
 		);
@@ -160,6 +164,7 @@ describe("IdeaPage", () => {
 				stage: "promoted",
 				action: null,
 				can_dismiss: false,
+				can_edit: false,
 				prompts: none,
 				work: {
 					kind: "phase",
@@ -172,6 +177,7 @@ describe("IdeaPage", () => {
 		);
 		expect(page.querySelector("[data-item-action]")).toBeNull();
 		expect(page.querySelector("[data-dismiss-idea]")).toBeNull();
+		expect(page.querySelector("[data-edit-idea]")).toBeNull();
 		expect(
 			page.querySelector('[data-idea-section="work"] a')?.getAttribute("href"),
 		).toBe("#/phase/alpha/p1");

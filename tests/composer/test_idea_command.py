@@ -350,6 +350,77 @@ def test_cli_refuses_the_reason_answered_and_an_unknown_idea(store):
     assert both.returncode == 2
 
 
+def test_edit_keeps_the_subject_and_the_other_body(project: Project) -> None:
+    ideas.open_idea(
+        project,
+        "Keep me",
+        area="dash",
+        source="chat",
+        labels=["docs"],
+        problem="Old.",
+        success="Done.",
+        body="## Notes\n\nStay.\n",
+    )
+    record = current(project, "keep-me")
+    after = ideas.edit_idea(
+        project,
+        "keep-me",
+        title="New title",
+        area="dash",
+        problem="New.",
+        success="Done.",
+        question="",
+        expected_revision=record["revision"],
+    )
+    parsed = read_idea(after)
+    assert after["subject"] == "keep-me"
+    assert parsed.text == "New title"
+    assert parsed.source == "chat"
+    assert parsed.labels == ("docs",)
+    assert parsed.problem == "New."
+    assert "## Notes" in (after.get("body") or "")
+    assert (after.get("body") or "").splitlines()[0] == "# New title"
+
+
+def test_edit_refuses_a_stale_revision_and_a_closed_idea(project: Project) -> None:
+    ideas.open_idea(project, "Stale", problem="P", success="S")
+    record = current(project, "stale")
+    ideas.edit_idea(
+        project,
+        "stale",
+        title="Stale",
+        area="",
+        problem="Changed.",
+        success="S",
+        question="",
+        expected_revision=record["revision"],
+    )
+    with pytest.raises(ideas.IdeaConflict, match="changed"):
+        ideas.edit_idea(
+            project,
+            "stale",
+            title="Stale",
+            area="",
+            problem="Again.",
+            success="S",
+            question="",
+            expected_revision=record["revision"],
+        )
+    ideas.dismiss(project, "stale", "obsolete")
+    closed = current(project, "stale")
+    with pytest.raises(IdeaError, match="not open"):
+        ideas.edit_idea(
+            project,
+            "stale",
+            title="Stale",
+            area="",
+            problem="P",
+            success="S",
+            question="",
+            expected_revision=closed["revision"],
+        )
+
+
 def test_cli_answers_from_a_file(store, cli, tmp_path):
     result = run_orchestra(store, "idea", "answer", "x", "--text-file", str(tmp_path / "gone.md"))
     assert result.returncode == 1

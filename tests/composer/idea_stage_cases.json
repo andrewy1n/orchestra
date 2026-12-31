@@ -1,0 +1,11 @@
+[
+  {"problem": "", "success": "", "question": "", "pins": false, "status": "open", "stage": "rough"},
+  {"problem": "P", "success": "", "question": "", "pins": false, "status": "open", "stage": "rough"},
+  {"problem": "", "success": "S", "question": "", "pins": false, "status": "open", "stage": "rough"},
+  {"problem": "P", "success": "S", "question": "", "pins": false, "status": "open", "stage": "ready"},
+  {"problem": "P", "success": "S", "question": "Q", "pins": false, "status": "open", "stage": "research"},
+  {"problem": "", "success": "", "question": "Q", "pins": false, "status": "open", "stage": "research"},
+  {"problem": "P", "success": "S", "question": "Q", "pins": true, "status": "open", "stage": "ready"},
+  {"problem": "P", "success": "", "question": "Q", "pins": true, "status": "open", "stage": "rough"},
+  {"problem": "", "success": "", "question": "", "pins": true, "status": "open", "stage": "rough"}
+]

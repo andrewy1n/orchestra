@@ -601,6 +601,61 @@ class Reader:
         self.cache.drop()
         return schemas.OkResponse(ok=True)
 
+    def create_idea(
+        self,
+        title: str,
+        area: str | None,
+        problem: str | None,
+        success: str | None,
+        question: str | None,
+    ) -> schemas.IdeaDetail:
+        cleaned = title.strip()
+        if not cleaned:
+            raise WriteError("title is empty", 400)
+        try:
+            record = idea_commands.open_idea(
+                self.target,
+                cleaned,
+                area=area or None,
+                problem=problem,
+                success=success,
+                question=question,
+            )
+        except idea_commands.IdeaError as exc:
+            raise WriteError(str(exc), 400) from exc
+        self.cache.drop()
+        return self.idea(record["subject"])
+
+    def edit_idea(
+        self,
+        reference: str,
+        title: str,
+        area: str,
+        problem: str,
+        success: str,
+        question: str,
+        revision: str,
+    ) -> schemas.IdeaDetail:
+        with self.cache.request():
+            subject = ideas.idea_subject(self.read_target, reference)
+        try:
+            idea_commands.edit_idea(
+                self.target,
+                subject,
+                title=title,
+                area=area,
+                problem=problem,
+                success=success,
+                question=question,
+                expected_revision=revision,
+            )
+        except idea_commands.IdeaConflict as exc:
+            raise WriteError(str(exc), 409) from exc
+        except idea_commands.IdeaError as exc:
+            raise WriteError(str(exc), 400) from exc
+        self.cache.drop()
+        return self.idea(subject)
+
     def product(self) -> schemas.ProductResponse:
         with self.cache.request():
             return self.cache.remember(

@@ -229,6 +229,17 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await page.locator('[data-item-row="work-walkthrough"] a.title').click();
 			await expect(page.locator("[data-idea-page]")).toBeVisible();
 			await capture("idea-detail");
+			await page.goto("/#/ideas");
+			await page.getByRole("button", { name: "New idea" }).click();
+			await expect(page.locator("[data-new-idea-form]")).toBeVisible();
+			await capture("idea-form");
+			await page.keyboard.press("Escape");
+			await page.goto(
+				"/#/ideas/record-which-host-and-session-wrote-each-record",
+			);
+			await page.locator("[data-edit-idea]").click();
+			await expect(page.locator("[data-save-idea]")).toBeVisible();
+			await capture("idea-edit");
 		} finally {
 			await context.close();
 		}

@@ -71,6 +71,11 @@ const ideaPayload = {
 	dismiss_reasons: ["obsolete"],
 	replacement_reasons: [],
 	can_dismiss: true,
+	can_edit: true,
+	revision:
+		"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	question_locked: false,
+	areas: [],
 };
 
 function json(body: unknown): Response {

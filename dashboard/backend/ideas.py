@@ -145,6 +145,10 @@ class IdeaDetail:
     dismiss_reasons: list[str]
     replacement_reasons: list[str]
     can_dismiss: bool
+    can_edit: bool
+    revision: str
+    question_locked: bool
+    areas: list[IdeaArea]
 
 
 def _missing(idea: Idea) -> list[str]:
@@ -382,4 +386,15 @@ def load_idea(target: Project, reference: str) -> IdeaDetail:
         dismiss_reasons=list(DISMISS_REASONS),
         replacement_reasons=list(REPLACEMENT_REASONS),
         can_dismiss=row.stage in OPEN_STAGES,
+        can_edit=row.stage in OPEN_STAGES,
+        revision=record["revision"],
+        question_locked=bool(idea.artifact_pins),
+        areas=_page_areas(target, row.area, titles),
     )
+
+
+def _page_areas(target: Project, shown: str, titles: Mapping[str, str]) -> list[IdeaArea]:
+    areas = [IdeaArea(area.subject, area.title) for area in active_areas(target)]
+    if shown and shown not in {area.subject for area in areas}:
+        areas.append(IdeaArea(shown, _area_title(shown, titles)))
+    return areas

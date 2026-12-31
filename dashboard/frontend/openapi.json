@@ -2068,8 +2068,19 @@
             "title": "Area Title",
             "type": "string"
           },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaArea"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
           "can_dismiss": {
             "title": "Can Dismiss",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "title": "Can Edit",
             "type": "boolean"
           },
           "dismiss_reasons": {
@@ -2112,6 +2123,10 @@
             "title": "Question",
             "type": "string"
           },
+          "question_locked": {
+            "title": "Question Locked",
+            "type": "boolean"
+          },
           "recorded_at": {
             "title": "Recorded At",
             "type": "string"
@@ -2129,6 +2144,10 @@
             },
             "title": "Research",
             "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
           },
           "stage": {
             "enum": [
@@ -2191,7 +2210,11 @@
           "prompts",
           "dismiss_reasons",
           "replacement_reasons",
-          "can_dismiss"
+          "can_dismiss",
+          "can_edit",
+          "revision",
+          "question_locked",
+          "areas"
         ],
         "title": "IdeaDetail",
         "type": "object"
@@ -7855,6 +7878,146 @@
           }
         },
         "summary": "Ideas"
+      },
+      "post": {
+        "operationId": "create_idea_api_ideas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "area": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Area"
+                  },
+                  "problem": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Problem"
+                  },
+                  "question": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Question"
+                  },
+                  "success": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Success"
+                  },
+                  "title": {
+                    "title": "Title",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "title": "IdeaCreateRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Create Idea"
       }
     },
     "/api/ideas/{subject}": {
@@ -8034,6 +8197,150 @@
           }
         },
         "summary": "Dismiss Idea"
+      }
+    },
+    "/api/ideas/{subject}/edit": {
+      "post": {
+        "operationId": "edit_idea_api_ideas__subject__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "area": {
+                    "default": "",
+                    "title": "Area",
+                    "type": "string"
+                  },
+                  "problem": {
+                    "default": "",
+                    "title": "Problem",
+                    "type": "string"
+                  },
+                  "question": {
+                    "default": "",
+                    "title": "Question",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "title": "Revision",
+                    "type": "string"
+                  },
+                  "success": {
+                    "default": "",
+                    "title": "Success",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "Title",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "revision"
+                ],
+                "title": "IdeaEditRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Edit Idea"
       }
     },
     "/api/phase": {

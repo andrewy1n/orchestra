@@ -252,7 +252,8 @@ export interface paths {
         /** Ideas */
         get: operations["ideas_api_ideas_get"];
         put?: never;
-        post?: never;
+        /** Create Idea */
+        post: operations["create_idea_api_ideas_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -287,6 +288,23 @@ export interface paths {
         put?: never;
         /** Dismiss Idea */
         post: operations["dismiss_idea_api_ideas__subject__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ideas/{subject}/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Edit Idea */
+        post: operations["edit_idea_api_ideas__subject__edit_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1272,8 +1290,12 @@ export interface components {
             area: string;
             /** Area Title */
             area_title: string;
+            /** Areas */
+            areas: components["schemas"]["IdeaArea"][];
             /** Can Dismiss */
             can_dismiss: boolean;
+            /** Can Edit */
+            can_edit: boolean;
             /** Dismiss Reasons */
             dismiss_reasons: string[];
             /** Id */
@@ -1289,12 +1311,16 @@ export interface components {
             prompts: components["schemas"]["IdeaPrompts"];
             /** Question */
             question: string;
+            /** Question Locked */
+            question_locked: boolean;
             /** Recorded At */
             recorded_at: string;
             /** Replacement Reasons */
             replacement_reasons: string[];
             /** Research */
             research: components["schemas"]["IdeaResearch"][];
+            /** Revision */
+            revision: string;
             /**
              * Stage
              * @enum {string}
@@ -3770,6 +3796,95 @@ export interface operations {
             };
         };
     };
+    create_idea_api_ideas_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Area */
+                    area?: string | null;
+                    /** Problem */
+                    problem?: string | null;
+                    /** Question */
+                    question?: string | null;
+                    /** Success */
+                    success?: string | null;
+                    /** Title */
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     idea_api_ideas__subject__get: {
         parameters: {
             query?: never;
@@ -3900,6 +4015,120 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_idea_api_ideas__subject__edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                subject: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Area
+                     * @default
+                     */
+                    area?: string;
+                    /**
+                     * Problem
+                     * @default
+                     */
+                    problem?: string;
+                    /**
+                     * Question
+                     * @default
+                     */
+                    question?: string;
+                    /** Revision */
+                    revision: string;
+                    /**
+                     * Success
+                     * @default
+                     */
+                    success?: string;
+                    /** Title */
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaDetail"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

@@ -121,11 +121,14 @@ If a personal shell function wraps `canon` and forces
 calls. Prefer `command canon`, or pass `--store` from the resolved
 target.
 
-The dashboard dismisses ideas and does not promote them. It supports phase merge actions
-and repair sign-off.
+The dashboard adds and edits ideas, and it dismisses them. It does not promote them. It
+supports phase merge actions and repair sign-off.
 
 Open Ideas to browse the ideas by stage, open or closed state, and area. The tabs, the
-search and the area menu work together. A row has no button. Open its page to act on it.
+search and the area menu work together. New idea, with a plus icon, opens a form with
+title, area, problem, success and question. Only the title is required. The form names
+the group the idea will go to and what is still missing. A row has no button. Open its
+page to act on it.
 The page shows the problem, the success statement, the question, the answer, the pinned
 research and the work that the idea became. The side column shows one main action, which is
 the next step of the idea:
@@ -137,11 +140,24 @@ the next step of the idea:
 | Rough | Finish idea. The page names the section that is missing. |
 | Promoted, Answered, Dismissed | None. |
 
-No main action writes a record. A browser that refuses the clipboard shows the prompt as
-text. Dismiss is the only write on the page. It runs the function behind
-`orchestra idea dismiss`, and it returns the reason when the command refuses. It needs a
-JSON request. `/api/ideas` lists the ideas, `/api/ideas/<subject>` returns one idea and
-accepts the record id of an earlier version, and `POST /api/ideas/<subject>/dismiss`
+Promote and Copy prompt do not write a record. A browser that refuses the clipboard shows
+the prompt as text. Finish idea, Edit, and a click on the title or a section start edit
+mode on an open idea. The text stays in its present place. Save and Cancel take the place
+of the main action, and the area becomes a menu. The stage follows the text. A background
+refresh does not change the text under edit. Cancel restores the page. A save changes only
+the title, area, problem, success and question. The question stays as text while the idea
+has pinned research. Dismiss is the other write on the page. It runs the function behind
+`orchestra idea dismiss`, and it returns the reason when the command refuses.
+
+Each write needs the same authorization as a repair sign-off, and a JSON request. An empty
+title, a title whose idea exists, an unknown or retired area, or a refused request writes
+nothing, and the form keeps the text. An idea that is not open has no Edit control, and
+its write is refused. An idea that changed after the edit started returns 409.
+
+`POST /api/ideas` writes the idea through the function behind `orchestra idea open`, with
+its area and no effort. `/api/ideas` lists the ideas, `/api/ideas/<subject>` returns one
+idea and accepts the record id of an earlier version, `POST /api/ideas/<subject>/edit`
+saves an edit from the revision the edit started from, and `POST /api/ideas/<subject>/dismiss`
 dismisses it. An old `#/backlog/<effort>/<id>` link opens the idea page.
 
 The milestone page, and each phase of the milestone, show the idea that the milestone came

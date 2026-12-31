@@ -56,6 +56,20 @@ for (const [name, route, ready] of PAGES) {
 	});
 }
 
+test("the New idea form puts no surface inside a surface", async ({ page }) => {
+	await page.goto("/#/ideas");
+	await page.getByRole("button", { name: "New idea" }).click();
+	await expect(page.locator("[data-new-idea-form]")).toBeVisible();
+	await expectSeparateSurfaces(page);
+});
+
+test("idea edit mode puts no surface inside a surface", async ({ page }) => {
+	await page.goto("/#/ideas/record-which-host-and-session-wrote-each-record");
+	await page.locator("[data-edit-idea]").click();
+	await expect(page.locator("[data-save-idea]")).toBeVisible();
+	await expectSeparateSurfaces(page);
+});
+
 for (const [name, route] of [
 	["Ideas", "/#/ideas"],
 	["Repairs", "/#/repairs"],

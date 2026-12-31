@@ -381,11 +381,32 @@ class IdeaDetail(Model):
     dismiss_reasons: list[str]
     replacement_reasons: list[str]
     can_dismiss: bool
+    can_edit: bool
+    revision: str
+    question_locked: bool
+    areas: list[IdeaArea]
 
 
 class IdeaDismissRequest(Model):
     reason: str
     replaced_by: str | None = None
+
+
+class IdeaCreateRequest(Model):
+    title: str
+    area: str | None = None
+    problem: str | None = None
+    success: str | None = None
+    question: str | None = None
+
+
+class IdeaEditRequest(Model):
+    title: str
+    area: str = ""
+    problem: str = ""
+    success: str = ""
+    question: str = ""
+    revision: str
 
 
 class ProductStatement(Model):

@@ -18,6 +18,8 @@
     lead,
     action,
     more,
+    heading,
+    areaControl,
     children,
     ...rest
   }: {
@@ -28,6 +30,8 @@
     lead?: Snippet;
     action?: Snippet;
     more?: Snippet;
+    heading?: Snippet;
+    areaControl?: Snippet;
     children: Snippet;
     [key: `data-${string}`]: string | boolean;
   } = $props();
@@ -36,7 +40,7 @@
 <article class="page item-page" {...rest}>
   <nav class="crumb" aria-label="Breadcrumb"><a href={listHref}><ChevronLeft size={14} aria-hidden="true" />{listLabel}</a></nav>
   <header class="head">
-    <h1>{title}</h1>
+    {#if heading}{@render heading()}{:else}<h1>{title}</h1>{/if}
     {@render lead?.()}
   </header>
   <aside class="side" aria-label="Details" data-item-side>
@@ -45,7 +49,7 @@
       {#each facts as fact (fact.label)}
         <div data-fact={fact.label.toLowerCase()}>
           <dt>{fact.label}</dt>
-          <dd>{#if fact.href}<a class="explorer-link" href={fact.href}>{fact.value}</a>{:else}{fact.value}{/if}</dd>
+          <dd>{#if fact.label === "Area" && areaControl}{@render areaControl()}{:else if fact.href}<a class="explorer-link" href={fact.href}>{fact.value}</a>{:else}{fact.value}{/if}</dd>
         </div>
       {/each}
     </dl>

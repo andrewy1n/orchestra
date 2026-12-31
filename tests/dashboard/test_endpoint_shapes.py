@@ -623,7 +623,14 @@ def test_every_route_is_covered(seeded):
     # test_runs_endpoint.py checks this response against deliver telemetry.
     covered.add(("GET", "/api/runs"))
     # The idea routes take the subject in the path, which the cases above fill in.
-    covered.update({("GET", "/api/ideas/{subject}"), ("POST", "/api/ideas/{subject}/dismiss")})
+    covered.update(
+        {
+            ("GET", "/api/ideas/{subject}"),
+            ("POST", "/api/ideas"),
+            ("POST", "/api/ideas/{subject}/dismiss"),
+            ("POST", "/api/ideas/{subject}/edit"),
+        }
+    )
     # test_shipped_endpoint.py checks this response against listed pull requests.
     covered.add(("GET", "/api/shipped"))
     # test_artifact_library_endpoint.py checks these responses against published revisions.
