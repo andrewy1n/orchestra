@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from statistics import median
 
 from orchestra.canon.fields import record_optional_text, record_required_text
+from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.record import normalize_body
 from orchestra.canon.types import JsonObject, JsonValue, Record
@@ -118,10 +119,11 @@ def write_ideas(project: Project, found: Sequence[Proposal]) -> list[JsonObject]
     records = project.records()
     ideas = [record for record in records if record["record_type"] == IDEA]
     taken = {record["subject"] for record in ideas}
+    live = [record for record in ideas if not is_inactive(record["lifecycle_state"])]
     operations: list[JsonObject] = []
     written: list[JsonObject] = []
     for proposal in found:
-        open_idea = _open_idea(ideas, proposal.check)
+        open_idea = _open_idea(live, proposal.check)
         if open_idea is not None:
             existing = open_idea.get("body") or ""
             body = _revised(existing, proposal)
@@ -158,6 +160,8 @@ def _entry(proposal: Proposal, idea: JsonValue) -> JsonObject:
 
 def _open_idea(ideas: Sequence[Record], check: str) -> Record | None:
     for record in ideas:
+        if is_inactive(record["lifecycle_state"]):
+            continue
         if (
             record_optional_text(record, "source") == _source(check)
             and record_optional_text(record, "status") == "open"
