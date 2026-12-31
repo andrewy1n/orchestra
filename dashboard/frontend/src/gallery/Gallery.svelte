@@ -2,12 +2,16 @@
   import Check from "@lucide/svelte/icons/check";
   import CircleStop from "@lucide/svelte/icons/circle-stop";
   import GitMerge from "@lucide/svelte/icons/git-merge";
+  import Microscope from "@lucide/svelte/icons/microscope";
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
+  import AreaMenu from "$lib/parts/AreaMenu.svelte";
   import CardRow from "$lib/parts/CardRow.svelte";
   import DiffSize from "$lib/parts/DiffSize.svelte";
   import Fact from "$lib/parts/Fact.svelte";
   import FilterChips from "$lib/parts/FilterChips.svelte";
+  import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
+  import ItemPage from "$lib/parts/ItemPage.svelte";
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
@@ -25,6 +29,43 @@
 
   let theme = $state(currentTheme());
   let filter = $state("all");
+  let area = $state("all");
+  const areaOptions = [
+    { value: "all", label: "All areas" },
+    { value: "dashboard", label: "Dashboard" },
+    { value: "none", label: "Unassigned" },
+  ];
+  const itemGroups: ListGroup[] = [
+    {
+      id: "research",
+      title: "Needs research",
+      open: true,
+      tone: "now",
+      icon: Microscope,
+      rows: [
+        {
+          key: "measure-filters",
+          href: "#/",
+          title: "Measure how often people save a filter",
+          line: "How many people reuse a saved filter?",
+          link: null,
+          area: "dashboard",
+          areaTitle: "Dashboard",
+          recordedAt: "2026-01-01T00:00:00+00:00",
+        },
+        {
+          key: "filter-names",
+          href: "#/",
+          title: "Name the saved filters",
+          line: "Became",
+          link: { href: "#/", title: "Save the filters" },
+          area: "",
+          areaTitle: "Unassigned",
+          recordedAt: "2026-01-01T00:00:00+00:00",
+        },
+      ],
+    },
+  ];
 
   function switchTheme(): void {
     theme = toggle(theme);
@@ -114,6 +155,30 @@
         </CardRow>
       </div>
     </div>
+  </Sample>
+
+  <Sample title="ItemList" use="A list of items by state. Ideas and Repairs use it. The tabs split open from closed, and the search and the area menu narrow the list. A row has no button.">
+    <ItemList title="Sample items" noun="items" groups={itemGroups} />
+  </Sample>
+
+  <Sample title="ItemPage" use="The page of one item. The text is on the left. One side column holds the main action and the facts. On a phone the side column is below the title.">
+    <ItemPage
+      listHref="#/"
+      listLabel="Sample items"
+      title="Measure how often people save a filter"
+      facts={[
+        { label: "Stage", value: "Needs research" },
+        { label: "Area", value: "Dashboard" },
+        { label: "Age", value: "3 days ago" },
+      ]}
+    >
+      {#snippet action()}<Button size="sm">Copy prompt</Button>{/snippet}
+      <p>People save filters, but nobody knows whether they come back to them.</p>
+    </ItemPage>
+  </Sample>
+
+  <Sample title="AreaMenu" use="The choice of an area. It opens with a click or a key, moves with the arrow keys, and closes with Escape.">
+    <AreaMenu bind:value={area} options={areaOptions} />
   </Sample>
 
   <Sample title="FilterChips" use="A filter for a list. Each choice shows its count.">

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
 from orchestra.canon.check_run import read_check_runs
 from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
@@ -92,6 +93,13 @@ class MilestonePhase:
 
 
 @dataclass(frozen=True)
+class PhaseOrigin:
+    kind: Literal["repair", "idea"]
+    title: str
+    href: str | None
+
+
+@dataclass(frozen=True)
 class MilestoneRow:
     subject: str
     title: str
@@ -103,6 +111,7 @@ class MilestoneRow:
     goal: str = ""
     exit_criteria: tuple[Criterion, ...] = ()
     phases: tuple[MilestonePhase, ...] = ()
+    origins: tuple[PhaseOrigin, ...] = ()
 
 
 def _texts_for(phases: list[Record], spec: Record | None, phase: str) -> dict[str, str]:

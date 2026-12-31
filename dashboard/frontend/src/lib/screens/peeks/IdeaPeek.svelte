@@ -1,22 +1,21 @@
 <script lang="ts">
-  import { linkContext, md } from "$lib/state/refs";
   import { getJson } from "../../../api";
-  import type { BacklogResponse } from "../../../api-types";
-  import { ideaDetail } from "../../../ideas";
+  import type { IdeaDetail } from "../../../api-types";
+  import { renderMarkdown } from "../../../markdown";
 
-  let { effort, id }: { effort: string; id: string } = $props();
+  let { subject }: { subject: string } = $props();
 
   const loading = $derived(
-    getJson<BacklogResponse>(`backlog?${new URLSearchParams({ effort, id })}`).then(({ item }) => ideaDetail(item.text, item.body)),
+    getJson<IdeaDetail>(`ideas/${encodeURIComponent(subject)}`).then((idea) => idea.problem || idea.question),
   );
 </script>
 
-<div class="peek-body" data-idea-peek={id}>
+<div class="peek-body" data-idea-peek={subject}>
   {#await loading}
     <p class="peek-label" role="status">Loading…</p>
   {:then detail}
     {#if detail}
-      <div class="md is-clamped">{@html md(detail, linkContext(effort, null, null))}</div>
+      <div class="md is-clamped">{@html renderMarkdown(detail, null)}</div>
     {:else}
       <p class="peek-label">This idea has no more detail.</p>
     {/if}

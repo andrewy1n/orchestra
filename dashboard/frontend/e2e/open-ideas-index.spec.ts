@@ -1,193 +1,314 @@
-import { expect, type Page, test } from "@playwright/test";
+import {
+	type APIRequestContext,
+	expect,
+	type Locator,
+	type Page,
+	test,
+} from "@playwright/test";
 import type { IdeasResponse } from "../src/api-types.js";
 
-const index: IdeasResponse = {
-	areas: [
-		{ subject: "dashboard", title: "Dashboard" },
-		{ subject: "billing", title: "Billing" },
-	],
-	ideas: [
-		{
-			subject: "deliver",
-			id: "rec-deliver",
-			text: "Ship dashboard controls",
-			kind: "deliver",
-			labels: [],
-			area: "dashboard",
-			effort: "e2e-alpha",
-			backlog_available: true,
-		},
-		{
-			subject: "measure",
-			id: "rec-measure",
-			text: "Measure cold start",
-			kind: "evaluate",
-			labels: ["performance"],
-			area: "dashboard",
-			effort: "",
-			backlog_available: false,
-		},
-		{
-			subject: "billing",
-			id: "rec-billing",
-			text: "Compare billing flows",
-			kind: "evaluate",
-			labels: [],
-			area: "billing",
-			effort: "",
-			backlog_available: false,
-		},
-		{
-			subject: "repair",
-			id: "rec-repair",
-			text: "Correct retry behavior",
-			kind: "repair",
-			labels: [],
-			area: "billing",
-			effort: "",
-			backlog_available: false,
-		},
-		{
-			subject: "unclassified",
-			id: "rec-unclassified",
-			text: "Review older proposal",
-			kind: "",
-			labels: [],
-			area: "",
-			effort: "",
-			backlog_available: false,
-		},
-	],
-};
+const READY = "record-which-host-and-session-wrote-each-record";
+const UNASSIGNED = "show-task-details-when-you-hover-the-task-graph";
+const RESEARCH = "did-the-fail-loud-milestone-reduce-review-findings";
+const ROUGH = "idea-priority-and-trigger";
+const PROMOTED = "show-where-task-time-goes-outside-the-agent-job";
+const MILESTONE_IDEA = "plan-the-whole-milestone-in-one-place";
+const PHASE_IDEA = "write-the-outcomes-before-the-phase-ends";
+const ANSWERED = "do-check-runs-need-a-write-budget";
+const DISMISSED = "drop-the-old-walkthrough-recorder";
 
-async function stubIdeas(page: Page, data: IdeasResponse = index) {
-	await page.route("**/api/ideas", (route) => route.fulfill({ json: data }));
+const row = (page: Page, subject: string): Locator =>
+	page.locator(`[data-item-row="${subject}"]`);
+
+async function grantClipboard(page: Page): Promise<void> {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"], {
+			origin: new URL(page.url() || "http://127.0.0.1").origin,
+		})
+		.catch(() => {});
 }
 
-test("@r2 groups ideas under labeled kind icons and Unclassified", async ({
-	page,
-}) => {
-	await stubIdeas(page);
-	await page.goto("/#/ideas");
-	for (const [label, icon] of [
-		["Deliver", "package"],
-		["Evaluate", "flask-conical"],
-		["Repair", "wrench"],
-	]) {
-		const heading = page.getByRole("heading", { name: label });
-		await expect(heading).toBeVisible();
-		await expect(heading.locator(`svg.lucide-${icon}`)).toBeVisible();
+async function readClipboard(page: Page): Promise<string> {
+	return await page.evaluate(() => navigator.clipboard.readText());
+}
+
+async function refuseClipboard(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		Object.defineProperty(navigator, "clipboard", {
+			value: { writeText: () => Promise.reject(new Error("refused")) },
+		});
+	});
+}
+
+async function ideasIndex(request: APIRequestContext): Promise<IdeasResponse> {
+	const response = await request.get("/api/ideas");
+	await expect(response).toBeOK();
+	return (await response.json()) as IdeasResponse;
+}
+
+for (const theme of ["light", "dark"] as const) {
+	for (const width of [390, 1280]) {
+		test(`the Ideas screen groups ideas by stage in ${theme} at ${width}px`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.addInitScript(
+				(value) => localStorage.setItem("theme", value),
+				theme,
+			);
+			await page.goto("/#/ideas");
+			await expect(
+				page.getByRole("heading", { name: "Ideas", exact: true }),
+			).toBeVisible();
+			await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+			const groups = page.locator("[data-ideas-index] [data-group]");
+			await expect(groups).toHaveCount(3);
+			await expect(
+				page.getByRole("heading", { name: /Ready to promote/ }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: /Needs research/ }),
+			).toBeVisible();
+			await expect(page.getByRole("heading", { name: /^Rough/ })).toBeVisible();
+			await expect(
+				page.getByRole("navigation", { name: "Ideas by product area" }),
+			).toHaveCount(0);
+			await expect(page.getByRole("combobox", { name: /kind/i })).toHaveCount(
+				0,
+			);
+			await expect(page.locator("[data-item-row] button")).toHaveCount(0);
+
+			await page.getByRole("tab", { name: /Closed/ }).click();
+			await expect(
+				page.getByRole("heading", { name: /^Promoted/ }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: /^Answered/ }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: /^Dismissed/ }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: /Ready to promote/ }),
+			).toHaveCount(0);
+			await expect(row(page, ANSWERED)).toContainText("Few check-runs repeat");
+			await expect(row(page, DISMISSED)).toContainText("Obsolete");
+			await expect(row(page, PROMOTED)).toContainText("Became");
+			expect(
+				await page.evaluate(() => document.documentElement.scrollWidth),
+			).toBeLessThanOrEqual(width);
+		});
+
+		test(`the columns of every row line up across groups at ${width}px in ${theme}`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
+			await page.addInitScript(
+				(value) => localStorage.setItem("theme", value),
+				theme,
+			);
+			await page.goto("/#/ideas");
+			await expect(row(page, READY)).toBeVisible();
+			const columns = async (subject: string) =>
+				await row(page, subject).evaluate((element) => {
+					const box = (selector: string) => {
+						const found = element
+							.querySelector(selector)
+							?.getBoundingClientRect();
+						return found
+							? [Math.round(found.left), Math.round(found.right)]
+							: [];
+					};
+					return {
+						area: box(".area"),
+						age: box(".age"),
+						row: box(".what").slice(0, 1),
+					};
+				});
+			const ready = await columns(READY);
+			const rough = await columns(ROUGH);
+			const research = await columns(RESEARCH);
+			expect(ready.row).toEqual(rough.row);
+			expect(ready.row).toEqual(research.row);
+			expect(ready.age[1]).toBe(rough.age[1]);
+			expect(ready.age[1]).toBe(research.age[1]);
+			if (width > 640) {
+				expect(ready.area[0]).toBe(rough.area[0]);
+				expect(ready.area[0]).toBe(research.area[0]);
+				expect(ready.age[0]).toBe(rough.age[0]);
+			}
+		});
 	}
+}
+
+test("a rough idea names the section that is missing, and an empty group is not shown", async ({
+	page,
+}) => {
+	await page.goto("/#/ideas");
+	await expect(row(page, ROUGH)).toContainText("Needs a success statement");
+	await page.route("**/api/ideas", async (route) => {
+		const response = await route.fetch();
+		const body = (await response.json()) as IdeasResponse;
+		await route.fulfill({
+			json: { ...body, groups: body.groups.filter((g) => g.stage === "rough") },
+		});
+	});
+	await page.reload();
+	await expect(page.locator("[data-ideas-index] [data-group]")).toHaveCount(1);
 	await expect(
-		page.getByRole("region", { name: "Unclassified" }),
-	).toContainText("Review older proposal");
+		page.getByRole("heading", { name: /Ready to promote/ }),
+	).toHaveCount(0);
+	await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
-test("@r3 lists summaries and their areas together", async ({ page }) => {
-	await stubIdeas(page);
+test("search, the area menu and the tabs work together", async ({ page }) => {
 	await page.goto("/#/ideas");
-	const idea = page.locator('[data-open-idea="measure"]');
-	await expect(idea).toContainText("Measure cold start");
-	await expect(idea.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
-		"href",
-		"#/area/dashboard",
-	);
-	await expect(page.getByText("Compare billing flows")).toBeVisible();
-});
-
-test("@r4 combines the area and kind filters and restores them on reload", async ({
-	page,
-}) => {
-	await stubIdeas(page);
-	await page.goto("/#/ideas");
-	const areas = page.getByRole("navigation", { name: "Ideas by product area" });
-	const kind = page.getByRole("combobox", { name: "Filter by kind" });
-	await areas.getByRole("link", { name: /^Dashboard / }).click();
-	await kind.selectOption({ label: "Evaluate" });
-	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=evaluate$/);
-	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
-	await expect(page.getByText("Measure cold start")).toBeVisible();
-	await page.reload();
-	await expect(page.getByText("Measure cold start")).toBeVisible();
-	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
-	await areas.getByRole("link", { name: /^All areas / }).click();
-	await expect(page.locator("[data-open-idea]")).toHaveCount(2);
-});
-
-test("@r8 open ideas appear in Ideas and are absent from Work", async ({
-	page,
-}) => {
-	await stubIdeas(page);
-	const idea = index.ideas[0];
-	await page.goto("/#/");
-	await expect(page.locator("[data-hub]")).toBeVisible();
-	await expect(page.getByText(idea.text)).toHaveCount(0);
-	await page.getByRole("link", { name: "Ideas", exact: true }).click();
-	await expect(page.getByRole("link", { name: idea.text })).toHaveAttribute(
-		"href",
-		"#/backlog/e2e-alpha/rec-deliver",
-	);
-});
-
-test("@r9 distinguishes no matching ideas, no open ideas, and read failures", async ({
-	page,
-}) => {
-	await stubIdeas(page);
-	await page.goto("/#/ideas?area=billing&kind=deliver");
+	await expect(row(page, UNASSIGNED)).toBeVisible();
+	const area = page.getByRole("button", { name: /^Area:/ });
+	await area.click();
+	await page.getByRole("menuitemradio", { name: "Unassigned" }).click();
+	await expect(row(page, UNASSIGNED)).toBeVisible();
+	await expect(row(page, READY)).toHaveCount(0);
+	await expect(area).toContainText("Unassigned");
+	await area.click();
+	await page.getByRole("menuitemradio", { name: "All areas" }).click();
+	await expect(row(page, READY)).toBeVisible();
+	await page.getByRole("searchbox", { name: "Search ideas" }).fill("fail-loud");
+	await expect(page.locator("[data-item-row]")).toHaveCount(1);
+	await expect(row(page, RESEARCH)).toBeVisible();
+	await page.getByRole("searchbox", { name: "Search ideas" }).fill("hover");
+	await area.click();
+	await page.getByRole("menuitemradio", { name: "E2E area" }).click();
+	await expect(page.locator("[data-item-row]")).toHaveCount(0);
 	await expect(page.getByText("No ideas match these filters.")).toBeVisible();
-	await page.unroute("**/api/ideas");
-	await stubIdeas(page, { ...index, ideas: [] });
-	await page.reload();
-	await expect(page.getByText("No open ideas.")).toBeVisible();
-	await page.unroute("**/api/ideas");
+	await page.getByRole("searchbox", { name: "Search ideas" }).fill("");
+	await expect(row(page, READY)).toBeVisible();
+	await page.getByRole("tab", { name: /Closed/ }).click();
+	await expect(row(page, DISMISSED)).toBeVisible();
+	await expect(row(page, READY)).toHaveCount(0);
+});
+
+test("the area menu opens, moves, chooses and closes from the keyboard", async ({
+	page,
+}) => {
+	await page.goto("/#/ideas");
+	const area = page.getByRole("button", { name: /^Area:/ });
+	await area.focus();
+	await page.keyboard.press("Enter");
+	const menu = page.getByRole("menu");
+	await expect(menu).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	await expect(area).toBeFocused();
+	await page.keyboard.press("Enter");
+	await expect(menu).toBeVisible();
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("Enter");
+	await expect(menu).toHaveCount(0);
+	await expect(area).not.toContainText("All areas");
+	await expect(area).toBeFocused();
+});
+
+test("a row opens its page when you click anywhere on it", async ({ page }) => {
+	await page.goto("/#/ideas");
+	await row(page, READY).locator(".age").click({ force: true });
+	await expect(page).toHaveURL(new RegExp(`#/ideas/${READY}$`));
+	await expect(
+		page.getByRole("heading", {
+			name: "Record which host and session wrote each record",
+			level: 1,
+		}),
+	).toBeVisible();
+});
+
+test("a failed request shows an error message", async ({ page }) => {
 	await page.route("**/api/ideas", (route) =>
 		route.fulfill({ status: 503, json: { error: "Unavailable" } }),
 	);
-	await page.reload();
+	await page.goto("/#/ideas");
 	await expect(page.getByRole("alert")).toContainText("Ideas unavailable.");
-	await expect(page.getByText("No open ideas.")).toHaveCount(0);
+	await page.unroute("**/api/ideas");
+	await page.route("**/api/ideas/*", (route) =>
+		route.fulfill({ status: 500, json: { error: "Broken" } }),
+	);
+	await page.goto(`/#/ideas/${READY}`);
+	await expect(page.getByRole("alert")).toContainText("Idea unavailable.");
 });
 
-for (const width of [390, 1280]) {
-	for (const theme of ["light", "dark"]) {
-		test(`@r6 area to Ideas at ${width}px in ${theme}`, async ({ page }) => {
-			await page.setViewportSize({ width, height: 850 });
+test("an unknown idea is not found", async ({ page }) => {
+	await page.goto("/#/ideas/no-such-idea");
+	await expect(page.getByRole("alert")).toContainText("Idea unavailable.");
+});
+
+test("an old backlog link opens the idea page", async ({ page, request }) => {
+	const index = await ideasIndex(request);
+	const first = index.groups
+		.flatMap((g) => g.ideas)
+		.find((i) => i.subject === READY);
+	expect(first).toBeDefined();
+	await page.goto(`/#/backlog/e2e-alpha/${first?.id}`);
+	await expect(page).toHaveURL(new RegExp(`#/ideas/${first?.id}$`));
+	await expect(page.locator("[data-idea-page] h1")).toHaveText(
+		"Record which host and session wrote each record",
+	);
+});
+
+for (const theme of ["light", "dark"] as const) {
+	for (const width of [390, 1280]) {
+		test(`an idea page shows its sections, research and side column in ${theme} at ${width}px`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 900 });
 			await page.addInitScript(
-				(value) => window.localStorage.setItem("theme", value),
+				(value) => localStorage.setItem("theme", value),
 				theme,
 			);
-			await stubIdeas(page, {
-				...index,
-				areas: [...index.areas, { subject: "e2e-area", title: "E2E area" }],
-				ideas: [
-					...index.ideas,
-					{
-						...index.ideas[0],
-						subject: "scoped",
-						text: "Scoped idea",
-						area: "e2e-area",
-					},
-				],
-			});
-			await page.goto("/#/area/e2e-area");
-			const browse = page.getByRole("link", { name: "Browse all" });
-			await browse.focus();
-			await page.keyboard.press("Enter");
-			await expect(page).toHaveURL(/#\/ideas\?area=e2e-area$/);
+			await page.goto(`/#/ideas/${READY}`);
+			const title = page.getByRole("heading", { level: 1 });
+			await expect(title).toBeVisible();
+			await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+			await expect(
+				page.getByRole("heading", { name: "Problem", exact: true }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: "Success", exact: true }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: "Question", exact: true }),
+			).toBeVisible();
+			await expect(
+				page.getByRole("heading", { name: "Answer", exact: true }),
+			).toHaveCount(0);
+			const research = page.locator('[data-idea-section="research"]');
+			await expect(research).toContainText("Session attribution across hosts");
+			await expect(research).toContainText("Revision 1 is pinned");
+			await expect(research).toContainText("Revision 2 is newer");
+			await expect(
+				research.getByRole("link", { name: "Compare" }),
+			).toHaveAttribute("href", /#\/artifacts\/session-attribution\/compare\//);
+			const side = page.locator("[data-item-side]");
+			await expect(side.locator('[data-fact="stage"]')).toContainText(
+				"Ready to promote",
+			);
+			await expect(side.locator('[data-fact="area"]')).toContainText(
+				"E2E area",
+			);
+			await expect(side.locator('[data-fact="age"]')).toContainText(
+				/ago|just now/,
+			);
+			const headBox = await title.boundingBox();
+			const sideBox = await side.boundingBox();
+			const bodyBox = await page.locator(".item-page .body").boundingBox();
+			expect(headBox && sideBox && bodyBox).toBeTruthy();
 			if (width === 390) {
-				await expect(
-					page.getByRole("combobox", { name: "Filter by area" }),
-				).toHaveValue("area:e2e-area");
+				expect(sideBox!.y).toBeGreaterThanOrEqual(headBox!.y + headBox!.height);
+				expect(bodyBox!.y).toBeGreaterThanOrEqual(sideBox!.y + sideBox!.height);
 			} else {
-				const areas = page.getByRole("navigation", {
-					name: "Ideas by product area",
-				});
-				await expect(
-					areas.getByRole("link", { name: /^E2E area / }),
-				).toHaveAttribute("aria-current", "page");
+				expect(sideBox!.x).toBeGreaterThanOrEqual(bodyBox!.x + bodyBox!.width);
+				expect(Math.abs(sideBox!.y - headBox!.y)).toBeLessThan(40);
 			}
-			await expect(page.locator("[data-open-idea]")).toHaveCount(1);
-			await expect(page.getByText("Scoped idea")).toBeVisible();
 			expect(
 				await page.evaluate(() => document.documentElement.scrollWidth),
 			).toBeLessThanOrEqual(width);
@@ -195,141 +316,199 @@ for (const width of [390, 1280]) {
 	}
 }
 
-test("keeps an open idea from a closed effort readable without a broken action", async ({
-	page,
-}) => {
-	await stubIdeas(page, {
-		...index,
-		ideas: [
-			{
-				id: "rec-closed",
-				subject: "closed",
-				text: "Idea from a closed effort",
-				kind: "deliver",
-				labels: [],
-				area: "billing",
-				effort: "closed",
-				backlog_available: false,
-			},
-		],
-	});
-	await page.goto("/#/ideas");
+test("an idea with no area shows Unassigned", async ({ page }) => {
+	await page.goto(`/#/ideas/${UNASSIGNED}`);
 	await expect(
-		page.getByText("Idea from a closed effort", { exact: true }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("link", { name: "Idea from a closed effort" }),
-	).toHaveCount(0);
-	await expect(
-		page.getByRole("link", { name: "Billing", exact: true }),
-	).toHaveAttribute("href", "#/area/billing");
-});
-
-test("@release-review @r5 the Unassigned selector keeps ideas without an area", async ({
-	page,
-}) => {
-	await page.setViewportSize({ width: 390, height: 850 });
-	await stubIdeas(page);
+		page.locator('[data-item-side] [data-fact="area"]'),
+	).toContainText("Unassigned");
 	await page.goto("/#/ideas");
-	await expect(page.getByText("Review older proposal")).toBeVisible();
-	await page
-		.getByRole("combobox", { name: "Filter by area" })
-		.selectOption({ label: "Unassigned" });
-	await expect(page).toHaveURL(/#\/ideas\?area=$/);
-	await expect(page.locator("[data-open-idea]")).toHaveCount(1);
-	await expect(page.getByText("Review older proposal")).toBeVisible();
+	await expect(row(page, UNASSIGNED).locator(".area")).toHaveText("Unassigned");
 });
 
-test("Ideas expands one type at a time and searches the entire group", async ({
+test("a ready idea promotes through a copied prompt for each choice", async ({
 	page,
+	request,
 }) => {
-	await stubIdeas(page, {
-		...index,
-		ideas: [
-			...index.ideas,
-			...Array.from({ length: 3 }, (_, count) => ({
-				...index.ideas[0],
-				id: `rec-history-${count}`,
-				subject: `history-${count}`,
-				text: `Phase history ${count}`,
-			})),
-		],
-	});
-	await page.goto("/#/ideas");
-	const deliver = page.getByRole("region", { name: "Deliver", exact: true });
-	await expect(deliver.locator("[data-open-idea]")).toHaveCount(2);
-	await deliver
-		.getByRole("button", { name: "Show 2 more Deliver ideas" })
-		.press("Enter");
-	await expect(deliver.locator("[data-open-idea]")).toHaveCount(4);
-	await deliver
-		.getByRole("button", { name: "Show fewer Deliver ideas" })
-		.press("Enter");
-	await expect(deliver.locator("[data-open-idea]")).toHaveCount(2);
-	await page
-		.getByRole("searchbox", { name: "Search ideas" })
-		.fill("Phase history 2");
-	await expect(deliver.locator("[data-open-idea]")).toHaveCount(1);
-	await expect(deliver.getByText("Phase history 2")).toBeVisible();
-});
-
-test("Ideas reserves its layout during an initial read", async ({ page }) => {
-	let release = () => {};
-	const pending = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	await page.route("**/api/ideas", async (route) => {
-		await pending;
-		await route.fulfill({ json: index });
-	});
-	await page.goto("/#/ideas");
-	await expect(page.locator('[data-loading-skeleton="ideas"]')).toBeVisible();
-	release();
-	await expect(page.locator('[data-loading-skeleton="ideas"]')).toHaveCount(0);
-	await expect(page.getByRole("heading", { name: "Deliver" })).toBeVisible();
-});
-
-test("@release-review @r8 closing an idea returns to the exact filtered index", async ({
-	page,
-}) => {
-	await stubIdeas(page);
-	await page.goto("/#/ideas?area=dashboard&kind=deliver");
-	const idea = page.getByRole("link", { name: "Ship dashboard controls" });
-	await idea.click();
-	await expect(page).toHaveURL(/#\/backlog\/e2e-alpha\/rec-deliver$/);
-	await page.getByRole("button", { name: "Back" }).click();
-	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=deliver$/);
-	await expect(idea).toBeVisible();
-	await idea.click();
-	await page.getByRole("button", { name: "Back" }).press("Escape");
-	await expect(page).toHaveURL(/#\/ideas\?area=dashboard&kind=deliver$/);
-});
-
-test("preserves an unexpected kind and an unavailable area in the filters", async ({
-	page,
-}) => {
-	await stubIdeas(page, {
-		...index,
-		ideas: [
-			...index.ideas,
-			{
-				...index.ideas[0],
-				id: "rec-imported",
-				subject: "imported",
-				text: "Imported idea",
-				kind: "legacy-kind",
-				area: "retired-area",
-			},
-		],
-	});
-	await page.goto("/#/ideas?kind=legacy-kind&area=retired-area");
+	await page.goto(`/#/ideas/${READY}`);
+	await grantClipboard(page);
+	const before = await ideasIndex(request);
 	await expect(
-		page.getByRole("heading", { name: "legacy-kind" }),
-	).toBeVisible();
-	await expect(page.locator("[data-open-idea=imported]")).toContainText(
-		"retired-area (inactive or unavailable)",
+		page.locator("[data-item-action]").getByRole("button"),
+	).toHaveText(/Promote/);
+	await page.getByRole("button", { name: "Promote" }).click();
+	await page.getByRole("menuitem", { name: /One phase/ }).click();
+	await expect(page.locator("[data-promote-status]")).toContainText(
+		"The prompt is copied",
 	);
-	await expect(page.getByRole("heading", { name: "Unclassified" })).toHaveCount(
-		0,
+	expect(await readClipboard(page)).toBe(
+		`Run align on idea ${READY} and promote it to one phase`,
 	);
+	await page.getByRole("button", { name: "Promote" }).click();
+	await page.getByRole("menuitem", { name: /A milestone/ }).click();
+	expect(await readClipboard(page)).toBe(
+		`Run align on idea ${READY} and promote it to a milestone`,
+	);
+	expect(await ideasIndex(request)).toEqual(before);
+});
+
+test("a browser that refuses the clipboard shows the prompt as text", async ({
+	page,
+}) => {
+	await refuseClipboard(page);
+	await page.goto(`/#/ideas/${READY}`);
+	await page.getByRole("button", { name: "Promote" }).click();
+	await page.getByRole("menuitem", { name: /One phase/ }).click();
+	await expect(page.locator("[data-prompt-text]")).toHaveText(
+		`Run align on idea ${READY} and promote it to one phase`,
+	);
+	await page.goto(`/#/ideas/${RESEARCH}`);
+	await page.getByRole("button", { name: "Copy prompt" }).click();
+	await expect(page.locator(".needs-prompt")).toContainText(
+		`Research the question of idea ${RESEARCH}`,
+	);
+});
+
+test("an idea in research copies a prompt to research its question", async ({
+	page,
+}) => {
+	await page.goto(`/#/ideas/${RESEARCH}`);
+	await grantClipboard(page);
+	await expect(page.locator('[data-fact="stage"]')).toContainText(
+		"Needs research",
+	);
+	await expect(page.locator('[data-idea-section="research"]')).toContainText(
+		"Not started",
+	);
+	await page.getByRole("button", { name: "Copy prompt" }).click();
+	await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+	expect(await readClipboard(page)).toContain(
+		`Research the question of idea ${RESEARCH}`,
+	);
+});
+
+test("a rough idea shows Finish idea and names its missing section", async ({
+	page,
+}) => {
+	await page.goto(`/#/ideas/${ROUGH}`);
+	const finish = page.getByRole("link", { name: "Finish idea" });
+	await expect(finish).toHaveAttribute("href", `#/ideas/${ROUGH}`);
+	await expect(page.locator("[data-item-action]")).toContainText(
+		"Needs a success statement",
+	);
+	await expect(page.locator('[data-idea-section="success"]')).toContainText(
+		"Not written yet",
+	);
+	await expect(page.locator('[data-idea-section="problem"]')).not.toContainText(
+		"Not written yet",
+	);
+	await finish.click();
+	await expect(page).toHaveURL(new RegExp(`#/ideas/${ROUGH}$`));
+});
+
+test("a closed idea shows no main action and keeps its record", async ({
+	page,
+}) => {
+	for (const subject of [PROMOTED, ANSWERED, DISMISSED]) {
+		await page.goto(`/#/ideas/${subject}`);
+		await expect(page.locator("[data-idea-page] h1")).toBeVisible();
+		await expect(page.locator("[data-item-action]")).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+	}
+	await page.goto(`/#/ideas/${ANSWERED}`);
+	await expect(page.locator('[data-idea-section="answer"]')).toContainText(
+		"Few check-runs repeat",
+	);
+	await page.goto(`/#/ideas/${PROMOTED}`);
+	const work = page.locator('[data-idea-section="work"]');
+	await expect(work).toContainText("E2E done phase");
+	await expect(work.getByRole("link")).toHaveAttribute(
+		"href",
+		"#/phase/e2e-alpha/e2e-done",
+	);
+});
+
+test("the Dismiss control sends the reason and shows a refusal", async ({
+	page,
+}) => {
+	await page.goto(`/#/ideas/${UNASSIGNED}`);
+	const sent: unknown[] = [];
+	await page.route(`**/api/ideas/${UNASSIGNED}/dismiss`, async (route) => {
+		sent.push(route.request().postDataJSON());
+		await route.fulfill(
+			sent.length === 1
+				? { status: 400, json: { error: "dismiss needs a reason" } }
+				: { json: { ok: true } },
+		);
+	});
+	await page.getByRole("button", { name: "Dismiss" }).click();
+	const dialog = page.getByRole("dialog");
+	await dialog.getByLabel("Reason").selectOption("duplicate");
+	await dialog.getByRole("button", { name: "Dismiss" }).click();
+	await expect(dialog.getByRole("alert")).toContainText("Name the idea");
+	await dialog.getByLabel("Replaced by").fill(READY);
+	await dialog.getByRole("button", { name: "Dismiss" }).click();
+	await expect(dialog.getByRole("alert")).toContainText(
+		"dismiss needs a reason",
+	);
+	await dialog.getByRole("button", { name: "Dismiss" }).click();
+	await expect(dialog).toHaveCount(0);
+	expect(sent).toEqual([
+		{ reason: "duplicate", replaced_by: READY },
+		{ reason: "duplicate", replaced_by: READY },
+	]);
+});
+
+test("the milestone page and each of its phases show the origin idea", async ({
+	page,
+}) => {
+	await page.goto("/#/milestone/e2e-bp/bp-m1");
+	const origins = page.locator("[data-milestone-page] [data-phase-origins]");
+	await expect(origins).toContainText("From idea");
+	await expect(
+		origins.getByRole("link", {
+			name: "Plan the whole milestone in one place",
+		}),
+	).toHaveAttribute("href", `#/ideas/${MILESTONE_IDEA}`);
+	await page.goto("/#/phase/e2e-bp/bp-done");
+	await expect(
+		page
+			.locator("[data-phase-origins]")
+			.getByRole("link", { name: "Plan the whole milestone in one place" }),
+	).toHaveAttribute("href", `#/ideas/${MILESTONE_IDEA}`);
+});
+
+test("a phase with its own origin idea shows that idea and the milestone idea", async ({
+	page,
+}) => {
+	await page.goto("/#/phase/e2e-bp/bp-old");
+	const origins = page.locator("[data-phase-origins]");
+	await expect(origins).toContainText("From idea");
+	await origins.getByText(/\+1 more/).click();
+	await expect(origins.getByRole("link")).toHaveText([
+		"Plan the whole milestone in one place",
+		"Write the outcomes before the phase ends",
+	]);
+	await origins
+		.getByRole("link", { name: "Write the outcomes before the phase ends" })
+		.click();
+	await expect(page).toHaveURL(new RegExp(`#/ideas/${PHASE_IDEA}$`));
+	await expect(page.locator('[data-idea-section="work"]')).toContainText(
+		"Phase before Outcomes",
+	);
+});
+
+test("a link from the area page and from an artifact opens the idea page", async ({
+	page,
+}) => {
+	await page.goto("/#/area/e2e-area");
+	await expect(
+		page.getByRole("link", {
+			name: "Record which host and session wrote each record",
+		}),
+	).toHaveAttribute("href", `#/ideas/${READY}`);
+	await page.goto("/#/artifacts/plan.v1");
+	await page.getByRole("button", { name: "Details" }).click();
+	await expect(
+		page.getByRole("link", { name: "artifact-review", exact: true }),
+	).toHaveAttribute("href", "#/ideas/artifact-review");
 });

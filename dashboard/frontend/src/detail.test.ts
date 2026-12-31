@@ -6,7 +6,6 @@
  * R15: task overlay shows GET /api/task.
  * R16: a retired requirement hash opens the phase page.
  * R17: record overlay shows GET /api/record.
- * R19: backlog overlay shows GET /api/backlog.
  */
 
 import { readFileSync } from "node:fs";
@@ -16,13 +15,7 @@ import { fileURLToPath } from "node:url";
 import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appSource } from "./appSource";
-import {
-	backlogHref,
-	detailTarget,
-	phaseHref,
-	recordHref,
-	taskHref,
-} from "./detail";
+import { detailTarget, phaseHref, recordHref, taskHref } from "./detail";
 import { parseRoute } from "./router";
 import { mountApp } from "./testing/mountApp";
 import { phaseResponse } from "./testing/phaseFixture";
@@ -246,61 +239,5 @@ describe("web-dashboard detail", () => {
 		expect(text).toContain("tuner:finding");
 		expect(text).toContain("Record payload marker");
 		expect(text).toContain("open-finding");
-	});
-
-	it("R19: Opening a backlog item shows the payload of GET /api/backlog.", async () => {
-		expect(detailSource).toMatch(/backlog\?effort=/);
-		expect(appSource).toMatch(/backlogHref/);
-
-		const href = backlogHref("dashboard", "b1");
-		expect(href).toBe("#/backlog/dashboard/b1");
-		expect(detailTarget(parseRoute(href))).toEqual({
-			kind: "backlog",
-			apiPath: "backlog?effort=dashboard&id=b1",
-		});
-
-		const backlogPayload = {
-			item: {
-				id: "b1",
-				subject: "park-me",
-				text: "parked work",
-				status: "open",
-				source: "chat",
-				kind: "deliver",
-				labels: [],
-				area: "",
-				state: "open",
-			},
-		};
-
-		stubFetch(
-			makeSnapshot([
-				effort({
-					effort: "dashboard",
-					backlog: [
-						{
-							id: "b1",
-							subject: "park-me",
-							text: "parked work",
-							status: "open",
-							source: "chat",
-							kind: "",
-							labels: [],
-							area: "",
-							state: "open",
-						},
-					],
-				}),
-			]),
-			{ "/api/backlog?": backlogPayload },
-		);
-
-		await mountDashboard();
-		await openAndSettle(href);
-		expect(document.querySelector('[data-detail="backlog"]')).toBeTruthy();
-		const text = payloadText();
-		expect(text).toContain("park-me");
-		expect(text).toContain("parked work");
-		expect(text).toContain('"status": "open"');
 	});
 });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import type { AreaView } from "../../api-types";
-  import { ideasHref } from "../../ideas";
+  import { ideaHref, ideasHref } from "../../ideas";
   import IdeaMeta from "./IdeaMeta.svelte";
 
   let { area }: { area: AreaView } = $props();
@@ -44,7 +44,7 @@
       <div class="surface surface-list" data-area-open>
         {#each open as idea (idea.subject)}
           <div class="lrow" data-idea={idea.subject}>
-            <span class="text">{idea.text || idea.subject}</span>
+            <a class="text hover:underline" href={ideaHref(idea.subject)}>{idea.text || idea.subject}</a>
             <IdeaMeta kind={idea.kind} labels={idea.labels} effort={idea.effort} />
           </div>
         {/each}
@@ -60,7 +60,7 @@
         <div class="surface surface-list" data-area-dismissed>
           {#each dismissed as idea (idea.subject)}
             <div class="lrow" data-idea={idea.subject}>
-              <span class="text">{idea.text || idea.subject}</span>
+              <a class="text hover:underline" href={ideaHref(idea.subject)}>{idea.text || idea.subject}</a>
               <span class="meta" data-idea-reason>
                 {idea.dismissed_reason}{idea.replaced_by ? ` → ${idea.replaced_by}` : ""}
               </span>

@@ -9,8 +9,8 @@
   import { polling } from "$lib/state/polling.svelte";
   import { getJson } from "../../api";
   import type { AreasResponse, IdeasResponse } from "../../api-types";
-  import { areaHref, backlogHref, effortHref, openHash, phaseHref } from "../../detail";
-  import { ideasHref } from "../../ideas";
+  import { areaHref, effortHref, openHash, phaseHref } from "../../detail";
+  import { ideaHref } from "../../ideas";
   import type { Snapshot } from "../../types";
 
   interface PaletteEntry {
@@ -133,19 +133,18 @@
         });
       }
     }
-    for (const idea of ideasData?.ideas ?? []) {
-      const href =
-        idea.effort && idea.backlog_available
-          ? backlogHref(idea.effort, idea.id)
-          : ideasHref(idea.area || null, idea.kind || null);
-      out.push({
-        id: `idea:${idea.id || idea.subject}`,
-        group: "Ideas",
-        title: idea.text || idea.subject,
-        subtitle: [idea.area || "Unassigned", idea.kind].filter(Boolean).join(", "),
-        href,
-        keywords: `${idea.text} ${idea.subject} ${idea.area} ${idea.labels.join(" ")}`.toLowerCase(),
-      });
+    for (const group of ideasData?.groups ?? []) {
+      if (!group.open) continue;
+      for (const idea of group.ideas) {
+        out.push({
+          id: `idea:${idea.id || idea.subject}`,
+          group: "Ideas",
+          title: idea.title || idea.subject,
+          subtitle: [idea.area_title, group.title].join(", "),
+          href: ideaHref(idea.subject),
+          keywords: `${idea.title} ${idea.subject} ${idea.area} ${idea.area_title}`.toLowerCase(),
+        });
+      }
     }
     return out;
   });

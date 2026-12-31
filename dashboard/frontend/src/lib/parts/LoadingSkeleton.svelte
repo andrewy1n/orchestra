@@ -42,23 +42,14 @@
     </div>
   {:else if screen === "ideas"}
     <span class="skeleton-line skeleton-control"></span>
-    <div class="idea-browser">
-      <div class="ideas-area-index">
-        {#each slots as slot (slot)}
-          <span class="skeleton-line skeleton-title"></span>
-        {/each}
-      </div>
-      <div class="ideas-groups">
-        {#each slots as slot (slot)}
-          <div class="ideas-group">
-            <span class="skeleton-line skeleton-short"></span>
-            <div class="surface">
-              <div class="skeleton-row"><span class="skeleton-line skeleton-title"></span></div>
-              <div class="skeleton-row"><span class="skeleton-line skeleton-medium"></span></div>
-            </div>
-          </div>
-        {/each}
-      </div>
+    <div class="skeleton-rows">
+      {#each slots as slot (slot)}
+        <span class="skeleton-line skeleton-short"></span>
+        <div class="surface">
+          <div class="skeleton-row"><span class="skeleton-line skeleton-title"></span></div>
+          <div class="skeleton-row"><span class="skeleton-line skeleton-medium"></span></div>
+        </div>
+      {/each}
     </div>
   {:else}
     <div class="skeleton-rows">

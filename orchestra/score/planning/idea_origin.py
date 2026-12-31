@@ -60,21 +60,42 @@ def _origin(record: Record, named: Named) -> OriginIdea:
     )
 
 
+def _promoted(records: Sequence[Record]) -> list[Record]:
+    return [
+        record
+        for record in records
+        if record["record_type"] == IDEA_TYPE
+        and not is_inactive(record["lifecycle_state"])
+        and record_optional_blank_text(record, "status") == "promoted"
+    ]
+
+
+def _oldest_first(found: list[OriginIdea]) -> tuple[OriginIdea, ...]:
+    return tuple(sorted(found, key=lambda idea: (_when(idea.record), idea.subject)))
+
+
 def origin_ideas(
     records: Sequence[Record], phase: str, milestone: str | None
 ) -> tuple[OriginIdea, ...]:
     """The live promoted ideas that name the phase or its milestone, oldest first."""
     found: list[OriginIdea] = []
-    for record in records:
-        if record["record_type"] != IDEA_TYPE or is_inactive(record["lifecycle_state"]):
-            continue
-        if record_optional_blank_text(record, "status") != "promoted":
-            continue
+    for record in _promoted(records):
         if record_optional_blank_text(record, "phase") == phase:
             found.append(_origin(record, "phase"))
         elif milestone is not None and record_optional_blank_text(record, "milestone") == milestone:
             found.append(_origin(record, "milestone"))
-    return tuple(sorted(found, key=lambda idea: (_when(idea.record), idea.subject)))
+    return _oldest_first(found)
+
+
+def milestone_origin_ideas(records: Sequence[Record], milestone: str) -> tuple[OriginIdea, ...]:
+    """The live promoted ideas that name the milestone, oldest first."""
+    return _oldest_first(
+        [
+            _origin(record, "milestone")
+            for record in _promoted(records)
+            if record_optional_blank_text(record, "milestone") == milestone
+        ]
+    )
 
 
 def origin_pins(ideas: Sequence[OriginIdea]) -> tuple[str, ...]:

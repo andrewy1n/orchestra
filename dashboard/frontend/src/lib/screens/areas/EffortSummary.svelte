@@ -2,6 +2,7 @@
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { effortHref } from "../../../detail";
+  import { ideaHref } from "../../../ideas";
   import { renderInlineMarkdown } from "../../../markdown";
   import { orderedPhases } from "../../../milestoneBranch";
   import type { EffortView } from "../../../types";
@@ -36,7 +37,7 @@
         <ul>
           {#each origins as idea (idea.subject)}
             <li data-effort-origin={idea.subject} data-idea={idea.subject}>
-              {@html renderInlineMarkdown(idea.text || idea.subject)}
+              <a class="hover:underline" href={ideaHref(idea.subject)}>{@html renderInlineMarkdown(idea.text || idea.subject)}</a>
               {#if idea.state}<Status class="ml-1" data-idea-state>{idea.state}</Status>{/if}
             </li>
           {/each}

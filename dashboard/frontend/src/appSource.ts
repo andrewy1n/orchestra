@@ -23,7 +23,6 @@ const FILES = [
 	"lib/screens/NeedTile.svelte",
 	"lib/screens/Overlay.svelte",
 	"lib/screens/PhasePage.svelte",
-	"lib/screens/ConfirmModal.svelte",
 	"lib/state/polling.svelte.ts",
 	"lib/state/areas.svelte.ts",
 	"lib/state/overlay.svelte.ts",

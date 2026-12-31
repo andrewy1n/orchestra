@@ -200,9 +200,9 @@ def test_a_check_run_that_breaks_its_schema_is_a_server_error(project: Project, 
         ("/api/task?id=rec-missing", "unsafe record id 'rec-missing'"),
         ("/api/deliver?effort=missing&phase=p1", "effort missing not found"),
         ("/api/phase?effort=alpha&phase=missing", "phase missing not found in alpha"),
-        ("/api/backlog?effort=alpha&id=rec-missing", "backlog item rec-missing not found"),
+        ("/api/ideas/rec-missing", "idea rec-missing not found"),
     ],
-    ids=["record", "invalid-record", "invalid-task", "effort", "phase", "backlog"],
+    ids=["record", "invalid-record", "invalid-task", "effort", "phase", "idea"],
 )
 def test_an_unknown_item_is_still_not_found(project: Project, path: str, cause: str) -> None:
     response = _client(project).get(path)

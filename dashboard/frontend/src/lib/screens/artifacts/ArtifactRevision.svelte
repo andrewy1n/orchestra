@@ -6,6 +6,7 @@
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import type { ArtifactHistoryRevision } from "../../../api-types";
   import { effortHref, phaseHref } from "../../../detail";
+  import { ideaHref } from "../../../ideas";
   import { artifactHref } from "../../../router";
   import ArtifactPreview from "./ArtifactPreview.svelte";
   import { recordedDate, revisionLabel } from "./libraryModel";
@@ -80,7 +81,7 @@
             <li class="py-1">{phase}<p class="text-xs text-muted-foreground">Phase</p></li>
           {/each}
           {#each revision.ideas as idea (idea)}
-            <li class="py-1">{idea}<p class="text-xs text-muted-foreground">Idea</p></li>
+            <li class="py-1"><a class="hover:underline" href={ideaHref(idea)}>{idea}</a><p class="text-xs text-muted-foreground">Idea</p></li>
           {/each}
         </ul>
         {#if unlinked}

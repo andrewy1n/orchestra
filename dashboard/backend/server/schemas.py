@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, RootModel
 
 from dashboard.backend.shipped import ChangeKind, ListingState
+from orchestra.composer.records import IdeaStage
 from orchestra.conductor.agents.runs import RunOutcome
 from orchestra.conductor.agents.types import ErrorKind
 from orchestra.conductor.landing.merge_decision import DecisionKind, ReasonKind
@@ -189,6 +190,7 @@ class MilestoneRow(Model):
     goal: str
     exit_criteria: list[Criterion]
     phases: list[MilestonePhase]
+    origins: list[PhaseOrigin] = Field(default_factory=list)
 
 
 class PullRequest(Model):
@@ -307,20 +309,83 @@ class IdeaArea(Model):
     title: str
 
 
-class OpenIdea(Model):
+class IdeaWork(Model):
+    kind: Literal["phase", "milestone"]
+    subject: str
+    title: str
+    state: str
+    href: str | None
+
+
+class IdeaRow(Model):
     id: str
     subject: str
-    text: str
-    kind: str
-    labels: list[str]
+    title: str
+    stage: IdeaStage
     area: str
-    effort: str
-    backlog_available: bool
+    area_title: str
+    recorded_at: str
+    line: str
+    work: IdeaWork | None
+
+
+class IdeaGroup(Model):
+    stage: IdeaStage
+    title: str
+    open: bool
+    ideas: list[IdeaRow]
 
 
 class IdeasResponse(Model):
-    ideas: list[OpenIdea]
+    groups: list[IdeaGroup]
     areas: list[IdeaArea]
+
+
+class IdeaResearch(Model):
+    revision: str
+    subject: str
+    title: str
+    ordinal: int
+    newest_revision: str
+    newest_ordinal: int
+    href: str
+    compare_href: str | None
+
+
+class IdeaPrompts(Model):
+    promote_phase: str | None
+    promote_milestone: str | None
+    research: str | None
+
+
+class IdeaDetail(Model):
+    id: str
+    subject: str
+    title: str
+    stage: IdeaStage
+    stage_title: str
+    action: Literal["promote", "research", "finish"] | None
+    area: str
+    area_title: str
+    labels: list[str]
+    recorded_at: str
+    problem: str
+    success: str
+    question: str
+    answer: str
+    missing: list[str]
+    line: str
+    research: list[IdeaResearch]
+    work: IdeaWork | None
+    prompts: IdeaPrompts
+    dismiss_reasons: list[str]
+    replacement_reasons: list[str]
+    can_dismiss: bool
+
+
+class IdeaDismissRequest(Model):
+    reason: str
+    replaced_by: str | None = None
 
 
 class ProductStatement(Model):
@@ -755,26 +820,6 @@ class RecordResponse(Model):
     record: StoredRecord
 
 
-class BacklogItem(Model):
-    id: str
-    subject: str
-    effort: str
-    text: str
-    status: str
-    source: str
-    phase: str
-    body: str
-    record_type: str
-    kind: str
-    labels: list[str]
-    area: str
-    state: str
-
-
-class BacklogResponse(Model):
-    item: BacklogItem
-
-
 class RunFlags(Model):
     prefer: list[str]
     exclude: list[str]
@@ -1166,6 +1211,7 @@ class RepairDetail(Model):
     source: str
     recorded_at: str
     stage: RepairStage
+    stage_title: str
     reason: str
     observed: str
     expected: str

@@ -58,13 +58,16 @@ def test_fields_on_summary_and_item(store, cli):
     idea = _seed(cli)
     client = _client(store)
     summary = _hub_item(client, "refund-flow")
-    detail = client.get("/api/backlog", params={"effort": "alpha", "id": idea["id"]})
+    detail = client.get("/api/ideas/refund-flow")
     assert detail.status_code == 200, detail.text
-    for row in (summary, detail.json()["item"]):
-        assert row["kind"] == "evaluate"
-        assert row["labels"] == ["docs", "security"]
-        assert row["area"] == "billing"
-        assert row["state"] == "open"
+    page = detail.json()
+    assert summary["kind"] == "evaluate"
+    assert summary["labels"] == ["docs", "security"]
+    assert summary["area"] == "billing"
+    assert summary["state"] == "open"
+    assert page["labels"] == ["docs", "security"]
+    assert page["area"] == "billing"
+    assert page["id"] == idea["id"]
 
 
 def test_blank_labels_and_area_when_the_idea_has_none(store, cli):

@@ -27,20 +27,24 @@ def _read(project: Project) -> dict[str, JsonObject]:
     with TestClient(create_app(project)) as client:
         response = client.get("/api/ideas")
     assert response.status_code == 200, response.text
-    return {item["subject"]: item for item in response.json()["ideas"]}
+    return {row["subject"]: row for group in response.json()["groups"] for row in group["ideas"]}
 
 
-def test_r1_lists_only_current_open_ideas(store: Path) -> None:
+def test_r1_lists_each_current_idea_once_with_its_stage(store: Path) -> None:
     project = open_store(store)
     old = _idea(project, "revised", kind="deliver")
     current = project.supersede(old, payload={"kind": "evaluate"})["record"]
     _idea(project, "promoted", status="promoted")
     _idea(project, "dismissed", status="dismissed", dismissed_reason="obsolete")
     ideas = _read(project)
-    assert list(ideas) == ["revised"]
+    assert {subject: row["stage"] for subject, row in ideas.items()} == {
+        "revised": "rough",
+        "promoted": "promoted",
+        "dismissed": "dismissed",
+    }
     assert ideas["revised"]["id"] == current["id"]
-    assert ideas["revised"]["kind"] == "evaluate"
-    assert ideas["revised"]["text"] == "Summary of revised."
+    assert ideas["revised"]["title"] == "Summary of revised."
+    assert "kind" not in ideas["revised"]
 
 
 def test_r5_includes_open_ideas_without_an_active_area(store: Path) -> None:
@@ -55,6 +59,7 @@ def test_r5_includes_open_ideas_without_an_active_area(store: Path) -> None:
     ideas = _read(project)
     assert set(ideas) == {"linked-unplaced", "unplaced"}
     assert all(idea["area"] == "" for idea in ideas.values())
+    assert all(idea["area_title"] == "Unassigned" for idea in ideas.values())
 
 
 def test_r7_uses_effective_effort_placement(store: Path) -> None:
@@ -70,33 +75,19 @@ def test_r7_uses_effective_effort_placement(store: Path) -> None:
     _idea(project, "linked", effort="example", kind="deliver")
     idea = _read(project)["linked"]
     assert idea["area"] == "target"
-    assert idea["effort"] == "example"
+    assert idea["area_title"] == "Target"
 
 
-def test_closed_effort_keeps_its_open_idea_without_a_backlog_action(store: Path) -> None:
+def test_an_idea_from_a_closed_effort_is_listed_and_readable(store: Path) -> None:
     project = open_store(store)
     project.create(
         record_type="score:effort",
         subject="closed",
         payload={"goal": "Closed effort.", "kind": "deliver", "status": "closed"},
     )
-    project.create(
-        record_type="score:effort",
-        subject="current",
-        payload={"goal": "Current effort.", "kind": "deliver"},
-    )
     closed_id = _idea(project, "from-closed", effort="closed", kind="deliver")
-    current_id = _idea(project, "from-current", effort="current", kind="deliver")
     ideas = _read(project)
     assert ideas["from-closed"]["id"] == closed_id
-    assert ideas["from-closed"]["backlog_available"] is False
-    assert ideas["from-current"]["backlog_available"] is True
     with TestClient(create_app(project)) as client:
-        assert (
-            client.get("/api/backlog", params={"effort": "current", "id": current_id}).status_code
-            == 200
-        )
-        assert (
-            client.get("/api/backlog", params={"effort": "closed", "id": closed_id}).status_code
-            == 404
-        )
+        assert client.get("/api/ideas/from-closed").status_code == 200
+        assert client.get(f"/api/ideas/{closed_id}").status_code == 200

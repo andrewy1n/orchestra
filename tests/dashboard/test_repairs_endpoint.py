@@ -80,7 +80,11 @@ def test_repairs_and_head_bound_sign_off(store: Path) -> None:
     hub = response.json()
     assert hub["active_phases"][0]["origins"] == [
         {"kind": "repair", "title": "Timing", "href": "#/repairs/timing"},
-        {"kind": "idea", "title": "Report where delivery time goes.", "href": None},
+        {
+            "kind": "idea",
+            "title": "Report where delivery time goes.",
+            "href": "#/ideas/timing-idea",
+        },
     ]
     assert any(item["kind"] == "repair-sign-off" for item in hub["needs_you"])
     assert all(item["kind"] != "pr-awaiting-merge" for item in hub["needs_you"])

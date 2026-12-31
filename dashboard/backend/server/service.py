@@ -18,7 +18,6 @@ import orchestra.views.read.store as store
 from dashboard.backend import (
     architecture,
     areas,
-    backlog,
     hub,
     ideas,
     product,
@@ -31,6 +30,7 @@ from dashboard.backend.server.pull_requests import PhaseReviewCache
 from dashboard.backend.shipped import ListingState, shipped_view
 from orchestra.canon.errors import StoreError, StoreLockError
 from orchestra.canon.project import Project
+from orchestra.composer import idea as idea_commands
 from orchestra.composer.architecture import Scope
 from orchestra.conductor.agents.telemetry import (
     TelemetryError,
@@ -59,7 +59,6 @@ from orchestra.views.read.pull_requests import PullRequestListing, listing_versi
 from orchestra.views.read.records import list_records, records_by_effort
 from orchestra.views.read.runs import runs_view
 from orchestra.views.read.snapshot import (
-    BacklogItem,
     EffortView,
     Snapshot,
     load_snapshot,
@@ -74,6 +73,7 @@ if TYPE_CHECKING:
 CachedResponse = (
     schemas.AreasResponse
     | schemas.IdeasResponse
+    | schemas.IdeaDetail
     | schemas.RepairsResponse
     | schemas.RepairDetail
     | schemas.ProductResponse
@@ -575,11 +575,31 @@ class Reader:
         with self.cache.request():
             return self.cache.remember(
                 ("ideas",),
-                lambda: schemas.IdeasResponse.model_validate(
-                    ideas.load_open_ideas(self.read_target)
-                ),
+                lambda: schemas.IdeasResponse.model_validate(ideas.load_ideas(self.read_target)),
                 schemas.IdeasResponse,
             )
+
+    def idea(self, reference: str) -> schemas.IdeaDetail:
+        with self.cache.request():
+            return self.cache.remember(
+                ("idea", reference),
+                lambda: schemas.IdeaDetail.model_validate(
+                    ideas.load_idea(self.read_target, reference)
+                ),
+                schemas.IdeaDetail,
+            )
+
+    def dismiss_idea(
+        self, reference: str, reason: str, replaced_by: str | None
+    ) -> schemas.OkResponse:
+        with self.cache.request():
+            subject = ideas.idea_subject(self.read_target, reference)
+        try:
+            idea_commands.dismiss(self.target, subject, reason, replaced_by)
+        except idea_commands.IdeaError as exc:
+            raise WriteError(str(exc), 400) from exc
+        self.cache.drop()
+        return schemas.OkResponse(ok=True)
 
     def product(self) -> schemas.ProductResponse:
         with self.cache.request():
@@ -673,57 +693,9 @@ class Reader:
                 artifacts.compare(self.read_target, base, head)
             )
 
-    def backlog(self, effort: str, item_id: str) -> schemas.BacklogResponse:
-        with self.cache.request():
-            view = self.cache.effort(effort)
-        for item in view.backlog:
-            if item.id == item_id:
-                return schemas.BacklogResponse(item=schemas.BacklogItem.model_validate(item))
-        raise store.ModelNotFoundError(f"backlog item {item_id} not found")
-
-    def _find_backlog(self, item_id: str, effort: str | None = None) -> BacklogItem:
-        if effort:
-            view = self.cache.effort(effort)
-            for item in view.backlog:
-                if item.id == item_id:
-                    return item
-            raise store.ModelNotFoundError(f"backlog item {item_id} not found")
-        for view in self.cache.current().efforts:
-            for item in view.backlog:
-                if item.id == item_id:
-                    return item
-        raise store.ModelNotFoundError(f"backlog item {item_id} not found")
-
-    def write_backlog(self, body: dict[str, object]) -> schemas.OkResponse:
-        """POST /api/backlog — dismiss or promote an open backlog item."""
-        item_id = str(body.get("id") or "").strip()
-        action = str(body.get("action") or "").strip().lower()
-        if not item_id or not action:
-            raise WriteError("missing id or action", 400)
-        effort = str(body.get("effort") or "").strip() or None
-        item = self._find_backlog(item_id, effort)
-        try:
-            if action == "dismiss":
-                backlog.dismiss_item(
-                    self.target,
-                    item,
-                    reason=str(body.get("reason") or "").strip(),
-                    replaced_by=str(body.get("replaced_by") or "").strip(),
-                )
-            elif action == "promote":
-                backlog.promote_item(self.target, item)
-            else:
-                raise WriteError(f"unsupported action {action!r}", 400)
-        except backlog.BacklogRefused as exc:
-            raise WriteError(str(exc), 400) from exc
-        except backlog.BacklogError as exc:
-            raise WriteError(str(exc), 400) from exc
-        self.cache.drop()
-        return schemas.OkResponse(ok=True)
-
 
 class WriteError(OrchestraError):
-    """HTTP-mapped failure for a backlog write."""
+    """HTTP-mapped failure for a dashboard write."""
 
     def __init__(self, message: str, status: int) -> None:
         super().__init__(message)

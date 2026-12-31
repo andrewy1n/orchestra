@@ -20,26 +20,6 @@
 		],
 		"status": 200
 	},
-	"backlog": {
-		"body": {
-			"item": {
-				"area": "",
-				"body": "Park this idea.\n",
-				"effort": "alpha",
-				"id": "<composer:idea:park-me>",
-				"kind": "deliver",
-				"labels": [],
-				"phase": "p-one",
-				"record_type": "composer:idea",
-				"source": "chat",
-				"state": "open",
-				"status": "open",
-				"subject": "park-me",
-				"text": "Park this idea."
-			}
-		},
-		"status": 200
-	},
 	"error-architecture-two-scopes": {
 		"body": {
 			"error": "use at most one of area, component, interface"
@@ -49,12 +29,6 @@
 	"error-architecture-unknown-scope": {
 		"body": {
 			"error": "record nope: field scope: names no component"
-		},
-		"status": 404
-	},
-	"error-backlog-unknown": {
-		"body": {
-			"error": "backlog item rec-missing not found"
 		},
 		"status": 404
 	},
@@ -219,27 +193,35 @@
 		"status": 200
 	},
 	"ideas-index": {
+		"status": 200,
 		"body": {
+			"groups": [
+				{
+					"stage": "rough",
+					"title": "Rough",
+					"open": true,
+					"ideas": [
+						{
+							"id": "<composer:idea:park-me>",
+							"subject": "park-me",
+							"title": "Park this idea.",
+							"stage": "rough",
+							"area": "",
+							"area_title": "Unassigned",
+							"recorded_at": "<timestamp>",
+							"line": "Needs a problem and a success statement",
+							"work": null
+						}
+					]
+				}
+			],
 			"areas": [
 				{
 					"subject": "billing",
 					"title": "Billing"
 				}
-			],
-			"ideas": [
-				{
-					"area": "",
-					"backlog_available": true,
-					"effort": "alpha",
-					"id": "<composer:idea:park-me>",
-					"kind": "deliver",
-					"labels": [],
-					"subject": "park-me",
-					"text": "Park this idea."
-				}
 			]
-		},
-		"status": 200
+		}
 	},
 	"phase": {
 		"body": {
@@ -522,5 +504,48 @@
 			"token": "<token>"
 		},
 		"status": 200
+	},
+	"idea": {
+		"status": 200,
+		"body": {
+			"id": "<composer:idea:park-me>",
+			"subject": "park-me",
+			"title": "Park this idea.",
+			"stage": "rough",
+			"stage_title": "Rough",
+			"action": "finish",
+			"area": "",
+			"area_title": "Unassigned",
+			"labels": [],
+			"recorded_at": "<timestamp>",
+			"problem": "",
+			"success": "",
+			"question": "",
+			"answer": "",
+			"missing": ["Problem", "Success"],
+			"line": "Needs a problem and a success statement",
+			"research": [],
+			"work": null,
+			"prompts": {
+				"promote_phase": null,
+				"promote_milestone": null,
+				"research": null
+			},
+			"dismiss_reasons": [
+				"duplicate",
+				"done-elsewhere",
+				"obsolete",
+				"wont-do",
+				"superseded"
+			],
+			"replacement_reasons": ["duplicate", "superseded"],
+			"can_dismiss": true
+		}
+	},
+	"error-idea-unknown": {
+		"status": 404,
+		"body": {
+			"error": "idea rec-missing not found"
+		}
 	}
 }

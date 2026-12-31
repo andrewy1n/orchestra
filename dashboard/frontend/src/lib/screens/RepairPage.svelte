@@ -2,6 +2,7 @@
   import GitBranch from "@lucide/svelte/icons/git-branch";
   import { Button } from "$lib/components/ui/button/index.js";
   import CardRow from "$lib/parts/CardRow.svelte";
+  import ItemPage from "$lib/parts/ItemPage.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -84,53 +85,65 @@
   </div>
 {/snippet}
 
-<article class="page repair" data-repair-page>
-  <nav class="crumbs" aria-label="Repair breadcrumb">
-    <a href="#/repairs">Repairs</a>
-    {#if repair}<span aria-hidden="true">›</span><span>{repair.area_title}</span>{/if}
-  </nav>
-  {#if error}
+{#snippet mainAction(detail: RepairDetail)}
+  {#if detail.sign_off_head && detail.sign_off_head !== signedHead}
+    {@const head = detail.sign_off_head}
+    <Button size="sm" class="pointer-coarse:min-h-11" disabled={busy} onclick={() => signOff(head)}>Sign off</Button>
+  {:else if signedHead}
+    <Status tone="ok" role="status">Signed off</Status>
+  {:else if detail.prompt}
+    <CopyPrompt prompt={detail.prompt} />
+  {/if}
+  {#if actionError}<p class="error-note" role="alert">{actionError}</p>{/if}
+{/snippet}
+
+{#if error}
+  <article class="page" data-repair-page>
+    <nav class="crumb"><a href="#/repairs">Repairs</a></nav>
     <p class="error-note" role="alert">Repair unavailable. {error}</p>
-  {:else if !repair}
+  </article>
+{:else if !repair}
+  <article class="page" data-repair-page>
     <p class="empty-note" role="status">Loading repair…</p>
-  {:else}
-    <header>
-      <div class="head">
-        <h1>{repair.title}</h1>
-        <p class="facts muted"><span>{repair.source}</span><span>{relativeTime(repair.recorded_at)}</span></p>
-      </div>
-      {#if repair.sign_off_head && repair.sign_off_head !== signedHead}
-        {@const head = repair.sign_off_head}
-        <Button size="sm" class="pointer-coarse:min-h-11" disabled={busy} onclick={() => signOff(head)}>Sign off</Button>
-      {:else if signedHead}
-        <Status tone="ok" role="status">Signed off</Status>
-      {:else if repair.prompt}
-        <CopyPrompt prompt={repair.prompt} />
-      {/if}
-    </header>
-    {#if actionError}<p class="error-note" role="alert">{actionError}</p>{/if}
-    <p class="next">{repair.sign_off_head ? "Check the evidence and sign off on the published fix." : repair.reason || labels[repair.stage]}</p>
+  </article>
+{:else}
+  {@const detail = repair}
+  {@const hasAction = Boolean(detail.sign_off_head || signedHead || detail.prompt)}
+  <ItemPage
+    listHref="#/repairs"
+    listLabel="Repairs"
+    title={detail.title}
+    facts={[
+      { label: "Stage", value: detail.stage_title },
+      { label: "Area", value: detail.area_title },
+      { label: "Age", value: relativeTime(detail.recorded_at) },
+      { label: "Source", value: detail.source },
+    ]}
+    action={hasAction ? action : undefined}
+    data-repair-page
+  >
+    <p class="next">{detail.sign_off_head ? "Check the evidence and sign off on the published fix." : detail.reason || labels[detail.stage]}</p>
     <div class="pair">
-      <section><SectionHeading title="What happens" /><p>{repair.observed}</p></section>
-      <section><SectionHeading title="What should happen" /><p>{repair.expected}</p></section>
+      <section><SectionHeading title="What happens" /><p>{detail.observed}</p></section>
+      <section><SectionHeading title="What should happen" /><p>{detail.expected}</p></section>
     </div>
     <section>
       <SectionHeading title="Repro" />
-      {#if repair.repro}
+      {#if detail.repro}
         <div class="surface term">
-          {#if repair.repro.command}<code>$ {repair.repro.command}</code>{/if}
-          <code class="repro-output">{repair.repro.output}</code>
-          <span class="muted">Recorded at {repair.repro.revision}</span>
+          {#if detail.repro.command}<code>$ {detail.repro.command}</code>{/if}
+          <code class="repro-output">{detail.repro.output}</code>
+          <span class="muted">Recorded at {detail.repro.revision}</span>
         </div>
       {:else}
         <p class="muted">No repro recorded.</p>
       {/if}
     </section>
-    {#if repair.cause}
-      <section><SectionHeading title="Cause" /><p>{repair.cause}</p></section>
+    {#if detail.cause}
+      <section><SectionHeading title="Cause" /><p>{detail.cause}</p></section>
     {/if}
-    {#if repair.phase}
-      {@const phase = repair.phase}
+    {#if detail.phase}
+      {@const phase = detail.phase}
       <section>
         <SectionHeading title="Phase" />
         <div class="surface">
@@ -145,37 +158,98 @@
     <section>
       <SectionHeading title="Proof" />
       <p class="facts muted">
-        <span>{methods[repair.proof] ?? repair.proof}</span>
-        {#if repair.regression_test}<code>{repair.regression_test}</code>{/if}
-        {#if repair.sign_off_head && repair.phase}<a class="explorer-link" href={`${repair.phase.href}/tab/review`}>Review phase evidence</a>{/if}
+        <span>{methods[detail.proof] ?? detail.proof}</span>
+        {#if detail.regression_test}<code>{detail.regression_test}</code>{/if}
+        {#if detail.sign_off_head && detail.phase}<a class="explorer-link" href={`${detail.phase.href}/tab/review`}>Review phase evidence</a>{/if}
       </p>
       <div class="pair runs">
-        {@render run("Before the fix", repair.before, true)}
-        {@render run("After the fix", repair.after, false)}
+        {@render run("Before the fix", detail.before, true)}
+        {@render run("After the fix", detail.after, false)}
       </div>
     </section>
-  {/if}
-</article>
+  </ItemPage>
+
+  {#snippet action()}{@render mainAction(detail)}{/snippet}
+{/if}
 
 <style>
-  .repair { display: grid; gap: 26px; max-width: 62rem; container-type: inline-size; }
-  .repair h1 { font-size: var(--text-2xl); }
-  .crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: -14px; color: var(--text-muted); font-size: var(--text-xs); }
-  .crumbs a:hover { text-decoration: underline; }
-  header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; }
-  .head { display: grid; flex: 1 1 14rem; gap: 6px; min-width: 0; }
-  section { display: grid; align-content: start; gap: 8px; min-width: 0; }
-  p { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
-  .muted { color: var(--text-muted); font-size: var(--text-xs); }
-  .facts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  .next { padding: 12px 16px; border-radius: var(--radius); background: color-mix(in oklab, var(--foreground) 6%, transparent); }
-  .pair { display: grid; gap: 20px; }
-  code { font-family: var(--mono); font-size: var(--text-xs); overflow-wrap: anywhere; white-space: pre-wrap; }
-  .term { display: grid; gap: 8px; padding: 16px 20px; }
-  .band { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; min-height: 46px; padding: 9px 18px; }
-  .run-body { display: grid; overflow-wrap: anywhere; gap: 8px; padding: 14px 18px 16px; }
-  .runs { margin-top: 4px; gap: 14px; }
-  .repro-output { color: var(--fail); }
-  @container (width >= 34rem) { .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (pointer: coarse) { .crumbs a { min-height: 44px; align-content: center; } }
+  section {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  p {
+    margin: 0;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+
+  .muted {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
+  .next {
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--foreground) 6%, transparent);
+  }
+
+  .pair {
+    display: grid;
+    gap: 20px;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .term {
+    display: grid;
+    gap: 8px;
+    padding: 16px 20px;
+  }
+
+  .band {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    min-height: 46px;
+    padding: 9px 18px;
+  }
+
+  .run-body {
+    display: grid;
+    overflow-wrap: anywhere;
+    gap: 8px;
+    padding: 14px 18px 16px;
+  }
+
+  .runs {
+    margin-top: 4px;
+    gap: 14px;
+  }
+
+  .repro-output {
+    color: var(--fail);
+  }
+
+  @container (width >= 34rem) {
+    .pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
 </style>

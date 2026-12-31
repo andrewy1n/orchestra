@@ -1,4 +1,4 @@
-"""Oracle tests for composer:idea in the dashboard backlog panel."""
+"""Oracle tests for composer:idea in the dashboard backlog panel and its dismissal."""
 
 from __future__ import annotations
 
@@ -107,7 +107,7 @@ def _stored_idea(cli, subject: str) -> dict:
 
 def _dismiss(store, idea_id: str, **fields: str) -> int:
     client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
-    response = client.post("/api/backlog", json={"id": idea_id, "action": "dismiss", **fields})
+    response = client.post(f"/api/ideas/{idea_id}/dismiss", json=fields)
     return response.status_code
 
 

@@ -46,6 +46,7 @@
             "goal": "placeholder text for Goal.",
             "id": "<score:milestone:m-first>",
             "ordinal": 1,
+            "origins": [],
             "phases": [
               {
                 "ordinal": 1,

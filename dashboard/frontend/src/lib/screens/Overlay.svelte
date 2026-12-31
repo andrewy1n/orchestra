@@ -10,7 +10,6 @@
   import { md } from "$lib/state/refs";
   import { closeDetail } from "../../detail";
   import { renderInlineMarkdown } from "../../markdown";
-  import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import NodeInspector from "./phase/NodeInspector.svelte";
 
   const target = $derived(overlay.target);
@@ -29,7 +28,6 @@
       class="detail-panel flex flex-col sm:max-w-3xl"
       data-detail={target.kind}
       aria-describedby={undefined}
-      inert={overlay.pendingWrite ? true : undefined}
       onOpenAutoFocus={(event) => event.preventDefault()}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
@@ -69,9 +67,6 @@
               {/each}
             </div>
           {/if}
-          {#if overlay.writeError && !overlay.pendingWrite}
-            <p class="write-error" data-write-error>{overlay.writeError}</p>
-          {/if}
           {#each view.sections as section, index (section.title + index)}
             <section class="grid gap-2">
               {#if section.title}<SectionHeading title={section.title} />{/if}
@@ -81,23 +76,6 @@
               >{@html md(section.body, overlay.linkCtx)}</div>
             </section>
           {/each}
-          {#if target.kind === "backlog"}
-            <LinkedArtifacts kind="idea" name={view.subject} />
-          {/if}
-          {#if overlay.overlayChoices.length}
-            <div class="overlay-actions" data-write-actions>
-              {#each overlay.overlayChoices as choice (choice.action)}
-                <Button
-                  type="button"
-                  variant="outline"
-                  data-write-action={choice.action}
-                  onclick={() => overlay.openConfirm(choice)}
-                >
-                  {choice.label}
-                </Button>
-              {/each}
-            </div>
-          {/if}
           <!-- Probe text for acceptances; not shown as a JSON dump. -->
           <pre data-detail-payload class="sr-only">{view.probe}</pre>
         {/if}
@@ -175,21 +153,9 @@
     margin: 0;
   }
 
-  .overlay-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 8px;
-  }
-
-  .write-error {
-    color: var(--fail);
-    margin: 0 0 12px;
-    font-size: var(--text-xs);
   }
 </style>

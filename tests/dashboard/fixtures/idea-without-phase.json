@@ -1,0 +1,43 @@
+{
+  "body": {
+    "action": "finish",
+    "answer": "",
+    "area": "",
+    "area_title": "Unassigned",
+    "can_dismiss": true,
+    "dismiss_reasons": [
+      "duplicate",
+      "done-elsewhere",
+      "obsolete",
+      "wont-do",
+      "superseded"
+    ],
+    "id": "<composer:idea:park-too>",
+    "labels": [],
+    "line": "Needs a problem and a success statement",
+    "missing": [
+      "Problem",
+      "Success"
+    ],
+    "problem": "",
+    "prompts": {
+      "promote_milestone": null,
+      "promote_phase": null,
+      "research": null
+    },
+    "question": "",
+    "recorded_at": "<timestamp>",
+    "replacement_reasons": [
+      "duplicate",
+      "superseded"
+    ],
+    "research": [],
+    "stage": "rough",
+    "stage_title": "Rough",
+    "subject": "park-too",
+    "success": "",
+    "title": "park-too",
+    "work": null
+  },
+  "status": 200
+}

@@ -113,8 +113,8 @@ def test_a_write_reaches_only_the_project_in_the_path(world: World) -> None:
     assert launched != before
     idea = world.other.resolve("composer:idea", "shared-subject")
     response = world.client.post(
-        "/p/beta/api/backlog",
-        json={"id": idea["id"], "action": "dismiss", "reason": "wont-do"},
+        f"/p/beta/api/ideas/{idea['subject']}/dismiss",
+        json={"reason": "wont-do"},
     )
     assert response.status_code == 200, response.text
     assert world.launch.change_token() == launched

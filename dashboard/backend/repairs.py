@@ -33,6 +33,7 @@ from orchestra.views.read.store import (
 )
 
 _GROUP_TITLES = ("Needs you", "Needs a repro", "Ready to fix", "Being fixed", "Closed")
+_STAGE_TITLES = dict(zip(STAGES, _GROUP_TITLES, strict=True))
 
 
 def _evidence(run: CheckRun) -> RepairEvidence:
@@ -89,6 +90,7 @@ def _detail(
         source=repair.source,
         recorded_at=repair.record["recorded_at"],
         stage=stage.stage,
+        stage_title=_STAGE_TITLES[stage.stage],
         reason=stage.proof_failure or repair.resolution_reason or stage.reason,
         observed=repair.observed,
         expected=repair.expected,
@@ -150,7 +152,7 @@ def load_repairs(project: Project) -> list[RepairGroup]:
     placements, areas = _area_context(records)
     groups = {
         stage: RepairGroup(stage=stage, title=title, repairs=[])
-        for stage, title in zip(STAGES, _GROUP_TITLES, strict=True)
+        for stage, title in _STAGE_TITLES.items()
     }
     with prepare_records(records):
         for record in order_by_recorded_at(_active_repairs(records), reverse=True):

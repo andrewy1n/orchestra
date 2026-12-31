@@ -19,7 +19,8 @@ in it. On a phone, the sidebar is a bar at the bottom of the screen.
 | Runs | The `orchestra deliver` runs of the last seven days, by phase. |
 | Shipped | Merged pull requests by day. A phase links to its phase page. The page covers the 200 newest pull requests and needs the `github-pr` land adapter. |
 | Areas | The product areas and their efforts. |
-| Ideas | The backlog. |
+| Ideas | Every current idea, by stage. Open ideas are Ready to promote, Needs research and Rough. Closed ideas are Promoted, Answered and Dismissed. |
+| Repairs | Every repair, by stage. |
 | Artifacts | The published artifact revisions. |
 
 ## Hosting
@@ -120,8 +121,34 @@ If a personal shell function wraps `canon` and forces
 calls. Prefer `command canon`, or pass `--store` from the resolved
 target.
 
-The dashboard supports idea promotion and dismissal, phase merge actions, and
-repair sign-off. Open Repairs to browse by stage, open or closed state, and area.
+The dashboard dismisses ideas and does not promote them. It supports phase merge actions
+and repair sign-off.
+
+Open Ideas to browse the ideas by stage, open or closed state, and area. The tabs, the
+search and the area menu work together. A row has no button. Open its page to act on it.
+The page shows the problem, the success statement, the question, the answer, the pinned
+research and the work that the idea became. The side column shows one main action, which is
+the next step of the idea:
+
+| Stage | Main action |
+|---|---|
+| Ready to promote | Promote. Choose one phase or a milestone. The dashboard copies a prompt for `align` that names the idea and the choice. |
+| Needs research | Copy prompt. The prompt asks a session to research the question. |
+| Rough | Finish idea. The page names the section that is missing. |
+| Promoted, Answered, Dismissed | None. |
+
+No main action writes a record. A browser that refuses the clipboard shows the prompt as
+text. Dismiss is the only write on the page. It runs the function behind
+`orchestra idea dismiss`, and it returns the reason when the command refuses. It needs a
+JSON request. `/api/ideas` lists the ideas, `/api/ideas/<subject>` returns one idea and
+accepts the record id of an earlier version, and `POST /api/ideas/<subject>/dismiss`
+dismisses it. An old `#/backlog/<effort>/<id>` link opens the idea page.
+
+The milestone page, and each phase of the milestone, show the idea that the milestone came
+from. A phase that has an idea of its own shows that idea too. Each link opens the idea
+page.
+
+Open Repairs to browse by stage, open or closed state, and area.
 A repair awaiting sign-off shows the action on its detail page and in Work’s
 Needs you list. Sign-off uses the same authorization as the merge action and
 applies to the published phase head.

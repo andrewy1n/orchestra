@@ -49,7 +49,7 @@ def _snapshot(client: TestClient) -> dict:
     return response.json()
 
 
-def test_r1_backlog_dismiss(store, cli, defs):
+def test_r1_idea_dismiss(store, cli, defs):
     _goal(cli, defs)
     h.create_generic_record(
         cli,
@@ -66,8 +66,8 @@ def test_r1_backlog_dismiss(store, cli, defs):
         if item["status"] == "open"
     )
     response = client.post(
-        "/api/backlog",
-        json={"id": raw["id"], "action": "dismiss", "reason": "wont-do"},
+        f"/api/ideas/{raw['subject']}/dismiss",
+        json={"reason": "wont-do"},
     )
     assert 200 <= response.status_code < 300, response.text
     remaining = [

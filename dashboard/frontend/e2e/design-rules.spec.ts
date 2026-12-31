@@ -16,7 +16,12 @@ const PAGES = [
 	["area", "/#/area/e2e-area", "[data-area-screen]"],
 	["effort", "/#/effort/e2e-bp", "[data-effort-title]"],
 	["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
-	["Ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
+	["Ideas", "/#/ideas", '[data-item-row="work-walkthrough"]'],
+	[
+		"idea",
+		"/#/ideas/record-which-host-and-session-wrote-each-record",
+		"[data-idea-page] .surface",
+	],
 	["Repairs", "/#/repairs", "[data-repairs-index] .surface"],
 	[
 		"repair detail",
@@ -47,6 +52,20 @@ for (const [name, route, ready] of PAGES) {
 	}) => {
 		await page.goto(route);
 		await expect(page.locator(ready).first()).toBeVisible();
+		await expectSeparateSurfaces(page);
+	});
+}
+
+for (const [name, route] of [
+	["Ideas", "/#/ideas"],
+	["Repairs", "/#/repairs"],
+] as const) {
+	test(`the closed ${name} tab puts no surface inside a surface`, async ({
+		page,
+	}) => {
+		await page.goto(route);
+		await page.getByRole("tab", { name: /Closed/ }).click();
+		await expect(page.locator("[data-group]").first()).toBeVisible();
 		await expectSeparateSurfaces(page);
 	});
 }
