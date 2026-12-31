@@ -336,3 +336,25 @@ except PermissionError:
     assert attempt.stdout.strip() == "BLOCKED"
     assert not (worktree / "shadow_ran").exists()
     assert not (forbidden / "escaped.txt").exists()
+
+
+def test_sandboxed_output_reaches_the_file_and_a_pause_moves_the_limit(tmp_path: Path) -> None:
+    _require_host_sandbox()
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    output = tmp_path / "out"
+
+    attempt = attempt_sandboxed(
+        [sys.executable, "-c", "import time; print('seen', flush=True); time.sleep(1.5)"],
+        SandboxPolicy((allowed,)),
+        cwd=allowed,
+        input=None,
+        timeout=1,
+        env=dict(os.environ),
+        output=output,
+        paused=lambda: True,
+    )
+
+    assert attempt.returncode == 0, attempt.stderr
+    assert output.read_text() == attempt.stdout == "seen\n"
+    assert attempt.waited > 0

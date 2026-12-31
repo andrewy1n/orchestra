@@ -1540,3 +1540,10 @@ catches = ["LandingPlaceError"]
 index = 1
 reason = "leaves a task unbound when its phase has no landing section"
 contract = "docs/guides/failure-contracts.md#Environment discovery skips a phase with no landing"
+
+[[handler]]
+path = "orchestra/stage/deliver/verify_loop.py"
+function = "_review"
+catches = ["ReviewFormatError"]
+index = 0
+reason = "starts one more review job after an invalid reply; a second invalid reply raises"

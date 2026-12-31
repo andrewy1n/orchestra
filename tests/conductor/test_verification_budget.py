@@ -203,3 +203,67 @@ def test_worker_budget_respects_smaller_requests_and_does_not_leak(
         assert int((root / "workers").read_text()) == min(request, budget.worker_limit())
         assert os.environ[budget.WORKERS] == str(request)
         assert budget.OWNER not in os.environ
+
+
+def _passing_files(root: Path, count: int) -> list[str]:
+    names = [f"test_{number}.py" for number in range(count)]
+    for name in names:
+        (root / name).write_text("def test_pass():\n    pass\n")
+    return names
+
+
+@pytest.mark.parametrize("target", ["{}", "{}::test_pass"], ids=["file", "node"])
+def test_a_small_direct_run_does_not_wait_for_the_host_lane(
+    pool: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    root = pool.parent / "direct"
+    root.mkdir()
+    monkeypatch.delenv(budget.WORKERS, raising=False)
+    (root / "test_child.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'def test_pass():\n    Path("workers").write_text(os.environ["PYTEST_XDIST_WORKER_COUNT"])\n'
+    )
+    log = root / "pytest.log"
+    with log.open("wb") as output, budget.verification_slot("delivery"):
+        process = CliTool(root).start_process(
+            [*_xdist_command(), target.format("test_child.py")], stdout=output
+        )
+        assert process.wait(timeout=20) == 0, log.read_text()
+    assert int((root / "workers").read_text()) == min(2, budget.worker_limit())
+
+
+def test_small_runs_use_their_lane_one_at_a_time(pool: Path) -> None:
+    root = pool.parent / "direct"
+    root.mkdir()
+    files = _passing_files(root, 10)
+    log = root / "pytest.log"
+    pool.mkdir()
+    with log.open("wb") as output, budget.verification_slot("other", small=True):
+        process = CliTool(root).start_process([*_xdist_command(), *files], stdout=output)
+        deadline = time.monotonic() + 15
+        while "queued for host verification" not in log.read_text():
+            assert process.returncode is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(0.02)
+    assert process.wait(timeout=20) == 0, log.read_text()
+
+
+@pytest.mark.parametrize("shape", ["no path", "directory", "not a file", "eleven files"])
+def test_a_larger_direct_run_waits_for_the_host_lane(pool: Path, shape: str) -> None:
+    root = pool.parent / "direct"
+    (root / "suite").mkdir(parents=True)
+    _passing_files(root / "suite", 1)
+    files = _passing_files(root, 11)
+    targets = {
+        "no path": [],
+        "directory": [files[0], "suite"],
+        "not a file": [files[0], "missing.py"],
+        "eleven files": files,
+    }[shape]
+    log = root / "pytest.log"
+    with log.open("wb") as output, budget.verification_slot("delivery"):
+        process = CliTool(root).start_process([*_xdist_command(), *targets], stdout=output)
+        deadline = time.monotonic() + 15
+        while "queued for host verification" not in log.read_text():
+            assert process.returncode is None and time.monotonic() < deadline, log.read_text()
+            time.sleep(0.02)
+    process.wait(timeout=20)

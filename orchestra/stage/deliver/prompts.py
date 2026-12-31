@@ -165,6 +165,14 @@ def review_prompt(review_brief: str) -> str:
     )
 
 
+def review_retry(prompt: str, error: str) -> str:
+    return _join(
+        prompt,
+        f"## Format error of the first reply\n\n{error}",
+        "Review again. Reply with the complete structured block of the output schema.",
+    )
+
+
 def outcome_shape() -> str:
     found = _OUTCOME_SHAPE.search(read_section("deliver"))
     if found is None:

@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import fcntl
+import io
 import json
 import os
 import signal
 import socket
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, ClassVar, Literal, Protocol, TypeAlias, overload
@@ -410,6 +412,7 @@ RunTimeout = subprocess.TimeoutExpired
 _TREE_READS = 8
 _TREE_MARKER = "ORCHESTRA_PROCESS_TREE"
 _TABLE_TIMEOUT_S = 10.0
+_PAUSE_POLL_S = 0.2
 
 
 @dataclass(frozen=True)
@@ -518,6 +521,7 @@ class Attempt:
     stdout: str = ""
     stderr: str = ""
     timed_out: bool = False
+    waited: float = 0.0
 
 
 def _decoded(output: object) -> str:
@@ -653,43 +657,106 @@ class CliTool:
         args: Sequence[str],
         input: str | None,
         launch: LaunchHook | None = None,
+        *,
+        output: Path | None = None,
+        paused: Callable[[], bool] | None = None,
     ) -> Attempt:
-        """Run once and stop the command tree at its time limit."""
+        """Run once and stop the command tree at its time limit.
+
+        `output` receives standard output while the command runs. Time during which `paused`
+        holds moves the limit, by at most one extra limit.
+        """
         isolated = not CliTool._share_process_group
         argv = [self.executable, *args]
         marker = uuid.uuid4().hex
         env = {**(os.environ if self._env is None else self._env), _TREE_MARKER: marker}
         binding = launch.launching() if launch is not None else nullcontext(None)
-        try:
-            with binding as bind:
-                process = subprocess.Popen(
-                    argv,
-                    cwd=self._cwd,
-                    env=env,
-                    stdin=subprocess.PIPE if input is not None else None,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    text=True,
-                    errors="replace",
-                    start_new_session=isolated,
-                )
-                if bind is not None:
-                    bind(process.pid)
-        except OSError as error:
-            return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
-        with process:
+        with ExitStack() as files:
+            stdin: int | IO[str] | None = None
+            if input is not None:
+                stdin = subprocess.PIPE
+                if paused is not None:
+                    # Python before 3.13 drops unsent input when `communicate` is retried.
+                    stdin = files.enter_context(
+                        tempfile.TemporaryFile(
+                            "w+", encoding=io.text_encoding(None), errors="replace"
+                        )
+                    )
+                    stdin.write(input)
+                    stdin.seek(0)
+                    input = None
+            sink: IO[bytes] | None = None
+            if output is not None:
+                output.write_bytes(b"")
+                sink = files.enter_context(output.open("ab"))
             try:
-                stdout, stderr = process.communicate(input, timeout=self._timeout)
+                with binding as bind:
+                    process = subprocess.Popen(
+                        argv,
+                        cwd=self._cwd,
+                        env=env,
+                        stdin=stdin,
+                        stdout=subprocess.PIPE if sink is None else sink,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        errors="replace",
+                        start_new_session=isolated,
+                    )
+                    if bind is not None:
+                        bind(process.pid)
+            except OSError as error:
+                if output is not None:
+                    output.unlink(missing_ok=True)
+                return Attempt(None, stderr=f"cannot run {argv[0]}: {error}")
+            with process:
+                try:
+                    stdout, stderr, waited, expired = self._communicate(process, input, paused)
+                    if expired is not None:
+                        self._stop_tree(process.pid, marker, isolated=isolated)
+                        return Attempt(
+                            None,
+                            _decoded(expired.stdout if output is None else output.read_bytes()),
+                            _decoded(expired.stderr),
+                            timed_out=True,
+                            waited=waited,
+                        )
+                except BaseException:
+                    self._stop_tree(process.pid, marker, isolated=isolated)
+                    raise
+                finally:
+                    if launch is not None:
+                        launch.finished()
+        if output is not None:
+            stdout = output.read_text(errors="replace")
+        return Attempt(process.returncode, stdout, stderr, waited=waited)
+
+    def _communicate(
+        self,
+        process: subprocess.Popen[str],
+        input: str | None,
+        paused: Callable[[], bool] | None,
+    ) -> tuple[str, str, float, subprocess.TimeoutExpired | None]:
+        """Return the output, the credited pause, and the expiry when the limit passed."""
+        limit = self._timeout
+        step = limit if paused is None or limit is None else _PAUSE_POLL_S
+        sampled = time.monotonic()
+        deadline = None if limit is None else sampled + limit
+        waited = 0.0
+        while True:
+            try:
+                stdout, stderr = process.communicate(input, timeout=step)
+                return stdout, stderr, waited, None
             except subprocess.TimeoutExpired as error:
-                self._stop_tree(process.pid, marker, isolated=isolated)
-                return Attempt(None, _decoded(error.stdout), _decoded(error.stderr), timed_out=True)
-            except BaseException:
-                self._stop_tree(process.pid, marker, isolated=isolated)
-                raise
-            finally:
-                if launch is not None:
-                    launch.finished()
-        return Attempt(process.returncode, stdout, stderr)
+                now = time.monotonic()
+                if paused is None or limit is None or deadline is None:
+                    return "", "", waited, error
+                if paused():
+                    credit = min(now - sampled, limit - waited)
+                    waited += credit
+                    deadline += credit
+                sampled = now
+                if now >= deadline:
+                    return "", "", waited, error
 
     def _stop_tree(self, root: int, marker: str, *, isolated: bool) -> None:
         table = _ProcessTable(self._cwd, timeout=_TABLE_TIMEOUT_S)
