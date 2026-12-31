@@ -49,9 +49,11 @@ def _records_since_the_blueprint(project: Project, phase: str) -> list[Record]:
 
 
 def _resolution_body(done: RepairPass) -> str:
+    report = f"\n## Repair report\n\n{done.report}\n" if done.report else ""
     return (
         "## Summary\n\n"
         f"A human resolved the contract contradiction. The repair round reported: {done.summary}\n"
+        f"{report}"
     )
 
 

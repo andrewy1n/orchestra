@@ -178,22 +178,24 @@ def test_circuit_breaker_trips_on_max_rounds_no_progress_and_contract_contradict
     project, _root, _tree, _head = _seed_phase_repo(tmp_path)
 
     # Contract contradiction trips immediately even on round 1.
-    contradicted = evaluate_circuit_breaker((), ("f1",), contract_contradiction=True)
+    contradicted = evaluate_circuit_breaker(
+        (), ("f1",), review_checks=(), contract_contradiction=True
+    )
     assert contradicted.tripped
     assert contradicted.outcome == "contract-contradiction"
 
     # Round 1 with 2 failures recorded; round 2 with 1 failure shrinks -> allowed.
     _record_repair_pass(project, 1, fingerprints=["f1", "f2"], outcome="partial")
     passes = phase_repair_passes(project.records(), PHASE)
-    shrinking = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+    shrinking = evaluate_circuit_breaker(passes, ("f1",), review_checks=(), max_rounds=3)
     assert not shrinking.tripped
 
     # Round 1 fixed f2 and a new failure appeared at the same count -> allowed.
-    replaced = evaluate_circuit_breaker(passes, ("f1", "f3"), max_rounds=3)
+    replaced = evaluate_circuit_breaker(passes, ("f1", "f3"), review_checks=(), max_rounds=3)
     assert not replaced.tripped
 
     # Round 1 fixed neither of its failures -> trips stalled.
-    stuck = evaluate_circuit_breaker(passes, ("f1", "f2", "f3"), max_rounds=3)
+    stuck = evaluate_circuit_breaker(passes, ("f1", "f2", "f3"), review_checks=(), max_rounds=3)
     assert stuck.tripped
     assert stuck.outcome == "stalled"
     assert stuck.reason == "the last repair round fixed none of its 2 failures"
@@ -202,7 +204,7 @@ def test_circuit_breaker_trips_on_max_rounds_no_progress_and_contract_contradict
     _record_repair_pass(project, 2, fingerprints=["f1"], outcome="partial")
     _record_repair_pass(project, 3, fingerprints=["f1"], outcome="partial")
     passes = phase_repair_passes(project.records(), PHASE)
-    maxed = evaluate_circuit_breaker(passes, ("f0",), max_rounds=3)
+    maxed = evaluate_circuit_breaker(passes, ("f0",), review_checks=(), max_rounds=3)
     assert maxed.tripped
     assert maxed.outcome == "stalled"
     assert "max repair rounds" in maxed.reason
@@ -213,14 +215,14 @@ def test_circuit_breaker_allows_repair_after_a_resolved_contradiction(tmp_path: 
     _record_repair_pass(project, 1, fingerprints=["f1"], outcome="resolved")
     passes = phase_repair_passes(project.records(), PHASE)
 
-    decision = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+    decision = evaluate_circuit_breaker(passes, ("f1",), review_checks=(), max_rounds=3)
 
     assert not decision.tripped
     assert decision.round_number == 2
 
     _record_repair_pass(project, 2, fingerprints=["f1"], outcome="partial")
     passes = phase_repair_passes(project.records(), PHASE)
-    stuck = evaluate_circuit_breaker(passes, ("f1",), max_rounds=3)
+    stuck = evaluate_circuit_breaker(passes, ("f1",), review_checks=(), max_rounds=3)
 
     assert stuck.tripped
     assert stuck.outcome == "stalled"
@@ -1163,3 +1165,33 @@ def test_a_failed_review_with_no_blocking_finding_is_one_failure(tmp_path: Path)
     )
 
     assert failure.fingerprint == "check:review"
+
+
+@pytest.mark.parametrize(
+    ("earlier", "current", "stopped_for"),
+    [
+        (["check:tests"], ["check:review:abc"], ""),
+        (["check:review:abc"], ["check:tests"], ""),
+        (["check:tests"], ["check:tests:new"], "checks and comments"),
+        (["finding:comment:1:hash"], ["check:tests"], "checks and comments"),
+        (["check:review:abc"], ["check:review:def"], "review findings"),
+        (["check:review:abc", "check:tests"], ["check:review:def"], "review findings"),
+        (["check:review:abc", "check:tests"], ["check:other"], "checks and comments"),
+        (["check:tests"], ["check:review:abc", "check:other"], "checks and comments"),
+    ],
+)
+def test_each_kind_of_failure_has_its_own_round_limit(
+    tmp_path: Path, earlier: list[str], current: list[str], stopped_for: str
+) -> None:
+    project, _root, _tree, _head = _seed_phase_repo(tmp_path)
+    for number in (1, 2, 3):
+        _record_repair_pass(project, number, fingerprints=earlier)
+
+    decision = evaluate_circuit_breaker(
+        phase_repair_passes(project.records(), PHASE), current, review_checks={"review"}
+    )
+
+    assert decision.tripped is bool(stopped_for)
+    if stopped_for:
+        assert decision.outcome == "stalled"
+        assert decision.reason == f"max repair rounds (3) reached for {stopped_for}"

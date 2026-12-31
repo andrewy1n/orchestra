@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, check_run_repair, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, CheckRun, check_run_repair, read_check_run
 from orchestra.canon.field_values import field_value
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.project import Project
@@ -15,7 +15,19 @@ from orchestra.conductor.verification.evidence.head_evidence import (
     is_review_run,
     phase_review_runs,
 )
-from orchestra.conductor.verification.repair_pass import phase_repair_passes
+from orchestra.conductor.verification.evidence.revision import revision_matches
+from orchestra.conductor.verification.repair_pass import (
+    RepairPass,
+    is_review_failure,
+    phase_repair_passes,
+    review_check_ids,
+)
+from orchestra.conductor.verification.review.reviewer import (
+    ReviewerFinding,
+    finding_fingerprint,
+    parse_recorded_review,
+)
+from orchestra.config.project_config import load_project_config
 from orchestra.score.lookups import corrected_ids, current_phase, latest_record
 from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
@@ -71,7 +83,7 @@ def build_repair_brief(
     architecture = _architecture_section(records, blueprint, touches, architecture_context)
     if architecture:
         sections.append(architecture)
-    sections.append(_prior_section(records, phase))
+    sections.append(_prior_section(records, phase, work))
     return "\n\n".join(sections) + "\n"
 
 
@@ -235,7 +247,9 @@ def _check_run_block(record: Record) -> str:
         f"  - **revision**: `{revision}`",
         f"  - **result**: `{run.result}`",
     ]
-    snippet = _body_snippet(record)
+    body = record.get("body")
+    full = body.strip() if is_review_run(run) and isinstance(body, str) else ""
+    snippet = full or _body_snippet(record)
     if snippet:
         lines.extend(["", snippet])
     return "\n".join(lines)
@@ -322,32 +336,80 @@ def _architecture_section(
     return "## Architecture Context\n\n" + "\n\n".join(parts)
 
 
-def _prior_section(records: Sequence[Record], phase: str) -> str:
+def _prior_section(records: Sequence[Record], phase: str, work: Path) -> str:
     passes = phase_repair_passes(records, phase)
     lines = ["## Prior Repair Passes", ""]
     if not passes:
         lines.append("_None._")
         return "\n".join(lines)
-    blocks: list[str] = []
-    for repair in passes:
-        blocks.append(
-            "\n".join(
-                [
-                    f"### Round {repair.round} ({repair.outcome})",
-                    "",
-                    f"- **base_revision**: `{repair.base_revision}`",
-                    f"- **result_revision**: `{repair.result_revision}`",
-                    f"- **lanes**: {_listed(repair.lanes)}",
-                    f"- **commits**: {_listed(repair.commits)}",
-                    f"- **failure_fingerprints**: {_listed(repair.failure_fingerprints)}",
-                    f"- **addressed**: {_listed(repair.addressed)}",
-                    "",
-                    repair.summary,
-                ]
-            )
-        )
-    lines.append("\n\n".join(blocks))
+    lines.extend(
+        [
+            "Compare the current failures with these earlier rounds. "
+            "Fix the shared cause, not only the latest case.",
+            "",
+        ]
+    )
+    review_checks = review_check_ids(load_project_config(work))
+    reviews = phase_review_runs(records, phase)
+    lines.append("\n\n".join(_prior_round(repair, reviews, review_checks) for repair in passes))
     return "\n".join(lines)
+
+
+def _prior_round(
+    repair: RepairPass, reviews: Sequence[CheckRun], review_checks: Collection[str]
+) -> str:
+    findings: list[str] = []
+    others: list[str] = []
+    for fingerprint in repair.failure_fingerprints:
+        check_id, _, digest = fingerprint.removeprefix("check:").partition(":")
+        if digest and is_review_failure(fingerprint, review_checks):
+            findings.extend(_earlier_findings(reviews, repair.base_revision, check_id, digest))
+        else:
+            others.append(fingerprint.removeprefix("check:"))
+    lines = [
+        f"### Round {repair.round} ({repair.outcome})",
+        "",
+        f"- **revisions**: `{repair.base_revision}..{repair.result_revision}`",
+        f"- **lanes**: {_listed(repair.lanes)}",
+        f"- **commits**: {_listed(repair.commits)}",
+        f"- **failure_fingerprints**: {_listed(repair.failure_fingerprints)}",
+        f"- **addressed**: {_listed(repair.addressed)}",
+        f"- **other_failures**: {_listed(others)}",
+        "",
+        repair.summary,
+    ]
+    if findings:
+        lines.extend(["", "#### Repaired review findings", "", *findings])
+    if repair.report:
+        lines.extend(["", "#### Report of the repair job", "", repair.report])
+    return "\n".join(lines)
+
+
+def _earlier_findings(
+    reviews: Sequence[CheckRun], revision: str, check_id: str, digest: str
+) -> list[str]:
+    for run in reversed(reviews):
+        if run.check_name != check_id or not revision_matches(run.revision, revision):
+            continue
+        matched = [
+            finding
+            for finding in parse_recorded_review(run.record.get("body") or "")["findings"]
+            if finding.get("blocking") and finding_fingerprint(finding) == digest
+        ]
+        if matched:
+            return [_earlier_finding(finding) for finding in matched]
+    return [f"- `check:{check_id}:{digest}`: the text of this finding is not available."]
+
+
+def _earlier_finding(finding: ReviewerFinding) -> str:
+    return "\n".join(
+        [
+            f"- **task**: {finding['task']}",
+            f"  - **kind**: {finding['kind']}",
+            f"  - **observed**: {finding['observed']}",
+            f"  - **locations**: {_listed(finding.get('locations', []))}",
+        ]
+    )
 
 
 def _listed(items: Sequence[str]) -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
+import pytest
 from conftest import REPO_ROOT
 
 from orchestra.canon.types import JsonValue
@@ -12,6 +13,7 @@ from orchestra.canon.types import JsonValue
 sys.path.insert(0, str(REPO_ROOT))
 
 from orchestra.conductor.verification.review.reviewer import (
+    ReviewFormatError,
     build_finding_payload,
     build_review_check_run_payload,
     build_reviewer_brief,
@@ -21,6 +23,7 @@ from orchestra.conductor.verification.review.reviewer import (
     parse_reviewer_output,
     route_review_findings,
     should_rerun_reviewer,
+    validate_reviewer_output,
     verdict_to_result,
 )
 
@@ -358,3 +361,44 @@ def test_status_tabs_fixture_yields_needs_work_spec_gap():
         "Archived" in (f.get("expected") or "") or "Archived" in (f.get("observed") or "")
         for f in status_findings
     )
+
+
+_BLOCK = (
+    "verdict: PASS\nfindings: []\nintegration:\n  interfaces: i\n  assumptions: a\n"
+    "  invariants: v\n  conflicts: none\n"
+)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"I read the diff.{_BLOCK}",
+        f"Here is the block.\n```yaml\n{_BLOCK}```\nThat is all.",
+        f"```\n{_BLOCK}```",
+        _BLOCK.replace("PASS", "MAYBE") + "Again.\n" + _BLOCK,
+        _BLOCK + "The line `verdict: NEEDS_WORK` is not a block.",
+    ],
+)
+def test_the_last_complete_verdict_block_is_read(reply: str) -> None:
+    parsed = validate_reviewer_output(reply)
+
+    assert parsed["verdict"] == "PASS"
+    assert parsed["integration"]["conflicts"] == "none"
+
+
+def test_a_quoted_verdict_inside_a_finding_does_not_start_a_block() -> None:
+    reply = SAMPLE_NEEDS_WORK.replace(
+        "observed: Done filter no-ops", "observed: the log says verdict: PASS"
+    ).replace("    severity: major\n", "    severity: major\n    blocking: false\n")
+
+    assert len(validate_reviewer_output(reply)["findings"]) == 3
+
+
+def test_field_checks_apply_to_the_last_block() -> None:
+    with pytest.raises(ReviewFormatError, match="verdict: PASS or NEEDS_WORK"):
+        validate_reviewer_output(_BLOCK + _BLOCK.replace("PASS", "MAYBE"))
+
+
+def test_a_reply_without_a_complete_block_keeps_its_message() -> None:
+    with pytest.raises(ReviewFormatError, match="exactly one integration: section"):
+        validate_reviewer_output("verdict: PASS\nfindings: []\n")

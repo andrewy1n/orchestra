@@ -12,6 +12,7 @@ from orchestra.canon.project import Project
 from orchestra.conductor.verification.review import repeat_review
 from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
+    ReviewFormatError,
     derive_verdict,
     finding_fingerprint,
     location_lines,
@@ -34,7 +35,7 @@ def _require_opened_images(
     opened = {_opened_key(path, work) for path in opened_paths if "\0" not in path}
     missing = [image for image in images if _opened_key(image, work) not in opened]
     if missing:
-        raise ValueError(
+        raise ReviewFormatError(
             f"reviewer opened_paths must include every listed image; missing: {', '.join(missing)}"
         )
 

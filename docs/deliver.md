@@ -284,6 +284,10 @@ waste a suite run. After a failed check, the driver repairs it, runs that check
 again, reviews the repair, then runs the other checks at the new head. A phase
 needs a passing review and passing checks at the same head.
 
+Review findings and other failures (checks and comments) each get 3 repair rounds. A round that
+had both kinds counts for both. The repair job gets the full current review and the history of the
+earlier rounds. When a review reply has an invalid format, the driver runs one more review job.
+
 When a repair job changes no code, the driver runs the failed checks once more at
 the same head. A second failure stops the repair.
 
