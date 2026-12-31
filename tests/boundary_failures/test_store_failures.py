@@ -103,9 +103,9 @@ def test_a_pinned_store_with_a_malformed_config_fails_to_open_for_a_write(
     _write_config(b"{not json")(project.store_path)
     monkeypatch.setenv("ORCHESTRA_STORE", str(project.project_root))
 
-    result = _orchestra(project, "idea", "a title", "--kind", "deliver")
+    result = _orchestra(project, "idea", "open", "a title")
 
-    _assert_store_failure(result, "idea", "malformed JSON in config.json")
+    _assert_store_failure(result, "idea open", "malformed JSON in config.json")
 
 
 def test_a_store_binding_that_is_not_utf8_is_named(project: Project) -> None:
@@ -200,9 +200,9 @@ def test_a_check_run_that_breaks_its_schema_is_a_server_error(project: Project, 
         ("/api/task?id=rec-missing", "unsafe record id 'rec-missing'"),
         ("/api/deliver?effort=missing&phase=p1", "effort missing not found"),
         ("/api/phase?effort=alpha&phase=missing", "phase missing not found in alpha"),
-        ("/api/backlog?effort=alpha&id=rec-missing", "backlog item rec-missing not found"),
+        ("/api/ideas/rec-missing", "idea rec-missing not found"),
     ],
-    ids=["record", "invalid-record", "invalid-task", "effort", "phase", "backlog"],
+    ids=["record", "invalid-record", "invalid-task", "effort", "phase", "idea"],
 )
 def test_an_unknown_item_is_still_not_found(project: Project, path: str, cause: str) -> None:
     response = _client(project).get(path)

@@ -6,7 +6,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
@@ -24,6 +23,7 @@ from orchestra.composer.records import (
     open_ideas,
     promoted_ideas,
     read_area,
+    read_idea,
 )
 from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, stopped_runs
 from orchestra.conductor.landing.landing import PROOF_PACKET
@@ -63,7 +63,12 @@ from orchestra.score.facts.workspace_facts import (
 )
 from orchestra.score.lookups import subject_owners
 from orchestra.score.planning.effort import EFFORT, current_efforts
-from orchestra.score.planning.phase import current_phase_model, structured_phases
+from orchestra.score.planning.idea_origin import (
+    OriginIdea,
+    milestone_origin_ideas,
+    origin_ideas,
+)
+from orchestra.score.planning.phase import structured_phases
 from orchestra.score.planning.repair import REPAIR_TYPE, read_repair
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
@@ -74,6 +79,7 @@ from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
     MilestoneRow,
     PhaseEvidence,
+    PhaseOrigin,
     PhaseRow,
     attach_milestones,
     current_phase_models,
@@ -182,11 +188,8 @@ class EffortView:
         return self.status == "dormant"
 
 
-@dataclass(frozen=True)
-class PhaseOrigin:
-    kind: Literal["repair", "idea"]
-    title: str
-    href: str | None
+def _idea_origin(idea: OriginIdea) -> PhaseOrigin:
+    return PhaseOrigin("idea", read_idea(idea.record).text, hash_route("ideas", idea.subject))
 
 
 def phase_origins(records: Sequence[Record]) -> dict[tuple[str, str], list[PhaseOrigin]]:
@@ -195,37 +198,34 @@ def phase_origins(records: Sequence[Record]) -> dict[tuple[str, str], list[Phase
         for record in records
         if record["record_type"] == REPAIR_TYPE and record["lifecycle_state"] == "active"
     }
+    ideas = [record for record in records if record["record_type"] == IDEA]
     origins: dict[tuple[str, str], list[PhaseOrigin]] = {}
     phases = records_by_effort(
         [record for record in records if record["record_type"] == PHASE_TYPE]
     )
     for group in phases.values():
         for phase in current_phase_models(group):
-            if phase.record["lifecycle_state"] not in LIVE_STAGED_STATES or not phase.repairs:
-                continue
-            try:
-                origins[phase.effort, phase.subject] = [
-                    PhaseOrigin("repair", repairs[slug], hash_route("repairs", slug))
-                    for slug in phase.repairs
-                ]
-            except KeyError as exc:
-                raise store.ModelError(
-                    f"Cannot read linked repair {exc} for phase {phase.subject!r}"
-                ) from exc
-    for idea in sorted(
-        promoted_ideas([record for record in records if record["record_type"] == IDEA]),
-        key=lambda idea: (idea.record["recorded_at"], idea.subject),
-    ):
-        if not idea.phase:
-            continue
-        effort = idea.effort
-        if not effort:
-            phase = current_phase_model(idea.phase, records)
-            if phase is None:
-                continue
-            effort = phase.effort
-        origins.setdefault((effort, idea.phase), []).append(PhaseOrigin("idea", idea.text, None))
+            found: list[PhaseOrigin] = []
+            if phase.record["lifecycle_state"] in LIVE_STAGED_STATES:
+                try:
+                    found.extend(
+                        PhaseOrigin("repair", repairs[slug], hash_route("repairs", slug))
+                        for slug in phase.repairs
+                    )
+                except KeyError as exc:
+                    raise store.ModelError(
+                        f"Cannot read linked repair {exc} for phase {phase.subject!r}"
+                    ) from exc
+            found.extend(
+                _idea_origin(idea) for idea in origin_ideas(ideas, phase.subject, phase.milestone)
+            )
+            if found:
+                origins[phase.effort, phase.subject] = found
     return origins
+
+
+def milestone_origins(records: Sequence[Record], milestone: str) -> tuple[PhaseOrigin, ...]:
+    return tuple(_idea_origin(idea) for idea in milestone_origin_ideas(records, milestone))
 
 
 @dataclass
@@ -414,11 +414,7 @@ def progress_needs(
 
 def _project_needs(ideas: list[Record], placements: Mapping[str, str]) -> list[NeedsYouItem]:
     return ideas_needs_items(
-        [
-            idea.record
-            for idea in open_ideas(ideas)
-            if not home_area(idea, placements) or not idea.kind
-        ]
+        [idea.record for idea in open_ideas(ideas) if not home_area(idea, placements)]
     )
 
 
@@ -590,7 +586,10 @@ def _load_snapshot(
             )
             for row in phase_rows
         ]
-        effort_milestones = build_milestone_rows(milestones.get(effort, []), phase_rows)
+        effort_milestones = [
+            replace(row, origins=milestone_origins(listed.get(IDEA) or [], row.subject))
+            for row in build_milestone_rows(milestones.get(effort, []), phase_rows)
+        ]
         phase_rows = attach_milestones(phase_rows, effort_milestones)
         summary = effort_summary(goal)
         kind = summary.kind

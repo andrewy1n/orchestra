@@ -64,7 +64,7 @@ ROUTES: list[Callable[[dict[str, str]], str]] = [
     lambda _ids: "/api/phase?effort=e&phase=p",
     lambda ids: f"/api/task?id={ids['task']}",
     lambda ids: f"/api/record?id={ids['task']}",
-    lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
+    lambda ids: f"/api/ideas/{ids['idea']}",
 ]
 ROUTE_NAMES = [
     "snapshot",
@@ -73,7 +73,7 @@ ROUTE_NAMES = [
     "phase",
     "task",
     "record",
-    "backlog",
+    "idea",
 ]
 
 
@@ -181,5 +181,5 @@ def test_dashboard_lookups_classify_missing_items(project: Project) -> None:
         reader.phase("e", "missing")
     with pytest.raises(store.ModelNotFoundError, match="blueprint phase p not found in e"):
         reader.phase_review("e", "p")
-    with pytest.raises(store.ModelNotFoundError, match="backlog item rec-missing not found"):
-        reader.backlog("e", "rec-missing")
+    with pytest.raises(store.ModelNotFoundError, match="idea rec-missing not found"):
+        reader.idea("rec-missing")

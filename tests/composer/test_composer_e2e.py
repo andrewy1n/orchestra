@@ -86,7 +86,7 @@ def composer_flow(installed, tmp_path_factory) -> ComposerFlow:  # noqa: F811
     init = run_canon(env, repo, "init", "--schemas", "score,conductor,tuner,composer")
     assert init.returncode == 0, init.stdout + init.stderr
 
-    captured = run_cli(env, repo, "idea", IDEA_TITLE, "--kind", "deliver")
+    captured = run_cli(env, repo, "idea", "open", IDEA_TITLE)
     assert captured.returncode == 0, captured.stdout + captured.stderr
     idea_after_capture = _active_idea(env, repo)
 

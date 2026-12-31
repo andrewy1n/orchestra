@@ -57,7 +57,7 @@ ROUTES = {
     "phase": "/api/phase?effort=alpha&phase=p1",
     "task": "/api/task?id={work_item}",
     "record": "/api/record?id={damaged}",
-    "backlog": "/api/backlog?effort=alpha&id={idea}",
+    "idea": "/api/ideas/{idea}",
 }
 
 
@@ -120,7 +120,7 @@ def test_a_finding_claim_that_is_not_text_is_named(project: Project, claim: Json
     _assert_payload_field_is_named(project, "snapshot", "tuner:finding", "claim", claim)
 
 
-@pytest.mark.parametrize("route", ["snapshot", "hub", "backlog"])
+@pytest.mark.parametrize("route", ["snapshot", "hub"])
 @pytest.mark.parametrize("phase", [["p1"], {"a": 1}], ids=["list", "object"])
 def test_an_effort_goal_that_is_not_text_is_named(
     project: Project, route: str, phase: JsonValue
@@ -182,7 +182,6 @@ def test_a_relationships_value_of_the_wrong_type_is_named(
     ("record_type", "route"),
     [
         ("score:effort", "snapshot"),
-        ("score:effort", "backlog"),
         ("score:phase", "hub"),
         ("score:phase", "phase"),
         ("score:work-item", "task"),

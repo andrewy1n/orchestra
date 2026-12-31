@@ -1,7 +1,17 @@
 <script lang="ts">
-  import { Button } from "$lib/components/ui/button/index.js";
+  import { Button, type ButtonSize, type ButtonVariant } from "$lib/components/ui/button/index.js";
 
-  let { prompt, class: className = "" }: { prompt: string; class?: string } = $props();
+  let {
+    prompt,
+    class: className = "",
+    variant = "outline",
+    size = "xs",
+  }: {
+    prompt: string;
+    class?: string;
+    variant?: ButtonVariant;
+    size?: ButtonSize;
+  } = $props();
   let result = $state<"Copied" | "Copy failed" | null>(null);
 
   async function copyPrompt(): Promise<void> {
@@ -16,8 +26,8 @@
 
 <Button
   type="button"
-  variant="outline"
-  size="xs"
+  {variant}
+  {size}
   class={`pointer-coarse:min-h-11 ${className}`}
   title={prompt}
   data-copy-prompt

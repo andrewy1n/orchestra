@@ -97,6 +97,9 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 | More detail behind a button                   | `Peek`                                                       |
 | State of an item                              | `Status`. A state is a word, and only a problem gets a shape |
 | Tag on an item                                | `Label`                                                      |
+| List of items by state, with tabs and search  | `ItemList`. Ideas and Repairs both use it                    |
+| Page of one item with a side column           | `ItemPage`. Ideas and Repairs both use it                    |
+| Choice of an area                             | `AreaMenu`                                                   |
 | Text field or select                          | `control`                                                    |
 | Summary line of a phase or a merged change    | `CardRow`, with a `Fact` for each fact                       |
 | Lines added and removed                       | `DiffSize`                                                   |

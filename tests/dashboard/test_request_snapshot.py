@@ -78,9 +78,9 @@ ROUTES: dict[str, Callable[[dict[str, str]], str]] = {
     "phase": lambda _ids: "/api/phase?effort=e&phase=p",
     "task": lambda ids: f"/api/task?id={ids['task']}",
     "record": lambda ids: f"/api/record?id={ids['task']}",
-    "backlog": lambda ids: f"/api/backlog?effort=e&id={ids['idea']}",
+    "idea": lambda ids: f"/api/ideas/{ids['idea']}",
 }
-SNAPSHOT_ROUTES = ("snapshot", "hub", "backlog")
+SNAPSHOT_ROUTES = ("snapshot", "hub")
 
 
 def _get(project: Project, counts: Counts, name: str) -> None:

@@ -56,6 +56,8 @@ def test_triage_places_the_effort_of_an_unplaced_idea():
     assert re.search(r"never set `area` on an idea that has an `effort`", text, re.I)
 
 
-def test_init_clears_the_area_when_it_promotes_an_idea():
+def test_init_promotes_with_the_command_that_clears_the_area():
     text = _flat("init")
-    assert '"status":"promoted","effort":"<effort-slug>","area":""' in text
+    assert "orchestra idea promote" in text
+    assert "clears the idea's own area" in text
+    assert '"status":"promoted"' not in text.replace(" ", "")

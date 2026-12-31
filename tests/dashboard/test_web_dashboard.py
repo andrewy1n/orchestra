@@ -1,7 +1,7 @@
 """HTTP oracles for the web dashboard.
 
 The page is the JSON from GET /api/snapshot. The only write is
-POST /api/backlog on the FastAPI app `dashboard.backend.server.create_app` builds for that store.
+POST /api/ideas/<subject>/dismiss on the FastAPI app `dashboard.backend.server.create_app` builds for that store.
 """
 
 from __future__ import annotations
@@ -28,9 +28,9 @@ from conftest import REPO_ROOT
 from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(REPO_ROOT))
-from dashboard.backend import backlog as backlog_module
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
+from orchestra.composer import idea as idea_commands
 from orchestra.views.read import snapshot as snapshot_mod
 
 
@@ -207,72 +207,33 @@ def test_r4_token(store, cli, defs):
         assert payload["token"] == _get_json(client, "/api/snapshot")["token"]
 
 
-def test_r28_backlog_dismiss(store, cli, defs, monkeypatch):
+def test_r28_idea_dismiss(store, cli, defs, monkeypatch):
     _seed(cli, defs)
     parked = _backlog_item(_snapshot(open_store(store)))
     assert parked.status == "open"
     calls = []
 
-    def spy(target, item, **fields):
-        calls.append({"target": target, "item": item})
+    def spy(target, subject, reason, replaced_by=None):
+        calls.append({"target": target, "subject": subject, "reason": reason})
 
-    monkeypatch.setattr(backlog_module, "dismiss_item", spy)
+    monkeypatch.setattr(idea_commands, "dismiss", spy)
     with _running(store) as (client, target):
-        page = _get_json(client, "/api/snapshot")
-        raw = next(
-            item for view in page["efforts"] for item in view["backlog"] if item["id"] == parked.id
-        )
-        assert raw["status"] == "open"
-        status = _post(
-            client, "/api/backlog", {"id": raw["id"], "action": "dismiss", "reason": "wont-do"}
-        )
+        status = _post(client, f"/api/ideas/{parked.id}/dismiss", {"reason": "wont-do"})
     assert 200 <= status < 300, status
     assert len(calls) == 1
-    assert isinstance(calls[0]["item"], snapshot_mod.BacklogItem)
-    assert calls[0]["item"].id == parked.id
-    assert calls[0]["item"].status == "open"
+    assert (calls[0]["subject"], calls[0]["reason"]) == (parked.subject, "wont-do")
     assert Path(calls[0]["target"].store_path).resolve() == Path(target.store_path).resolve()
 
 
-def test_r29_backlog_promote(store, cli, defs, monkeypatch):
-    _seed(cli, defs)
-    parked = _backlog_item(_snapshot(open_store(store)))
-    assert parked.status == "open"
-    calls = []
-
-    def spy(target, item, *, phase=None):
-        calls.append({"target": target, "item": item, "phase": phase})
-
-    monkeypatch.setattr(backlog_module, "promote_item", spy)
-    with _running(store) as (client, target):
-        page = _get_json(client, "/api/snapshot")
-        raw = next(
-            item for view in page["efforts"] for item in view["backlog"] if item["id"] == parked.id
-        )
-        status = _post(client, "/api/backlog", {"id": raw["id"], "action": "promote"})
-    assert 200 <= status < 300, status
-    assert len(calls) == 1
-    assert isinstance(calls[0]["item"], snapshot_mod.BacklogItem)
-    assert calls[0]["item"].id == parked.id
-    assert calls[0]["item"].status == "open"
-    assert Path(calls[0]["target"].store_path).resolve() == Path(target.store_path).resolve()
-
-
-@pytest.mark.parametrize(("action", "status"), [("promote", "promoted"), ("dismiss", "dismissed")])
-def test_structured_backlog(
+def test_structured_dismissal(
     store: Path,
     cli: Callable[..., CompletedProcess[str]],
     defs: dict[str, dict[str, object]],
-    action: str,
-    status: str,
 ) -> None:
     _seed(cli, defs)
     with _running(store) as (client, target):
         item = _backlog_item(_snapshot(target))
-        body = {"id": item.id, "action": action}
-        if action == "dismiss":
-            body["reason"] = "wont-do"
-        response = client.post("/api/backlog", json=body)
+        response = client.post(f"/api/ideas/{item.subject}/dismiss", json={"reason": "wont-do"})
         assert response.is_success, response.text
         (successor,) = (
             row
@@ -281,9 +242,8 @@ def test_structured_backlog(
         )
         assert successor["payload"]["effort"] == "alpha"
         assert successor["payload"]["source"] == "chat"
-        assert successor["payload"]["status"] == status
-        if action == "dismiss":
-            assert successor["payload"]["dismissed_reason"] == "wont-do"
+        assert successor["payload"]["status"] == "dismissed"
+        assert successor["payload"]["dismissed_reason"] == "wont-do"
 
 
 def _free_port() -> int:
@@ -356,13 +316,13 @@ def test_hub_idea_fields_through_the_web_entry(tmp_path, store, cli):
             snapshot = _fetch(proc, port, "/api/snapshot", err)
             alpha = next(view for view in snapshot["efforts"] if view["effort"] == "alpha")
             row = alpha["backlog"][0]
-            detail = _fetch(proc, port, f"/api/backlog?effort=alpha&id={row['id']}", err)
+            detail = _fetch(proc, port, f"/api/ideas/{row['id']}", err)
         finally:
             _stop(proc)
-    for item in (row, detail["item"]):
-        assert (item["kind"], item["labels"], item["area"], item["state"]) == (
-            "evaluate",
-            ["docs"],
-            "billing",
-            "open",
-        )
+    assert (row["kind"], row["labels"], row["area"], row["state"]) == (
+        "evaluate",
+        ["docs"],
+        "billing",
+        "open",
+    )
+    assert (detail["labels"], detail["area"], detail["stage"]) == (["docs"], "billing", "rough")

@@ -1,26 +1,35 @@
 {
   "body": {
     "areas": [],
-    "ideas": [
+    "groups": [
       {
-        "area": "",
-        "backlog_available": true,
-        "effort": "alpha",
-        "id": "<composer:idea:park-me>",
-        "kind": "deliver",
-        "labels": [],
-        "subject": "park-me",
-        "text": "park-me"
-      },
-      {
-        "area": "",
-        "backlog_available": true,
-        "effort": "alpha",
-        "id": "<composer:idea:park-too>",
-        "kind": "deliver",
-        "labels": [],
-        "subject": "park-too",
-        "text": "park-too"
+        "ideas": [
+          {
+            "area": "",
+            "area_title": "Unassigned",
+            "id": "<composer:idea:park-too>",
+            "line": "Needs a problem and a success statement",
+            "recorded_at": "<timestamp>",
+            "stage": "rough",
+            "subject": "park-too",
+            "title": "park-too",
+            "work": null
+          },
+          {
+            "area": "",
+            "area_title": "Unassigned",
+            "id": "<composer:idea:park-me>",
+            "line": "Needs a problem and a success statement",
+            "recorded_at": "<timestamp>",
+            "stage": "rough",
+            "subject": "park-me",
+            "title": "park-me",
+            "work": null
+          }
+        ],
+        "open": true,
+        "stage": "rough",
+        "title": "Rough"
       }
     ]
   },

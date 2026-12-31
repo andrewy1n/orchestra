@@ -115,7 +115,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				["area", "/#/area/e2e-area", "[data-area-screen]"],
 				["effort", "/#/effort/e2e-bp", "[data-effort-title]"],
 				["milestone", "/#/milestone/e2e-bp/bp-m1", "[data-milestone-title]"],
-				["ideas", "/#/ideas", '[data-open-idea="work-walkthrough"]'],
+				["ideas", "/#/ideas", '[data-item-row="work-walkthrough"]'],
 				[
 					"repairs",
 					"/#/repairs",
@@ -226,9 +226,20 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
 			await capture("phase-done");
 			await page.goto("/#/ideas");
-			await page.locator("a.idea-title").first().click();
-			await expect(page.locator('[data-detail="backlog"]')).toBeVisible();
+			await page.locator('[data-item-row="work-walkthrough"] a.title').click();
+			await expect(page.locator("[data-idea-page]")).toBeVisible();
 			await capture("idea-detail");
+			await page.goto("/#/ideas");
+			await page.getByRole("button", { name: "New idea" }).click();
+			await expect(page.locator("[data-new-idea-form]")).toBeVisible();
+			await capture("idea-form");
+			await page.keyboard.press("Escape");
+			await page.goto(
+				"/#/ideas/record-which-host-and-session-wrote-each-record",
+			);
+			await page.locator("[data-edit-idea]").click();
+			await expect(page.locator("[data-save-idea]")).toBeVisible();
+			await capture("idea-edit");
 		} finally {
 			await context.close();
 		}

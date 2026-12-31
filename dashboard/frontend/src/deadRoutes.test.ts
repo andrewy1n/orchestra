@@ -48,18 +48,34 @@ const snapshot = {
 	],
 } as Snapshot;
 
-const backlogPayload = {
-	item: {
-		id: "b1",
-		subject: "park-idea",
-		text: "Park the idea",
-		status: "open",
-		source: "",
-		kind: "deliver",
-		labels: [],
-		area: "",
-		state: "open",
-	},
+const ideaPayload = {
+	id: "b1",
+	subject: "park-idea",
+	title: "Park the idea",
+	stage: "rough",
+	stage_title: "Rough",
+	action: "finish",
+	area: "",
+	area_title: "Unassigned",
+	labels: [],
+	recorded_at: "2026-01-01T00:00:00+00:00",
+	problem: "",
+	success: "",
+	question: "",
+	answer: "",
+	missing: ["Problem", "Success"],
+	line: "Needs a problem and a success statement",
+	research: [],
+	work: null,
+	prompts: { promote_phase: null, promote_milestone: null, research: null },
+	dismiss_reasons: ["obsolete"],
+	replacement_reasons: [],
+	can_dismiss: true,
+	can_edit: true,
+	revision:
+		"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	question_locked: false,
+	areas: [],
 };
 
 function json(body: unknown): Response {
@@ -82,7 +98,7 @@ async function mountApp(hash: string) {
 		vi.fn(async (input: RequestInfo | URL) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/backlog?")) return json(backlogPayload);
+			if (url.includes("/api/ideas/")) return json(ideaPayload);
 			return json(snapshot);
 		}),
 	);
@@ -127,28 +143,23 @@ describe("retired backlog route", () => {
 		expect(parseRoute("#/backlog").name).toBe("home");
 	});
 
-	it("R6 the backlog overlay deep link still resolves its target", () => {
-		expect(detailTarget(parseRoute("#/backlog/invoicing/b1"))).toEqual({
-			kind: "backlog",
-			apiPath: "backlog?effort=invoicing&id=b1",
-		});
+	it("R6 the backlog deep link is the idea page", () => {
+		const route = parseRoute("#/backlog/invoicing/b1");
+		expect(detailTarget(route)).toBeNull();
+		expect(route).toMatchObject({ name: "ideas", raw: "ideas/b1" });
 	});
 });
 
-describe("overlay deep links", () => {
-	it.each([["R6", "backlog", "b1", "park-idea"]])(
-		"%s deep link #/%s/<effort>/<id> keeps the effort page and the overlay",
-		async (_req, kind, id, who) => {
-			await mountApp(`#/${kind}/invoicing/${id}`);
-			expect(document.querySelector("main")?.getAttribute("data-route")).toBe(
-				"effort",
-			);
-			expect(
-				document.querySelector("main [data-effort-title]")?.textContent,
-			).toBe("invoicing");
-			const overlay = document.querySelector(`[data-detail="${kind}"]`);
-			expect(overlay).not.toBeNull();
-			expect(overlay?.textContent).toContain(who);
-		},
-	);
+describe("old idea links", () => {
+	it("R6 deep link #/backlog/<effort>/<id> opens the idea page", async () => {
+		await mountApp("#/backlog/invoicing/b1");
+		expect(document.querySelector("main")?.getAttribute("data-route")).toBe(
+			"ideas",
+		);
+		expect(window.location.hash).toBe("#/ideas/b1");
+		expect(document.querySelector("[data-detail]")).toBeNull();
+		expect(
+			document.querySelector("main [data-idea-page] h1")?.textContent,
+		).toBe("Park the idea");
+	});
 });

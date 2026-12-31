@@ -2,8 +2,7 @@
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { polling } from "$lib/state/polling.svelte";
-  import { backlogHref, openHash } from "../../detail";
-  import { ideaTitle } from "../../ideas";
+  import { ideaHref, ideaTitle } from "../../ideas";
   import type { EffortView } from "../../types";
   import LinkedArtifacts from "./artifacts/LinkedArtifacts.svelte";
   import EffortPhases from "./EffortPhases.svelte";
@@ -37,13 +36,7 @@
       {#each polling.backlogItems as item (item.id)}
         <LinkPeek>
           {#snippet trigger(props)}
-            <button
-              {...props}
-              type="button"
-              class="lrow clickable"
-              data-backlog={item.id}
-              onclick={() => openHash(backlogHref(effort.effort, item.id))}
-            >
+            <a {...props} class="lrow clickable" href={ideaHref(item.subject)} data-backlog={item.id}>
               <span class="text">{ideaTitle(item.text || item.subject)}</span>
               {#if item.subject && item.subject !== item.text}
                 <span class="truncate text-xs text-muted-foreground" data-record-id>
@@ -51,9 +44,9 @@
                 </span>
               {/if}
               <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
-            </button>
+            </a>
           {/snippet}
-          <IdeaPeek effort={effort.effort} id={item.id} />
+          <IdeaPeek subject={item.subject} />
         </LinkPeek>
       {/each}
       </div>

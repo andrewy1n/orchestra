@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Literal
 
 from orchestra.canon import record_payload
 from orchestra.canon.errors import RecordShapeError
@@ -38,6 +39,16 @@ class Idea:
     labels: tuple[str, ...] = ()
     dismissed_reason: str = ""
     replaced_by: str = ""
+    milestone: str = ""
+    artifact_pins: tuple[str, ...] = ()
+    problem: str = ""
+    success: str = ""
+    question: str = ""
+    answer: str = ""
+
+
+IdeaStage = Literal["ready", "research", "rough", "promoted", "answered", "dismissed"]
+IDEA_STATUSES = ("open", "promoted", "dismissed")
 
 
 @dataclass(frozen=True)
@@ -153,11 +164,21 @@ def _required_list(record: Record, payload: JsonObject, field: str) -> tuple[str
     return values
 
 
+def idea_sections(body: str) -> dict[str, str]:
+    """The text of each idea section that is filled in, by lower-case name."""
+    sections = {name: _section(body, name) for name in ("problem", "success", "question", "answer")}
+    return {name: text for name, text in sections.items() if text}
+
+
 def read_idea(record: Record) -> Idea:
     payload = record_payload(record)
+    status = required_text(record, payload, "status")
+    if status not in IDEA_STATUSES:
+        raise RecordShapeError(record["id"], "status", "must be open, promoted or dismissed")
+    sections = idea_sections(record.get("body") or "")
     return Idea(
         subject=record["subject"],
-        status=required_text(record, payload, "status"),
+        status=status,
         area=optional_blank_text(record, payload, "area") or "",
         effort=optional_blank_text(record, payload, "effort") or "",
         phase=optional_blank_text(record, payload, "phase") or "",
@@ -168,7 +189,30 @@ def read_idea(record: Record) -> Idea:
         labels=optional_text_list(record, payload, "labels"),
         dismissed_reason=optional_blank_text(record, payload, "dismissed_reason") or "",
         replaced_by=optional_blank_text(record, payload, "replaced_by") or "",
+        milestone=optional_blank_text(record, payload, "milestone") or "",
+        artifact_pins=optional_text_list(record, payload, "artifact_pins"),
+        problem=sections.get("problem", ""),
+        success=sections.get("success", ""),
+        question=sections.get("question", ""),
+        answer=sections.get("answer", ""),
     )
+
+
+def idea_stage(idea: Idea) -> IdeaStage:
+    """What the idea needs next. Commands and the dashboard read the stage from here only."""
+    if idea.status == "promoted":
+        return "promoted"
+    if idea.status == "dismissed":
+        return "answered" if idea.dismissed_reason == "answered" else "dismissed"
+    if idea.question and not idea.artifact_pins:
+        return "research"
+    if idea.problem and idea.success:
+        return "ready"
+    return "rough"
+
+
+def read_idea_stage(record: Record) -> IdeaStage:
+    return idea_stage(read_idea(record))
 
 
 def read_area(record: Record) -> Area:
@@ -340,6 +384,25 @@ def idea_state(idea: Idea, phase_lifecycle: str | None) -> str:
     if phase_lifecycle not in _PHASE_STATES:
         raise ValueError(f"unknown phase lifecycle state: {phase_lifecycle}")
     return _PHASE_STATES[phase_lifecycle]
+
+
+def idea_target_lifecycle(idea: Idea, phases: Mapping[str, Record]) -> str | None:
+    """The lifecycle state of the work a promoted idea points at.
+
+    An idea with a milestone takes the state of the milestone, derived from its phases.
+    """
+    if idea.milestone:
+        from orchestra.score.planning.milestone import milestone_state
+
+        states = [
+            record["lifecycle_state"]
+            for record in phases.values()
+            if optional_blank_text(record, record_payload(record), "milestone") == idea.milestone
+            and not is_inactive(record["lifecycle_state"])
+        ]
+        return milestone_state(states)
+    record = phases.get(idea.phase)
+    return record["lifecycle_state"] if record is not None else None
 
 
 def scan_composer_records(records: Sequence[Record]) -> list[ComposerScanFinding]:

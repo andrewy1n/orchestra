@@ -27,7 +27,15 @@ canon list --type composer:interface --state active --full
 canon list --type composer:architecture-decision --state active --full
 canon list --type score:standing-constraint --state active --full
 canon list --type score:blueprint --where payload.phase=<phase-slug> --state active --full
+canon list --type composer:idea --where payload.status=promoted --state active --full
 ```
+
+   Keep the promoted ideas whose `phase` is the phase or whose `milestone`
+   is its milestone. Plan from the `## Problem`, `## Success` and
+   `## Question` of each origin idea and from the exact content of each
+   revision in its `artifact_pins`. Pin the same revisions in the blueprint
+   `artifact_pins`. `orchestra blueprint check` names a missing pin and
+   reports a newer revision, which the plan does not use.
 
 2. When the phase outline no longer matches the code or an earlier Outcome,
    supersede it. Keep its `## Landing` section. When it has no Landing

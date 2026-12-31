@@ -36,9 +36,13 @@ test("keyboard focus opens the panel and Enter follows the link", async ({
 	await expect(page).toHaveURL(new RegExp(`#/phase/${EFFORT}/bp-build$`));
 });
 
-test("an idea title shows the detail of the idea", async ({ page }) => {
-	await page.goto("/#/ideas");
-	const panel = await hover(page, page.locator("a.idea-title").first());
+test("a backlog row of an effort shows the detail of the idea and links to its page", async ({
+	page,
+}) => {
+	await page.goto("/#/effort/e2e-artifacts");
+	const link = page.locator("[data-side-backlog] a").first();
+	await expect(link).toHaveAttribute("href", "#/ideas/artifact-review");
+	const panel = await hover(page, link);
 	await expect(panel.locator("[data-idea-peek]")).not.toContainText("Loading");
 	await expect(panel.getByRole("alert")).toHaveCount(0);
 });

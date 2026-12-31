@@ -3,10 +3,7 @@
  * (not JSON dumps).
  */
 
-import { areaHref } from "./detail";
-import { ideaDetail, ideaTitle } from "./ideas";
-
-export type DetailKind = "task" | "record" | "backlog";
+export type DetailKind = "task" | "record";
 
 export interface DetailSection {
 	title: string;
@@ -131,48 +128,9 @@ function recordDetail(payload: unknown): DetailViewModel {
 	};
 }
 
-function backlogDetail(payload: unknown): DetailViewModel {
-	const item = obj(obj(payload).item);
-	const subject = str(item.subject);
-	const text = str(item.text);
-	const status = str(item.status);
-	const source = str(item.source);
-	const kind = str(item.kind);
-	const area = str(item.area);
-	const state = str(item.state);
-	const labels = (item.labels as unknown[]).map(str);
-	const detail = ideaDetail(text, str(item.body));
-	return {
-		who: ideaTitle(text) || subject || "Idea",
-		subject,
-		ctx: [status && `${sentenceCase(status)} idea`, source && `from ${source}`]
-			.filter(Boolean)
-			.join(", "),
-		chips: [
-			...(kind ? [{ label: sentenceCase(kind) }] : []),
-			...labels.map((label) => ({ label })),
-			...(area ? [{ label: area, href: areaHref(area) }] : []),
-		],
-		sections: detail ? [{ title: "", body: detail }] : [],
-		probe: lines(
-			subject,
-			text,
-			status,
-			`"status": "${status}"`,
-			source,
-			kind,
-			labels.join(" "),
-			area,
-			state,
-		),
-	};
-}
-
 export function detailView(
 	kind: DetailKind,
 	payload: unknown,
 ): DetailViewModel {
-	if (kind === "task") return taskDetail(payload);
-	if (kind === "record") return recordDetail(payload);
-	return backlogDetail(payload);
+	return kind === "task" ? taskDetail(payload) : recordDetail(payload);
 }

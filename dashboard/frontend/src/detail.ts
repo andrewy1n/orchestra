@@ -6,13 +6,12 @@
 
 import { parseRoute, type Route } from "./router";
 
-export type DetailKind = "phase" | "task" | "record" | "backlog";
+export type DetailKind = "phase" | "task" | "record";
 
 const DETAIL_KINDS: ReadonlySet<string> = new Set<DetailKind>([
 	"phase",
 	"task",
 	"record",
-	"backlog",
 ]);
 
 export interface DetailTarget {
@@ -74,17 +73,6 @@ export function detailTarget(route: Route): DetailTarget | null {
 		return { kind, apiPath: `record?id=${enc(id)}` };
 	}
 
-	if (kind === "backlog") {
-		// #/backlog/{effort}/{id}
-		const effort = parts[1];
-		const id = parts[2];
-		if (!effort || !id) return null;
-		return {
-			kind,
-			apiPath: `backlog?effort=${enc(effort)}&id=${enc(id)}`,
-		};
-	}
-
 	return null;
 }
 
@@ -128,11 +116,6 @@ export function effortHref(name: string): string {
 /** Hash href that opens a record overlay. */
 export function recordHref(id: string): string {
 	return `#/record/${enc(id)}`;
-}
-
-/** Hash href that opens a backlog overlay. */
-export function backlogHref(effort: string, id: string): string {
-	return `#/backlog/${enc(effort)}/${enc(id)}`;
 }
 
 /** Screens left behind by in-app navigation. Back pops this, not the dashboard. */

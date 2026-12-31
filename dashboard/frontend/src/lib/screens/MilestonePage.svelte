@@ -17,6 +17,7 @@
   } from "../../milestones";
   import BranchCard from "./BranchCard.svelte";
   import PhaseLink from "./PhaseLink.svelte";
+  import PhaseOrigins from "./PhaseOrigins.svelte";
   import SiblingMenu from "./SiblingMenu.svelte";
 
   const found = $derived(routeMilestone(navigation.route, polling.snapshot?.efforts ?? []));
@@ -42,6 +43,7 @@
       <Status tone={isFinished(group) ? "ok" : ""} data-milestone-state>
         {milestone.state.replaceAll("_", " ")}
       </Status>
+      <PhaseOrigins origins={milestone.origins ?? []} />
     </header>
 
     <section data-milestone-phases>

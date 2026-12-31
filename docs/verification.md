@@ -199,7 +199,7 @@ failures with no phase write none. A repeat ingest writes none.
 `orchestra levels tune` proposes level changes as `composer:idea` records. It takes
 `--cwd` and `--store`. It never edits `orchestra.toml` or any other catalog file. It
 reads the stored check-runs, skipping skipped and reused runs, and the `tuner:escape`
-records. Each idea has kind `deliver`, label `tooling` and source `tune:<check id>`.
+records. Each idea has no kind, label `tooling` and source `tune:<check id>`. Its reason is under `## Problem`.
 A check in the catalog gets at most one proposal:
 
 - `fix-flake`: at least 2 flaky revisions in the last 50 runs. A revision is flaky when
@@ -207,7 +207,7 @@ A check in the catalog gets at most one proposal:
 - `later`: median runtime over 300 s, at least 20 runs, and no failure in its last 20 runs.
 - `earlier`: median runtime under 60 s over at least 5 timed runs, and the check appears in an escape.
 
-There is one open idea per check. A rerun updates its body. After you promote or
+There is one open idea per check. A rerun changes only `## Problem` and keeps each other section and each pin. After you promote or
 dismiss the idea, the next proposal opens a new one. With too little data the
 command proposes nothing. The output lists each proposal with its check, action and idea.
 
@@ -405,7 +405,7 @@ repair changed (`## Affected callers`). No repair widens the brief back to the f
 phase diff. On that review, a new blocking finding blocks only when it restates an
 earlier finding (same task, kind and requirement), or names a location on a line the
 repair diff added or changed, or in an affected caller. Any other new finding is
-recorded non-blocking with a `follow_up:` subject and an open `composer:idea`.
+recorded non-blocking with a `follow_up:` subject and an open `composer:idea` that has no kind. The idea has the source `review:<phase>`, a title from the first line of what was observed, `## Problem` for what was observed and `## Success` for what is expected.
 Recorded review bodies are canonical; a body with a blocking finding that lacks its
 basis or locations is rejected.
 

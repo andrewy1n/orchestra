@@ -19,6 +19,7 @@ from orchestra.canon.sections import body_sections
 from orchestra.canon.sync import init_store
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace
+from orchestra.composer import idea
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     JobEndEntry,
@@ -315,8 +316,153 @@ def seed(
 
     if work_walkthrough:
         seed_repairs(project, git.head())
+        seed_ideas(project, BP_MILESTONE if blueprints else None)
 
     seed_visual_report(project, store_root)
+
+
+IDEA_READY = "record-which-host-and-session-wrote-each-record"
+IDEA_UNASSIGNED = "show-task-details-when-you-hover-the-task-graph"
+IDEA_RESEARCH = "did-the-fail-loud-milestone-reduce-review-findings"
+IDEA_ROUGH = "idea-priority-and-trigger"
+IDEA_PROMOTED = "show-where-task-time-goes-outside-the-agent-job"
+IDEA_MILESTONE = "plan-the-whole-milestone-in-one-place"
+IDEA_PHASE_OF_MILESTONE = "write-the-outcomes-before-the-phase-ends"
+IDEA_ANSWERED = "do-check-runs-need-a-write-budget"
+IDEA_DISMISSED = "drop-the-old-walkthrough-recorder"
+IDEA_PINNED = "keep-the-pinned-research-with-the-question"
+IDEA_EFFORT = "file-the-effort-idea-under-its-area"
+IDEA_UNTITLED = "idea-without-a-title-line"
+AREA_OTHER = "e2e-other"
+
+
+def seed_ideas(project: Project, milestone: str | None) -> None:
+    """One idea in each stage of the Ideas screen, with research that has a newer revision."""
+    notes = publish(
+        project,
+        "session-attribution",
+        Path("session-attribution.md"),
+        b"# Session attribution\n\nFirst findings.\n",
+        title="Session attribution across hosts",
+    )
+    publish(
+        project,
+        "session-attribution",
+        Path("session-attribution.md"),
+        b"# Session attribution\n\nSecond findings.\n",
+        title="Session attribution across hosts",
+        supersedes=notes["id"],
+    )
+    volume = publish(
+        project,
+        "check-run-volume",
+        Path("check-run-volume.md"),
+        b"# Check-run volume\n\nFew repeat.\n",
+        title="Check-run volume per revision",
+    )
+    idea.open_idea(
+        project,
+        "Record which host and session wrote each record",
+        area=AREA,
+        problem="Historical records are tied to a session only by overlapping times.",
+        success="Each store write names its host, session and workflow revision.",
+        question="Which hosts write the records today?",
+    )
+    idea.research(project, IDEA_READY, [notes["id"]])
+    idea.open_idea(
+        project,
+        "Show task details when you hover the task graph",
+        problem="The task graph shows titles only.",
+        success="Hover or keyboard focus shows the details of a task.",
+    )
+    idea.open_idea(
+        project,
+        "Did the fail-loud milestone reduce review findings?",
+        area=AREA,
+        problem="Review found 294 problems on PRs 47 to 127. Nobody has measured it since.",
+        question="Are there fewer findings per pull request now, and which kinds remain?",
+    )
+    idea.open_idea(
+        project,
+        "Idea priority and trigger",
+        area=AREA,
+        problem="The list of open ideas can outgrow one triage session.",
+    )
+    idea.open_idea(
+        project,
+        "Show where task time goes outside the agent job",
+        area=AREA,
+        problem="No record explains the 173 s between dispatch and evidence.",
+        success="Each report splits that time into queue, setup and checks.",
+    )
+    idea.promote(project, IDEA_PROMOTED, phase=DONE_PHASE)
+    if milestone is not None:
+        idea.open_idea(
+            project,
+            "Plan the whole milestone in one place",
+            area=AREA,
+            problem="Each phase of the milestone repeats the same context.",
+            success="The milestone page holds the context once.",
+        )
+        idea.promote(project, IDEA_MILESTONE, milestone=milestone)
+        idea.open_idea(
+            project,
+            "Write the outcomes before the phase ends",
+            area=AREA,
+            problem="A phase ends without its outcome text.",
+            success="Each finished phase has its outcome written.",
+        )
+        idea.promote(project, IDEA_PHASE_OF_MILESTONE, phase=BP_OLD)
+    idea.open_idea(
+        project,
+        "Do check-runs need a write budget?",
+        area=AREA,
+        problem="Each delivery writes many check-runs.",
+        success="The write budget is settled.",
+        question="How many check-runs repeat the same evidence for the same revision?",
+    )
+    idea.research(project, IDEA_ANSWERED, [volume["id"]])
+    idea.answer(
+        project, IDEA_ANSWERED, "Few check-runs repeat, so a write budget is not worth building."
+    )
+    idea.open_idea(
+        project,
+        "Drop the old walkthrough recorder",
+        area=AREA,
+        problem="The old recorder is no longer used.",
+        success="The recorder is gone.",
+    )
+    idea.dismiss(project, IDEA_DISMISSED, "obsolete")
+    project.create(
+        record_type="composer:area",
+        subject=AREA_OTHER,
+        payload={"title": "Other area", "icon": "compass"},
+        body="## Scope\n\nA second area for the idea forms.\n",
+    )
+    idea.open_idea(
+        project,
+        "Keep the pinned research with the question",
+        area=AREA,
+        labels=["docs"],
+        problem="A later edit could detach the question from its notes.",
+        success="The pins, labels and extra body stay after a save.",
+        question="Which notes answer this question?",
+        body="## Notes\n\nKeep this extra section.\n",
+    )
+    idea.research(project, IDEA_PINNED, [notes["id"]])
+    idea.open_idea(
+        project,
+        "File the effort idea under its area",
+        effort=EFFORT,
+        problem="The idea has an effort and no area of its own.",
+        success="The area menu starts at the area of the effort.",
+    )
+    project.create(
+        record_type="composer:idea",
+        subject=IDEA_UNTITLED,
+        payload={"status": "open", "area": AREA},
+        body="An idea whose body has no title line.\n\n## Problem\n\nThe first line is not a heading.\n",
+    )
 
 
 def seed_repairs(project: Project, head: str) -> None:

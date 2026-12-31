@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import zlib
-from collections.abc import Iterator
+from collections import defaultdict
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -270,3 +271,48 @@ def export(project: Project, selector: str, *, by_id: bool) -> bytes:
     if len(data) != payload_field(record, "byte_count"):
         raise StoreError(f"artifact revision {record['id']} has an incorrect byte count")
     return data
+
+
+class BrokenArtifactChain(StoreError):
+    """The revisions of an artifact subject do not form one chain."""
+
+
+def artifact_chains(records: Sequence[Record]) -> dict[str, tuple[Record, ...]]:
+    """Revisions of each subject in publish order, first publish first."""
+    by_subject: dict[str, list[Record]] = defaultdict(list)
+    for record in records:
+        if record["record_type"] == ARTIFACT_TYPE:
+            by_subject[record["subject"]].append(record)
+    chains: dict[str, tuple[Record, ...]] = {}
+    for subject, group in by_subject.items():
+        ids = {record["id"] for record in group}
+        successors: dict[str, Record] = {}
+        roots: list[Record] = []
+        for record in group:
+            predecessors = [p for p in record["relationships"].get("supersedes", []) if p in ids]
+            if not predecessors:
+                roots.append(record)
+            elif predecessors[0] in successors:
+                raise BrokenArtifactChain(
+                    f"artifact revision {record['id']} forks the history of {subject!r}"
+                )
+            else:
+                successors[predecessors[0]] = record
+        ordered = roots[:1]
+        while ordered and ordered[-1]["id"] in successors:
+            ordered.append(successors[ordered[-1]["id"]])
+        if len(roots) != 1 or len(ordered) != len(group):
+            raise BrokenArtifactChain(
+                f"artifact subject {subject!r} has a broken revision chain: "
+                + ", ".join(sorted(ids))
+            )
+        chains[subject] = tuple(ordered)
+    return chains
+
+
+def latest_revisions(records: Sequence[Record]) -> dict[str, tuple[str, int]]:
+    """The latest revision id and ordinal of each artifact subject."""
+    return {
+        subject: (chain[-1]["id"], len(chain))
+        for subject, chain in artifact_chains(records).items()
+    }

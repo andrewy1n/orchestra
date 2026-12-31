@@ -9,7 +9,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `handoff` | Print the handoff markdown. Writes no file. |
 | `view` | Print the `plan`, `status`, `verification`, or `stops` view. Writes no file. `view stops` counts only the stops that reach you (`BLOCKED` events). It prints `owner reason count hours` rows. A `BLOCKED` event with no reason has reason `untyped`. One with no owner has owner `unknown`. `FAULT` and `REFUSED` events are not counted. `--json` adds `reason` to each row. |
 | `brief` | Print one work-item's brief. Writes no file. |
-| `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for ideas to triage. Writes no file. |
+| `status` | Print one line per effort with running, ready, and needs-you counts; `--count` prints the total needs-you count, including the project item for open ideas with no area. Writes no file. |
 | `hook-start` | SessionStart hook: inject the handoff. |
 | `hook-stop` | Stop hook: validate, and block only on errors new to the session. |
 | `hook-edit` | PostToolUse hook: run the edit checks and return failures as feedback. Never blocks. Writes no records. |
@@ -26,6 +26,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `plan migrate-artifacts` | Inventory historical artifact pins, or import them after a backup with `--apply`. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
+| `idea` | `open` an idea from a title, `research` pins the artifact revisions that answer its question, `answer` stores the answer and closes it, `promote` links a ready idea to one phase or milestone, and `dismiss` closes it with a reason. See [Workflow](workflow.md#parked-ideas). |
 | `repair` | Open, reproduce, approve, sign off, and resolve repair records. Also plan, start, and end delivery fix rounds. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
 | `close` | After the pull request merges, close the phase and remove its worktrees and branches. |

@@ -868,94 +868,6 @@
         "title": "ArtifactRevisionSummary",
         "type": "object"
       },
-      "BacklogItem": {
-        "properties": {
-          "area": {
-            "title": "Area",
-            "type": "string"
-          },
-          "body": {
-            "title": "Body",
-            "type": "string"
-          },
-          "effort": {
-            "title": "Effort",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
-          },
-          "phase": {
-            "title": "Phase",
-            "type": "string"
-          },
-          "record_type": {
-            "title": "Record Type",
-            "type": "string"
-          },
-          "source": {
-            "title": "Source",
-            "type": "string"
-          },
-          "state": {
-            "title": "State",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "subject",
-          "effort",
-          "text",
-          "status",
-          "source",
-          "phase",
-          "body",
-          "record_type",
-          "kind",
-          "labels",
-          "area",
-          "state"
-        ],
-        "title": "BacklogItem",
-        "type": "object"
-      },
-      "BacklogResponse": {
-        "properties": {
-          "item": {
-            "$ref": "#/components/schemas/BacklogItem"
-          }
-        },
-        "required": [
-          "item"
-        ],
-        "title": "BacklogResponse",
-        "type": "object"
-      },
       "BacklogSummary": {
         "properties": {
           "area": {
@@ -2126,6 +2038,226 @@
         "title": "IdeaArea",
         "type": "object"
       },
+      "IdeaDetail": {
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "promote",
+                  "research",
+                  "finish"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action"
+          },
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "area_title": {
+            "title": "Area Title",
+            "type": "string"
+          },
+          "areas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaArea"
+            },
+            "title": "Areas",
+            "type": "array"
+          },
+          "can_dismiss": {
+            "title": "Can Dismiss",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "dismiss_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dismiss Reasons",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          },
+          "prompts": {
+            "$ref": "#/components/schemas/IdeaPrompts"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "question_locked": {
+            "title": "Question Locked",
+            "type": "boolean"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "replacement_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Replacement Reasons",
+            "type": "array"
+          },
+          "research": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaResearch"
+            },
+            "title": "Research",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "ready",
+              "research",
+              "rough",
+              "promoted",
+              "answered",
+              "dismissed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_title": {
+            "title": "Stage Title",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "title",
+          "stage",
+          "stage_title",
+          "action",
+          "area",
+          "area_title",
+          "labels",
+          "recorded_at",
+          "problem",
+          "success",
+          "question",
+          "answer",
+          "missing",
+          "line",
+          "research",
+          "work",
+          "prompts",
+          "dismiss_reasons",
+          "replacement_reasons",
+          "can_dismiss",
+          "can_edit",
+          "revision",
+          "question_locked",
+          "areas"
+        ],
+        "title": "IdeaDetail",
+        "type": "object"
+      },
+      "IdeaGroup": {
+        "properties": {
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaRow"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "stage": {
+            "enum": [
+              "ready",
+              "research",
+              "rough",
+              "promoted",
+              "answered",
+              "dismissed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "title",
+          "open",
+          "ideas"
+        ],
+        "title": "IdeaGroup",
+        "type": "object"
+      },
       "IdeaOrigin": {
         "properties": {
           "state": {
@@ -2149,6 +2281,216 @@
         "title": "IdeaOrigin",
         "type": "object"
       },
+      "IdeaPrompts": {
+        "properties": {
+          "promote_milestone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promote Milestone"
+          },
+          "promote_phase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promote Phase"
+          },
+          "research": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Research"
+          }
+        },
+        "required": [
+          "promote_phase",
+          "promote_milestone",
+          "research"
+        ],
+        "title": "IdeaPrompts",
+        "type": "object"
+      },
+      "IdeaResearch": {
+        "properties": {
+          "compare_href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare Href"
+          },
+          "href": {
+            "title": "Href",
+            "type": "string"
+          },
+          "newest_ordinal": {
+            "title": "Newest Ordinal",
+            "type": "integer"
+          },
+          "newest_revision": {
+            "title": "Newest Revision",
+            "type": "string"
+          },
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "subject",
+          "title",
+          "ordinal",
+          "newest_revision",
+          "newest_ordinal",
+          "href",
+          "compare_href"
+        ],
+        "title": "IdeaResearch",
+        "type": "object"
+      },
+      "IdeaRow": {
+        "properties": {
+          "area": {
+            "title": "Area",
+            "type": "string"
+          },
+          "area_title": {
+            "title": "Area Title",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "line": {
+            "title": "Line",
+            "type": "string"
+          },
+          "recorded_at": {
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "ready",
+              "research",
+              "rough",
+              "promoted",
+              "answered",
+              "dismissed"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "work": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IdeaWork"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "title",
+          "stage",
+          "area",
+          "area_title",
+          "recorded_at",
+          "line",
+          "work"
+        ],
+        "title": "IdeaRow",
+        "type": "object"
+      },
+      "IdeaWork": {
+        "properties": {
+          "href": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Href"
+          },
+          "kind": {
+            "enum": [
+              "phase",
+              "milestone"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "title",
+          "state",
+          "href"
+        ],
+        "title": "IdeaWork",
+        "type": "object"
+      },
       "IdeasResponse": {
         "properties": {
           "areas": {
@@ -2158,16 +2500,16 @@
             "title": "Areas",
             "type": "array"
           },
-          "ideas": {
+          "groups": {
             "items": {
-              "$ref": "#/components/schemas/OpenIdea"
+              "$ref": "#/components/schemas/IdeaGroup"
             },
-            "title": "Ideas",
+            "title": "Groups",
             "type": "array"
           }
         },
         "required": [
-          "ideas",
+          "groups",
           "areas"
         ],
         "title": "IdeasResponse",
@@ -2282,6 +2624,13 @@
           "ordinal": {
             "title": "Ordinal",
             "type": "integer"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/PhaseOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
           },
           "phases": {
             "items": {
@@ -2417,57 +2766,6 @@
           "ok"
         ],
         "title": "OkResponse",
-        "type": "object"
-      },
-      "OpenIdea": {
-        "properties": {
-          "area": {
-            "title": "Area",
-            "type": "string"
-          },
-          "backlog_available": {
-            "title": "Backlog Available",
-            "type": "boolean"
-          },
-          "effort": {
-            "title": "Effort",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "labels": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "array"
-          },
-          "subject": {
-            "title": "Subject",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "subject",
-          "text",
-          "kind",
-          "labels",
-          "area",
-          "effort",
-          "backlog_available"
-        ],
-        "title": "OpenIdea",
         "type": "object"
       },
       "PhaseBlueprint": {
@@ -3785,6 +4083,10 @@
             "title": "Stage",
             "type": "string"
           },
+          "stage_title": {
+            "title": "Stage Title",
+            "type": "string"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3798,6 +4100,7 @@
           "source",
           "recorded_at",
           "stage",
+          "stage_title",
           "reason",
           "observed",
           "expected",
@@ -6985,130 +7288,6 @@
         "summary": "Artifact History"
       }
     },
-    "/api/backlog": {
-      "get": {
-        "operationId": "backlog_api_backlog_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "effort",
-            "required": true,
-            "schema": {
-              "title": "Effort",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "title": "Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BacklogResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Backlog"
-      },
-      "post": {
-        "operationId": "write_backlog_api_backlog_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OkResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "summary": "Write Backlog"
-      }
-    },
     "/api/deliver": {
       "get": {
         "operationId": "deliver_api_deliver_get",
@@ -7699,6 +7878,469 @@
           }
         },
         "summary": "Ideas"
+      },
+      "post": {
+        "operationId": "create_idea_api_ideas_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "area": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Area"
+                  },
+                  "problem": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Problem"
+                  },
+                  "question": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Question"
+                  },
+                  "success": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Success"
+                  },
+                  "title": {
+                    "title": "Title",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title"
+                ],
+                "title": "IdeaCreateRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Create Idea"
+      }
+    },
+    "/api/ideas/{subject}": {
+      "get": {
+        "operationId": "idea_api_ideas__subject__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Idea"
+      }
+    },
+    "/api/ideas/{subject}/dismiss": {
+      "post": {
+        "operationId": "dismiss_idea_api_ideas__subject__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "title": "Reason",
+                    "type": "string"
+                  },
+                  "replaced_by": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "title": "Replaced By"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "title": "IdeaDismissRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss Idea"
+      }
+    },
+    "/api/ideas/{subject}/edit": {
+      "post": {
+        "operationId": "edit_idea_api_ideas__subject__edit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "area": {
+                    "default": "",
+                    "title": "Area",
+                    "type": "string"
+                  },
+                  "problem": {
+                    "default": "",
+                    "title": "Problem",
+                    "type": "string"
+                  },
+                  "question": {
+                    "default": "",
+                    "title": "Question",
+                    "type": "string"
+                  },
+                  "revision": {
+                    "title": "Revision",
+                    "type": "string"
+                  },
+                  "success": {
+                    "default": "",
+                    "title": "Success",
+                    "type": "string"
+                  },
+                  "title": {
+                    "title": "Title",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "title",
+                  "revision"
+                ],
+                "title": "IdeaEditRequest",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Edit Idea"
       }
     },
     "/api/phase": {

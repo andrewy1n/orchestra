@@ -307,7 +307,7 @@ def repair_needs_items(records: Sequence[Record], repo: Path) -> list[NeedsYouIt
 
 
 def ideas_needs_items(untriaged: Sequence[Record]) -> list[NeedsYouItem]:
-    """Return the one project item for the open ideas with no area or no kind."""
+    """Return the one project item for the open ideas with no area."""
     if not untriaged:
         return []
     count = len(untriaged)
@@ -318,7 +318,7 @@ def ideas_needs_items(untriaged: Sequence[Record]) -> list[NeedsYouItem]:
             id="ideas-to-triage",
             effort="",
             title=f"Triage {count} {noun}",
-            text=f"{count} open {noun} {verb} no area or no kind.",
+            text=f"{count} open {noun} {verb} no area.",
             prompt="Run `triage-ideas`.",
             href=hash_route("ideas"),
             updated_at=max(_recorded_at(record) for record in untriaged),

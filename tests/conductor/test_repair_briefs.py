@@ -88,7 +88,7 @@ def test_all_briefs_show_linked_repairs(tmp_path: Path, count: int) -> None:
     review = _review(project, repo)
     assert "each regression test exercises the reported behavior" in review
     for text in (
-        _prompt(_gather(phase, records), "base"),
+        _prompt(project, _gather(project, phase, records), "base"),
         render_brief("a", records, root=repo, project=project),
         review,
     ):
@@ -118,7 +118,7 @@ def test_linked_repair_read_is_required(tmp_path: Path, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(Project, "records", read_incomplete)
     with pytest.raises(ValueError, match="cannot read linked repair 'repair-0'"):
-        _gather(phase, records)
+        _gather(project, phase, records)
     with pytest.raises(ValueError, match="cannot read linked repair 'repair-0'"):
         render_brief("a", records)
     with pytest.raises(ValueError, match="cannot read linked repair 'repair-0'"):

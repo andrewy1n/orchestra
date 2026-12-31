@@ -108,10 +108,8 @@ def test_r6_no_module_sits_directly_under_dashboard():
 
 
 def test_r7_survivors_live_under_backend_and_server_under_backend_server():
-    expected = (
-        "phase",
-        "backlog",
-    )
+    assert not (BACKEND / "backlog.py").exists()
+    expected = ("phase", "ideas")
     missing = [name for name in expected if not (BACKEND / f"{name}.py").is_file()]
     assert missing == []
     read = REPO_ROOT / "orchestra" / "views" / "read"

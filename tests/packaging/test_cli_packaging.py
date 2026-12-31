@@ -194,7 +194,7 @@ def test_installed_idea_and_roadmap_from_unrelated_cwd(installed, tmp_path):
     init = run_canon(env, repo, "init", "--schemas", "score,conductor,tuner,composer")
     assert init.returncode == 0, init.stdout + init.stderr
 
-    captured = run_cli(env, repo, "idea", "Try roadmap", "--kind", "deliver")
+    captured = run_cli(env, repo, "idea", "open", "Try roadmap")
     assert captured.returncode == 0, captured.stdout + captured.stderr
 
     roadmap = run_cli(env, repo, "view", "roadmap")

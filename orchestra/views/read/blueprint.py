@@ -24,12 +24,11 @@ from orchestra.conductor.verification.requirements import (
     BlueprintRequirementState,
     blueprint_requirement_status,
 )
-from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS
+from orchestra.score.planning.artifact_records import ARTIFACT_TYPE, FORMATS, latest_revisions
 from orchestra.score.planning.blueprint import Blueprint, current_blueprint, requirement_entries
 from orchestra.score.planning.milestone import PhaseOutcome, phase_outcome
 from orchestra.score.planning.phase import Phase
 from orchestra.tools import Git
-from orchestra.views.read.artifacts import latest_revisions
 from orchestra.views.read.task import CheckRun, TaskRow, check_from
 
 

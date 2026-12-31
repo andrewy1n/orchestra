@@ -11,7 +11,7 @@ In whatever repo you are building:
 | `deliver` | Run `orchestra deliver run` and report the Ready or Draft pull request |
 | `close` | After the pull request merges, close the phase from the primary checkout |
 | `init` | First time on a repo, or a new effort subject |
-| `triage-ideas` | Assign a product area, create an area, or dismiss open ideas with no area |
+| `triage-ideas` | Assign a product area, create an area, set labels, or dismiss open ideas with no area |
 | `analyze-sessions` | Propose workflow fixes from past session metrics |
 | `maintain` | About every 20 merged pull requests, check the codebase's rules and propose fixes |
 
@@ -127,36 +127,50 @@ Handoff groups by `effort`. See [Kinds and focus](../orchestra/conductor/briefs/
 
 ## Parked ideas
 
-A `composer:idea` parks deferred work on an effort until it is
-promoted or dismissed. `align` starts a parked idea when the user says
-go. Park = create; promote = supersede to `promoted` then a new phase
-(or an incidental work-item when that kind fits); dismiss = supersede
-to `dismissed`.
+A `composer:idea` parks deferred work until it is promoted, answered or dismissed.
+An idea needs no kind. Its body starts with `# <title>` and can hold `## Problem`,
+`## Success`, `## Question` and `## Answer`. `artifact_pins` lists the exact
+`score:artifact` revisions that answer the question. One function derives the stage:
+
+| Stage | Meaning |
+| --- | --- |
+| `research` | The idea has a question and no pinned research. |
+| `ready` | The idea has a problem and a success statement and no open question. |
+| `rough` | Any other open idea. |
+| `promoted` | The idea names the phase or milestone that carries its work. |
+| `answered` | Pinned research answered the question. The idea is dismissed with the reason `answered`. |
+| `dismissed` | The idea is closed for another reason. |
 
 ```bash
-canon create --type composer:idea \
-  --subject "<item-slug>" \
-  --payload '{"effort":"<effort-slug>","status":"open","source":"<optional>"}' \
-  --body "<parked description>"
-
-canon list --type composer:idea \
-  --where payload.effort=<focus> --where payload.status=open --state active
-
-canon supersede --type composer:idea --id <id> \
-  --expected-revision <revision> \
-  --payload '{"status":"promoted","phase":"<phase-slug-or-empty>","effort":"<effort-slug>"}'
-
-canon supersede --type composer:idea --id <id> \
-  --expected-revision <revision> \
-  --payload '{"status":"dismissed","dismissed_reason":"<reason>","effort":"<effort-slug>"}'
+orchestra idea open "<title>" --problem "<text>" --success "<text>"
+orchestra idea research <idea-subject> --revision <artifact-revision-id>
+orchestra idea answer <idea-subject> --text "<answer>"
+orchestra idea promote <idea-subject> --phase <phase-slug>
+orchestra idea promote <idea-subject> --milestone <milestone-slug>
+orchestra idea dismiss <idea-subject> --reason <reason> [--replaced-by <idea-subject>]
 ```
+
+`research` replaces the pins of an open idea. `answer` needs a question and at least one
+pin, stores `## Answer` and closes the idea. `promote` links a ready idea to one existing
+phase or milestone, takes its effort, clears the idea's own area and writes nothing when
+it refuses. It names each cause: Problem is missing, Success is missing, the question is
+open, the idea is not open, the target is missing, or a target phase that already has a
+blueprint cannot take pinned research.
+
+`plan write` reads the origin ideas of a phase, which are the promoted ideas that name the
+phase or its milestone. It gives the planner their problem, success statement and question
+and the exact content of each pinned revision, and stores the pins in the blueprint and its
+contract hash. A newer revision of a pinned artifact is reported and never used.
+`orchestra blueprint check` and `deliver start` refuse a blueprint that lacks a pin of an
+origin idea when the idea and the phase are no newer than the blueprint. A newer idea or
+phase makes the missing pin a notice.
 
 ## Repair phases
 
 Use `orchestra repair open` for wrong behavior or a flaky test. Link open
 repairs through `score:phase.repairs`. Planning, build and review briefs
-include the linked repair evidence. Capture other work as `deliver` or
-`evaluate` ideas.
+include the linked repair evidence. Open other work as an idea with
+`orchestra idea open`.
 
 ## Skills in this pack
 

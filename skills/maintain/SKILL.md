@@ -81,13 +81,13 @@ gh pr list --state merged --limit 20 --json number,title,mergedAt,url
    read in `source`:
 
    For yes, use `orchestra repair open` for wrong behavior or flaky tests.
-   For other work, record a `deliver` idea or an `evaluate` idea for a question:
+   For other work, open an idea. It needs no kind. `<finding.md>` holds
+   `## Problem` and, when you know it, `## Success`. For a question that
+   research must answer first, add `## Question`:
 
 ```bash
-canon create --type composer:idea \
-  --subject "<idea-slug>" \
-  --payload '{"status":"open","kind":"deliver","labels":["refactor"],"source":"maintain, through PR <number>"}' \
-  --body-file "<finding.md>"
+orchestra idea open "<idea title>" --label refactor \
+  --source "maintain, through PR <number>" --body-file "<finding.md>"
 ```
 
    For no, record a dismissed idea, so that later runs do not ask again:

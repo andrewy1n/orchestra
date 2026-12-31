@@ -41,9 +41,8 @@ for (const kind of ["idea", "effort"] as const) {
 	}) => {
 		if (kind === "idea") {
 			await page.goto("/#/ideas");
-			await page
-				.locator('[data-open-idea="artifact-review"] .idea-title')
-				.click();
+			await page.locator('[data-item-row="artifact-review"] a.title').click();
+			await expect(page).toHaveURL(/#\/ideas\/artifact-review$/);
 		} else {
 			await page.goto("/#/effort/e2e-artifacts");
 		}

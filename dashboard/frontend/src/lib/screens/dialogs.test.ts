@@ -2,7 +2,7 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backlogHref, effortHref } from "../../detail";
+import { effortHref, taskHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -46,30 +46,11 @@ function effort(
 const snapshot = {
 	token: "tok-1",
 	generated_at: "2026-01-01T00:00:00Z",
-	efforts: [
-		effort({
-			effort: "dashboard",
-			backlog: [
-				{
-					id: "b1",
-					subject: "later-idea",
-					text: "later idea",
-					status: "open",
-					labels: [],
-				},
-			],
-		}),
-	],
+	efforts: [effort({ effort: "dashboard" })],
 } as Snapshot;
 
-const backlogPayload = {
-	item: {
-		id: "b1",
-		subject: "later-idea",
-		text: "later idea",
-		status: "open",
-		labels: [],
-	},
+const taskPayload = {
+	detail: { id: "t1", subject: "t1", title: "Sample task", status: "ready" },
 };
 
 function json(body: unknown): Response {
@@ -86,7 +67,7 @@ function stubFetch() {
 			if ((init?.method || "GET").toUpperCase() === "POST") {
 				return json({ ok: true });
 			}
-			if (url.includes("/api/backlog?")) return json(backlogPayload);
+			if (url.includes("/api/task?")) return json(taskPayload);
 			return json(snapshot);
 		},
 	);
@@ -108,7 +89,7 @@ async function mountApp() {
 }
 
 async function openDetail() {
-	window.location.hash = backlogHref("dashboard", "b1");
+	window.location.hash = taskHref("t1");
 	window.dispatchEvent(new HashChangeEvent("hashchange"));
 	await settle();
 }
@@ -129,24 +110,7 @@ function detail() {
 	return document.querySelector<HTMLElement>("[data-detail]");
 }
 
-function confirm() {
-	return document.querySelector<HTMLElement>("[data-confirm]");
-}
-
-function promoteButton() {
-	return document.querySelector<HTMLButtonElement>(
-		'[data-write-action="promote"]',
-	)!;
-}
-
-async function openConfirm() {
-	const opener = promoteButton();
-	opener.focus();
-	opener.click();
-	await settle();
-}
-
-describe("detail and confirm dialogs", () => {
+describe("detail dialog", () => {
 	beforeEach(async () => {
 		stubFetch();
 		await mountApp();
@@ -172,31 +136,7 @@ describe("detail and confirm dialogs", () => {
 		expect(detail()).toBeTruthy();
 		await pressEscape();
 		expect(detail()).toBeNull();
-		expect(window.location.hash).not.toContain("/backlog/");
-	});
-
-	it("closes only the confirm dialog on Escape over the detail overlay", async () => {
-		await openConfirm();
-		expect(confirm()).toBeTruthy();
-		await pressEscape();
-		expect(confirm()).toBeNull();
-		expect(detail()).toBeTruthy();
-	});
-
-	it("closes the detail overlay on a second Escape", async () => {
-		await openConfirm();
-		await pressEscape();
-		await pressEscape();
-		expect(confirm()).toBeNull();
-		expect(detail()).toBeNull();
-	});
-
-	it("keeps focus inside the detail dialog after the confirm dialog closes", async () => {
-		await openConfirm();
-		document.querySelector<HTMLButtonElement>("[data-confirm-cancel]")!.click();
-		await settle();
-		expect(confirm()).toBeNull();
-		expect(detail()!.contains(document.activeElement)).toBe(true);
+		expect(window.location.hash).not.toContain("/task/");
 	});
 });
 
@@ -205,10 +145,12 @@ describe("detail dialog opener focus", () => {
 		stubFetch();
 		window.location.hash = effortHref("dashboard");
 		await mountApp();
-		const row = document.querySelector<HTMLElement>('[data-backlog="b1"]');
-		expect(row).toBeTruthy();
-		row!.focus();
-		row!.click();
+		const row = document.createElement("a");
+		row.href = taskHref("t1");
+		document.body.append(row);
+		row.focus();
+		window.location.hash = row.getAttribute("href") ?? "";
+		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		await settle();
 		expect(detail()).toBeTruthy();
 		await pressEscape();

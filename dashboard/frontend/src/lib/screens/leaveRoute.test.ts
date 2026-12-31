@@ -2,7 +2,7 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { backlogHref, taskHref } from "../../detail";
+import { taskHref } from "../../detail";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -82,16 +82,6 @@ const snapshot = {
 	],
 } as Snapshot;
 
-const backlogPayload = {
-	item: {
-		id: "b1",
-		subject: "later-cap",
-		text: "later cap",
-		status: "open",
-		labels: [],
-	},
-};
-
 function json(body: unknown): Response {
 	return new Response(JSON.stringify(body), {
 		status: 200,
@@ -108,7 +98,6 @@ function stubFetch() {
 				return json({ ok: true });
 			}
 			if (url.includes("/api/areas")) return json([]);
-			if (url.includes("/api/backlog?")) return json(backlogPayload);
 			if (url.includes("/api/task?")) {
 				return json({
 					detail: { id: "t-cap", subject: "t-cap", title: "Cap" },
@@ -148,18 +137,5 @@ describe("leaving an overlay from a fresh load", () => {
 		clickBack();
 		await settle();
 		expect(window.location.hash).toBe("#/phase/refunds/caps");
-	});
-
-	it("R18 a promoted backlog item of a later effort ends on that effort", async () => {
-		await mountAt(backlogHref("refunds", "b1"));
-		const promote = document.querySelector<HTMLButtonElement>(
-			'[data-write-action="promote"]',
-		);
-		expect(promote).toBeTruthy();
-		promote!.click();
-		await settle();
-		document.querySelector<HTMLButtonElement>("[data-confirm-submit]")!.click();
-		await settle();
-		expect(window.location.hash).toBe("#/effort/refunds");
 	});
 });

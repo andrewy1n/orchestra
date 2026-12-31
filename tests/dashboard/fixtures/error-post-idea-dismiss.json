@@ -1,0 +1,6 @@
+{
+  "body": {
+    "error": "dismiss needs a reason: duplicate, done-elsewhere, obsolete, wont-do, superseded"
+  },
+  "status": 400
+}

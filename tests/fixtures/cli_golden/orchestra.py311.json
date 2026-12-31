@@ -5,7 +5,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\n\norchestra CLI: checks, levels, reviewer briefs, and store access through the artifact library.\n\npositional arguments:\n  {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n    handoff             Print the handoff markdown\n    view                Print a derived view as markdown\n    brief               Print one work-item's brief\n    dev                 Start and supervise worktree development services\n    deliver             Build, verify and land a planned phase\n    install             Install orchestra payload for one or more agent hosts\n    hook-start          SessionStart hook: inject the handoff\n    hook-stop           Stop hook: block on validation errors new this session\n    hook-edit           PostToolUse hook: run the edit checks\n    status              Print running, ready, and needs-you counts per effort\n    metrics             Measure done phases from the store\n    verify              Verdict, attestation, claims, audit, and evidence\n                        binding\n    plugins             List installed plugins\n    sessions            Summarize Claude Code session transcripts\n    workflow            Print the brief for a skill\n    blueprint           Blueprint tools\n    task                Manage one task\n    land                Run the phase gate and publish the pull request\n    merge-evidence      Refresh the CI evidence and show the merge\n                        recommendation\n    close               After the pull request merges, remove the phase\n                        worktrees and branches and close the phase\n    coverage-map        Build or fetch the source-to-test coverage map\n    review-brief        Build the phase-end reviewer brief from allowed store\n                        records and git diff <base>..<phase-head>\n    repair-brief        Build a lane repair brief from the Locked Contract,\n                        failures, and prior repair passes\n    gate                Check the phase gate; exit 1 and name each missing\n                        term when it does not hold\n    levels              Level checks and CI parity\n    artifact            Publish and retrieve planning artifacts\n    plan                Planning templates\n    blueprint-hash      Print the contract_sha256 of a blueprint body\n    effort              Effort settings\n    store               Open the bound store and read or write it through the\n                        library\n    project             Register the projects that the dashboard can switch\n                        between\n    idea                Capture an open composer idea from a title\n    place               Place an effort in a composer area\n\noptions:\n  -h, --help            show this help message and exit\n\nPlumbing:\n    wave               Start and end the waves of a phase\n    task land          Commit a task worktree, record its evidence, run its\n                       checks, close it\n    repair             Manage repair records and run delivery fix rounds\n"
+  "stdout": "usage: orchestra [-h]\n                 {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n                 ...\n\norchestra CLI: checks, levels, reviewer briefs, and store access through the artifact library.\n\npositional arguments:\n  {handoff,view,brief,dev,deliver,install,hook-start,hook-stop,hook-edit,status,metrics,verify,plugins,sessions,workflow,blueprint,wave,task,land,merge-evidence,close,coverage-map,review-brief,repair-brief,gate,repair,levels,artifact,plan,blueprint-hash,effort,store,project,idea,place}\n    handoff             Print the handoff markdown\n    view                Print a derived view as markdown\n    brief               Print one work-item's brief\n    dev                 Start and supervise worktree development services\n    deliver             Build, verify and land a planned phase\n    install             Install orchestra payload for one or more agent hosts\n    hook-start          SessionStart hook: inject the handoff\n    hook-stop           Stop hook: block on validation errors new this session\n    hook-edit           PostToolUse hook: run the edit checks\n    status              Print running, ready, and needs-you counts per effort\n    metrics             Measure done phases from the store\n    verify              Verdict, attestation, claims, audit, and evidence\n                        binding\n    plugins             List installed plugins\n    sessions            Summarize Claude Code session transcripts\n    workflow            Print the brief for a skill\n    blueprint           Blueprint tools\n    task                Manage one task\n    land                Run the phase gate and publish the pull request\n    merge-evidence      Refresh the CI evidence and show the merge\n                        recommendation\n    close               After the pull request merges, remove the phase\n                        worktrees and branches and close the phase\n    coverage-map        Build or fetch the source-to-test coverage map\n    review-brief        Build the phase-end reviewer brief from allowed store\n                        records and git diff <base>..<phase-head>\n    repair-brief        Build a lane repair brief from the Locked Contract,\n                        failures, and prior repair passes\n    gate                Check the phase gate; exit 1 and name each missing\n                        term when it does not hold\n    levels              Level checks and CI parity\n    artifact            Publish and retrieve planning artifacts\n    plan                Planning templates\n    blueprint-hash      Print the contract_sha256 of a blueprint body\n    effort              Effort settings\n    store               Open the bound store and read or write it through the\n                        library\n    project             Register the projects that the dashboard can switch\n                        between\n    idea                Open, research, answer, promote and dismiss composer\n                        ideas\n    place               Place an effort in a composer area\n\noptions:\n  -h, --help            show this help message and exit\n\nPlumbing:\n    wave               Start and end the waves of a phase\n    task land          Commit a task worktree, record its evidence, run its\n                       checks, close it\n    repair             Manage repair records and run delivery fix rounds\n"
  },
  "help artifact associate": {
   "argv": [
@@ -375,14 +375,55 @@
   "stderr": "",
   "stdout": "usage: orchestra hook-stop [-h] [--claude | --cursor]\n\noptions:\n  -h, --help  show this help message and exit\n  --claude    Claude Code output\n  --cursor    Plain output (default)\n"
  },
- "help idea": {
+ "help idea answer": {
   "argv": [
    "idea",
+   "answer",
    "--help"
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra idea [-h] [--area AREA] [--effort EFFORT] [--source SOURCE]\n                      --kind {deliver,evaluate}\n                      [--label {performance,refactor,tooling,security,docs}]\n                      [--body-file BODY_FILE]\n                      title\n\npositional arguments:\n  title                 Idea title; subject is the slugified title\n\noptions:\n  -h, --help            show this help message and exit\n  --area AREA           composer:area subject slug\n  --effort EFFORT       score:effort subject slug\n  --source SOURCE       Idea source text\n  --kind {deliver,evaluate}\n                        Kind of work the idea asks for\n  --label {performance,refactor,tooling,security,docs}\n                        Idea label; repeat for several\n  --body-file BODY_FILE\n                        Append this file's text to the idea body below the\n                        title\n"
+  "stdout": "usage: orchestra idea answer [-h] (--text TEXT | --text-file TEXT_FILE) idea\n\npositional arguments:\n  idea                  composer:idea subject\n\noptions:\n  -h, --help            show this help message and exit\n  --text TEXT           The answer text\n  --text-file TEXT_FILE\n                        Read the answer text from this file\n"
+ },
+ "help idea dismiss": {
+  "argv": [
+   "idea",
+   "dismiss",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra idea dismiss [-h] --reason\n                              {duplicate,done-elsewhere,obsolete,wont-do,superseded}\n                              [--replaced-by REPLACED_BY]\n                              idea\n\npositional arguments:\n  idea                  composer:idea subject\n\noptions:\n  -h, --help            show this help message and exit\n  --reason {duplicate,done-elsewhere,obsolete,wont-do,superseded}\n                        Why the idea is closed\n  --replaced-by REPLACED_BY\n                        composer:idea subject that replaces it; needed for\n                        duplicate and superseded\n"
+ },
+ "help idea open": {
+  "argv": [
+   "idea",
+   "open",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra idea open [-h] [--area AREA] [--effort EFFORT]\n                           [--source SOURCE]\n                           [--label {performance,refactor,tooling,security,docs}]\n                           [--problem PROBLEM] [--success SUCCESS]\n                           [--question QUESTION] [--body-file BODY_FILE]\n                           title\n\npositional arguments:\n  title                 Idea title; subject is the slugified title\n\noptions:\n  -h, --help            show this help message and exit\n  --area AREA           composer:area subject slug\n  --effort EFFORT       score:effort subject slug\n  --source SOURCE       Idea source text\n  --label {performance,refactor,tooling,security,docs}\n                        Idea label; repeat for several\n  --problem PROBLEM     What is wrong or missing today\n  --success SUCCESS     What you can see or do when it is done\n  --question QUESTION   What research must answer first\n  --body-file BODY_FILE\n                        Append this file's text to the idea body below the\n                        sections\n"
+ },
+ "help idea promote": {
+  "argv": [
+   "idea",
+   "promote",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra idea promote [-h] (--phase PHASE | --milestone MILESTONE)\n                              idea\n\npositional arguments:\n  idea                  composer:idea subject\n\noptions:\n  -h, --help            show this help message and exit\n  --phase PHASE         score:phase subject slug\n  --milestone MILESTONE\n                        score:milestone subject slug\n"
+ },
+ "help idea research": {
+  "argv": [
+   "idea",
+   "research",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra idea research [-h] --revision REVISION idea\n\npositional arguments:\n  idea                 composer:idea subject\n\noptions:\n  -h, --help           show this help message and exit\n  --revision REVISION  score:artifact revision id; repeat for several. They\n                       replace the present pins\n"
  },
  "help install": {
   "argv": [
@@ -1050,7 +1091,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra view [-h] [--effort EFFORT] [--phase PHASE] [--json]\n                      [--kind KIND] [--label LABEL] [--delivered]\n                      [--dismissed] [--area AREA] [--component COMPONENT]\n                      [--interface INTERFACE] [--revision REVISION]\n                      {plan,status,verification,roadmap,architecture,stops}\n\npositional arguments:\n  {plan,status,verification,roadmap,architecture,stops}\n\noptions:\n  -h, --help            show this help message and exit\n  --effort EFFORT       Limit to one effort slug\n  --phase PHASE         Verification or stops: limit to one phase slug\n  --json                Verification or stops: emit machine-readable JSON\n  --kind KIND           Roadmap: limit ideas to one kind\n  --label LABEL         Roadmap: limit ideas to one label\n  --delivered           Roadmap: show delivered ideas\n  --dismissed           Roadmap: show dismissed ideas\n  --area AREA           Architecture: limit to one area\n  --component COMPONENT\n                        Architecture: limit to one component\n  --interface INTERFACE\n                        Architecture: limit to one interface\n  --revision REVISION   Architecture: revision for constraint outcomes\n"
+  "stdout": "usage: orchestra view [-h] [--effort EFFORT] [--phase PHASE] [--json]\n                      [--label LABEL] [--delivered] [--dismissed]\n                      [--area AREA] [--component COMPONENT]\n                      [--interface INTERFACE] [--revision REVISION]\n                      {plan,status,verification,roadmap,architecture,stops}\n\npositional arguments:\n  {plan,status,verification,roadmap,architecture,stops}\n\noptions:\n  -h, --help            show this help message and exit\n  --effort EFFORT       Limit to one effort slug\n  --phase PHASE         Verification or stops: limit to one phase slug\n  --json                Verification or stops: emit machine-readable JSON\n  --label LABEL         Roadmap: limit ideas to one label\n  --delivered           Roadmap: show delivered ideas\n  --dismissed           Roadmap: show dismissed ideas\n  --area AREA           Architecture: limit to one area\n  --component COMPONENT\n                        Architecture: limit to one component\n  --interface INTERFACE\n                        Architecture: limit to one interface\n  --revision REVISION   Architecture: revision for constraint outcomes\n"
  },
  "help wave end": {
   "argv": [

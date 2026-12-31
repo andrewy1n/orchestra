@@ -109,10 +109,10 @@ def _stored_idea(subject: str, payload: JsonObject, status_state: str = "active"
     }
 
 
-def test_open_idea_without_kind_fails(store: Path, idea_rules_env: dict[str, str]) -> None:
+def test_open_idea_without_kind_passes(store: Path, idea_rules_env: dict[str, str]) -> None:
     schemas = open_store(store).schemas()
-    errors = validate_store(schemas, [_stored_idea("needs-kind", {"status": "open"})])
-    assert any("needs a kind" in error for error in errors), errors
+    errors = validate_store(schemas, [_stored_idea("needs-no-kind", {"status": "open"})])
+    assert errors == []
     kinded = validate_store(
         schemas, [_stored_idea("has-kind", {"status": "open", "kind": "deliver"})]
     )
@@ -135,20 +135,20 @@ def test_promoted_and_dismissed_idea_without_kind_pass(
         assert created.returncode == 0, _output(created)
     validated = _canon(store, idea_rules_env, "validate")
     assert validated.returncode == 0, _output(validated)
-    rejected = _create_idea(store, idea_rules_env, "still-open", {"status": "open"})
-    assert rejected.returncode != 0, _output(rejected)
+    accepted = _create_idea(store, idea_rules_env, "still-open", {"status": "open"})
+    assert accepted.returncode == 0, _output(accepted)
 
 
-def test_raw_create_open_idea_without_kind_fails(
+def test_raw_create_open_idea_with_and_without_kind_passes(
     store: Path, idea_rules_env: dict[str, str]
 ) -> None:
-    rejected = _create_idea(store, idea_rules_env, "raw-open", {"status": "open"})
-    assert rejected.returncode != 0, _output(rejected)
-    assert "kind" in _output(rejected)
-    accepted = _create_idea(
-        store, idea_rules_env, "raw-kinded", {"status": "open", "kind": "deliver"}
-    )
-    assert accepted.returncode == 0, _output(accepted)
+    cases: list[tuple[str, dict[str, object]]] = [
+        ("raw-open", {"status": "open"}),
+        ("raw-kinded", {"status": "open", "kind": "deliver"}),
+    ]
+    for subject, payload in cases:
+        accepted = _create_idea(store, idea_rules_env, subject, payload)
+        assert accepted.returncode == 0, _output(accepted)
 
 
 def test_open_ideas_refuse_flake_and_repair(store: Path, idea_rules_env: dict[str, str]) -> None:
@@ -208,11 +208,7 @@ def test_raising_rule_plugin_is_a_validation_error(store: Path, tmp_path: Path) 
     assert "Traceback" not in _output(validated)
 
 
-def test_superseded_open_idea_without_kind_passes(
-    store: Path, idea_rules_env: dict[str, str]
-) -> None:
+def test_superseded_idea_skips_the_idea_rules(store: Path, idea_rules_env: dict[str, str]) -> None:
     schemas = open_store(store).schemas()
-    history = _stored_idea("old-version", {"status": "open"}, "superseded")
-    assert not any("needs a kind" in error for error in validate_store(schemas, [history]))
-    current = _stored_idea("current-version", {"status": "open"})
-    assert any("needs a kind" in error for error in validate_store(schemas, [current]))
+    history = _stored_idea("old-version", {"status": "open", "milestone": "x"}, "superseded")
+    assert not any("must be promoted" in e for e in validate_store(schemas, [history]))

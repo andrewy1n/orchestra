@@ -15,6 +15,7 @@ const RECORDED: Record<string, Recorded> = pins;
 const TASK_ID = "<score:work-item:t-one>";
 const RECORD_ID = "<tuner:finding:human-finding>";
 const IDEA_ID = "<composer:idea:park-me>";
+const IDEA = "park-me";
 
 function recordedFor(url: URL): Recorded | undefined {
 	const q = url.searchParams;
@@ -52,10 +53,11 @@ function recordedFor(url: URL): Recorded | undefined {
 			return q.get("id") === TASK_ID ? RECORDED.task : undefined;
 		case "/api/record":
 			return q.get("id") === RECORD_ID ? RECORDED.record : undefined;
-		case "/api/backlog":
-			return q.get("effort") === "alpha" && q.get("id") === IDEA_ID
-				? RECORDED.backlog
-				: undefined;
+		case "/api/ideas":
+			return RECORDED["ideas-index"];
+		case `/api/ideas/${IDEA}`:
+		case `/api/ideas/${enc(IDEA_ID)}`:
+			return RECORDED.idea;
 	}
 	return undefined;
 }
@@ -88,10 +90,12 @@ const SCREENS: ReadonlyArray<{ name: string; hash: string; text: string }> = [
 		hash: `#/needs/alpha/${enc(RECORD_ID)}`,
 		text: "first phase",
 	},
+	{ name: "Ideas", hash: "#/ideas", text: "Park this idea." },
+	{ name: "Idea page", hash: `#/ideas/${IDEA}`, text: "Park this idea." },
 	{
-		name: "Overlay backlog",
+		name: "Retired backlog bookmark",
 		hash: `#/backlog/alpha/${enc(IDEA_ID)}`,
-		text: "Open idea",
+		text: "Park this idea.",
 	},
 ];
 
@@ -184,7 +188,8 @@ describe("dashboard components mount against the recorded HTTP bodies", () => {
 			"phase",
 			"task",
 			"record",
-			"backlog",
+			"ideas-index",
+			"idea",
 		]) {
 			expect(RECORDED[name]?.status, name).toBe(200);
 		}

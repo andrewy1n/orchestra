@@ -196,13 +196,20 @@ def _write_review_follow_up(
     if finding["kind"] in _REPAIR_FINDINGS:
         record_type = REPAIR_TYPE
         payload["title"] = finding["observed"].splitlines()[0]
+        body = (
+            f"## Observed\n\n{finding['observed']}\n\n"
+            f"## Expected\n\n{finding['expected']}\n\n## Evidence\n\n{details}"
+        )
     else:
         record_type = IDEA
-        payload.update({"status": "open", "kind": "deliver", "phase": phase})
-    body = (
-        f"## Observed\n\n{finding['observed']}\n\n"
-        f"## Expected\n\n{finding['expected']}\n\n## Evidence\n\n{details}"
-    )
+        payload["status"] = "open"
+        title = next(
+            (line.strip() for line in finding["observed"].splitlines() if line.strip()), subject
+        )
+        body = (
+            f"# {title}\n\n## Problem\n\n{finding['observed']}\n\n"
+            f"## Success\n\n{finding['expected']}\n\n## Evidence\n\n{details}"
+        )
     project.apply_at_snapshot(
         [
             {

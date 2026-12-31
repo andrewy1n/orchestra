@@ -27,6 +27,7 @@ from orchestra.conductor.briefs.command_writes import (
 )
 from orchestra.conductor.landing.repair_round import end_repair_round
 from orchestra.conductor.verification.repair_records import open_repair
+from orchestra.score.planning.artifact_records import publish
 from orchestra.score.planning.artifacts import compute_blueprint_contract_sha256
 from orchestra.score.planning.templates import blueprint_scaffold
 from orchestra.stage import deliver, plan_write
@@ -230,6 +231,27 @@ def _observe_repair_commands(root: Path) -> dict[str, set[str]]:
     return observed
 
 
+def _observe_idea_commands(root: Path) -> dict[str, set[str]]:
+    project, repo = make_world(root, blueprint=False)
+    revision = publish(project, "research", repo / "research.md", b"# Findings\n")["id"]
+    commands = [
+        ("open", "Why", "--problem", "P", "--success", "S", "--question", "Q"),
+        ("research", "why", "--revision", revision),
+        ("answer", "why", "--text", "Because."),
+        ("open", "Go", "--problem", "P", "--success", "S"),
+        ("promote", "go", "--phase", PHASE),
+        ("open", "Drop"),
+        ("dismiss", "drop", "--reason", "wont-do"),
+    ]
+    observed: dict[str, set[str]] = {}
+    for verb, *args in commands:
+        before = _snapshot(repo)
+        result = invoke("orchestra", ["idea", verb, *args], repo)
+        assert result.code == 0, result.err
+        observed.setdefault(f"idea {verb}", set()).update(_written_types(before, _snapshot(repo)))
+    return observed
+
+
 def _observe_close_with_repair(root: Path) -> set[str]:
     landed = make_landed(root, shared_repo=True)
     open_repair(
@@ -359,6 +381,8 @@ def test_every_declared_command_matches_its_writes(
 ) -> None:
     observed = _observe(_cases(), tmp_path_factory)
     observed.update(_observe_repair_commands(tmp_path_factory.mktemp("repair-records")))
+    for path, written in _observe_idea_commands(tmp_path_factory.mktemp("idea-commands")).items():
+        observed.setdefault(path, set()).update(written)
     observed.setdefault("close", set()).update(
         _observe_close_with_repair(tmp_path_factory.mktemp("close-repair"))
     )

@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from orchestra.canon.errors import RecordShapeError
+from orchestra.canon.fields import record_optional_text_list
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections, body_subsections
@@ -22,6 +23,11 @@ from orchestra.score.planning.blueprint import (
     read_blueprint,
 )
 from orchestra.score.planning.contract_rules import contract_rule_problems
+from orchestra.score.planning.idea_origin import (
+    missing_origin_pins,
+    newer_revisions,
+    origin_ideas,
+)
 from orchestra.score.planning.phase import current_phase_model, landing_base_ref
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
@@ -101,6 +107,31 @@ def _work_item_problems(
     return problems
 
 
+def _origin_findings(
+    records: Sequence[Record], phase: str, blueprint: Record
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Blocking problems and notices about the research that origin ideas pin."""
+    model = current_phase_model(phase, records)
+    if model is None:
+        return (), ()
+    ideas = origin_ideas(records, phase, model.milestone)
+    pins = record_optional_text_list(blueprint, "artifact_pins")
+    problems: list[str] = []
+    notices: list[str] = []
+    for missing in missing_origin_pins(ideas, pins, blueprint=blueprint, phase=model.record):
+        text = f"origin idea {missing.idea} pins {missing.pin}, which the blueprint lacks"
+        if missing.blocks:
+            problems.append(f"blueprint: {text}")
+        else:
+            notices.append(f"{text}; the idea or the phase changed after the blueprint")
+    notices.extend(
+        f"pinned revision {found.pin} of {found.subject} has a newer revision {found.latest}; "
+        "the plan does not use it"
+        for found in newer_revisions(records, ideas, pins)
+    )
+    return tuple(problems), tuple(notices)
+
+
 def _version_2_problems(
     records: Sequence[Record], phase: str, root: Path, body: str, base_revision: str | None
 ) -> list[str]:
@@ -138,6 +169,7 @@ def blueprint_problems(
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
+    problems.extend(_origin_findings(records, phase, record)[0])
     if version is None or problems:
         return tuple(problems)
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
@@ -164,6 +196,7 @@ def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tupl
     notices: list[str] = []
     record = current_blueprint_record(records, phase)
     if record is not None:
+        notices.extend(_origin_findings(records, phase, record)[1])
         plan = body_sections(record.get("body") or "").get("Implementation Plan", "")
         for raw in body_subsections(plan).get("Touchpoints", "").splitlines():
             parts = raw.split(maxsplit=1)

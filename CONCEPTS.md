@@ -7,8 +7,10 @@ whether those outcomes hold.
 
 **Composer** is where proposed work lives. An idea can stay open until someone
 chooses to promote it or dismiss it. An area groups work by part of the product,
-and a placement associates an effort with an area. Promoting an idea gives it an
-effort and can link it to the phase where the work will happen.
+and a placement associates an effort with an area. An idea can hold a problem, a
+success statement, a question, pinned research and an answer, and it needs no
+kind. Promoting an idea links it to one existing phase or milestone and gives it
+that work's effort. The planner reads the pinned research of the origin ideas.
 [Composer record types](orchestra/composer/schemas/composer.json)
 
 An **effort** is a continuing objective and the focus of a chat. New work within
@@ -103,7 +105,7 @@ reports which Provides entries hold.
 | **Closed** | The phase has been marked `done`. For a phase landed through GitHub, close follows merge. |
 | **Effort** | A continuing objective that can span several phases. |
 | **Focus** | The effort the current chat is working on. |
-| **Idea** | A proposal that can be organized in the backlog or promoted into work. |
+| **Idea** | A proposal with a problem, a success statement and optional pinned research. It is promoted into a phase or milestone, answered or dismissed. |
 | **Repair** | One observed behavior that differs from what should happen. A phase can link open repairs through `score:phase.repairs`. |
 | **Landed** | The landing operation published the phase commit. With GitHub, a Ready PR holds it. The record says `success`, or `pending` when nothing waited for CI or judged it. When landing evaluates CI, `success` also requires acceptable check results. |
 | **Milestone** | An optional grouping of phases within an effort around one time-bounded outcome. |

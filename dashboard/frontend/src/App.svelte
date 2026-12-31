@@ -3,9 +3,9 @@
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
-  import ConfirmModal from "$lib/screens/ConfirmModal.svelte";
   import Home from "$lib/screens/Home.svelte";
   import Hub from "$lib/screens/Hub.svelte";
+  import IdeaPage from "$lib/screens/IdeaPage.svelte";
   import Ideas from "$lib/screens/Ideas.svelte";
   import MilestonePage from "$lib/screens/MilestonePage.svelte";
   import Overlay from "$lib/screens/Overlay.svelte";
@@ -82,7 +82,7 @@
 
 <svelte:window onkeydowncapture={(event) => handleKey(event, onToggleTheme, () => (paletteOpen = true))} />
 
-<div class="app" inert={target || overlay.pendingWrite || paletteOpen ? true : undefined}>
+<div class="app" inert={target || paletteOpen ? true : undefined}>
   <a class="skip-link" href="#main-content" onclick={focusMain}>Skip to content</a>
   <Sidebar {theme} {onToggleTheme} onOpenSearch={() => (paletteOpen = true)} />
   <TopBar />
@@ -95,7 +95,13 @@
     {:else if navigation.route.name === "shipped"}
       <Shipped />
     {:else if navigation.route.name === "ideas"}
-      <Ideas />
+      {#if navigation.route.parts[1]}
+        {#key navigation.route.parts[1]}
+          <IdeaPage subject={navigation.route.parts[1]} />
+        {/key}
+      {:else}
+        <Ideas />
+      {/if}
     {:else if navigation.route.name === "repairs"}
       {#if navigation.route.parts[1]}
         {#key navigation.route.parts[1]}
@@ -129,5 +135,4 @@
 </div>
 
 <Overlay />
-<ConfirmModal />
 <CommandPalette bind:open={paletteOpen} />

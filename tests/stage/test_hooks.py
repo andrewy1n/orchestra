@@ -456,7 +456,7 @@ def test_incremental_matches_full_validation_after_store_mutations(
     full_delta = set(repo.validate()) - baseline
     for owner, message in (
         (malformed, "payload must be an object"),
-        (idea, "an open idea needs a kind"),
+        (idea, "open idea label flake is refused"),
         (idea, "got 'unknown-label'"),
         (idea, "no composer:area record with subject 'ghost'"),
         (phase, "no score:effort record with subject 'alpha'"),

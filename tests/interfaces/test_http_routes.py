@@ -213,10 +213,7 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "phase": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "p-one"}),
     "task": ("/api/task", lambda labels: {"id": _id_of(labels, "score:work-item:t-one")}),
     "record": ("/api/record", lambda labels: {"id": _id_of(labels, "tuner:finding:human-finding")}),
-    "backlog": (
-        "/api/backlog",
-        lambda labels: {"effort": "alpha", "id": _id_of(labels, "composer:idea:park-me")},
-    ),
+    "idea": ("/api/ideas/park-me", lambda _l: {}),
     "artifact-unlisted": (
         "/api/artifact",
         lambda _l: {"effort": "alpha", "phase": "p-one", "path": "unlisted.md"},
@@ -237,7 +234,7 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "error-task-unknown": ("/api/task", lambda _l: {"id": "rec-missing"}),
     "error-phase-unknown": ("/api/phase", lambda _l: {"effort": "alpha", "phase": "no-such-phase"}),
     "error-record-unknown": ("/api/record", lambda _l: {"id": "rec-missing"}),
-    "error-backlog-unknown": ("/api/backlog", lambda _l: {"effort": "alpha", "id": "rec-missing"}),
+    "error-idea-unknown": ("/api/ideas/rec-missing", lambda _l: {}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
     "deliver": ("/api/deliver", lambda _l: {"effort": "alpha", "phase": "p-one"}),
     "deliver-transcript-invalid": (
@@ -298,6 +295,8 @@ def test_every_get_route_has_a_case(served: tuple[TestClient, Seed, Path]) -> No
     covered.update({"/api/phase/review", "/api/phase/review/media"})
     # tests/dashboard/test_repairs_endpoint.py exercises both repairs reads.
     covered.update({"/api/repairs", "/api/repairs/{slug}"})
+    # tests/dashboard/test_ideas_endpoint.py exercises the idea route with subjects and record ids.
+    covered.add("/api/ideas/{subject}")
     # tests/dashboard/test_environments.py exercises environment discovery and logs.
     covered.update({"/api/environments", "/api/environments/{environment_id}/logs"})
     assert routes <= covered

@@ -90,16 +90,24 @@ const snapshot = {
 
 const ideas: IdeasResponse = {
 	areas: [{ subject: "billing", title: "Billing" }],
-	ideas: [
+	groups: [
 		{
-			id: "i1",
-			subject: "tax-calc",
-			text: "Support VAT rules",
-			kind: "deliver",
-			labels: ["tax"],
-			area: "billing",
-			effort: "",
-			backlog_available: false,
+			stage: "ready",
+			title: "Ready to promote",
+			open: true,
+			ideas: [
+				{
+					id: "i1",
+					subject: "tax-calc",
+					title: "Support VAT rules",
+					stage: "ready",
+					area: "billing",
+					area_title: "Billing",
+					recorded_at: "2026-01-01T00:00:00+00:00",
+					line: "No research needed",
+					work: null,
+				},
+			],
 		},
 	],
 };
@@ -154,7 +162,7 @@ describe("CommandPalette", () => {
 			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
 		);
 		flushSync();
-		expect(window.location.hash).toContain("#/ideas?area=billing&kind=deliver");
+		expect(window.location.hash).toBe("#/ideas/tax-calc");
 	});
 
 	it("opens on Cmd+K / Ctrl+K and ignores / while typing", async () => {
@@ -172,9 +180,8 @@ describe("CommandPalette", () => {
 		mounted = mount(module.default as Component, { target: document.body });
 		await settle();
 
-		const searchInput = document.querySelector<HTMLInputElement>(
-			"[data-ideas-search]",
-		);
+		const searchInput =
+			document.querySelector<HTMLInputElement>("[data-list-search]");
 		expect(searchInput).not.toBeNull();
 		searchInput!.dispatchEvent(
 			new KeyboardEvent("keydown", {
@@ -198,7 +205,7 @@ describe("CommandPalette", () => {
 		expect(document.querySelector("[data-command-palette]")).not.toBeNull();
 	});
 
-	it("blocks Cmd+K while a leaf overlay or pending write is active", async () => {
+	it("blocks Cmd+K while a leaf overlay or a dialog is open", async () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
@@ -209,16 +216,13 @@ describe("CommandPalette", () => {
 			}),
 		);
 		const module = await import("../../App.svelte");
-		const { overlay } = await import("$lib/state/overlay.svelte");
 		mounted = mount(module.default as Component, { target: document.body });
 		await settle();
 
-		overlay.pendingWrite = {
-			effort: "invoices",
-			id: "i1",
-			action: "promote",
-			label: "Promote",
-		};
+		const modal = document.createElement("div");
+		modal.setAttribute("role", "dialog");
+		modal.dataset.state = "open";
+		document.body.append(modal);
 		window.dispatchEvent(
 			new KeyboardEvent("keydown", {
 				key: "k",
@@ -230,7 +234,7 @@ describe("CommandPalette", () => {
 		await settle();
 		expect(document.querySelector("[data-command-palette]")).toBeNull();
 
-		overlay.pendingWrite = null;
+		modal.remove();
 		window.location.hash = "#/task/t1";
 		window.dispatchEvent(new HashChangeEvent("hashchange"));
 		await settle();
@@ -254,7 +258,7 @@ describe("CommandPalette", () => {
 				if (url.includes("/api/hub")) return json(hub);
 				if (url.includes("/api/areas")) return json([]);
 				if (url.includes("/api/ideas")) {
-					return json({ areas: [], ideas: [] });
+					return json({ areas: [], groups: [] });
 				}
 				return new Response(JSON.stringify({ error: "db down" }), {
 					status: 500,

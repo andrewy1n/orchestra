@@ -4,8 +4,15 @@ from collections.abc import Callable, Sequence
 
 from orchestra.canon.field_values import field_value
 from orchestra.canon.lifecycle import is_superseded
+from orchestra.canon.sections import body_section_ci
 from orchestra.canon.types import JsonObject, Record
-from orchestra.composer.records import AREA, IDEA, PLACEMENT, PRODUCT_ITEM, is_retired_area
+from orchestra.composer.records import (
+    AREA,
+    IDEA,
+    PLACEMENT,
+    PRODUCT_ITEM,
+    is_retired_area,
+)
 
 
 def _filled(value: object) -> bool:
@@ -62,6 +69,47 @@ def _retired_area_errors(
     return [f"area {name} is retired; use {field_value(area, 'replaced_by')}"]
 
 
+def _pin_errors(record: Record | JsonObject) -> list[str]:
+    pins = field_value(record, "artifact_pins")
+    if isinstance(pins, list) and len(set(map(str, pins))) != len(pins):
+        return ["artifact_pins names the same revision more than once"]
+    return []
+
+
+def _milestone_errors(record: Record | JsonObject, status: object) -> list[str]:
+    milestone = field_value(record, "milestone")
+    if not _filled(milestone):
+        return []
+    if status != "promoted":
+        return ["an idea with a milestone must be promoted"]
+    if _filled(field_value(record, "phase")):
+        return ["an idea names a phase or a milestone, not both"]
+    body = str(record.get("body") or "")
+    missing = [
+        name.capitalize() for name in ("problem", "success") if not body_section_ci(body, name)
+    ]
+    if missing:
+        return [f"an idea promoted to a milestone needs {' and '.join(missing)} text"]
+    return []
+
+
+def _answered_errors(record: Record | JsonObject) -> list[str]:
+    body = str(record.get("body") or "")
+    pins = field_value(record, "artifact_pins")
+    missing = [
+        label
+        for label, present in (
+            ("a question", bool(body_section_ci(body, "question"))),
+            ("an answer", bool(body_section_ci(body, "answer"))),
+            ("a pin", isinstance(pins, list) and bool(pins)),
+        )
+        if not present
+    ]
+    if missing:
+        return [f"a dismissed_reason of answered needs {', '.join(missing)}"]
+    return []
+
+
 def composer_rules(
     record: Record | JsonObject,
     resolve_subject: Callable[[str, str], Record | None],
@@ -77,9 +125,7 @@ def composer_rules(
     if record_type != IDEA:
         return []
     kind = field_value(record, "kind")
-    errors: list[str] = []
-    if field_value(record, "status") == "open" and not kind:
-        errors.append("an open idea needs a kind")
+    errors: list[str] = _pin_errors(record)
     labels = field_value(record, "labels")
     if field_value(record, "status") == "open":
         if kind == "repair":
@@ -88,6 +134,9 @@ def composer_rules(
             errors.append("open idea label flake is refused; use orchestra repair open")
     status = field_value(record, "status")
     reason = field_value(record, "dismissed_reason")
+    errors.extend(_milestone_errors(record, status))
+    if reason == "answered":
+        errors.extend(_answered_errors(record))
     if status == "dismissed" and not _filled(reason):
         errors.append("a dismissed idea needs a dismissed_reason")
     if _filled(reason) and status != "dismissed":

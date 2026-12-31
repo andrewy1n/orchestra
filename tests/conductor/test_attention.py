@@ -3,8 +3,10 @@ from __future__ import annotations
 import itertools
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
+from canon_support import create, make_project
 from conftest import REPO_ROOT
 
 from orchestra.canon.types import JsonObject, Record
@@ -16,6 +18,7 @@ from orchestra.conductor.phases.progress.attention import (
     needs_you_items,
 )
 from orchestra.conductor.phases.progress.phase_progress import PhasePullRequest, PullRequestState
+from orchestra.views.read.status_scope import status_count
 
 EFFORT = "e"
 PHASE = "p1"
@@ -255,6 +258,29 @@ def test_untriaged_ideas_make_one_project_item() -> None:
 
 def test_the_ideas_item_is_absent_at_zero() -> None:
     assert ideas_needs_items([]) == []
+
+
+def test_the_ideas_item_names_only_the_area() -> None:
+    [item] = ideas_needs_items([_record("composer:idea", "a", {"status": "open"})])
+    assert item.text == "1 open idea has no area."
+    assert "kind" not in item.text
+
+
+def test_needs_you_counts_only_open_ideas_with_no_area(tmp_path: Path) -> None:
+    project = make_project(tmp_path / "repo")
+    create(project, "composer:area", "dash", {"title": "Dash"}, "## Scope\n\nx")
+    project.create(
+        record_type="composer:idea", subject="placed", payload={"status": "open", "area": "dash"}
+    )
+    assert status_count(project) == 0
+    project.create(record_type="composer:idea", subject="loose", payload={"status": "open"})
+    assert status_count(project) == 1
+    project.create(
+        record_type="composer:idea",
+        subject="closed",
+        payload={"status": "dismissed", "dismissed_reason": "wont-do"},
+    )
+    assert status_count(project) == 1
 
 
 def _stopped(cause: str = "repair-stalled", in_a_row: int = 1) -> dict[str, StoppedRun]:

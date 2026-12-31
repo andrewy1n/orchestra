@@ -21,14 +21,27 @@ function isIdeas(data: unknown): data is IdeasResponse {
 		data !== null &&
 		"areas" in data &&
 		Array.isArray(data.areas) &&
-		"ideas" in data &&
-		Array.isArray(data.ideas)
+		"groups" in data &&
+		Array.isArray(data.groups)
 	);
+}
+
+export async function reloadIdeas(): Promise<void> {
+	try {
+		const data = await getJson<IdeasResponse>("ideas");
+		ideas.data = isIdeas(data) ? data : null;
+		ideas.error = ideas.data ? "" : "Unexpected Ideas response.";
+	} catch (error: unknown) {
+		ideas.data = null;
+		ideas.error = error instanceof Error ? error.message : String(error);
+	}
 }
 
 export function bindIdeas(): void {
 	ideas.reset();
-	const active = $derived(navigation.route.name === "ideas");
+	const active = $derived(
+		navigation.route.name === "ideas" && !navigation.route.parts[1],
+	);
 	$effect(() => {
 		if (!active) return;
 		polling.generation;

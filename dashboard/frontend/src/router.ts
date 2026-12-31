@@ -69,10 +69,15 @@ export function parseRoute(hash: string): Route {
 		const raw = `phase/${parts.slice(1, 3).map(encodeURIComponent).join("/")}`;
 		return { name: "phase", parts: ["phase", ...parts.slice(1, 3)], raw };
 	}
-	const overlay = first === "backlog" && parts.length >= 3;
-	const name = (
-		overlay ? "effort" : NAMES.has(first) ? first : "home"
-	) as RouteName;
+	if (first === "backlog" && parts.length >= 3 && parts[2]) {
+		const id = parts[2];
+		return {
+			name: "ideas",
+			parts: ["ideas", id],
+			raw: `ideas/${encodeURIComponent(id)}`,
+		};
+	}
+	const name = (NAMES.has(first) ? first : "home") as RouteName;
 	return { name, parts, raw };
 }
 

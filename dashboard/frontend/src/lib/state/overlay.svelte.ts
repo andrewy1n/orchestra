@@ -1,21 +1,11 @@
 import { tick } from "svelte";
-import {
-	BACKLOG_CHOICES,
-	beginWrite,
-	type ConfirmChoice,
-	isIdeaDismiss,
-	needsReplacement,
-	type PendingWrite,
-	writeBody,
-} from "../../actions";
-import { getJson, postJson } from "../../api";
-import { closeDetail, type LeafTarget, leafTarget } from "../../detail";
+import { getJson } from "../../api";
+import { type LeafTarget, leafTarget } from "../../detail";
 import { detailView } from "../../detailView";
 import { defaultPhase } from "../../efforts";
 import type { RefContext } from "../../links";
-import type { Snapshot } from "../../types";
 import { routePhase } from "./areas";
-import { leaveHref, polling } from "./polling.svelte";
+import { polling } from "./polling.svelte";
 import { linkContext } from "./refs";
 import { navigation } from "./route.svelte";
 
@@ -23,13 +13,6 @@ class OverlayState {
 	detailPayload: unknown = $state(null);
 	detailError = $state("");
 	detailLoading = $state(false);
-
-	pendingWrite: PendingWrite | null = $state(null);
-	confirmReason = $state("");
-	confirmReplacedBy = $state("");
-	confirmLocalError = $state("");
-	writeError = $state("");
-	writeBusy = $state(false);
 
 	target: LeafTarget | null = $derived(leafTarget(navigation.route));
 
@@ -45,16 +28,6 @@ class OverlayState {
 		return linkContext(effortName, phaseSubject, this.detailPayload);
 	});
 
-	overlayChoices: ConfirmChoice[] = $derived(
-		this.target?.kind === "backlog" && this.detailPayload
-			? BACKLOG_CHOICES
-			: [],
-	);
-
-	overlayEffort = $derived(
-		this.target?.kind === "backlog" ? (navigation.route.parts[1] ?? "") : "",
-	);
-
 	overlayView = $derived.by(() => {
 		if (!this.target || !this.detailPayload) return null;
 		return detailView(this.target.kind, this.detailPayload);
@@ -64,63 +37,6 @@ class OverlayState {
 		this.detailPayload = null;
 		this.detailError = "";
 		this.detailLoading = false;
-		this.cancelConfirm();
-		this.writeError = "";
-	}
-
-	cancelConfirm = () => {
-		this.pendingWrite = null;
-		this.confirmReason = "";
-		this.confirmReplacedBy = "";
-		this.confirmLocalError = "";
-		this.writeBusy = false;
-	};
-
-	openConfirm(choice: ConfirmChoice) {
-		if (this.target?.kind !== "backlog") return;
-		const effortName = this.overlayEffort;
-		if (!effortName || !this.detailPayload) return;
-		const pending = beginWrite(effortName, this.detailPayload, choice);
-		if (!pending) return;
-		this.pendingWrite = pending;
-		this.confirmLocalError = "";
-		this.writeError = "";
-	}
-
-	async submitConfirm() {
-		const pending = this.pendingWrite;
-		if (!pending || this.writeBusy) return;
-		if (isIdeaDismiss(pending)) {
-			if (!this.confirmReason) {
-				this.confirmLocalError = "Pick a reason for dismissing this idea";
-				return;
-			}
-			if (
-				needsReplacement(this.confirmReason) &&
-				!this.confirmReplacedBy.trim()
-			) {
-				this.confirmLocalError = "Name the idea that replaces this one";
-				return;
-			}
-		}
-		this.confirmLocalError = "";
-		this.writeBusy = true;
-		const body = writeBody(pending, this.confirmReason, this.confirmReplacedBy);
-		try {
-			await postJson<{ ok: boolean }>("backlog", body);
-			this.cancelConfirm();
-			this.writeError = "";
-			closeDetail(leaveHref());
-			try {
-				const next = await getJson<Snapshot>("snapshot");
-				polling.applySnapshot(next);
-			} catch {
-				/* poller will catch up */
-			}
-		} catch (err: unknown) {
-			this.writeError = err instanceof Error ? err.message : String(err);
-			this.writeBusy = false;
-		}
 	}
 }
 
@@ -135,16 +51,12 @@ export function bindOverlay() {
 			overlay.detailPayload = null;
 			overlay.detailError = "";
 			overlay.detailLoading = false;
-			overlay.cancelConfirm();
-			overlay.writeError = "";
 			return;
 		}
 		let cancelled = false;
 		overlay.detailPayload = null;
 		overlay.detailError = "";
 		overlay.detailLoading = true;
-		overlay.cancelConfirm();
-		overlay.writeError = "";
 		void getJson<unknown>(next.apiPath)
 			.then((data) => {
 				if (!cancelled) {
@@ -171,11 +83,7 @@ export function bindOverlay() {
 
 	$effect(() => {
 		const target = overlay.target;
-		const key = overlay.pendingWrite
-			? "confirm"
-			: target
-				? `detail:${target.kind}`
-				: "";
+		const key = target ? `detail:${target.kind}` : "";
 		if (key === focusLock) return;
 		const prev = focusLock;
 		focusLock = key;
@@ -190,10 +98,7 @@ export function bindOverlay() {
 			if (active instanceof HTMLElement) restoreFocus = active;
 		}
 		void tick().then(() => {
-			const selector = overlay.pendingWrite
-				? "[data-confirm-cancel]"
-				: '[data-act="close-detail"]';
-			document.querySelector<HTMLElement>(selector)?.focus();
+			document.querySelector<HTMLElement>('[data-act="close-detail"]')?.focus();
 		});
 	});
 }

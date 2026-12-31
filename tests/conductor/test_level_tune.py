@@ -4,11 +4,14 @@ import json
 from pathlib import Path
 
 import pytest
-from canon_support import create, make_project
+from canon_support import create, make_project, seed_effort
 
 from orchestra import cli
 from orchestra.canon.project import Project, open_store
 from orchestra.canon.types import JsonObject, JsonValue, Record
+from orchestra.composer import idea as ideas
+from orchestra.composer.records import read_idea
+from orchestra.score.planning.artifact_records import publish
 from orchestra.tools import Git
 from orchestra.tuner.evidence.levels import CheckResult, build_check_run_payload
 
@@ -126,6 +129,16 @@ def _only(world: World, check: str) -> Record:
     return found[0]
 
 
+def _live(world: World, check: str) -> list[Record]:
+    return [idea for idea in world.ideas(check) if idea["lifecycle_state"] == "active"]
+
+
+def _title(record: Record) -> str:
+    body = record.get("body") or ""
+    first = body.splitlines()[0] if body else record["subject"]
+    return first[2:] if first.startswith("# ") else first
+
+
 def test_propose_moving_a_slow_check_with_no_recent_failure_later(
     world: World, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -133,9 +146,11 @@ def test_propose_moving_a_slow_check_with_no_recent_failure_later(
     world.tune(capsys)
     idea = _only(world, "slow")
     assert idea["payload"]["status"] == "open"
-    assert idea["payload"]["kind"] == "deliver"
+    assert "kind" not in idea["payload"]
+    assert "phase" not in idea["payload"]
     assert idea["payload"]["labels"] == ["tooling"]
     body = idea.get("body") or ""
+    assert body.startswith("# Tune check slow\n\n## Problem\n\n")
     for word in ("slow", "later", "400", "20"):
         assert word in body, body
     assert open_store(world.store).validate() == []
@@ -310,14 +325,103 @@ def test_propose_opens_a_new_idea_after_the_old_one_was_dismissed(
     _flaky(world, "steady")
     world.tune(capsys)
     first = _only(world, "steady")
-    open_store(world.store).update(
-        first["id"], payload={"status": "dismissed", "dismissed_reason": "wont-do"}
-    )
+    ideas.dismiss(open_store(world.store), first["subject"], "wont-do")
     world.tune(capsys)
-    ideas = world.ideas("steady")
-    assert len(ideas) == 2
-    assert len({idea["subject"] for idea in ideas}) == 2
-    assert [idea["payload"]["status"] for idea in ideas].count("open") == 1
+    live = _live(world, "steady")
+    assert len(live) == 2
+    assert len({idea["subject"] for idea in live}) == 2
+    assert [idea["payload"]["status"] for idea in live].count("open") == 1
+    opened = next(idea for idea in live if idea["payload"]["status"] == "open")
+    dismissed = next(idea for idea in live if idea["payload"]["status"] == "dismissed")
+    assert opened["id"] != first["id"]
+    assert dismissed["subject"] == first["subject"]
+    predecessor = open_store(world.store).get(first["id"])
+    assert predecessor["lifecycle_state"] == "superseded"
+    assert predecessor["payload"]["status"] == "open"
+
+
+def test_propose_opens_a_new_idea_after_the_old_one_was_answered(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _flaky(world, "steady")
+    world.tune(capsys)
+    first = _only(world, "steady")
+    store = open_store(world.store)
+    pin = publish(store, "research", world.repo / "research.md", b"# Findings\n")["id"]
+    current = read_idea(first)
+    ideas.edit_idea(
+        store,
+        first["subject"],
+        title=_title(first),
+        area="",
+        problem=current.problem,
+        success=current.success or None,
+        question="Why does the check flake?",
+        expected_revision=first["revision"],
+    )
+    ideas.research(open_store(world.store), first["subject"], [pin])
+    ideas.answer(open_store(world.store), first["subject"], "The fixture is racy.")
+    world.tune(capsys)
+    live = _live(world, "steady")
+    assert [idea["payload"]["status"] for idea in live].count("open") == 1
+    answered = next(idea for idea in live if idea["payload"].get("dismissed_reason") == "answered")
+    opened = next(idea for idea in live if idea["payload"]["status"] == "open")
+    assert answered["subject"] == first["subject"]
+    assert opened["subject"] != first["subject"]
+
+
+def test_propose_opens_a_new_idea_after_the_old_one_was_promoted(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _flaky(world, "steady")
+    world.tune(capsys)
+    first = _only(world, "steady")
+    store = open_store(world.store)
+    seed_effort(store)
+    current = read_idea(first)
+    ideas.edit_idea(
+        store,
+        first["subject"],
+        title=_title(first),
+        area="",
+        problem=current.problem,
+        success="The check is stable.",
+        question=None,
+        expected_revision=first["revision"],
+    )
+    ideas.promote(open_store(world.store), first["subject"], phase="p1")
+    world.tune(capsys)
+    live = _live(world, "steady")
+    assert [idea["payload"]["status"] for idea in live].count("open") == 1
+    promoted = next(idea for idea in live if idea["payload"]["status"] == "promoted")
+    opened = next(idea for idea in live if idea["payload"]["status"] == "open")
+    assert promoted["subject"] == first["subject"]
+    assert opened["subject"] != first["subject"]
+
+
+def test_a_repeat_run_updates_the_live_idea_after_research(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _flaky(world, "steady")
+    world.tune(capsys)
+    first = _only(world, "steady")
+    store = open_store(world.store)
+    pin = publish(store, "research", world.repo / "research.md", b"# Findings\n")["id"]
+    ideas.research(store, first["subject"], [pin])
+    live_before = next(idea for idea in _live(world, "steady"))
+    world.run("steady", "fail", revision="c" * 40)
+    world.run("steady", revision="c" * 40)
+    world.tune(capsys)
+    live = _live(world, "steady")
+    assert len(live) == 1
+    again = live[0]
+    assert again["id"] == live_before["id"]
+    assert again["payload"]["artifact_pins"] == [pin]
+    assert again["payload"]["status"] == "open"
+    assert "3 flaky revisions" in (again.get("body") or "")
+    predecessor = open_store(world.store).get(first["id"])
+    assert predecessor["lifecycle_state"] == "superseded"
+    assert "3 flaky revisions" not in (predecessor.get("body") or "")
 
 
 def proposals(out: JsonObject) -> list[JsonValue]:
@@ -356,3 +460,50 @@ def test_catalog_is_read_even_when_orchestra_toml_is_read_only(
     config.chmod(0o444)
     world.tune(capsys)
     assert config.read_text(encoding="utf-8") == CONFIG
+
+
+def test_a_repeat_run_changes_only_the_problem_and_keeps_the_other_sections_and_pins(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    first = _only(world, "slow")
+    store = open_store(world.store)
+    pin = publish(store, "research", world.repo / "research.md", b"# Findings\n")["id"]
+    body = (first.get("body") or "").rstrip() + "\n\n## Success\n\nThe check is quick.\n"
+    store.supersede(first["id"], payload={"artifact_pins": [pin]}, body=body)
+    world.runs("slow", 1, duration=SLOW)
+    world.tune(capsys)
+    (again,) = [idea for idea in world.ideas("slow") if idea["lifecycle_state"] == "active"]
+    text = again.get("body") or ""
+    assert text.startswith("# Tune check slow\n\n## Problem\n\n")
+    assert "## Success\n\nThe check is quick." in text
+    assert again["payload"]["artifact_pins"] == [pin]
+    assert "kind" not in again["payload"]
+    assert text.count("## Problem") == 1
+    assert open_store(world.store).validate() == []
+
+
+def test_a_repeat_run_with_the_same_proposal_writes_nothing(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    token = open_store(world.store).change_token()
+    world.tune(capsys)
+    assert open_store(world.store).change_token() == token
+
+
+def test_a_legacy_proposal_section_becomes_the_problem(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    world.runs("slow", 20, duration=SLOW)
+    world.tune(capsys)
+    store = open_store(world.store)
+    first = _only(world, "slow")
+    store.update(first["id"], body="# Tune check slow\n\n## Proposal\n\nOld text.")
+    world.tune(capsys)
+    text = _only(world, "slow").get("body") or ""
+    assert "## Proposal" not in text
+    assert "Old text." not in text
+    assert "## Problem" in text

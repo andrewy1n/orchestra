@@ -611,8 +611,7 @@ def _get(path: str) -> Surface:
 
 
 def _dismiss_backlog(world: World) -> Outcome:
-    body = {"effort": EFFORT, "id": world.backlog, "action": "dismiss", "reason": "obsolete"}
-    return _request(world, "POST", "/api/backlog", body)
+    return _request(world, "POST", f"/api/ideas/{world.backlog}/dismiss", {"reason": "obsolete"})
 
 
 @dataclass(frozen=True)
@@ -675,7 +674,7 @@ CHECKS: tuple[Check, ...] = (
             "/api/task?id={a}",
             "/api/task?id={t0}",
             "/api/record?id={a}",
-            "/api/backlog?effort=ef&id={backlog}",
+            "/api/ideas/{backlog}",
         )
     ),
     Check("running", "dismiss backlog", _dismiss_backlog, 200),

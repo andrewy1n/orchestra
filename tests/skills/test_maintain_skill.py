@@ -23,10 +23,13 @@ def test_maintain_records_yes_as_open_and_no_as_dismissed() -> None:
         for invocation in extract_invocations(SKILL.read_text())
         if invocation["subcommand"] == "create"
     ]
-    assert [payload["status"] for payload in creates] == ["open", "dismissed"]
-    assert creates[0]["kind"] == "deliver"
-    assert creates[1]["dismissed_reason"] == "wont-do"
-    assert all(payload["source"].startswith("maintain") for payload in creates)
+    assert [payload["status"] for payload in creates] == ["dismissed"]
+    assert creates[0]["dismissed_reason"] == "wont-do"
+    assert creates[0]["source"].startswith("maintain")
+    text = _flat()
+    assert "orchestra idea open" in text
+    assert '--source "maintain, through PR <number>"' in text
+    assert "--kind" not in text
 
 
 def test_maintain_writes_only_ideas() -> None:

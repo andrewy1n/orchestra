@@ -515,17 +515,13 @@ def _get(path: str, **params: object) -> Callable[[dict], tuple[str, str, dict, 
     return build
 
 
-def _backlog_body(subject: str, action: str):
+def _dismiss_body(subject: str, reason: str):
     def build(seed):
         return (
             "POST",
-            "/api/backlog",
+            f"/api/ideas/{subject}/dismiss",
             {},
-            {
-                "id": _record_id(seed, "composer:idea", subject),
-                "action": action,
-                **({"reason": "wont-do"} if action == "dismiss" else {}),
-            },
+            {"reason": reason},
         )
 
     return build
@@ -570,15 +566,13 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "architecture-empty": _get("/api/architecture", revision="a" * 40),
     "areas-rich": _get("/api/areas"),
     "areas-minimal": _get("/api/areas"),
-    "backlog-with-phase": _get("/api/backlog", effort="alpha", id=_id("composer:idea", "park-me")),
-    "backlog-without-phase": _get(
-        "/api/backlog", effort="alpha", id=_id("composer:idea", "park-too")
-    ),
-    "post-backlog-dismiss": _backlog_body("park-me", "dismiss"),
-    "post-backlog-promote": _backlog_body("park-too", "promote"),
+    "idea-with-phase": _get("/api/ideas/park-me"),
+    "idea-without-phase": _get("/api/ideas/park-too"),
+    "idea-unknown": _get("/api/ideas/no-such-idea"),
+    "post-idea-dismiss": _dismiss_body("park-me", "wont-do"),
     "error-task-missing": lambda seed: ("GET", "/api/task", {"id": "rec-missing"}, None),
     "error-phase-missing": _get("/api/phase", effort="alpha", phase="no-such-phase"),
-    "error-post-backlog-action": _backlog_body("park-me", "archive"),
+    "error-post-idea-dismiss": _dismiss_body("park-me", "archive"),
 }
 
 
@@ -628,6 +622,15 @@ def test_every_route_is_covered(seeded):
     covered.add(("GET", "/api/projects"))
     # test_runs_endpoint.py checks this response against deliver telemetry.
     covered.add(("GET", "/api/runs"))
+    # The idea routes take the subject in the path, which the cases above fill in.
+    covered.update(
+        {
+            ("GET", "/api/ideas/{subject}"),
+            ("POST", "/api/ideas"),
+            ("POST", "/api/ideas/{subject}/dismiss"),
+            ("POST", "/api/ideas/{subject}/edit"),
+        }
+    )
     # test_shipped_endpoint.py checks this response against listed pull requests.
     covered.add(("GET", "/api/shipped"))
     # test_artifact_library_endpoint.py checks these responses against published revisions.

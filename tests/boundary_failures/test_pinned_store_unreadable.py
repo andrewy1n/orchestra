@@ -16,7 +16,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
 
 REPO = Path(__file__).resolve().parents[2]
-IDEA = ("idea", "another title", "--kind", "deliver")
+IDEA = ("idea", "open", "another title")
 PLACE = ("place", "alpha", "core")
 
 
@@ -78,7 +78,11 @@ def test_a_pinned_store_with_an_unreadable_database_exits_2_with_a_prefixed_mess
     result = _orchestra(project, args)
 
     assert result.returncode == 2, result.stdout + result.stderr
-    assert result.stderr.startswith(f"orchestra {args[0]}: store error: "), result.stderr
+    assert result.stderr.startswith(
+        f"orchestra {args[0]} {args[1]}: store error: "
+        if args[0] == "idea"
+        else f"orchestra {args[0]}: store error: "
+    ), result.stderr
     assert problem in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
