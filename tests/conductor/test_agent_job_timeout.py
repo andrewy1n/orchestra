@@ -340,10 +340,9 @@ def test_a_wait_past_one_extra_limit_times_out_and_only_moves_its_own_job(
         waiting, waited = _run_in_thread(scene, sandbox=False, timeout_s=3, name="waiting")
         time.sleep(1)
         prompt.write_text("sleep\n")
-        started = time.monotonic()
         sleeping, slept = _run_in_thread(scene, sandbox=False, timeout_s=3, name="sleeping")
         sleeping.join()
-        assert time.monotonic() - started < 5
+        assert waiting.is_alive()
         waiting.join()
 
     assert slept[0].final_text == "claude timed out after 3s"
