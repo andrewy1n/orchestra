@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from orchestra.canon.errors import RecordShapeError
@@ -14,12 +14,14 @@ from orchestra.canon.fields import (
 from orchestra.canon.payload_view import payload_field_equals
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
+from orchestra.conductor.verification.evidence.head_evidence import is_review_check
 from orchestra.conductor.verification.repair_outcomes import (
     REPAIR_OUTCOMES as REPAIR_OUTCOMES,
 )
 from orchestra.conductor.verification.repair_outcomes import (
     REPAIR_PASS_OUTCOMES as REPAIR_PASS_OUTCOMES,
 )
+from orchestra.config.project_config import ProjectConfig
 from orchestra.score.lookups import corrected_ids
 
 REPAIR_PASS_TYPE = "conductor:repair-pass"
@@ -40,6 +42,16 @@ class RepairPass:
     outcome: str
     duration_s: float | None
     summary: str
+    report: str
+
+
+def review_check_ids(config: ProjectConfig) -> frozenset[str]:
+    return frozenset(check.id for check in config.checks.values() if is_review_check(check))
+
+
+def is_review_failure(fingerprint: str, review_checks: Collection[str]) -> bool:
+    source, _, name = fingerprint.partition(":")
+    return source == "check" and name.partition(":")[0] in review_checks
 
 
 def _outcome(record: Record) -> str:
@@ -53,11 +65,15 @@ def _outcome(record: Record) -> str:
     return value
 
 
-def _summary(record: Record) -> str:
+def _sections(record: Record) -> dict[str, str]:
     body: object = record.get("body", "")
     if not isinstance(body, str):
         raise RecordShapeError(record["id"], "body", "must be a string")
-    sections = body_sections(body)
+    return body_sections(body)
+
+
+def _summary(record: Record) -> str:
+    sections = _sections(record)
     if "Summary" not in sections:
         raise RecordShapeError(record["id"], "body", "missing required section 'Summary'")
     text = sections["Summary"]
@@ -81,6 +97,7 @@ def read_repair_pass(record: Record) -> RepairPass:
         outcome=_outcome(record),
         duration_s=record_optional_number(record, "duration_s"),
         summary=_summary(record),
+        report=_sections(record).get("Repair report", ""),
     )
 
 

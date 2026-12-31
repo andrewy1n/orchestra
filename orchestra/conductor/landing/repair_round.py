@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Literal, TypeGuard
@@ -29,7 +29,9 @@ from orchestra.conductor.verification.repair_pass import (
     REPAIR_OUTCOMES,
     REPAIR_PASS_TYPE,
     RepairPass,
+    is_review_failure,
     phase_repair_passes,
+    review_check_ids,
 )
 from orchestra.conductor.verification.repair_proof import proof_summary, read_proof
 from orchestra.conductor.verification.review.repair_brief import (
@@ -53,6 +55,8 @@ from orchestra.tuner.evidence.record_facts import finding_facts
 
 FailureSource = Literal["check", "finding"]
 BreakerOutcome = Literal["continue", "stalled", "contract-contradiction"]
+
+REPORT_LIMIT = 2000
 
 
 class RepairRoundError(OrchestraError, RuntimeError):
@@ -359,6 +363,7 @@ def evaluate_circuit_breaker(
     prior_passes: Sequence[RepairPass],
     current_fingerprints: Sequence[str],
     *,
+    review_checks: Collection[str],
     max_rounds: int = DEFAULT_MAX_REPAIR_ROUNDS,
     contract_contradiction: bool = False,
 ) -> CircuitBreakerDecision:
@@ -387,10 +392,10 @@ def evaluate_circuit_breaker(
             prior_fingerprints=prior,
             current_fingerprints=(),
         )
-    if len(prior_passes) >= max_rounds:
+    if used_up := _used_up_kind(prior_passes, current, review_checks, max_rounds):
         return CircuitBreakerDecision(
             tripped=True,
-            reason=f"max repair rounds ({max_rounds}) reached",
+            reason=f"max repair rounds ({max_rounds}) reached for {used_up}",
             outcome="stalled",
             round_number=next_round,
             prior_fingerprints=prior,
@@ -414,6 +419,24 @@ def evaluate_circuit_breaker(
         prior_fingerprints=prior,
         current_fingerprints=current,
     )
+
+
+def _used_up_kind(
+    prior_passes: Sequence[RepairPass],
+    current: Sequence[str],
+    review_checks: Collection[str],
+    max_rounds: int,
+) -> str:
+    """Name the first current kind of failure that has no repair round left."""
+
+    def has_kind(fingerprints: Sequence[str], review: bool) -> bool:
+        return any(is_review_failure(item, review_checks) is review for item in fingerprints)
+
+    for label, review in (("review findings", True), ("checks and comments", False)):
+        used = sum(has_kind(done.failure_fingerprints, review) for done in prior_passes)
+        if has_kind(current, review) and used >= max_rounds:
+            return label
+    return ""
 
 
 def cluster_failures(failures: Sequence[RepairFailure]) -> tuple[RepairLane, ...]:
@@ -506,6 +529,7 @@ def plan_repair_round(
     breaker = evaluate_circuit_breaker(
         prior[ignored_passes:],
         fingerprints,
+        review_checks=review_check_ids(config),
         max_rounds=max_rounds,
         contract_contradiction=contract_contradiction,
     )
@@ -660,6 +684,19 @@ def _cleanup_lanes(
             repo_git.delete_branch(branch)
 
 
+def _report_section(lanes: Sequence[str], reports: Mapping[str, str]) -> str:
+    """Quote each line, so that a heading in a reply cannot start a record section."""
+    blocks = [
+        "\n".join(
+            f"> {line}".rstrip()
+            for line in [f"**{lane}**", *reports[lane].strip()[:REPORT_LIMIT].splitlines()]
+        )
+        for lane in lanes
+        if reports.get(lane, "").strip()
+    ]
+    return "\n## Repair report\n\n" + "\n\n".join(blocks) + "\n" if blocks else ""
+
+
 def end_repair_round(
     project: Project,
     repo: Path,
@@ -674,6 +711,7 @@ def end_repair_round(
     summary: str = "",
     duration_s: float | None = None,
     integrate: bool = True,
+    reports: Mapping[str, str] | None = None,
 ) -> RepairRoundEnd:
     """Optionally integrate repair lanes and log one `conductor:repair-pass`."""
     refuse_job_write(project.store_path)
@@ -808,7 +846,7 @@ def end_repair_round(
         record_type=REPAIR_PASS_TYPE,
         subject=round_subject,
         payload=payload,
-        body=f"## Summary\n\n{summary_text}\n",
+        body=f"## Summary\n\n{summary_text}\n{_report_section(lane_names, reports or {})}",
     )
     return RepairRoundEnd(
         phase=phase,
