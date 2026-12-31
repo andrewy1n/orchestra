@@ -115,7 +115,11 @@ def register_work_routes(app: FastAPI, reader: Reader) -> None:
     @app.post(
         "/api/ideas/{subject}/dismiss",
         response_model=schemas.OkResponse,
-        responses={**ERRORS, 415: {"model": schemas.ErrorBody}},
+        responses={
+            **ERRORS,
+            403: {"model": schemas.ErrorBody},
+            415: {"model": schemas.ErrorBody},
+        },
         openapi_extra={
             "requestBody": {
                 "required": True,
@@ -126,6 +130,7 @@ def register_work_routes(app: FastAPI, reader: Reader) -> None:
         },
     )
     async def dismiss_idea(subject: str, request: Request) -> schemas.OkResponse:
+        await _authorize_write(request, reader, "idea")
         try:
             body = schemas.IdeaDismissRequest.model_validate(await _json_body(request))
         except ValidationError as exc:

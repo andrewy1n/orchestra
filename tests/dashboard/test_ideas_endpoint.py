@@ -17,6 +17,7 @@ from orchestra.composer.records import IDEA
 from orchestra.score.planning.artifact_records import publish
 
 FULL: dict[str, str] = {"problem": "Slow today.", "success": "Fast tomorrow."}
+AUTH = {"origin": "http://localhost"}
 
 
 @pytest.fixture
@@ -26,7 +27,9 @@ def project(tmp_path: Path) -> Project:
 
 @pytest.fixture
 def client(project: Project) -> Iterator[TestClient]:
-    with TestClient(create_app(project)) as test_client:
+    with TestClient(
+        create_app(project), base_url="http://localhost", client=("127.0.0.1", 12345)
+    ) as test_client:
         yield test_client
 
 
@@ -228,7 +231,9 @@ def test_an_unknown_subject_is_not_found(client: TestClient) -> None:
         response = client.get(path)
         assert response.status_code == 404
         assert "not found" in response.json()["error"]
-    refused = client.post("/api/ideas/no-such-idea/dismiss", json={"reason": "obsolete"})
+    refused = client.post(
+        "/api/ideas/no-such-idea/dismiss", json={"reason": "obsolete"}, headers=AUTH
+    )
     assert refused.status_code == 404
 
 
@@ -261,9 +266,11 @@ def test_a_dismissal_goes_through_the_command_and_changes_the_stage(
     open_idea(project, "Old", **FULL)
     open_idea(project, "New", **FULL)
 
-    done = client.post("/api/ideas/old/dismiss", json={"reason": "obsolete"})
+    done = client.post("/api/ideas/old/dismiss", json={"reason": "obsolete"}, headers=AUTH)
     replaced = client.post(
-        "/api/ideas/new/dismiss", json={"reason": "duplicate", "replaced_by": "old"}
+        "/api/ideas/new/dismiss",
+        json={"reason": "duplicate", "replaced_by": "old"},
+        headers=AUTH,
     )
 
     assert done.status_code == replaced.status_code == 200
@@ -287,16 +294,16 @@ def test_a_refused_dismissal_returns_the_reason_and_writes_nothing(
         ({"reason": "obsolete", "replaced_by": "other"}, "replaced_by applies only"),
     ]
     for body, message in cases:
-        response = client.post("/api/ideas/kept/dismiss", json=body)
+        response = client.post("/api/ideas/kept/dismiss", json=body, headers=AUTH)
         assert response.status_code == 400, body
         assert message in response.json()["error"]
-    bad = client.post("/api/ideas/kept/dismiss", json={"nothing": 1})
+    bad = client.post("/api/ideas/kept/dismiss", json={"nothing": 1}, headers=AUTH)
     assert bad.status_code == 400
     assert project.resolve(IDEA, "kept") == before
     assert groups(client) == {"ready": ["kept"]}
 
-    client.post("/api/ideas/kept/dismiss", json={"reason": "obsolete"})
-    again = client.post("/api/ideas/kept/dismiss", json={"reason": "obsolete"})
+    client.post("/api/ideas/kept/dismiss", json={"reason": "obsolete"}, headers=AUTH)
+    again = client.post("/api/ideas/kept/dismiss", json={"reason": "obsolete"}, headers=AUTH)
     assert again.status_code == 400
     assert "not open" in again.json()["error"]
 
@@ -306,7 +313,7 @@ def test_a_dismissal_must_be_a_json_request(project: Project, client: TestClient
     plain = client.post(
         "/api/ideas/guarded/dismiss",
         content='{"reason": "obsolete"}',
-        headers={"content-type": "text/plain"},
+        headers={**AUTH, "content-type": "text/plain"},
     )
     assert plain.status_code == 415
     assert groups(client) == {"ready": ["guarded"]}

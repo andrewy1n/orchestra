@@ -354,3 +354,15 @@ def test_an_edit_without_authorization_writes_nothing(project: Project, client: 
     )
     assert refused.status_code == 403
     assert read_idea(current(project, "guarded")).problem == "Slow today."
+
+
+def test_a_dismissal_without_authorization_writes_nothing(
+    project: Project, client: TestClient
+) -> None:
+    idea.open_idea(project, "Kept", **FULL)
+    refused = client.post("/api/ideas/kept/dismiss", json={"reason": "obsolete"})
+    assert refused.status_code == 403
+    assert read_idea(current(project, "kept")).status == "open"
+    allowed = post(client, "/api/ideas/kept/dismiss", {"reason": "obsolete"})
+    assert allowed.status_code == 200
+    assert read_idea(current(project, "kept")).status == "dismissed"

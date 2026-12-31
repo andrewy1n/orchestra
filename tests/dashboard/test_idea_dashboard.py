@@ -106,8 +106,15 @@ def _stored_idea(cli, subject: str) -> dict:
 
 
 def _dismiss(store, idea_id: str, **fields: str) -> int:
-    client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
-    response = client.post(f"/api/ideas/{idea_id}/dismiss", json=fields)
+    client = TestClient(
+        create_app(open_store(store)),
+        base_url="http://localhost",
+        client=("127.0.0.1", 12345),
+        raise_server_exceptions=False,
+    )
+    response = client.post(
+        f"/api/ideas/{idea_id}/dismiss", json=fields, headers={"origin": "http://localhost"}
+    )
     return response.status_code
 
 

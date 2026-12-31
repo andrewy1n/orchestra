@@ -43,7 +43,7 @@
                   {item.subject}
                 </span>
               {/if}
-              <IdeaMeta kind={item.kind} labels={item.labels} area={item.area} />
+              <IdeaMeta labels={item.labels} area={item.area} />
             </a>
           {/snippet}
           <IdeaPeek subject={item.subject} />

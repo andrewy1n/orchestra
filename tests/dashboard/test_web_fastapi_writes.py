@@ -40,7 +40,12 @@ def _client(store) -> TestClient:
         app = create_app(target)
     except Exception as exc:
         raise AssertionError(f"create_app failed: {exc}") from exc
-    return TestClient(app, raise_server_exceptions=False)
+    return TestClient(
+        app,
+        base_url="http://localhost",
+        client=("127.0.0.1", 12345),
+        raise_server_exceptions=False,
+    )
 
 
 def _snapshot(client: TestClient) -> dict:
@@ -68,6 +73,7 @@ def test_r1_idea_dismiss(store, cli, defs):
     response = client.post(
         f"/api/ideas/{raw['subject']}/dismiss",
         json={"reason": "wont-do"},
+        headers={"origin": "http://localhost"},
     )
     assert 200 <= response.status_code < 300, response.text
     remaining = [

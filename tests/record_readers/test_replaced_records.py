@@ -586,12 +586,17 @@ def _cli(*args: str) -> Surface:
 
 
 def _client(world: World) -> TestClient:
-    return TestClient(create_app(world.project), raise_server_exceptions=False)
+    return TestClient(
+        create_app(world.project),
+        base_url="http://localhost",
+        client=("127.0.0.1", 12345),
+        raise_server_exceptions=False,
+    )
 
 
 def _request(world: World, method: str, path: str, body: dict[str, str] | None = None) -> Outcome:
     with _client(world) as client:
-        response = client.request(method, path, json=body)
+        response = client.request(method, path, json=body, headers={"origin": "http://localhost"})
     return Outcome(response.status_code, response.text)
 
 

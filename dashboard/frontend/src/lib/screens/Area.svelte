@@ -5,17 +5,11 @@
   import IdeaMeta from "./IdeaMeta.svelte";
 
   let { area }: { area: AreaView } = $props();
-  let kindFilter = $state("");
   let labelFilter = $state("");
   const openIdeas = $derived(area.ideas.filter((idea) => idea.status === "open"));
-  const kinds = $derived([...new Set(openIdeas.map((idea) => idea.kind).filter(Boolean))].sort());
   const labels = $derived([...new Set(openIdeas.flatMap((idea) => idea.labels))].sort());
   const open = $derived(
-    openIdeas.filter(
-      (idea) =>
-        (!kindFilter || idea.kind === kindFilter) &&
-        (!labelFilter || idea.labels.includes(labelFilter)),
-    ),
+    openIdeas.filter((idea) => !labelFilter || idea.labels.includes(labelFilter)),
   );
   let showDismissed = $state(false);
   const dismissed = $derived(area.ideas.filter((idea) => idea.status === "dismissed"));
@@ -26,12 +20,8 @@
       <SectionHeading title="Ideas" count={open.length} />
       <a class="explorer-link" href={ideasHref(area.subject)}>Browse all</a>
     </header>
-    {#if kinds.length > 0 || labels.length > 0}
+    {#if labels.length > 0}
       <div class="idea-filters" data-idea-filters>
-        <select class="control" aria-label="Filter by kind" data-filter-kind bind:value={kindFilter}>
-          <option value="">All kinds</option>
-          {#each kinds as kind (kind)}<option value={kind}>{kind}</option>{/each}
-        </select>
         <select class="control" aria-label="Filter by label" data-filter-label bind:value={labelFilter}>
           <option value="">All labels</option>
           {#each labels as label (label)}<option value={label}>{label}</option>{/each}
@@ -45,7 +35,7 @@
         {#each open as idea (idea.subject)}
           <div class="lrow" data-idea={idea.subject}>
             <a class="text hover:underline" href={ideaHref(idea.subject)}>{idea.text || idea.subject}</a>
-            <IdeaMeta kind={idea.kind} labels={idea.labels} effort={idea.effort} />
+            <IdeaMeta labels={idea.labels} effort={idea.effort} />
           </div>
         {/each}
       </div>

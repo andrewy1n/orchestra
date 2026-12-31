@@ -321,16 +321,13 @@ describe("areas", () => {
 		);
 	});
 
-	it("R18 each open idea shows its kind as a badge", async () => {
+	it("R4 an open idea shows no kind badge whatever its kind", async () => {
 		await mountApp([tagged], areaHref("tagged"));
-		const badge = (subject: string) =>
-			document.querySelector(`[data-idea="${subject}"] [data-idea-kind]`);
-		expect(badge("fix-crash")?.textContent?.trim()).toBe("Repair");
-		expect(badge("new-export")?.textContent?.trim()).toBe("Deliver");
-		expect(badge("no-kind")).toBeNull();
+		expect(visibleIdeas()).toEqual(["fix-crash", "new-export", "no-kind"]);
+		expect(document.querySelector("[data-idea-kind]")).toBeNull();
 	});
 
-	it("each open idea shows its labels as chips beside the kind", async () => {
+	it("each open idea shows its labels as chips", async () => {
 		await mountApp([tagged], areaHref("tagged"));
 		const labels = (subject: string) =>
 			[
@@ -343,12 +340,12 @@ describe("areas", () => {
 		expect(labels("no-kind")).toEqual([]);
 	});
 
-	it("an idea row keeps its kind chip in a compact row, not a full-width bar", async () => {
+	it("an idea row keeps its labels in a compact row, not a full-width bar", async () => {
 		await mountApp([tagged], areaHref("tagged"));
 		const row = document.querySelector('[data-idea="fix-crash"]');
 		const meta = row?.querySelector("[data-idea-meta]");
 		expect(meta).toBeTruthy();
-		expect(meta?.querySelector("[data-idea-kind]")).toBeTruthy();
+		expect(meta?.querySelector("[data-idea-label]")).toBeTruthy();
 	});
 
 	it("an idea row shows the whole text because the row has no detail view", async () => {
@@ -363,21 +360,31 @@ describe("areas", () => {
 		).toBe(text);
 	});
 
-	it("R19 the kind filter narrows the ideas to one kind", async () => {
+	it("R4 the area has no kind filter", async () => {
+		await mountApp([tagged], areaHref("tagged"));
+		expect(document.querySelector("[data-filter-kind]")).toBeNull();
+		expect(document.querySelector("[data-filter-label]")).not.toBeNull();
+	});
+
+	it("R19 the label filter narrows the ideas to one label", async () => {
 		await mountApp([tagged], areaHref("tagged"));
 		expect(visibleIdeas()).toEqual(["fix-crash", "new-export", "no-kind"]);
-		choose("[data-filter-kind]", "repair");
+		choose("[data-filter-label]", "performance");
+		expect(visibleIdeas()).toEqual(["fix-crash", "new-export"]);
+		choose("[data-filter-label]", "docs");
 		expect(visibleIdeas()).toEqual(["fix-crash"]);
-		choose("[data-filter-kind]", "");
+		choose("[data-filter-label]", "");
 		expect(visibleIdeas()).toHaveLength(3);
 	});
 
-	it("R19 the label filter narrows the ideas to one label and combines with kind", async () => {
-		await mountApp([tagged], areaHref("tagged"));
-		choose("[data-filter-label]", "performance");
-		expect(visibleIdeas()).toEqual(["fix-crash", "new-export"]);
-		choose("[data-filter-kind]", "deliver");
-		expect(visibleIdeas()).toEqual(["new-export"]);
+	it("R4 an area whose open ideas have no label shows no filter", async () => {
+		const unlabelled = {
+			...tagged,
+			ideas: tagged.ideas.map((idea) => ({ ...idea, labels: [] })),
+		};
+		await mountApp([unlabelled], areaHref("tagged"));
+		expect(visibleIdeas()).toHaveLength(3);
+		expect(document.querySelector("[data-idea-filters]")).toBeNull();
 	});
 
 	it("R20 a promoted idea shows its state as a chip", async () => {

@@ -465,7 +465,12 @@ def seeded_areas(store):
 @pytest.fixture()
 def seeded(store):
     seed = stamped_store(store, "endpoint-shapes", _build)
-    client = TestClient(create_app(open_store(store)), raise_server_exceptions=False)
+    client = TestClient(
+        create_app(open_store(store)),
+        base_url="http://localhost",
+        client=("127.0.0.1", 12345),
+        raise_server_exceptions=False,
+    )
     return client, seed, store
 
 
@@ -590,7 +595,9 @@ def test_endpoint_shape(name, request):
         "seeded_areas" if name == "areas-rich" else "seeded"
     )
     method, path, params, body = CASES[name](seed)
-    response = client.request(method, path, params=params, json=body)
+    response = client.request(
+        method, path, params=params, json=body, headers={"origin": "http://localhost"}
+    )
     observed = _normalizer(seed, store)({"status": response.status_code, "body": response.json()})
     rendered = _render(observed)
     target = _fixture_path(name)
