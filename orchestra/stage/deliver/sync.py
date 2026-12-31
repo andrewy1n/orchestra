@@ -271,7 +271,7 @@ def _wait_for_checks(
     clock: Clock,
     sleep: Sleep,
 ) -> SyncResult | GitHubPullRequestDetails:
-    deadline = clock() + settings.job_timeout_s
+    deadline = clock() + config.merge_timeout_s
     current = pull
     while True:
         current = client.pull_request_details(current.number)

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal, TypeGuard
 from urllib.parse import urlsplit
 
+from orchestra.canon.config import SettingField
 from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
@@ -118,6 +119,134 @@ DevReadinessKind = Literal["tcp", "http", "command"]
 SandboxMode = Literal["required", "off"]
 SANDBOX_MODES: tuple[SandboxMode, ...] = ("required", "off")
 DEFAULT_SANDBOX_MODE: SandboxMode = "required"
+_PROJECT_SOURCE = (CONFIG_PATH,)
+DELIVER_FIELDS: tuple[SettingField, ...] = (
+    SettingField(
+        "adapter",
+        "str",
+        DEFAULT_AGENT_ADAPTER,
+        None,
+        _PROJECT_SOURCE,
+        "Agent CLI plugin used when no [agents] table exists.",
+    ),
+    SettingField(
+        "model",
+        "str",
+        None,
+        None,
+        _PROJECT_SOURCE,
+        "Model passed to the single-runner adapter.",
+    ),
+    SettingField(
+        "job_timeout_s",
+        "int",
+        DEFAULT_JOB_TIMEOUT_SECONDS,
+        None,
+        _PROJECT_SOURCE,
+        "Seconds allowed for one agent job and for the finish wait.",
+    ),
+    SettingField(
+        "fix_retries",
+        "int",
+        DEFAULT_FIX_RETRIES,
+        None,
+        _PROJECT_SOURCE,
+        "Fix rounds after a failed check or review.",
+    ),
+    SettingField(
+        "poll_interval_s",
+        "int",
+        DEFAULT_POLL_INTERVAL_SECONDS,
+        None,
+        _PROJECT_SOURCE,
+        "Seconds between merge, sync and verification polls.",
+    ),
+    SettingField(
+        "sandbox",
+        "str",
+        DEFAULT_SANDBOX_MODE,
+        None,
+        _PROJECT_SOURCE,
+        "OS sandbox mode for agent jobs.",
+    ),
+    SettingField(
+        "sandbox_writable_paths",
+        "list",
+        (),
+        None,
+        _PROJECT_SOURCE,
+        "Extra writable directories for sandboxed jobs.",
+    ),
+    SettingField(
+        "worktree_setup",
+        "str",
+        None,
+        None,
+        _PROJECT_SOURCE,
+        "Command that prepares a new phase worktree.",
+    ),
+    SettingField(
+        "builder_checks",
+        "list",
+        (),
+        None,
+        _PROJECT_SOURCE,
+        "Command checks that a build job runs before it finishes.",
+    ),
+)
+LAND_FIELDS: tuple[SettingField, ...] = (
+    SettingField("adapter", "str", "none", None, _PROJECT_SOURCE, "Landing adapter plugin."),
+    SettingField(
+        "merge",
+        "str",
+        "human",
+        None,
+        _PROJECT_SOURCE,
+        "Merge policy for a pull request into main.",
+    ),
+    SettingField(
+        "ui",
+        "str",
+        "human",
+        None,
+        _PROJECT_SOURCE,
+        "Merge policy for a UI change.",
+    ),
+    SettingField(
+        "milestone",
+        "str",
+        "human",
+        None,
+        _PROJECT_SOURCE,
+        "Merge policy for a pull request into a milestone branch.",
+    ),
+    SettingField(
+        "config",
+        "table",
+        None,
+        None,
+        _PROJECT_SOURCE,
+        "Adapter-specific landing configuration.",
+    ),
+    SettingField(
+        "merge_timeout_s",
+        "int",
+        None,
+        "deliver.job_timeout_s",
+        _PROJECT_SOURCE,
+        "Seconds allowed for merge, sync and post-merge waits.",
+    ),
+)
+QUEUE_FIELDS: tuple[SettingField, ...] = (
+    SettingField(
+        "shutdown_timeout_s",
+        "int",
+        None,
+        "deliver.job_timeout_s",
+        _PROJECT_SOURCE,
+        "Seconds the queue waits for running items after a stop.",
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -279,6 +408,8 @@ class ProjectConfig:
     milestone_policy: Literal["human", "auto"] = "human"
     dev: DevConfig | None = None
     base_capture_setup: str | None = None
+    merge_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
+    shutdown_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -303,7 +434,7 @@ def load_project_config(root: Path | str) -> ProjectConfig:
         raise ProjectConfigError(f"required project config is missing: {path}") from exc
     except OSError as exc:
         raise ProjectConfigError(f"cannot read project config: {path}") from exc
-    return _parse_project_config(text, source=str(path))
+    return parse_project_config(text, source=str(path))
 
 
 def load_project_config_at_revision(root: Path | str, revision: str) -> ProjectConfig:
@@ -322,10 +453,10 @@ def load_project_config_at_revision(root: Path | str, revision: str) -> ProjectC
         raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
     except UnicodeDecodeError as exc:
         raise ProjectConfigError(f"cannot decode {CONFIG_PATH} at {revision}: {exc}") from exc
-    return _parse_project_config(config_result.stdout, source=f"{CONFIG_PATH} at {commit}")
+    return parse_project_config(config_result.stdout, source=f"{CONFIG_PATH} at {commit}")
 
 
-def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
+def parse_project_config(text: str, *, source: str) -> ProjectConfig:
     try:
         raw = load_toml(text)
     except ValueError as exc:
@@ -357,6 +488,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
             raise ProjectConfigError(
                 f"review.visual.check must name a command check: {review.visual.check}"
             )
+    deliver = _parse_deliver(root.get("deliver"), checks)
     return ProjectConfig(
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
@@ -375,10 +507,12 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         levels=levels,
         ci=_parse_ci(root.get("ci"), checks),
         verification=_parse_verification(root.get("verification")),
-        deliver=_parse_deliver(root.get("deliver"), checks),
+        deliver=deliver,
         review=review,
         dev=_parse_dev(root.get("dev")),
         base_capture_setup=_parse_base_capture(root.get("base_capture")),
+        merge_timeout_s=_parse_merge_timeout(land_value, deliver.job_timeout_s),
+        shutdown_timeout_s=_parse_queue_timeout(root.get("queue"), deliver.job_timeout_s),
     )
 
 
@@ -420,17 +554,7 @@ def _parse_deliver(value: object, checks: Mapping[str, CheckSpec]) -> DeliverSet
     if value is None:
         return DeliverSettings()
     raw = toml_table(value, "deliver")
-    keys = (
-        "adapter",
-        "model",
-        "job_timeout_s",
-        "fix_retries",
-        "poll_interval_s",
-        "sandbox",
-        "sandbox_writable_paths",
-        "worktree_setup",
-        "builder_checks",
-    )
+    keys = tuple(field.name for field in DELIVER_FIELDS)
     for key in raw:
         if key not in keys:
             raise ProjectConfigError(f"deliver has an unknown key: {key}; use {', '.join(keys)}")
@@ -1161,6 +1285,28 @@ def _parse_land_adapter(value: object) -> str:
     if not isinstance(adapter, str) or not adapter:
         raise ProjectConfigError("land.adapter must be a non-empty plugin id")
     return adapter
+
+
+def _parse_merge_timeout(value: object, job_timeout_s: int) -> int:
+    if value is None:
+        return job_timeout_s
+    raw = toml_table(value, "land")
+    if "merge_timeout_s" not in raw:
+        return job_timeout_s
+    return positive_int(raw.get("merge_timeout_s"), "land.merge_timeout_s")
+
+
+def _parse_queue_timeout(value: object, job_timeout_s: int) -> int:
+    if value is None:
+        return job_timeout_s
+    raw = toml_table(value, "queue")
+    keys = tuple(field.name for field in QUEUE_FIELDS)
+    for key in raw:
+        if key not in keys:
+            raise ProjectConfigError(f"queue has an unknown key: {key}; use {', '.join(keys)}")
+    if "shutdown_timeout_s" not in raw:
+        return job_timeout_s
+    return positive_int(raw.get("shutdown_timeout_s"), "queue.shutdown_timeout_s")
 
 
 def _parse_land_policy(

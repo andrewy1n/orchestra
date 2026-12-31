@@ -74,6 +74,7 @@ class Run:
     progress: Progress
     render_brief: BriefRenderer
     architecture_context: ArchitectureContext
+    merge_timeout_s: int
     _group_checks: list[Callable[[], list[str]]] = field(default_factory=list)
 
     @property
