@@ -274,3 +274,17 @@ Malformed plugin catalog metadata still raises `PluginCatalogError`.
 When the blueprint declares `### Demonstrations`, `finish` checks that the retained demonstration digest matches the reviewed digest before it lands a Ready pull request.
 A missing or mismatched seal becomes the blocker of a Draft pull request, and the deliver worker does not crash.
 `land_phase` for a Ready pull request still raises `DemoEvidenceError` and opens no pull request.
+
+## Deliver lands a Draft when the tour seal fails
+
+When the blueprint declares UI scenarios, deliver runs a tour before review. A script error after the last `fix_retries` attempt stops the delivery and names the scenario. A `UI-DEFECT` report for a scenario that did not fail at HEAD counts as a failed attempt. The tour job can change only git-ignored files; any other change raises `UnsafeJob`. UI scenarios without `[review.tour]` stop the delivery. A review that omits a scenario, does not open a listed image, or passes with a reported UI defect is invalid.
+
+A Ready landing checks that the retained tour digest matches the reviewed digest. A missing or different digest becomes the blocker of a Draft pull request, and the deliver worker does not crash. `land_phase` for a Ready pull request raises `TourEvidenceError` and opens no pull request.
+
+## Missing tour job metadata is absent
+
+The optional tour script signature and reported defect files are read as empty metadata when absent or unreadable. A missing script signature still asks the tour job to write the script.
+
+## Tour failure goes back to the tour job
+
+A `TourEvidenceError` from the driver tour run goes back to the tour job with the error and the retained failure screenshots for `fix_retries` more attempts. A valid `UI-DEFECT` line for a scenario that failed at HEAD ends the attempts for that scenario and the delivery goes on to review. An error after the last attempt stops the delivery and names the scenario. A `UI-DEFECT` line for a scenario that did not fail at HEAD counts as a failed attempt.

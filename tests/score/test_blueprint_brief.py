@@ -300,9 +300,11 @@ def test_plan_brief_explains_version_2_rules_and_skill_uses_version_2() -> None:
     assert "put `none` in `### Open questions`" in brief
     assert "paths it will change in `touches`" in brief
     assert "When two items have overlapping paths, order them with `depends_on`" in brief
+    assert "Version 3 requires `### Demonstrations` inside `## Contract`" in brief
+    assert "UI lines need `[review.tour]`" in brief
 
     skill = (REPO / "skills/plan/SKILL.md").read_text(encoding="utf-8")
-    assert '"template_version":2,' in skill
+    assert '"template_version":3,' in skill
     assert '"touches":["<repo-relative-path>"]' in skill
     assert "orchestra artifact publish" in skill
     assert "orchestra artifact associate" in skill

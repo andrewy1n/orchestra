@@ -103,7 +103,7 @@ class Run:
 
     def role_route(
         self,
-        role: Literal["repair", "review", "outcome", "triage"],
+        role: Literal["repair", "review", "outcome", "triage", "tour"],
         needs: frozenset[str] = frozenset(),
     ) -> JobRoute:
         return role_route(self.router.settings, role, needs)
@@ -234,10 +234,12 @@ class JobLoop:
         if role == "batch" and not members:
             raise ValueError("a batch job needs members")
         read_only = role in READ_ONLY_ROLES
+        tools = "read-only" if read_only else "edit"
+        allowed_paths = () if read_only or role == "tour" else ("**",)
         session = JobDevSession(
             f"{role}-{name}",
             (cwd, *extra_dirs),
-            tools="read-only" if read_only else "edit",
+            tools=tools,
             trusted_base=self.trusted_base,
             require_confine=True,
         )
@@ -253,8 +255,8 @@ class JobLoop:
             prompt_file=prompt_file,
             cwd=cwd,
             extra_dirs=tuple(extra_dirs),
-            allowed_paths=() if read_only else ("**",),
-            tools="read-only" if read_only else "edit",
+            allowed_paths=allowed_paths,
+            tools=tools,
             model=None,
             timeout_s=self.settings.job_timeout_s,
             transcript_file=prompt_file.with_suffix(".transcript"),

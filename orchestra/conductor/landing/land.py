@@ -36,9 +36,14 @@ from orchestra.conductor.landing.visual_report import landing_visual_section, pu
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.repair_pass import RepairPass, phase_repair_passes
 from orchestra.conductor.verification.review.demo_evidence import verify_demo_seal
+from orchestra.conductor.verification.review.tour_evidence import verify_tour_seal
 from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.score.planning.artifacts import ArtifactError, load_verified_blueprint_artifacts
-from orchestra.score.planning.blueprint import blueprint_demonstrations, current_blueprint
+from orchestra.score.planning.blueprint import (
+    blueprint_demonstrations,
+    blueprint_tour,
+    current_blueprint,
+)
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.tools import Git
 from orchestra.tools.errors import OrchestraError
@@ -340,6 +345,15 @@ def verify_phase_demo_seal(
         verify_demo_seal(log_dir, reviewed)
 
 
+def verify_phase_tour_seal(
+    records: Sequence[Record], phase: str, reviewed: str, log_dir: Path
+) -> None:
+    """Raise TourEvidenceError when the blueprint declares UI scenarios that the review does not seal."""
+    blueprint = current_blueprint(records, phase)
+    if blueprint is not None and blueprint_tour(blueprint.contract) is not None:
+        verify_tour_seal(log_dir, reviewed)
+
+
 def land_phase(
     workspace: Workspace,
     phase: str,
@@ -373,6 +387,7 @@ def land_phase(
     log_dir = visual_log if visual_log is not None else phase_deliver_dir(work, phase)
     if not draft:
         verify_phase_demo_seal(records, phase, reviewed, log_dir)
+        verify_phase_tour_seal(records, phase, reviewed, log_dir)
     report = publish_visual_report(
         project,
         work,

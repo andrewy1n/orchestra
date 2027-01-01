@@ -143,7 +143,59 @@ BLUEPRINT_V2 = Template(
     )
 )
 
-_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2}
+BLUEPRINT_V3 = Template(
+    (
+        Heading(
+            "Contract",
+            schema_required=True,
+            children=(
+                Heading(
+                    "Requirements",
+                    placeholder=(
+                        "- **R1:** <requirement>\n"
+                        "  - Pre: <precondition, or none>\n"
+                        "  - Post: <postcondition>\n"
+                        "  - On-violation: <failure behavior, or none>"
+                    ),
+                ),
+                Heading(
+                    "Proof intent",
+                    placeholder=(
+                        "- R1: <proof summary>\n"
+                        "  - Post: <file under tests/ (optional ::node) or backticked command>\n"
+                        "  - On-violation: <file under tests/ (optional ::node) or backticked command"
+                        " if failure behavior applies>"
+                    ),
+                ),
+                Heading(
+                    "Demonstrations",
+                    placeholder=(
+                        "none, or:\n"
+                        "- Probe: `path/to/probe.py`\n"
+                        "- `scenario-id`: <observed result>\n"
+                        "- UI `scenario-id`: <visible screen change>\n"
+                        "- UI new `scenario-id`: <new screen>"
+                    ),
+                ),
+                Heading("Non-goals", placeholder="- <what the phase does not do>"),
+            ),
+        ),
+        Heading(
+            "Implementation Plan",
+            schema_required=True,
+            children=(
+                Heading("Touchpoints", placeholder="- edit `<existing path>`\n- new `<new path>`"),
+                Heading("Dependents", placeholder="- <dependent path or guard, or none>"),
+                Heading("Local decisions", placeholder="- <decision and reason>"),
+                Heading("Risks", placeholder="- <risk, or none>"),
+                Heading("Open questions", placeholder="none"),
+            ),
+        ),
+        Heading(ARCHITECTURE_SECTION, placeholder="none"),
+    )
+)
+
+_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2, 3: BLUEPRINT_V3}
 
 
 WORK_ITEM = Template(
@@ -262,8 +314,12 @@ def blueprint_brief() -> str:
         "`On-violation` proof lines under the matching ID. Each proof names a test file "
         "under `tests/` (optionally with `::node`) or a backticked command. The "
         "`On-violation` proof is optional when the requirement says `On-violation: none`.\n\n"
-        "Optional `### Demonstrations` goes inside `## Contract`. Omit it or write "
-        "`none` when no probe is needed. Otherwise write one line "
+        "Version 3 requires `### Demonstrations` inside `## Contract`. Write `none` when "
+        "the phase shows nothing to observe. When `[review.tour]` is configured and a "
+        "touchpoint matches the scope of `review.visual.check`, write 1 to 6 lines "
+        "``- UI `scenario-id`: Description`` (add `new` after `UI` for a screen that does "
+        "not exist at the merge base) or a single line `none: <reason>`. UI lines need "
+        "`[review.tour]`. For a probe, write one line "
         "`` - Probe: `path/to/probe.py` `` and 1 to 20 lines of the form "
         "``- `scenario-id`: Description``. Use unique lowercase scenario IDs matching "
         "`^[a-z0-9][a-z0-9_-]*$`. The probe path must be listed in Touchpoints or exist "

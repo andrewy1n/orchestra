@@ -1052,6 +1052,14 @@ reason = "returns one blueprint problem that names the base ref and the error, s
 contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
 
 [[handler]]
+path = "orchestra/conductor/phases/progress/blueprint_check.py"
+function = "_version_3_tour_problems"
+catches = ["ProjectConfigError"]
+index = 0
+reason = "returns one blueprint problem that names the config read failure"
+contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
+
+[[handler]]
 path = "orchestra/conductor/phases/progress/repo_facts.py"
 function = "build_repo_facts"
 catches = ["ValueError"]
@@ -1436,6 +1444,30 @@ catches = ["DemoEvidenceError"]
 index = 0
 reason = "returns the failed demonstration seal as a blocker so deliver lands a Draft pull request"
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"
+
+[[handler]]
+path = "orchestra/stage/deliver/finish.py"
+function = "_tour_seal_blocker"
+catches = ["TourEvidenceError"]
+index = 0
+reason = "returns the failed tour seal as a blocker so deliver lands a Draft pull request"
+contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the tour seal fails"
+
+[[handler]]
+path = "orchestra/stage/deliver/tour.py"
+function = "_read_object"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "returns empty optional tour script and defect metadata when the file is absent or unreadable"
+contract = "docs/guides/failure-contracts.md#Missing tour job metadata is absent"
+
+[[handler]]
+path = "orchestra/stage/deliver/tour.py"
+function = "ensure_tour_evidence"
+catches = ["TourEvidenceError"]
+index = 0
+reason = "sends the failed tour run to the tour job for retries and raises when the attempts are used up or a defect is reported"
+contract = "docs/guides/failure-contracts.md#Tour failure goes back to the tour job"
 
 [[handler]]
 path = "orchestra/conductor/dev/channel.py"

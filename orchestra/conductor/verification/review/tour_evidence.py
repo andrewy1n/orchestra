@@ -30,15 +30,33 @@ from orchestra.conductor.verification.review.visual_evidence import prepare_base
 from orchestra.config.project_config import ProjectConfig, is_string_mapping
 from orchestra.score.planning.blueprint import TourSpec
 from orchestra.tools import CliTool, Git
+from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tools.errors import OrchestraError
 
 _WIDTHS = (390, 1280)
 _SCENARIO_ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
 _WIDTH_SUFFIX = re.compile(r"^(?P<stem>.+?)[-_](?P<width>390|1280)$")
+TOUR_SCRIPT_PATH = ".suite/tour/script.ts"
+_REVIEW = "tour-review.json"
 
 
 class TourEvidenceError(OrchestraError, ValueError):
     """The tour run or its retained evidence cannot be used."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        scenario: str | None = None,
+        failed_scenarios: tuple[str, ...] = (),
+        screenshot: Path | None = None,
+        screenshots: tuple[Path, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.scenario = scenario
+        self.failed_scenarios = failed_scenarios
+        self.screenshot = screenshot
+        self.screenshots = screenshots or ((screenshot,) if screenshot is not None else ())
 
 
 class _Shell(CliTool):
@@ -621,15 +639,39 @@ def capture_tour(
             _run_command(worktree, config, worktree, "head", script_file, head_out, run_timeout)
             head_raw = _read_raw_run(head_out, "head")
             _require_raw(head_raw, planned, "head")
-            head_clips: dict[str, str] = {}
-            head_screens: dict[str, str | None] = {}
+            failed_head: list[tuple[str, str, Path | None]] = []
             for scenario in spec.scenarios:
                 raw = head_raw[scenario.id]
                 if raw.result == "failed" and scenario.id not in defects_found:
                     detail = raw.error or "a step failed"
-                    raise TourEvidenceError(
-                        f"tour scenario {scenario.id!r} failed at HEAD: {detail}"
-                    )
+                    kept: Path | None = None
+                    if raw.screenshot is not None:
+                        kept_file = _raw_file(
+                            head_out,
+                            raw.screenshot,
+                            f"tour scenario {scenario.id!r} screenshot",
+                        )
+                        failure_dir = (
+                            log_dir / "tour-failures" / head / _safe_component(scenario.id)
+                        )
+                        failure_dir.mkdir(parents=True, exist_ok=True)
+                        kept = failure_dir / Path(kept_file).name
+                        shutil.copyfile(head_out / kept_file, kept)
+                    failed_head.append((scenario.id, detail, kept))
+            if failed_head:
+                first_id, first_detail, _ = failed_head[0]
+                screenshots = tuple(path for _, _, path in failed_head if path is not None)
+                raise TourEvidenceError(
+                    f"tour scenario {first_id!r} failed at HEAD: {first_detail}",
+                    scenario=first_id,
+                    failed_scenarios=tuple(identifier for identifier, _, _ in failed_head),
+                    screenshot=screenshots[0] if screenshots else None,
+                    screenshots=screenshots,
+                )
+            head_clips: dict[str, str] = {}
+            head_screens: dict[str, str | None] = {}
+            for scenario in spec.scenarios:
+                raw = head_raw[scenario.id]
                 if raw.result == "skipped":
                     raise TourEvidenceError(f"tour scenario {scenario.id!r} was skipped at HEAD")
                 if raw.clip is None:
@@ -833,3 +875,63 @@ def _require_manifest(log_dir: Path, revision: str) -> TourManifest:
     if manifest is None:
         raise TourEvidenceError(f"missing tour manifest for {revision}")
     return manifest
+
+
+def _atomic_write(path: Path, data: JsonValue) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        staged.write_text(_json(data), encoding="utf-8")
+        staged.replace(path)
+
+
+def _review_digests(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        data: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise TourEvidenceError(f"cannot read reviewed tour: {error}") from error
+    if not isinstance(data, dict):
+        raise TourEvidenceError("tour review must be an object keyed by revision")
+    digests: dict[str, str] = {}
+    for revision, digest in data.items():
+        if not isinstance(digest, str) or not digest:
+            raise TourEvidenceError(f"invalid reviewed tour digest for {revision}")
+        digests[revision] = digest
+    return digests
+
+
+def record_reviewed_tour(log_dir: Path, revision: str, digest: str | None) -> None:
+    """Record the reviewed tour digest, or clear the entry for this revision."""
+    path = log_dir / _REVIEW
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with ProcessLock.open(log_dir) as lock:
+            lock.acquire()
+            digests = _review_digests(path)
+            if digest is None:
+                digests.pop(revision, None)
+            elif not digest:
+                raise TourEvidenceError("reviewed tour digest is empty")
+            else:
+                digests[revision] = digest
+            _atomic_write(path, dict(digests))
+    except (OSError, ValueError) as error:
+        raise TourEvidenceError(f"cannot record reviewed tour: {error}") from error
+
+
+def reviewed_tour(log_dir: Path, revision: str) -> str | None:
+    try:
+        return _review_digests(log_dir / _REVIEW).get(revision)
+    except (OSError, ValueError) as error:
+        raise TourEvidenceError(f"cannot read reviewed tour: {error}") from error
+
+
+def verify_tour_seal(log_dir: Path, reviewed: str) -> None:
+    try:
+        manifest = _require_manifest(log_dir, reviewed)
+    except (OSError, ValueError, RecursionError) as error:
+        raise TourEvidenceError(f"cannot verify tour seal: {error}") from error
+    if not manifest.digest or manifest.digest != reviewed_tour(log_dir, reviewed):
+        raise TourEvidenceError(f"tour digest does not match the review of {reviewed}")

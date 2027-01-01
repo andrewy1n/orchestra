@@ -71,7 +71,7 @@ def needs_work(severity: str = "blocker") -> str:
     )
 
 
-_LISTED_IMAGE = re.compile(r"`(\.suite/capture-(?:head|base)/[^`]+\.png)`")
+_LISTED_IMAGE = re.compile(r"`(\.suite/(?:capture|tour)-(?:head|base)/[^`]+\.png)`")
 
 
 def listed_images(prompt: str) -> list[str]:

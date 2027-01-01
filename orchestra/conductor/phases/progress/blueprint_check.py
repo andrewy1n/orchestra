@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -13,16 +14,17 @@ from orchestra.conductor.phases.progress.close import parse_architecture_updates
 from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
 from orchestra.conductor.verification.path_match import is_protected
 from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
-from orchestra.config.project_config import ProjectConfigError
+from orchestra.config.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
 from orchestra.score.planning.blueprint import (
     contract_requirements,
     current_blueprint_record,
+    parse_tour,
     read_blueprint,
 )
-from orchestra.score.planning.contract_rules import contract_rule_problems
+from orchestra.score.planning.contract_rules import contract_rule_problems, parse_touchpoints
 from orchestra.score.planning.idea_origin import (
     missing_origin_pins,
     newer_revisions,
@@ -40,6 +42,7 @@ from orchestra.score.planning.templates import (
 )
 from orchestra.score.planning.work_item import read_work_item, work_item_slug_problem
 from orchestra.tools.git import Git
+from orchestra.tuner.catalog.scope import paths_in_scope
 
 BLUEPRINT_SECTIONS: Mapping[str, tuple[str, ...]] = parent_sections(
     blueprint_at(latest_template_version())
@@ -142,6 +145,48 @@ def _version_2_problems(
     return contract_rule_problems(body, facts, items)
 
 
+def _has_tour_reason(contract: str) -> bool:
+    section = body_subsections(contract).get("Demonstrations")
+    if section is None:
+        return False
+    return re.fullmatch(r"none:[ \t]+\S.*", section.strip(), re.IGNORECASE) is not None
+
+
+def _version_3_tour_problems(root: Path, body: str) -> list[str]:
+    sections = body_sections(body)
+    contract = sections.get("Contract", "")
+    declared = parse_tour(contract)
+    if isinstance(declared, str):
+        return []
+    try:
+        config = load_project_config(root)
+    except ProjectConfigError as exc:
+        return [f"blueprint: cannot read {root / CONFIG_PATH}: {exc}"]
+    if declared is not None and config.review.tour is None:
+        return [
+            "blueprint: ### Demonstrations declares UI scenarios but [review.tour] "
+            "is missing from orchestra.toml"
+        ]
+    if declared is not None or config.review.tour is None:
+        return []
+    visual = config.review.visual
+    check = config.checks.get(visual.check) if visual is not None else None
+    if visual is None or check is None:
+        return []
+    plan = body_subsections(sections.get("Implementation Plan", ""))
+    touchpoints, _ = parse_touchpoints(plan.get("Touchpoints", ""))
+    scoped = [path for _, _, path in touchpoints if paths_in_scope(check.scope, [path])]
+    if not scoped or _has_tour_reason(contract):
+        return []
+    section = body_subsections(contract).get("Demonstrations", "")
+    if not section.strip():
+        return []
+    return [
+        "blueprint: ### Demonstrations needs UI scenarios or none: <reason>; "
+        f"touchpoint {scoped[0]} is in the scope of review.visual.check {visual.check}"
+    ]
+
+
 def blueprint_problems(
     records: Sequence[Record],
     phase: str,
@@ -166,12 +211,14 @@ def blueprint_problems(
         problems.extend(_template_problems(body, version))
         if version >= 2:
             problems.extend(_version_2_problems(records, phase, root, body, base_revision))
+        if version >= 3:
+            problems.extend(_version_3_tour_problems(root, body))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))
     problems.extend(_origin_findings(records, phase, record)[0])
     if version is None or problems:
-        return tuple(problems)
+        return tuple(dict.fromkeys(problems))
     parse_architecture_updates(sections[ARCHITECTURE_SECTION])
     blueprint = read_blueprint(record)
     artifact_root = root
