@@ -1367,8 +1367,12 @@ export interface components {
             active_phases: components["schemas"]["HubItem"][];
             /** Generated At */
             generated_at: string;
+            /** Milestone Deliveries */
+            milestone_deliveries: components["schemas"]["MilestoneDelivery"][];
             /** Needs You */
             needs_you: components["schemas"]["NeedsYouItem"][];
+            /** Planned Milestones */
+            planned_milestones: components["schemas"]["PlannedMilestone"][];
             /**
              * Sync Error
              * @default
@@ -1588,6 +1592,35 @@ export interface components {
             model: string;
             /** Started At */
             started_at: number;
+            /** Title */
+            title: string;
+        };
+        /** MilestoneDelivery */
+        MilestoneDelivery: {
+            /** Detail */
+            detail: string;
+            /** Effort */
+            effort: string;
+            /** Phases */
+            phases: components["schemas"]["MilestoneDeliveryPhase"][];
+            /** Slug */
+            slug: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "stopped";
+            /** Title */
+            title: string;
+        };
+        /** MilestoneDeliveryPhase */
+        MilestoneDeliveryPhase: {
+            /** Ordinal */
+            ordinal: number;
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
             /** Title */
             title: string;
         };
@@ -1882,6 +1915,34 @@ export interface components {
             unset_estimates: number;
             /** Verified */
             verified: number | null;
+        };
+        /** PlannedMilestone */
+        PlannedMilestone: {
+            /** Effort */
+            effort: string;
+            /** Goal */
+            goal: string;
+            /** Phases */
+            phases: components["schemas"]["PlannedMilestonePhase"][];
+            /** Slug */
+            slug: string;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+        };
+        /** PlannedMilestonePhase */
+        PlannedMilestonePhase: {
+            /** Ordinal */
+            ordinal: number;
+            /** Plan Ready */
+            plan_ready: boolean;
+            /** State */
+            state: string;
+            /** Subject */
+            subject: string;
+            /** Title */
+            title: string;
         };
         /** PreviewRequirement */
         PreviewRequirement: {
@@ -3150,6 +3211,8 @@ export type LinkedTask = components['schemas']['LinkedTask'];
 export type LiveResponse = components['schemas']['LiveResponse'];
 export type LiveRun = components['schemas']['LiveRun'];
 export type LiveStep = components['schemas']['LiveStep'];
+export type MilestoneDelivery = components['schemas']['MilestoneDelivery'];
+export type MilestoneDeliveryPhase = components['schemas']['MilestoneDeliveryPhase'];
 export type MilestonePhase = components['schemas']['MilestonePhase'];
 export type MilestoneRow = components['schemas']['MilestoneRow'];
 export type NeedsYouItem = components['schemas']['NeedsYouItem'];
@@ -3164,6 +3227,8 @@ export type PhasePreview = components['schemas']['PhasePreview'];
 export type PhaseResponse = components['schemas']['PhaseResponse'];
 export type PhaseReviewResponse = components['schemas']['PhaseReviewResponse'];
 export type PhaseSummary = components['schemas']['PhaseSummary'];
+export type PlannedMilestone = components['schemas']['PlannedMilestone'];
+export type PlannedMilestonePhase = components['schemas']['PlannedMilestonePhase'];
 export type PreviewRequirement = components['schemas']['PreviewRequirement'];
 export type PreviewTask = components['schemas']['PreviewTask'];
 export type ProductEntry = components['schemas']['ProductEntry'];

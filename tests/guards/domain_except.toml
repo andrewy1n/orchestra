@@ -889,6 +889,13 @@ index = 0
 reason = "leaves the later task-close check to fail and name the fetch"
 
 [[handler]]
+path = "orchestra/conductor/agents/milestone_runs.py"
+function = "lock_held"
+catches = ["BlockingIOError"]
+index = 0
+reason = "reports a milestone driver lock as held because an active process owns the flock"
+
+[[handler]]
 path = "orchestra/stage/deliver/job.py"
 function = "lock_held"
 catches = ["BlockingIOError"]

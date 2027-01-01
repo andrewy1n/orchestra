@@ -558,10 +558,45 @@ class HubItem(Model):
     origins: list[PhaseOrigin] = Field(default_factory=list)
 
 
+class MilestoneDeliveryPhase(Model):
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+
+
+class MilestoneDelivery(Model):
+    slug: str
+    title: str
+    effort: str
+    state: Literal["running", "stopped"]
+    detail: str
+    phases: list[MilestoneDeliveryPhase]
+
+
+class PlannedMilestonePhase(Model):
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+    plan_ready: bool
+
+
+class PlannedMilestone(Model):
+    slug: str
+    title: str
+    effort: str
+    goal: str
+    updated_at: Timestamp
+    phases: list[PlannedMilestonePhase]
+
+
 class HubResponse(Model):
     work_next: list[NeedsYouItem]
     needs_you: list[NeedsYouItem]
     active_phases: list[HubItem]
+    milestone_deliveries: list[MilestoneDelivery]
+    planned_milestones: list[PlannedMilestone]
     generated_at: Timestamp
     sync_error: str = ""
 

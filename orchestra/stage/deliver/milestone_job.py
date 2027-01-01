@@ -14,12 +14,10 @@ from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
+from orchestra.conductor.agents.milestone_runs import DRIVER_LOCK, WORKER_LOCK
 from orchestra.stage.deliver import job, milestone
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
 from orchestra.tools import CliTool, pinned_code
-
-_DRIVER_LOCK = "driver.lock"
-_WORKER_LOCK = "worker.lock"
 
 
 @dataclass(frozen=True)
@@ -67,14 +65,14 @@ def request(directory: Path) -> Request:
 
 def _acquire(directory: Path, slug: str) -> int:
     return job.open_nonblocking_lock(
-        directory / _DRIVER_LOCK, f"a milestone run is already active for {slug!r}"
+        directory / DRIVER_LOCK, f"a milestone run is already active for {slug!r}"
     )
 
 
 def _launch(repo: Path, directory: Path, run_dir: Path, driver_fd: int) -> job.StartedDeliver:
     ready_path = run_dir / "ready.json"
     ready_path.unlink(missing_ok=True)
-    worker_fd = job.open_nonblocking_lock(run_dir / _WORKER_LOCK, "milestone worker is active")
+    worker_fd = job.open_nonblocking_lock(run_dir / WORKER_LOCK, "milestone worker is active")
     worker_log = run_dir / "worker.log"
     code = run_dir / "code"
     try:
@@ -95,13 +93,13 @@ def _launch(repo: Path, directory: Path, run_dir: Path, driver_fd: int) -> job.S
     deadline = time.monotonic() + job.READY_TIMEOUT_SECONDS
     while not ready_path.is_file():
         if process.returncode is not None or time.monotonic() >= deadline:
-            job.stop_worker(process, run_dir / _WORKER_LOCK)
+            job.stop_worker(process, run_dir / WORKER_LOCK)
             raise RuntimeError(f"milestone worker failed to start; see {worker_log}")
         time.sleep(0.02)
     ready = job.read_json_object(ready_path)
     pid = ready.get("worker_pid") if ready is not None else None
     if not isinstance(pid, int):
-        job.stop_worker(process, run_dir / _WORKER_LOCK)
+        job.stop_worker(process, run_dir / WORKER_LOCK)
         raise RuntimeError(f"milestone worker wrote no pid to {ready_path}")
     return job.StartedDeliver(run_dir.name, pid, directory / "run.log", worker_log)
 
@@ -211,8 +209,8 @@ def poll(repo: Path, slug: str, *, wait_s: float = 0.0) -> JsonObject:
         if result is not None:
             return {"state": job.DONE, **result}
         latest = job.resolve_run_id(directory, slug, None) == run_id
-        running = job.lock_held(run_dir / _WORKER_LOCK) or (
-            latest and job.lock_held(directory / _DRIVER_LOCK)
+        running = job.lock_held(run_dir / WORKER_LOCK) or (
+            latest and job.lock_held(directory / DRIVER_LOCK)
         )
         if not running:
             if (run_dir / "result.json").is_file():
@@ -233,7 +231,7 @@ def cancel(repo: Path, slug: str) -> JsonObject:
     directory = milestone.directory(repo, slug)
     run_id = job.resolve_run_id(directory, slug, None)
     run_dir = job.runs_dir(directory) / run_id
-    if not job.lock_held(run_dir / _WORKER_LOCK):
+    if not job.lock_held(run_dir / WORKER_LOCK):
         return {"state": "completed", "run_id": run_id, "exit_code": 2}
     ready = job.read_json_object(run_dir / "ready.json")
     pid = ready.get("worker_pid") if ready is not None else None

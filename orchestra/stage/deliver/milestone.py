@@ -18,6 +18,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.agents.ledger import Clock
+from orchestra.conductor.agents.milestone_runs import milestone_dir
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import (
@@ -95,7 +96,7 @@ class Stopped(OrchestraError, RuntimeError):
 def directory(repo: Path, slug: str) -> Path:
     if not slug or slug in {".", ".."} or "/" in slug or "\\" in slug:
         raise Refused(f"invalid milestone slug {slug!r}")
-    return Git(repo).common_dir() / "orchestra" / "milestone" / slug
+    return milestone_dir(repo, slug)
 
 
 def milestone_records(records: list[Record], slug: str) -> tuple[Record, list[Phase]]:

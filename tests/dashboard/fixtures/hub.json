@@ -212,6 +212,7 @@
       }
     ],
     "generated_at": "<timestamp>",
+    "milestone_deliveries": [],
     "needs_you": [
       {
         "details": null,
@@ -226,6 +227,7 @@
         "updated_at": "<timestamp>"
       }
     ],
+    "planned_milestones": [],
     "sync_error": "",
     "work_next": [
       {

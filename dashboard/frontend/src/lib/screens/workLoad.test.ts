@@ -104,6 +104,8 @@ function work(title = "Review caps"): HubResponse {
 		generated_at: "2026-01-01T00:00:00Z",
 		sync_error: "",
 		work_next: [],
+		milestone_deliveries: [],
+		planned_milestones: [],
 		active_phases: [
 			{
 				kind: "phase",

@@ -53,7 +53,9 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 - Do not put a status dot beside a word, as in a dot and "Active". Tested.
 - Take colours, text sizes and corners from the tokens, so both themes work. Add a token when the
   design needs a new value. Tested.
-- Do not put a `surface` inside a `surface`. Tested on the main pages.
+- Do not put a `surface` inside a `surface`. Tested on the main pages. One exception: on Work,
+  the phase card of an active phase of a milestone delivery sits inside the milestone delivery
+  card. The milestone delivery card is the one surface for that delivery.
 - Do not use colour as the only signal.
 - Keep text readable, and make every control work with a keyboard and on a touch screen.
 - Do not put information only in a hover panel. The reader must also reach it with a click.

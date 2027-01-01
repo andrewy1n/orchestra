@@ -103,6 +103,8 @@ const hub: HubResponse = {
 	work_next: [],
 	needs_you: [],
 	active_phases: [first, waiting],
+	milestone_deliveries: [],
+	planned_milestones: [],
 	generated_at: "2026-01-01T00:00:00+00:00",
 	sync_error: "",
 };
