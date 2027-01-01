@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
-from types import MappingProxyType
+from dataclasses import dataclass, field
 from typing import Literal
 
 from orchestra.conductor.agents.ledger import Clock, JobEnd, JobStart, LedgerLine
@@ -26,7 +25,7 @@ class Route:
     min_context: int | None = None
     prefer: tuple[str, ...] = ()
     exclude: frozenset[str] = frozenset()
-    weights: Mapping[str, int] = MappingProxyType({})
+    weights: Mapping[str, int] = field(default_factory=dict[str, int])
 
 
 @dataclass(frozen=True)

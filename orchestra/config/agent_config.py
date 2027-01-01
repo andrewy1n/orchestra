@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
@@ -191,7 +191,7 @@ class RunnerSpec:
 class TierSpec:
     pool: tuple[str, ...]
     policy: Policy
-    weights: Mapping[str, int] = MappingProxyType({})
+    weights: Mapping[str, int] = field(default_factory=dict[str, int])
     models: tuple[str, ...] = ()
 
 
