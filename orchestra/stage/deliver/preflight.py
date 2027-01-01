@@ -276,10 +276,7 @@ def prepare(
     check_flags(place, flags, phase=slug, refresh_settings=refresh_settings)
     _check_repairs(records, phase, place)
     _prepare_worktree(place)
-    try:
-        load_check_routing(place.worktree, place.repo)
-    except ProjectConfigError as error:
-        raise Refused(str(error)) from error
+    load_check_routing(place.worktree, place.repo)
     _ensure_coverage_map(project, place.worktree)
     try:
         problems = blueprint_problems(records, slug, place.worktree, project=project)
