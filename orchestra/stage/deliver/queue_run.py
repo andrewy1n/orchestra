@@ -465,7 +465,7 @@ def _parallel_loop(
     active: dict[tuple[str, str], Running],
 ) -> tuple[str, str]:
     results: SimpleQueue[tuple[tuple[str, str], JsonObject | BaseException]] = SimpleQueue()
-    timeout = load_project_config(runner.repo).deliver.job_timeout_s
+    timeout = load_project_config(runner.repo).shutdown_timeout_s
     opened = runner.workspace.opened
     workspace = (
         replace(runner.workspace, store=opened.store_path, opened=None)

@@ -59,8 +59,8 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "deliver queue start": ("--cwd", "--exclude", "--parallel", "--prefer", "--runner", "--until"),
     "deliver queue poll": ("--cwd", "--wait"),
     "deliver queue cancel": ("--cwd",),
-    "deliver run": ("--cwd", "--exclude", "--prefer", "--runner"),
-    "deliver start": ("--cwd", "--exclude", "--prefer", "--runner"),
+    "deliver run": ("--cwd", "--exclude", "--prefer", "--refresh-settings", "--runner"),
+    "deliver start": ("--cwd", "--exclude", "--prefer", "--refresh-settings", "--runner"),
     "hook-start": ("--claude", "--cursor"),
     "hook-stop": ("--claude", "--cursor"),
     "hook-edit": ("--claude", "--cursor", "--opencode"),
@@ -479,6 +479,7 @@ def test_orchestra_walk_finds_exactly_the_recorded_subcommands() -> None:
         "--exclude",
         "--only",
         "--prefer",
+        "--refresh-settings",
         "--runner",
         "--skip",
     )
@@ -497,6 +498,7 @@ def test_deliver_respond_accepts_the_recorded_flags() -> None:
         "--exclude",
         "--only",
         "--prefer",
+        "--refresh-settings",
         "--runner",
         "--skip",
     )

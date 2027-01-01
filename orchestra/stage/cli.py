@@ -255,6 +255,20 @@ def _configure_deliver_run(
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
+def _configure_deliver_phase(
+    parser: argparse.ArgumentParser,
+    *,
+    phase_help: str = "Phase slug with an active blueprint",
+    positional: str | None = "phase",
+) -> None:
+    _configure_deliver_run(parser, phase_help=phase_help, positional=positional)
+    parser.add_argument(
+        "--refresh-settings",
+        action="store_true",
+        help="Resolve the operational settings again and replace the saved file",
+    )
+
+
 def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
     _configure_deliver_run(parser, phase_help="Milestone slug", positional="slug")
     modes = parser.add_mutually_exclusive_group()
@@ -433,7 +447,7 @@ def _configure_deliver_resolve(parser: argparse.ArgumentParser) -> None:
 
 
 def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
-    _configure_deliver_run(parser)
+    _configure_deliver_phase(parser)
     parser.add_argument(
         "--only",
         type=int,
@@ -467,6 +481,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
     try:
         repo = Git(start).primary_checkout()
         flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+        refresh_settings = bool(getattr(args, "refresh_settings", False))
         if respond:
             delivered = deliver.respond_to_reviews(
                 workspace,
@@ -478,6 +493,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
                 flags=flags,
                 only=args.only,
                 skip=args.skip,
+                refresh_settings=refresh_settings,
             )
         else:
             delivered = deliver.deliver(
@@ -489,6 +505,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
                 render_brief=render_brief,
                 architecture_context=architecture_context,
                 flags=flags,
+                refresh_settings=refresh_settings,
             )
     except (
         ArtifactError,
@@ -576,7 +593,14 @@ def _deliver_start(args: argparse.Namespace) -> int:
     try:
         repo = Git(start).primary_checkout()
         flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
-        started = deliver.job.start(workspace, start, repo, args.phase, flags=flags)
+        started = deliver.job.start(
+            workspace,
+            start,
+            repo,
+            args.phase,
+            flags=flags,
+            refresh_settings=bool(getattr(args, "refresh_settings", False)),
+        )
     except deliver.job.AlreadyMerged as exc:
         raise CommandError(f"{args.phase}: {exc}", 1) from exc
     except (
@@ -671,6 +695,13 @@ def _deliver_poll(args: argparse.Namespace) -> int:
             if runner_value is not None and not isinstance(runner_value, str):
                 raise CommandError(f"{args.phase}: crashed deliver request runner must be a string")
             runner = runner_value if isinstance(runner_value, str) else None
+            refresh_settings = False
+            if request.get("refresh_settings") is True:
+                digest = request.get("settings_digest")
+                if isinstance(digest, str):
+                    from orchestra.stage.deliver.saved_settings import digest_saved
+
+                    refresh_settings = digest == digest_saved(repo, args.phase)
             started = deliver.job.start(
                 workspace,
                 start,
@@ -681,6 +712,7 @@ def _deliver_poll(args: argparse.Namespace) -> int:
                     _string_list(request.get("exclude"), "exclude"),
                     runner,
                 ),
+                refresh_settings=refresh_settings,
             )
             state = deliver.job.poll(repo, args.phase, run_id=started.run_id, wait_s=args.wait)
     except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
@@ -998,13 +1030,13 @@ def commands() -> list[Command]:
                 Command(
                     "run",
                     "Run the waves, checks, review and repairs, then open the pull request",
-                    configure=_configure_deliver_run,
+                    configure=_configure_deliver_phase,
                     handle=_deliver_run,
                 ),
                 Command(
                     "start",
                     "Start a detached deliver worker for a planned phase",
-                    configure=_configure_deliver_run,
+                    configure=_configure_deliver_phase,
                     handle=_deliver_start,
                 ),
                 Command(

@@ -23,6 +23,13 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
   (exit `3` while running, `0` when Ready or merged, `1` when blocked, `2` on error).
   With `--wait`, a crashed worker is started again once and the poll continues
   on the new run. A Draft or cancelled run stays stopped.
+  The restart repeats `--refresh-settings` only when that option was in the
+  crashed request and the saved settings file is unchanged since that run started.
+- `orchestra deliver run <phase> --refresh-settings`,
+  `orchestra deliver start <phase> --refresh-settings` and
+  `orchestra deliver respond <phase> --refresh-settings` resolve the operational
+  settings again. Preflight uses the new values. The run context then replaces
+  the saved file. A failed resolution or preflight keeps the previous file.
 - `orchestra deliver cancel <phase>` stops an active detached worker.
 
 A second run reads the store and git and continues from the first unfinished
@@ -34,10 +41,19 @@ pass. The command fails when the phase has no active contradiction. Then run
 
 Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
-status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
-`jobs.jsonl`. Each attempt appends a start line before the runner and an end
-line after it. The end line has the role, status, runner, model, tokens, cost,
-duration, pick, and the bare prompt and transcript filenames.
+status, CLI flags, and any quota wait), `events.jsonl` (structured events),
+`jobs.jsonl` and `settings.json`. Each attempt appends a start line before the
+runner and an end line after it. The end line has the role, status, runner, model,
+tokens, cost, duration, pick, and the bare prompt and transcript filenames.
+
+The first run context of a phase writes `settings.json` with `job_timeout_s`,
+`fix_retries`, `poll_interval_s`, `merge_timeout_s` and the agent settings. Later
+`deliver run`, `deliver start`, `deliver respond` and a merged-phase resume reuse
+those values after `orchestra.toml` or `orchestra.local.toml` change. Verification,
+review, trust, land and sandbox policy still come from the current revision. An
+unreadable or invalid saved file refuses the run and names `--refresh-settings`.
+A merged-phase resume with no saved file and without `--refresh-settings` uses
+the config at the landing head and writes nothing.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
@@ -263,7 +279,19 @@ poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 builder_checks = []           # optional ids of command checks that a builder runs
+
+[land]
+merge_timeout_s = 900         # default: deliver.job_timeout_s
+
+[queue]
+shutdown_timeout_s = 900      # default: deliver.job_timeout_s
 ```
+
+`land.merge_timeout_s` limits merge, sync and post-merge waits.
+`queue.shutdown_timeout_s` limits how long the queue waits for running items
+after a stop. `deliver.job_timeout_s` still limits each agent job and the finish
+wait. Each new field is a positive integer when present. An unknown key in
+`[queue]` is a config error.
 
 A build job runs the command of each `builder_checks` entry before it finishes. A
 fix or repair job does not. List suites that a change to one file can break

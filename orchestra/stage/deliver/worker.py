@@ -75,6 +75,10 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
         _string_tuple(raw.get("exclude", []), "exclude"),
         runner,
     )
+    refresh_value = raw.get("refresh_settings", False)
+    if not isinstance(refresh_value, bool):
+        raise ValueError("invalid refresh_settings in request.json")
+    refresh_settings = refresh_value
     start_dir = Path(start_value)
     repo = Path(repo_value)
 
@@ -104,6 +108,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             architecture_context=architecture_context,
             flags=flags,
             acquire_lock=False,
+            refresh_settings=refresh_settings,
         )
         reason = "completed"
         exit_code = 1 if delivered.blocked else 0

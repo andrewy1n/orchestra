@@ -238,7 +238,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra deliver respond [-h] [--cwd CWD] [--prefer RUNNER]\n                                 [--exclude RUNNER] [--runner RUNNER]\n                                 [--only COMMENT-ID] [--skip COMMENT-ID]\n                                 phase\n\npositional arguments:\n  phase              Phase slug with an active blueprint\n\noptions:\n  -h, --help         show this help message and exit\n  --cwd CWD          Directory inside the repo (default: cwd)\n  --prefer RUNNER    Pick this runner first when it can take the job; repeat\n                     for more\n  --exclude RUNNER   Never pick this runner; repeat for more\n  --runner RUNNER    Run every job on this runner\n  --only COMMENT-ID  Select only these reviewer comments; repeat for more\n  --skip COMMENT-ID  Skip this comment when selecting new work; repeat for\n                     more\n"
+  "stdout": "usage: orchestra deliver respond [-h] [--cwd CWD] [--prefer RUNNER]\n                                 [--exclude RUNNER] [--runner RUNNER]\n                                 [--refresh-settings] [--only COMMENT-ID]\n                                 [--skip COMMENT-ID]\n                                 phase\n\npositional arguments:\n  phase               Phase slug with an active blueprint\n\noptions:\n  -h, --help          show this help message and exit\n  --cwd CWD           Directory inside the repo (default: cwd)\n  --prefer RUNNER     Pick this runner first when it can take the job; repeat\n                      for more\n  --exclude RUNNER    Never pick this runner; repeat for more\n  --runner RUNNER     Run every job on this runner\n  --refresh-settings  Resolve the operational settings again and replace the\n                      saved file\n  --only COMMENT-ID   Select only these reviewer comments; repeat for more\n  --skip COMMENT-ID   Skip this comment when selecting new work; repeat for\n                      more\n"
  },
  "help deliver run": {
   "argv": [
@@ -248,7 +248,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra deliver run [-h] [--cwd CWD] [--prefer RUNNER]\n                             [--exclude RUNNER] [--runner RUNNER]\n                             phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
+  "stdout": "usage: orchestra deliver run [-h] [--cwd CWD] [--prefer RUNNER]\n                             [--exclude RUNNER] [--runner RUNNER]\n                             [--refresh-settings]\n                             phase\n\npositional arguments:\n  phase               Phase slug with an active blueprint\n\noptions:\n  -h, --help          show this help message and exit\n  --cwd CWD           Directory inside the repo (default: cwd)\n  --prefer RUNNER     Pick this runner first when it can take the job; repeat\n                      for more\n  --exclude RUNNER    Never pick this runner; repeat for more\n  --runner RUNNER     Run every job on this runner\n  --refresh-settings  Resolve the operational settings again and replace the\n                      saved file\n"
  },
  "help deliver start": {
   "argv": [
@@ -258,7 +258,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra deliver start [-h] [--cwd CWD] [--prefer RUNNER]\n                               [--exclude RUNNER] [--runner RUNNER]\n                               phase\n\npositional arguments:\n  phase             Phase slug with an active blueprint\n\noptions:\n  -h, --help        show this help message and exit\n  --cwd CWD         Directory inside the repo (default: cwd)\n  --prefer RUNNER   Pick this runner first when it can take the job; repeat\n                    for more\n  --exclude RUNNER  Never pick this runner; repeat for more\n  --runner RUNNER   Run every job on this runner\n"
+  "stdout": "usage: orchestra deliver start [-h] [--cwd CWD] [--prefer RUNNER]\n                               [--exclude RUNNER] [--runner RUNNER]\n                               [--refresh-settings]\n                               phase\n\npositional arguments:\n  phase               Phase slug with an active blueprint\n\noptions:\n  -h, --help          show this help message and exit\n  --cwd CWD           Directory inside the repo (default: cwd)\n  --prefer RUNNER     Pick this runner first when it can take the job; repeat\n                      for more\n  --exclude RUNNER    Never pick this runner; repeat for more\n  --runner RUNNER     Run every job on this runner\n  --refresh-settings  Resolve the operational settings again and replace the\n                      saved file\n"
  },
  "help dev doctor": {
   "argv": [
