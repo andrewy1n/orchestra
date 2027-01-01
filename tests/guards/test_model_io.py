@@ -52,6 +52,7 @@ DECLARATIONS = {
     "conductor/verification/review/visual_evidence.py": OPERATION,
     "conductor/verification/review/demo_evidence.py": OPERATION,
     "conductor/verification/review/demo_probe.py": OPERATION,
+    "conductor/verification/review/tour_evidence.py": OPERATION,
     "conductor/verification/levels": OPERATION,
 }
 

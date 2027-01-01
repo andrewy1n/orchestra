@@ -21,6 +21,7 @@ AFTER_IMAGES = ".suite/capture-head"
 DEFAULT_SMALL_WAVE_BUDGET_MINUTES = 15
 DEFAULT_LONE_TASK_INLINE_MINUTES = 10
 DEFAULT_JOB_TIMEOUT_SECONDS = 900
+DEFAULT_TOUR_TIMEOUT_SECONDS = 900
 DEFAULT_DEV_IDLE_TIMEOUT = 1800
 DEFAULT_DEV_SEED = "default"
 DEFAULT_DEV_READINESS_TIMEOUT = 10
@@ -313,11 +314,24 @@ class ReviewVisualSettings:
 
 
 @dataclass(frozen=True)
+class ReviewTourSettings:
+    command: str
+    guide: str
+    cwd: str | None = None
+    timeout: int = DEFAULT_TOUR_TIMEOUT_SECONDS
+
+
+TourSettings = ReviewTourSettings
+DEFAULT_TOUR_TIMEOUT = DEFAULT_TOUR_TIMEOUT_SECONDS
+
+
+@dataclass(frozen=True)
 class ReviewSettings:
     external: ReviewExternalSettings = field(default_factory=ReviewExternalSettings)
     owned_rules: str | None = None
     rules: str | None = None
     visual: ReviewVisualSettings | None = None
+    tour: ReviewTourSettings | None = None
 
 
 @dataclass(frozen=True)
@@ -759,18 +773,22 @@ def _parse_review(value: object) -> ReviewSettings:
         return ReviewSettings()
     raw = toml_table(value, "review")
     for key in raw:
-        if key not in {"external", "owned_rules", "rules", "visual"}:
+        if key not in {"external", "owned_rules", "rules", "visual", "tour"}:
             raise ProjectConfigError(
-                f"review has an unknown key: {key}; use external, owned_rules, rules or visual"
+                "review has an unknown key: "
+                f"{key}; use external, owned_rules, rules, visual or tour"
             )
     owned_rules = raw.get("owned_rules")
     if owned_rules is not None and (not isinstance(owned_rules, str) or not owned_rules.strip()):
         raise ProjectConfigError("review.owned_rules must be a non-empty path")
+    visual = _parse_review_visual(raw["visual"]) if "visual" in raw else None
+    tour = _parse_review_tour(raw["tour"], visual is not None) if "tour" in raw else None
     return ReviewSettings(
         external=_parse_review_external(raw.get("external")),
         owned_rules=owned_rules,
         rules=optional_string(raw, "rules", "review"),
-        visual=_parse_review_visual(raw["visual"]) if "visual" in raw else None,
+        visual=visual,
+        tour=tour,
     )
 
 
@@ -812,6 +830,27 @@ def _parse_review_visual(value: object) -> ReviewVisualSettings:
         runner_tag=optional_string(raw, "runner_tag", label),
         dashboard_url=dashboard_url,
     )
+
+
+def _parse_review_tour(value: object, has_visual: bool) -> ReviewTourSettings:
+    label = "review.tour"
+    if not has_visual:
+        raise ProjectConfigError("review.tour requires review.visual")
+    raw = toml_table(value, label)
+    for key in raw.keys() - {"command", "guide", "cwd", "timeout"}:
+        raise ProjectConfigError(f"{label} has an unknown key: {key}")
+    command = optional_string(raw, "command", label)
+    if command is None:
+        raise ProjectConfigError(f"{label}.command is required")
+    guide = optional_string(raw, "guide", label)
+    if guide is None:
+        raise ProjectConfigError(f"{label}.guide is required")
+    _validate_relative_path(guide, f"{label}.guide")
+    cwd = optional_string(raw, "cwd", label)
+    if cwd is not None:
+        _validate_relative_path(cwd, f"{label}.cwd")
+    timeout = positive_int(raw.get("timeout", DEFAULT_TOUR_TIMEOUT_SECONDS), f"{label}.timeout")
+    return ReviewTourSettings(command=command, guide=guide, cwd=cwd, timeout=timeout)
 
 
 def load_review_rules(work: Path, configured_path: str | None) -> dict[str, str]:

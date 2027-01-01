@@ -6,6 +6,7 @@ import textwrap
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from typing import NamedTuple
 
 from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.fields import (
@@ -43,6 +44,31 @@ class DemoSpec:
     scenarios: tuple[tuple[str, str], ...]
 
 
+class TourScenario(NamedTuple):
+    id: str
+    sentence: str
+    new: bool
+
+    @property
+    def description(self) -> str:
+        return self.sentence
+
+
+@dataclass(frozen=True)
+class TourSpec:
+    scenarios: tuple[TourScenario, ...]
+
+    @property
+    def entries(self) -> tuple[TourScenario, ...]:
+        return self.scenarios
+
+
+@dataclass(frozen=True)
+class _Declarations:
+    demo: DemoSpec | None
+    tour: TourSpec | None
+
+
 def blueprint_demonstrations(contract_body: str) -> DemoSpec | None:
     result = parse_demonstrations(contract_body)
     if isinstance(result, str):
@@ -50,46 +76,91 @@ def blueprint_demonstrations(contract_body: str) -> DemoSpec | None:
     return result
 
 
+def blueprint_tour(contract_body: str) -> TourSpec | None:
+    result = parse_tour(contract_body)
+    if isinstance(result, str):
+        raise ValueError(result)
+    return result
+
+
 def parse_demonstrations(contract_body: str) -> DemoSpec | str | None:
     """Parse the declaration or return a problem for the contract validator."""
+    declarations = _parse_declarations(contract_body)
+    if isinstance(declarations, str):
+        return declarations
+    return None if declarations is None else declarations.demo
+
+
+def parse_tour(contract_body: str) -> TourSpec | str | None:
+    declarations = _parse_declarations(contract_body)
+    if isinstance(declarations, str):
+        return declarations
+    return None if declarations is None else declarations.tour
+
+
+def _parse_declarations(contract_body: str) -> _Declarations | str | None:
     prefix = "### Demonstrations"
     if sum(line.rstrip() == prefix for line in contract_body.splitlines()) > 1:
         return f"{prefix} must appear only once"
     section = body_subsections(contract_body).get("Demonstrations")
-    if section is None or section.lower() == "none":
+    if section is None:
+        return None
+    stripped = section.strip()
+    lines = [line.strip() for line in stripped.splitlines() if line.strip()]
+    if stripped.lower() == "none" or (
+        len(lines) == 1 and re.fullmatch(r"none:[ \t]+\S.*", lines[0], re.IGNORECASE) is not None
+    ):
         return None
     probes: list[str] = []
     scenarios: dict[str, str] = {}
-    for line in section.splitlines():
-        line = line.strip()
-        if not line:
-            continue
+    ui_scenarios: list[TourScenario] = []
+    for line in lines:
         probe = re.fullmatch(r"- Probe: `([^`]+)`", line)
         if probe is not None:
             probes.append(probe[1])
+            continue
+        ui = re.fullmatch(r"- UI( new)? `([a-z0-9][a-z0-9_-]*)`:[ \t]+(.+)", line)
+        if ui is not None:
+            identifier, description = ui[2], ui[3]
+            if identifier in scenarios or any(item.id == identifier for item in ui_scenarios):
+                return f"{prefix} has duplicate scenario ID {identifier!r}"
+            ui_scenarios.append(TourScenario(identifier, description, ui[1] is not None))
             continue
         scenario = re.fullmatch(r"- `([a-z0-9][a-z0-9_-]*)`:[ \t]+(.+)", line)
         if scenario is None:
             return f"{prefix} has an invalid Probe or scenario line: {line!r}"
         identifier, description = scenario[1], scenario[2]
-        if identifier in scenarios:
+        if identifier in scenarios or any(item.id == identifier for item in ui_scenarios):
             return f"{prefix} has duplicate scenario ID {identifier!r}"
         scenarios[identifier] = description
-    if len(probes) != 1:
+    if len(ui_scenarios) > 6:
+        return f"{prefix} requires 1 to 6 UI scenarios; extra ID {ui_scenarios[6].id!r}"
+    if probes or scenarios:
+        if len(probes) != 1:
+            first = next(iter(scenarios), None)
+            detail = f" for scenario {first!r}" if first is not None else ""
+            return f"{prefix} requires exactly one Probe line{detail}"
+        path = probes[0]
+        if (
+            not path.endswith(".py")
+            or path.startswith("/")
+            or "\\" in path
+            or "\x00" in path
+            or ".." in PurePosixPath(path).parts
+            or PurePosixPath(path).as_posix() != path
+        ):
+            return f"{prefix} Probe must be a repo-relative .py path: {path!r}"
+        if not 1 <= len(scenarios) <= 20:
+            first = next(iter(scenarios), None)
+            detail = f"; ID {first!r}" if first is not None else ""
+            return f"{prefix} requires 1 to 20 scenarios{detail}"
+        demo = DemoSpec(path, tuple(scenarios.items()))
+    else:
+        demo = None
+    if not lines:
         return f"{prefix} requires exactly one Probe line"
-    path = probes[0]
-    if (
-        not path.endswith(".py")
-        or path.startswith("/")
-        or "\\" in path
-        or "\x00" in path
-        or ".." in PurePosixPath(path).parts
-        or PurePosixPath(path).as_posix() != path
-    ):
-        return f"{prefix} Probe must be a repo-relative .py path: {path!r}"
-    if not 1 <= len(scenarios) <= 20:
-        return f"{prefix} requires 1 to 20 scenarios"
-    return DemoSpec(path, tuple(scenarios.items()))
+    tour = TourSpec(tuple(ui_scenarios)) if ui_scenarios else None
+    return _Declarations(demo, tour)
 
 
 @dataclass(frozen=True)
