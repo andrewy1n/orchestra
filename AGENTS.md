@@ -52,10 +52,10 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 - See [Testing](docs/testing.md) for the phase checks and brief and reviewer checks.
   See [frontend instructions](dashboard/frontend/AGENTS.md) for dashboard UI work.
 - See [Cursor Cloud setup](dashboard/frontend/README.md#cursor-cloud) for cloud development.
-  Cloud agents install `uv`, Node 22, Python and frontend dependencies, the
-  dashboard build, and Playwright Chromium from
-  [`.cursor/environment.json`](.cursor/environment.json), which runs
-  [`scripts/cloud-agent-setup.sh`](scripts/cloud-agent-setup.sh).
+  Cloud agents install `uv` when needed, use an existing Node 22, then install
+  Python and frontend dependencies, the dashboard build, and Playwright
+  Chromium from [`.cursor/environment.json`](.cursor/environment.json), which
+  runs [`scripts/cloud-agent-setup.sh`](scripts/cloud-agent-setup.sh).
 
 ## Git
 

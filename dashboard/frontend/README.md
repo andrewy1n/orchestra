@@ -57,7 +57,7 @@ a touch screen.
 
 Cloud agents run [`scripts/cloud-agent-setup.sh`](../../scripts/cloud-agent-setup.sh)
 from [`.cursor/environment.json`](../../.cursor/environment.json). That script
-installs `uv` and Node 22 when needed, then runs
+installs `uv` when needed, requires an existing Node 22, then runs
 `UV_PYTHON=3.11 uv sync --locked --group dev` from the repo root, `npm ci`
 and `npm run build` here, and installs Playwright Chromium. If a checkout is
 missing those dependencies, run the same commands.

@@ -7,26 +7,76 @@ cd "$ROOT"
 UV_VERSION="0.14.0"
 NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
 PATH_FILE="$HOME/.orchestra-cloud-agent-path.sh"
+ALLOW_SETUP=0
 
 die() {
 	echo "cloud-agent-setup: $*" >&2
 	exit 1
 }
 
+usage() {
+	die "usage: bash scripts/cloud-agent-setup.sh [--cloud-agent]"
+}
+
+for arg in "$@"; do
+	case "$arg" in
+	--cloud-agent) ALLOW_SETUP=1 ;;
+	-h | --help) usage ;;
+	*) die "unknown argument $arg" ;;
+	esac
+done
+
+if [[ "$ALLOW_SETUP" != 1 && "${CURSOR_AGENT:-}" != 1 ]]; then
+	die "refusing to run outside a cloud agent; pass --cloud-agent or set CURSOR_AGENT=1"
+fi
+
 node_major() {
 	"$1" -p 'process.versions.node.split(".")[0]'
+}
+
+real_bin() {
+	local src="$1"
+	local resolved=""
+	[[ -e "$src" || -L "$src" ]] || die "cannot resolve missing binary $src"
+	resolved="$(readlink -f "$src")" || die "cannot resolve $src"
+	[[ -n "$resolved" && -x "$resolved" ]] || die "resolved path is not executable: $src -> ${resolved:-missing}"
+	echo "$resolved"
+}
+
+ensure_dir() {
+	local dir="$1"
+	if [[ -d "$dir" ]]; then
+		return 0
+	fi
+	if mkdir -p "$dir" 2>/dev/null; then
+		return 0
+	fi
+	sudo mkdir -p "$dir" || die "cannot create destination directory $dir"
+	[[ -d "$dir" ]] || die "destination directory $dir is still missing"
 }
 
 link_bin() {
 	local src="$1"
 	local dest_dir="$2"
 	local name="$3"
-	[[ -e "$src" ]] || die "cannot link missing binary $src"
-	[[ -d "$dest_dir" ]] || return 0
+	local dest="$dest_dir/$name"
+	local real_src=""
+	local real_dest=""
+	ensure_dir "$dest_dir"
+	real_src="$(real_bin "$src")"
+	if [[ "$real_src" == "$dest" ]]; then
+		return 0
+	fi
+	if [[ -e "$dest" || -L "$dest" ]]; then
+		real_dest="$(readlink -f "$dest" || true)"
+		if [[ -n "$real_dest" && "$real_src" == "$real_dest" ]]; then
+			return 0
+		fi
+	fi
 	if [[ -w "$dest_dir" ]]; then
-		ln -sfn "$src" "$dest_dir/$name"
+		ln -sfn "$real_src" "$dest"
 	else
-		sudo ln -sfn "$src" "$dest_dir/$name"
+		sudo ln -sfn "$real_src" "$dest"
 	fi
 }
 
@@ -103,7 +153,7 @@ find_node22_dir() {
 	local candidate=""
 	local dir=""
 	if command -v node >/dev/null 2>&1; then
-		candidate="$(command -v node)"
+		candidate="$(real_bin "$(command -v node)")"
 		if [[ "$(node_major "$candidate")" == "22" ]]; then
 			dirname "$candidate"
 			return 0
@@ -115,16 +165,22 @@ find_node22_dir() {
 		# shellcheck source=/dev/null
 		. "$NVM_DIR/nvm.sh" >/dev/null
 		set -u
-		if candidate="$(nvm which 22 2>/dev/null)" && [[ -x "$candidate" ]] && [[ "$(node_major "$candidate")" == "22" ]]; then
-			dirname "$candidate"
-			return 0
+		if candidate="$(nvm which 22 2>/dev/null)" && [[ -x "$candidate" ]]; then
+			candidate="$(real_bin "$candidate")"
+			if [[ "$(node_major "$candidate")" == "22" ]]; then
+				dirname "$candidate"
+				return 0
+			fi
 		fi
 	fi
 	if [[ -d "$NVM_DIR/versions/node" ]]; then
 		for dir in "$NVM_DIR/versions/node"/v22.*; do
-			if [[ -x "$dir/bin/node" ]] && [[ "$(node_major "$dir/bin/node")" == "22" ]]; then
-				echo "$dir/bin"
-				return 0
+			if [[ -x "$dir/bin/node" ]]; then
+				candidate="$(real_bin "$dir/bin/node")"
+				if [[ "$(node_major "$candidate")" == "22" ]]; then
+					dirname "$candidate"
+					return 0
+				fi
 			fi
 		done
 	fi
@@ -146,7 +202,7 @@ ensure_node22() {
 
 ensure_uv
 ensure_node22
-UV_BIN="$(command -v uv)"
+UV_BIN="$(real_bin "$(command -v uv)")"
 UV_BIN_DIR="$(dirname "$UV_BIN")"
 persist_path "$NODE22_DIR" "$UV_BIN_DIR"
 
