@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import fcntl
 import json
-from collections.abc import Callable, Generator
+import re
+from collections.abc import Callable, Collection, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, Protocol, runtime_checkable
@@ -55,11 +56,13 @@ from orchestra.stage.deliver.job import merge_handoff, post_merge_marker, write_
 from orchestra.stage.deliver.progress import Progress
 from orchestra.stage.deliver.verify_loop import OUTPUT_LIMIT, phase_verify_passed, repair, verify
 from orchestra.stage.ingest import Commit, ingest_results
-from orchestra.tools import Git, ToolError
+from orchestra.tools import Git, ToolError, pytest_output
 from orchestra.tools.github import GitHubPullRequestDetails, GitHubRun, conclusion_passes
 
 Clock = Callable[[], float]
 Sleep = Callable[[float], None]
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_LOG_PREFIX = re.compile(r"^[^\t\n]*\t[^\t\n]*\t\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ", re.MULTILINE)
 
 
 @runtime_checkable
@@ -211,20 +214,39 @@ def _main_update(run: Run, git: Git, pull: GitHubPullRequestDetails) -> str | No
     return None
 
 
+def _failed_tests_note(log: str) -> str:
+    names = pytest_output.parse_failing_node_ids(_ANSI.sub("", _LOG_PREFIX.sub("", log)))
+    if not names:
+        return (
+            "The CI log names no failed test. Reproduce the failure first. "
+            "Change no code when it does not occur."
+        )
+    listed = "\n".join(f"- {name}" for name in names)
+    return (
+        f"Failed tests in the CI log:\n{listed}\n\n"
+        "Run these tests first. Change no code when they pass."
+    )
+
+
 def _ci_failures(
     client: MergeClient,
     pull: GitHubPullRequestDetails,
     failures: tuple[CheckEvidence, ...],
+    *,
+    name_tests: bool,
 ) -> tuple[RepairFailure, ...]:
     reports: list[RepairFailure] = []
     for check in failures:
         ids = actions_check_ids(check, pull.url) if check.run_url else None
         if ids is None:
             raise JobFailed(f"CI log for required check {check.check.name!r} is unavailable")
-        log = client.failed_check_log(ids[1])[-OUTPUT_LIMIT:]
+        full_log = client.failed_check_log(ids[1])
+        log = full_log[-OUTPUT_LIMIT:]
         summary = f"Required CI check {check.check.name} failed at {check.revision}"
         if check.run_url:
             summary += f" ({check.run_url})"
+        if name_tests:
+            summary += f"\n\n{_failed_tests_note(full_log)}"
         if log:
             summary += f"\n\n{log}"
         reports.append(
@@ -238,6 +260,7 @@ def _rerun(
     client: MergeClient,
     pull: GitHubPullRequestDetails,
     failures: tuple[CheckEvidence, ...],
+    suites: Collection[str],
 ) -> bool:
     directory = run.progress.directory / "ci-reruns"
     directory.mkdir(exist_ok=True)
@@ -248,7 +271,9 @@ def _rerun(
         found[0]
         for check in failures
         if check.run_url
-        and phase_verify_passed(run, pull.head_sha, check.check.name)
+        and (
+            check.check.name in suites or phase_verify_passed(run, pull.head_sha, check.check.name)
+        )
         and (found := actions_check_ids(check, pull.url)) is not None
     }
     if not ids:
@@ -277,6 +302,15 @@ def _rerun(
             fields={"head": pull.head_sha, "workflow_run": number},
         )
     return True
+
+
+def _repair_changed_nothing(run: Run, head: str) -> bool:
+    return any(
+        done.outcome == "repaired"
+        and done.base_revision == done.result_revision == head
+        and any(name.startswith("ci:") for name in done.failure_fingerprints)
+        for done in phase_repair_passes(run.project.records(), run.phase)
+    )
 
 
 def _waiting_for_rerun(directory: Path, head: str, snapshot: EvidenceSnapshot) -> bool:
@@ -520,15 +554,27 @@ class _MergeLoop:
         landing: Landing,
         pull: GitHubPullRequestDetails,
         failures: tuple[CheckEvidence, ...],
-    ) -> tuple[Literal["continue", "finish"], str | None]:
+    ) -> tuple[Literal["continue", "finish", "stop"], str | None]:
         run = self.run_ctx
         if client.pull_request_details(landing.number) != pull:
             return "continue", None
-        if _rerun(run, client, pull, failures):
+        verification = self.config.verification
+        in_ci = verification.full_suite == "ci"
+        unchanged = (
+            f"required CI checks failed at {pull.head_sha} and the repair made no changes: "
+            + ", ".join(check.check.name for check in failures)
+        )
+        if in_ci and _repair_changed_nothing(run, pull.head_sha):
+            return "stop", unchanged
+        if _rerun(run, client, pull, failures, verification.suites if in_ci else ()):
             self.deadline = self.clock() + run.settings.job_timeout_s
             self.sleep(min(run.settings.poll_interval_s, run.settings.job_timeout_s))
             return "continue", None
-        return "finish", repair(run, None, failures=_ci_failures(client, pull, failures))
+        reports = _ci_failures(client, pull, failures, name_tests=in_ci)
+        blocker = repair(run, None, failures=reports)
+        if not blocker and in_ci and _repair_changed_nothing(run, pull.head_sha):
+            return "stop", unchanged
+        return "finish", blocker
 
     def _try_locked_merge(
         self,
@@ -639,6 +685,8 @@ class _MergeLoop:
                 action, blocker = self._handle_failures(client, landing, pull, failures)
                 if action == "continue":
                     continue
+                if action == "stop":
+                    return _blocked(self.run_ctx, landing, "ci-failed", blocker or "")
             else:
                 outcome = self._try_locked_merge(client, landing, pull, head, base_config)
                 if isinstance(outcome, Delivered):

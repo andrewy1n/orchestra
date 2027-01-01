@@ -179,7 +179,11 @@ def test_split_python_suites_cover_the_catalog_and_coverage_map() -> None:
     full_suite = impacted["full_suite"]
     batches = impacted["batches"]
     assert isinstance(full_suite, list)
-    assert set(full_suite) == PYTHON_SUITES
+    assert set(full_suite) == PYTHON_SUITES - {"test-guards"}
+    assert set(full_suite) <= set(config.ci.checks)
+    assert impacted["suite_wide"] == ["tests/config/**", "tests/conductor/test_repo_catalog.py"]
+    assert config.checks["test-impacted"].cache
+    assert config.deliver.builder_checks == ("test-guards",)
     assert isinstance(batches, list)
     assert impacted["always"] == ["tests/guards/**", "tests/deliver/test_deliver_guard.py"]
     assert sorted(

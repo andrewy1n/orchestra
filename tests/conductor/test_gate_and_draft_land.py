@@ -27,7 +27,11 @@ from orchestra.config.project_config import (
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.phase import read_phase
 from orchestra.tools.github import GitHubCheck
-from orchestra.tuner.catalog.select import FIRED_TRIGGERS, GATING_TRIGGERS
+from orchestra.tuner.catalog.select import (
+    FIRED_TRIGGERS,
+    GATING_TRIGGERS,
+    select_checks,
+)
 from tests.interfaces.interfaces_support import invoke
 
 EFFORT = "alpha"
@@ -771,6 +775,81 @@ def test_proof_packet_names_a_retried_check_and_an_unreadable_review(tmp_path: P
 
     assert "- **Reviewer notes unavailable:**" in sections[SURFACE]
     assert "- `check:tests` passed only on a retry" in sections["Advisory"]
+
+
+def _suite_mode(mode: str) -> str:
+    return f"""
+[verification]
+full_suite = "{mode}"
+
+[verify.test-impacted]
+full_suite = ["tests"]
+
+[merge_evidence]
+adapter = "github-actions"
+
+[ci]
+checks = ["tests"]
+
+[checks.test-impacted]
+kind = "dynamic"
+plugin = "test-impacted"
+"""
+
+
+@pytest.mark.parametrize(
+    ("mode", "selected"),
+    [("ci", "test-impacted"), ("local", "tests")],
+)
+def test_the_gate_and_the_proof_plan_select_the_checks_of_the_mode(
+    tmp_path: Path, mode: str, selected: str
+) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(
+        tmp_path, policy=POLICY + _suite_mode(mode)
+    )
+    config = load_project_config(worktree)
+
+    driver = {item.check.id for item in select_checks(config, "phase-verify")}
+    plan = load_phase_plan(
+        project.records(),
+        read_phase(project.resolve("score:phase", PHASE)),
+        repo=worktree,
+        base="main",
+        head=head,
+        config=config,
+        quarantined=frozenset(),
+    )
+    terms = [term.name for term in gate.gate_terms(project, PHASE, head_worktree=worktree)]
+
+    assert driver == {selected, "lint", "review"}
+    assert isinstance(plan, VerificationPlan)
+    assert {ob.verifiers[0] for ob in plan.obligations if ob.source == "catalog"} == driver
+    assert f"check-at-head:{selected}" in terms
+    assert len({"check-at-head:tests", "check-at-head:test-impacted"}.intersection(terms)) == 1
+
+
+def test_a_constraint_bound_to_a_suite_that_ci_runs_names_the_mode(tmp_path: Path) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(
+        tmp_path, policy=POLICY + _suite_mode("ci")
+    )
+    _bind_constraint(project, "tests")
+
+    terms = {term.name: term for term in gate.gate_terms(project, PHASE, head_worktree=worktree)}
+
+    detail = terms["plan-block-obligations-at-head"].detail
+    assert 'verification.full_suite is "ci"' in detail
+    assert "bind the constraint to a check that phase verification selects" in detail
+
+
+def test_a_constraint_bound_to_a_suite_is_runnable_in_local_mode(tmp_path: Path) -> None:
+    project, _root, worktree, _head = _seed_blueprint_phase(
+        tmp_path, policy=POLICY + _suite_mode("local")
+    )
+    _bind_constraint(project, "tests")
+
+    terms = [term.name for term in gate.gate_terms(project, PHASE, head_worktree=worktree)]
+
+    assert "plan-block-obligations-at-head" not in terms
 
 
 def _bind_constraint(project: Project, check: str) -> None:
