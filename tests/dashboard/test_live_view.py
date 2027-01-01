@@ -233,6 +233,35 @@ def test_the_story_orders_steps_and_marks(repo: Path) -> None:
     assert not story.running
 
 
+LINT = "ruff-check: fail\nruff-format: fail\nruff-check: fail\nRUF043 Pattern passed to match"
+
+
+@pytest.mark.parametrize(
+    ("summary", "line"),
+    [
+        (
+            f"a: refused, fix 1 of 2: {LINT}",
+            "a: refused, fix 1 of 2: ruff-check and ruff-format failed",
+        ),
+        (
+            "a: refused, fix 2 of 2: task check test-impacted: fail: selected: exited 5; ====",
+            "a: refused, fix 2 of 2: test-impacted failed",
+        ),
+        ("a: refused, fix 1 of 2: no report\nsee the log", "a: refused, fix 1 of 2: no report"),
+        ("a: refused, fix 1 of 2: no report", "a: refused, fix 1 of 2: no report"),
+        ("word " * 60, f"{'word ' * 47}word…"),
+    ],
+)
+def test_a_mark_names_the_failed_checks_and_keeps_the_output_apart(
+    repo: Path, summary: str, line: str
+) -> None:
+    _run(repo)
+    _event(repo, 1, "build", "REFUSED", summary)
+    mark = phase_story(repo, PHASE, list).marks[0]
+    assert mark.text == line
+    assert mark.detail == ("" if line == summary else summary)
+
+
 def test_a_review_message_becomes_words_and_a_verdict(repo: Path) -> None:
     _run(repo, "done")
     _say(repo, "review", REVIEW)

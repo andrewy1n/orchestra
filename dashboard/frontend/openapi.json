@@ -6305,6 +6305,10 @@
             "title": "At",
             "type": "number"
           },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "merge",
@@ -6324,7 +6328,8 @@
         "required": [
           "at",
           "kind",
-          "text"
+          "text",
+          "detail"
         ],
         "title": "StoryMark",
         "type": "object"

@@ -2718,6 +2718,8 @@ export interface components {
         StoryMark: {
             /** At */
             at: number;
+            /** Detail */
+            detail: string;
             /**
              * Kind
              * @enum {string}

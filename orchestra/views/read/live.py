@@ -67,6 +67,9 @@ _MARKS: Mapping[str, MarkKind] = {
 }
 _TAIL_BYTES = 65536
 _SUMMARY_BYTES = 262144
+_MARK_LIMIT = 240
+_REFUSED = re.compile(r"(.+?: refused, fix \d+ of \d+: )(.*)", re.DOTALL)
+_FAILED_CHECK = re.compile(r"(?:^|task check )([\w.-]+): fail\b", re.MULTILINE)
 _SUMMARY_LIMIT = 600
 _OUTPUT_BYTES = 65536
 _USUAL_RUNS = 12
@@ -109,6 +112,7 @@ class StoryMark:
     at: float
     kind: MarkKind
     text: str
+    detail: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -549,10 +553,32 @@ def _marks(events: Sequence[DeliverEvent]) -> tuple[StoryMark, ...]:
     found: list[StoryMark] = []
     for event in events:
         kind = _MARKS.get(event.kind)
-        if kind is None or (kind == "blocked" and found and found[-1].text == event.summary):
+        if kind is None or (
+            kind == "blocked" and found and event.summary in (found[-1].text, found[-1].detail)
+        ):
             continue
-        found.append(StoryMark(at=event_time(event.at).timestamp(), kind=kind, text=event.summary))
+        text = _mark_line(event.summary)
+        found.append(
+            StoryMark(
+                at=event_time(event.at).timestamp(),
+                kind=kind,
+                text=text,
+                detail="" if text == event.summary else event.summary,
+            )
+        )
     return tuple(found)
+
+
+def _mark_line(summary: str) -> str:
+    """Name the failed checks in place of their output. Other long text keeps its first words."""
+    refused = _REFUSED.match(summary)
+    lead, reasons = refused.groups() if refused else ("", summary)
+    failed = list(dict.fromkeys(_FAILED_CHECK.findall(reasons)))
+    if failed:
+        names = " and ".join(filter(None, (", ".join(failed[:-1]), failed[-1])))
+        return f"{lead}{names} failed"
+    line = f"{lead}{reasons.partition(chr(10))[0]}"
+    return line if len(line) <= _MARK_LIMIT else f"{line[:_MARK_LIMIT].rsplit(' ', 1)[0]}…"
 
 
 def _summary(repo: Path, phase: str, step: StoryStep) -> str:

@@ -119,7 +119,7 @@ describe("story", () => {
 					storyStep({ id: "now", started_at: 9, result: "running" }),
 					storyStep({ id: "new", started_at: 5 }),
 				],
-				marks: [{ at: 3, kind: "merge", text: "task-a merged" }],
+				marks: [{ at: 3, kind: "merge", text: "task-a merged", detail: "" }],
 			}),
 		);
 		expect(items.map(({ key }) => key)).toEqual(["new", "mark-0", "old"]);

@@ -99,6 +99,30 @@ afterEach(() => {
 });
 
 describe("run story", () => {
+	it("keeps a refusal to one line and opens its output", async () => {
+		await show(
+			story({
+				running: true,
+				marks: [
+					{
+						at: STORY_NOW - 60,
+						kind: "refused",
+						text: "task-a: refused, fix 1 of 2: ruff-check failed",
+						detail: "ruff-check: fail\nRUF043 Pattern passed to match",
+					},
+					{ at: STORY_NOW - 90, kind: "merge", text: "b merged", detail: "" },
+				],
+			}),
+		);
+		expect(document.body.textContent).not.toContain("RUF043");
+		expect(document.querySelector('p[data-mark="merge"]')).not.toBeNull();
+		document.querySelector<HTMLElement>('button[data-mark="refused"]')?.click();
+		await settle();
+		expect(
+			document.querySelector("[data-mark-dialog] pre")?.textContent,
+		).toContain("RUF043 Pattern");
+	});
+
 	it("shows a live card for each running job", async () => {
 		await show(
 			story({

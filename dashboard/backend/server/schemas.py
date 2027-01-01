@@ -1055,6 +1055,7 @@ class StoryMark(Model):
     at: float
     kind: Literal["merge", "blocked", "fault", "refused", "wait"]
     text: str
+    detail: str
 
 
 class StoryResponse(Model):

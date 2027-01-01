@@ -9,10 +9,12 @@
   import Status from "$lib/parts/Status.svelte";
   import { live } from "$lib/state/live.svelte";
   import { StoryFeed } from "$lib/state/story.svelte";
+  import type { StoryMark } from "../../../api-types";
   import { formatDuration } from "../phase/buildStatus";
   import { clockTime, dayLabel } from "../runs/runsModel";
   import Checks from "./Checks.svelte";
   import JobConversation from "./JobConversation.svelte";
+  import MarkDialog from "./MarkDialog.svelte";
   import StepDialog from "./StepDialog.svelte";
   import { checksSummary, costText, idleText, pastItems, stepResult, stepSeconds } from "./storyModel";
 
@@ -26,6 +28,7 @@
   const cost = $derived(story ? costText(story) : "");
   let id = $state("");
   let check = $state("");
+  let opened = $state<StoryMark | null>(null);
 
   function day(at: number): string {
     return dayLabel(at * 1000);
@@ -36,6 +39,11 @@
     id = step;
   }
 </script>
+
+{#snippet markLine(mark: StoryMark)}
+  {#if mark.kind === "merge"}<GitMerge size={15} aria-hidden="true" />{:else if mark.kind === "wait"}<Hourglass size={15} aria-hidden="true" />{:else}<TriangleAlert size={15} aria-hidden="true" />{/if}
+  <span>{mark.text}</span>
+{/snippet}
 
 {#if feed.error}
   <p class="error-note" role="alert" data-story-error>{feed.error}</p>
@@ -92,10 +100,14 @@
                 {#if summary}<span class="gist">{summary}</span>{/if}
               </button>
             {:else if item.mark}
-              <p class="mark" data-mark={item.mark.kind}>
-                {#if item.mark.kind === "merge"}<GitMerge size={15} aria-hidden="true" />{:else if item.mark.kind === "wait"}<Hourglass size={15} aria-hidden="true" />{:else}<TriangleAlert size={15} aria-hidden="true" />{/if}
-                <span>{item.mark.text}</span>
-              </p>
+              {@const mark = item.mark}
+              {#if mark.detail}
+                <button type="button" class="step mark" data-mark={mark.kind} aria-haspopup="dialog" onclick={() => (opened = mark)}>
+                  {@render markLine(mark)}<Maximize2 class="open" size={14} aria-hidden="true" />
+                </button>
+              {:else}
+                <p class="mark" data-mark={mark.kind}>{@render markLine(mark)}</p>
+              {/if}
             {/if}
           </article>
         </li>
@@ -103,6 +115,7 @@
     </ol>
   </section>
   <StepDialog {phase} steps={story.steps} bind:id bind:check />
+  <MarkDialog bind:mark={opened} />
 {/if}
 
 <style>
@@ -130,6 +143,7 @@
   .mark { display: flex; gap: 9px; margin: 0; padding: 11px 12px; color: var(--text-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .mark span::first-letter { text-transform: uppercase; }
   .mark :global(svg) { flex: none; margin-top: 3px; }
+  .mark > :global(.open) { margin-left: auto; color: var(--text-muted); }
   .mark span { display: block; max-width: 95ch; }
   .mark:is([data-mark="blocked"], [data-mark="fault"], [data-mark="refused"]) { color: var(--fail); }
   @media (max-width: 620px) {
