@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Literal, TypeGuard
 from urllib.parse import urlsplit
@@ -240,6 +240,8 @@ class VerificationConfig:
     domains: Mapping[str, tuple[Dimension, ...]] = field(
         default_factory=lambda: dict(DEFAULT_DOMAIN_PROFILES)
     )
+    full_suite: Literal["ci", "local"] | None = None
+    suites: tuple[str, ...] = ()
 
 
 def effective_disposition(check: CheckSpec, level: LevelSpec | None = None) -> Disposition:
@@ -357,6 +359,16 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
             raise ProjectConfigError(
                 f"review.visual.check must name a command check: {review.visual.check}"
             )
+    ci = _parse_ci(root.get("ci"), checks)
+    verify_config = _parse_verify_config(verify)
+    verification = _parse_full_suite(
+        _parse_verification(root.get("verification")),
+        verify_config,
+        checks,
+        levels,
+        ci,
+        evidence_adapter,
+    )
     return ProjectConfig(
         runner=runner,
         land_adapter=_parse_land_adapter(land_value),
@@ -364,7 +376,7 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         merge_policy=_parse_land_policy(land_value, "merge"),
         ui_policy=_parse_land_policy(land_value, "ui"),
         milestone_policy=_parse_land_policy(land_value, "milestone"),
-        verify_config=_parse_verify_config(verify),
+        verify_config=verify_config,
         land_config=_parse_land_config(land_value),
         replay_technique=_parse_replay_technique(verify.get("replay")),
         small_wave_budget_minutes=small_wave_budget_minutes,
@@ -373,8 +385,8 @@ def _parse_project_config(text: str, *, source: str) -> ProjectConfig:
         lone_task_inline_minutes=lone_task_inline_minutes,
         checks=checks,
         levels=levels,
-        ci=_parse_ci(root.get("ci"), checks),
-        verification=_parse_verification(root.get("verification")),
+        ci=ci,
+        verification=verification,
         deliver=_parse_deliver(root.get("deliver"), checks),
         review=review,
         dev=_parse_dev(root.get("dev")),
@@ -974,14 +986,65 @@ def _parse_verification(value: object) -> VerificationConfig:
         return VerificationConfig()
     raw = toml_table(value, "verification")
     for key in raw:
-        if key not in {"trust_surface", "domains"}:
+        if key not in {"trust_surface", "domains", "full_suite"}:
             raise ProjectConfigError(
-                f"verification has an unknown key: {key}; use trust_surface or domains"
+                f"verification has an unknown key: {key}; use trust_surface, domains or full_suite"
             )
     return VerificationConfig(
         trust_surface=_parse_trust_surface(raw.get("trust_surface")),
         domains=_parse_domains(raw.get("domains")),
+        full_suite=_parse_full_suite_mode(raw.get("full_suite")),
     )
+
+
+def _parse_full_suite_mode(value: object) -> Literal["ci", "local"] | None:
+    if value is None:
+        return None
+    if value == "ci":
+        return "ci"
+    if value == "local":
+        return "local"
+    raise ProjectConfigError(f'verification.full_suite must be "ci" or "local", got {value!r}')
+
+
+def _parse_full_suite(
+    verification: VerificationConfig,
+    verify_config: Mapping[str, JsonObject],
+    checks: Mapping[str, CheckSpec],
+    levels: Mapping[str, LevelSpec],
+    ci: CiSpec,
+    evidence_adapter: str | None,
+) -> VerificationConfig:
+    """Read the suites that `verification.full_suite` moves, and check that the move is safe."""
+    mode = verification.full_suite
+    if mode is None:
+        return verification
+    key = f'verification.full_suite = "{mode}"'
+    listed = verify_config.get("test-impacted", {}).get("full_suite")
+    if not listed:
+        raise ProjectConfigError(f"{key} needs [verify.test-impacted].full_suite")
+    suites = string_list(listed, "verify.test-impacted.full_suite")
+    if mode == "ci":
+        if evidence_adapter is None:
+            raise ProjectConfigError(
+                f"{key} needs [merge_evidence], so that CI proves {', '.join(suites)}"
+            )
+        if "test-impacted" not in checks:
+            raise ProjectConfigError(f"{key} needs a check named test-impacted")
+        for suite in suites:
+            if suite not in ci.checks:
+                raise ProjectConfigError(f"{key}: ci.checks does not list {suite}")
+    else:
+        verified = {
+            check
+            for level in levels.values()
+            if level.trigger == "phase-verify"
+            for check in level.checks
+        }
+        for suite in suites:
+            if suite not in verified:
+                raise ProjectConfigError(f"{key}: no phase-verify level lists {suite}")
+    return replace(verification, suites=suites)
 
 
 def _parse_domains(value: object) -> dict[str, tuple[Dimension, ...]]:

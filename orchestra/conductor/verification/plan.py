@@ -489,7 +489,13 @@ def unrunnable_constraints(
         label = f"{label} is bound to check {bound!r}"
         check = selected.get(bound)
         if check is None:
-            problems.append(f"{label}, which phase-verify does not select")
+            problem = f"{label}, which phase-verify does not select"
+            if config.verification.full_suite == "ci" and bound in config.verification.suites:
+                problem += (
+                    ' because verification.full_suite is "ci"; bind the constraint to a check '
+                    "that phase verification selects"
+                )
+            problems.append(problem)
         elif (
             check.command is not None
             and check.scope

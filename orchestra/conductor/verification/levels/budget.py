@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
 import sys
 import time
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
+from pathlib import Path
 
 from orchestra.tools import queue_wait
 from orchestra.tools.cli_tool import ProcessHandle, ProcessLock
@@ -14,6 +17,10 @@ from orchestra.tools.cli_tool import ProcessHandle, ProcessLock
 LOCK_DIR = queue_wait.LOCK_DIR
 OWNER = "ORCHESTRA_VERIFICATION_OWNER"
 WORKERS = "PYTEST_XDIST_AUTO_NUM_WORKERS"
+JOB_PYTEST_PATHS = "ORCHESTRA_JOB_PYTEST_PATHS"
+_PATH_OPTIONS = frozenset(
+    {"-c", "--confcutdir", "--rootdir", "--basetemp", "--ignore", "--deselect"}
+)
 QueueCallback = Callable[[str | None], None]
 
 
@@ -46,7 +53,27 @@ def exported(settings: Mapping[str, str]) -> Generator[None]:
                 os.environ[key] = value
 
 
-def _inherited() -> bool:
+def job_pytest_paths(root: Path, checks: Sequence[tuple[str, str | None]]) -> str:
+    """The test paths of each `(command, cwd)` check, for the job variable."""
+    found: list[list[str]] = []
+    for command, cwd in checks:
+        words = shlex.split(command)
+        start = next((at for at, word in enumerate(words) if Path(word).name == "pytest"), None)
+        if start is None:
+            continue
+        base = root / (cwd or "")
+        paths = [
+            os.path.relpath(base / word, root)
+            for before, word in zip(words[start:], words[start + 1 :], strict=False)
+            if not word.startswith("-") and before not in _PATH_OPTIONS and (base / word).exists()
+        ]
+        if paths:
+            found.append(sorted(paths))
+    return json.dumps(found)
+
+
+def inherited() -> bool:
+    """Tell whether a parent process already holds a host slot."""
     owner = os.environ.get(OWNER)
     if not owner or not owner.isdecimal():
         return False
@@ -62,7 +89,7 @@ def announce_queue(name: str) -> None:
 def verification_slot(
     name: str, on_queue: QueueCallback | None = None, *, small: bool = False
 ) -> Generator[float]:
-    if _inherited():
+    if inherited():
         yield 0.0
         return
     if small:

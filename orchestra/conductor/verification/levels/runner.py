@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
@@ -10,9 +11,9 @@ from functools import partial
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from orchestra.canon.check_run import read_check_runs
+from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.errors import StoreError
-from orchestra.canon.types import JsonObject, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import base_run, budget
 from orchestra.conductor.verification.levels.plugin_run import (
@@ -34,6 +35,7 @@ from orchestra.config.project_config import (
     LevelSpec,
     load_project_config,
 )
+from orchestra.score.lookups import corrected_ids
 from orchestra.tools import CliTool, Git, RunTimeout, pinned_code, pytest_output
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tuner.catalog import SelectedCheck, expand_files, paths_in_scope, select_checks
@@ -42,6 +44,7 @@ from orchestra.tuner.evidence.digests import cache_key, execution_digest, scope_
 from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE, FailureOwner
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
+from orchestra.tuner.plugins.api import EarlierResult
 
 PASS = "pass"
 FAIL = "fail"
@@ -501,9 +504,32 @@ def _find_reuse(
     return digests, None if hit is None else hit.id
 
 
+def _earlier_result(
+    root: Path, lookup: Callable[[str], Sequence[Record]], check_id: str, revision: str
+) -> EarlierResult | None:
+    """The latest phase-verify result of a check at a revision that `revision` descends from."""
+    git = Git(root)
+    try:
+        records = lookup(check_id)
+        corrected = corrected_ids(records, snapshot=False)
+        for run in reversed(read_check_runs(records)):
+            if run.id in corrected or run.trigger != "phase-verify":
+                continue
+            earlier = git.resolve(run.revision)
+            if earlier is None or not git.is_ancestor(earlier, revision):
+                continue
+            body = (run.record.get("body") or "").strip()
+            whole = body.startswith("{") and body.endswith("}")
+            output: JsonValue = json.loads(body) if whole else None
+            return EarlierResult(run.id, earlier, output if isinstance(output, dict) else {})
+    except (ToolError, StoreError, OSError, ValueError) as error:
+        raise ReuseLookupError(f"earlier result lookup failed for {check_id}: {error}") from error
+    return None
+
+
 def _cache_hit(
     lookup: Callable[[str], Sequence[Record]], check_id: str, key: str, scope: str
-) -> str | None:
+) -> CheckRun | None:
     try:
         runs = read_check_runs(lookup(check_id))
     except (StoreError, OSError, ValueError) as error:
@@ -515,7 +541,7 @@ def _cache_hit(
             and run.execution_digest == key
             and run.scope_digest == scope
         ):
-            return run.id
+            return run
     return None
 
 
@@ -620,7 +646,8 @@ def run_trigger(
     del records
     config = load_project_config(root)
     if level is not None:
-        config = replace(config, levels={level: config.levels[level]})
+        verification = replace(config.verification, full_suite=None)
+        config = replace(config, levels={level: config.levels[level]}, verification=verification)
     env = pinned_code.without_pin(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
@@ -643,6 +670,15 @@ def run_trigger(
         run = runner if runner is not None else partial(_shell, mirror=mirror)
 
         def execute() -> CheckOutcome:
+            invoked = invocation
+            if (
+                check.plugin == "test-impacted"
+                and trigger == "phase-verify"
+                and cache_lookup is not None
+                and revision
+            ):
+                earlier = _earlier_result(root, cache_lookup, check.id, revision)
+                invoked = replace(invocation, earlier=earlier)
             return run_check(
                 root,
                 selected,
@@ -651,7 +687,7 @@ def run_trigger(
                 paths,
                 reuse,
                 revision,
-                plugins=invocation,
+                plugins=invoked,
                 on_queue=queued,
                 trigger=trigger,
             )
@@ -691,7 +727,10 @@ def run_trigger(
                 duration_s=time.monotonic() - started,
                 execution_digest=key,
                 scope_digest=scope,
-                reused_from=original,
+                reused_from=original.id,
+                output_tail=(original.record.get("body") or "")
+                if check.plugin == "test-impacted"
+                else "",
             )
         return replace(execute(), execution_digest=key, scope_digest=scope)
 

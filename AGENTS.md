@@ -36,6 +36,8 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
 
 ## Testing
 
+- A delivery build, batch or fix job can start pytest only on 1 to 10 named test
+  files or on a builder check. See [Testing](docs/testing.md#keeping-local-verification-responsive).
 - Run affected tests with `uv run pytest -n auto <files>`, one run at a time. Add
   `--confcutdir=tests/canon` or `--confcutdir=tests/tuner` for those trees.
 - Put tests in their owning suite under `tests/`. Keep source-scanning guard tests

@@ -277,6 +277,8 @@ job runs.
 A build job runs the command of each `builder_checks` entry before it finishes. A
 fix or repair job does not. List suites that a change to one file can break
 anywhere, such as architecture guards. The command must hold no placeholder.
+While it works, a build job runs named test files. The driver runs the affected
+tests after the job. See the [pytest limit of a job](testing.md#keeping-local-verification-responsive).
 
 ## Review and checks
 
@@ -292,6 +294,13 @@ earlier rounds. When a review reply has an invalid format, the driver runs one m
 
 When a repair job changes no code, the driver runs the failed checks once more at
 the same head. A second failure stops the repair.
+
+Only the failure of a blocking check enters a repair round. A `surface` or `advise`
+failure is reported.
+
+When a repair job reports a blocker, its edits stay uncommitted in the phase worktree.
+Delivery opens the Draft pull request from the commits, and the run log names the
+worktree. Commit or remove the edits before you start the delivery again.
 
 A review after a passing review reads only the later changes. A finding outside
 them becomes a follow-up idea. The review reads the whole phase again after a merge
@@ -335,6 +344,13 @@ check-run owner `outside-the-diff`.
 With a merge-evidence adapter configured, deliver waits for required CI on the
 published head. It can rerun checks that passed at the same head in
 `phase-verify`, then repair a remaining failure and publish the verified head.
+
+In [`ci` mode](verification.md#where-the-full-suite-runs), deliver also reruns a
+failed suite of `[verify.test-impacted].full_suite` once for each head. It needs
+no local pass. After a second failure, one repair round gets all failed checks.
+Its brief names the failed tests from each CI log. When the repair changes no
+code, delivery stops with a blocker that names the failed checks. It starts no
+other CI run or repair for that head.
 Deliver updates the branch from `main` when the pull request conflicts or both
 branches changed the same file.
 

@@ -17,10 +17,13 @@ def phase_cache_lookup(
         nonlocal loaded
         if loaded is None:
             loaded = list(read())
+        triggers = {trigger}
+        if trigger == "phase-verify" and check_id == "test-impacted":
+            triggers.add("task-close")
         return [
             run.record
             for run in read_check_runs(loaded, subject=phase)
-            if run.phase == phase and run.trigger == trigger and run.check_name == check_id
+            if run.phase == phase and run.trigger in triggers and run.check_name == check_id
         ]
 
     return lookup

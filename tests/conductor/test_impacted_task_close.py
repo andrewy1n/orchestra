@@ -9,13 +9,22 @@ from pathlib import Path
 import pytest
 from canon_support import create, make_project
 
-from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run
+from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run, read_check_runs
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.workspace import data_dir
-from orchestra.conductor.tasks import wave
+from orchestra.conductor.tasks import land_task, wave
+from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_checks import run_task_checks
-from orchestra.config.project_config import is_string_mapping
+from orchestra.conductor.verification.levels import run_trigger
+from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
+from orchestra.conductor.verification.levels.records import (
+    RESULT_BY_STATUS,
+    new_check_run,
+    write_check_runs,
+)
+from orchestra.conductor.verification.levels.runner import CheckOutcome
+from orchestra.config.project_config import is_string_mapping, load_project_config
 from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.selection import impacted
@@ -254,3 +263,121 @@ def _write_map(tree: Path) -> None:
         ),
         encoding="utf-8",
     )
+
+
+_REUSE_CONFIG = (
+    _CONFIG.replace("timeout = 60", "timeout = 60\ncache = true")
+    + """
+[levels.phase]
+trigger = "phase-verify"
+budget = 60
+checks = ["test-impacted"]
+"""
+)
+
+
+def _verify_phase(project: Project, tree: Path) -> CheckOutcome:
+    revision = _git(tree, "rev-parse", "HEAD")
+    run = run_trigger(
+        tree,
+        "phase-verify",
+        revision,
+        base="main",
+        phase=PHASE,
+        cache_lookup=phase_cache_lookup(
+            lambda: project.list(CHECK_RUN_TYPE), PHASE, "phase-verify"
+        ),
+    )
+    (outcome,) = run.outcomes
+    write_check_runs(
+        project,
+        [
+            new_check_run(
+                phase=PHASE,
+                effort=EFFORT,
+                check=load_project_config(tree).checks[outcome.check_id],
+                trigger="phase-verify",
+                levels=outcome.levels,
+                revision=revision,
+                result=RESULT_BY_STATUS[outcome.status],
+                body=outcome.output_tail,
+                execution_digest=outcome.execution_digest,
+                scope_digest=outcome.scope_digest,
+                reused_from=outcome.reused_from,
+            )
+        ],
+    )
+    return outcome
+
+
+def _output(outcome: CheckOutcome) -> dict[str, object]:
+    body: object = json.loads(outcome.output_tail)
+    assert is_string_mapping(body)
+    return dict(body)
+
+
+def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    calls: list[list[str]] = []
+
+    def passing(_root: Path, argv: Sequence[str]) -> RunResult:
+        calls.append(list(argv))
+        return RunResult(0)
+
+    monkeypatch.setattr(impacted, "run_argv", passing)
+    project, task_tree, _ = _task(tmp_path, _REUSE_CONFIG)
+    evidence = tmp_path.parent / f"{tmp_path.name}-evidence.json"
+    evidence.write_text(
+        json.dumps(
+            {
+                "subject": "a",
+                "kind": "deliver",
+                "result": "pass",
+                "verdict": "pass",
+                "evidence": "ran",
+            }
+        ),
+        encoding="utf-8",
+    )
+    landed = land_task.land(project, tmp_path, "a", evidence)
+    closure = task_close.close(project, landed, frozenset({"R1"}))
+    assert closure.state == "done", closure.reasons
+    assert len(calls) == 1
+    (closed,) = read_check_runs(project.list(CHECK_RUN_TYPE))
+    phase_tree = tmp_path / ".worktrees" / PHASE
+    _git(phase_tree, "merge", "-q", "--ff-only", _git(task_tree, "rev-parse", "HEAD"))
+    (tmp_path / "other.txt").write_text("main moved\n", encoding="utf-8")
+    _git(tmp_path, "add", "other.txt")
+    _git(tmp_path, "commit", "-qm", "move main")
+
+    same = _verify_phase(project, phase_tree)
+
+    assert same.status == "pass"
+    assert same.reused_from == closed.id
+    assert same.output_tail == closed.record.get("body")
+    assert len(calls) == 1
+
+    (phase_tree / "tests" / "test_later.py").write_text("def test_later():\n    pass\n")
+    _git(phase_tree, "add", "tests/test_later.py")
+    _git(phase_tree, "commit", "-qm", "repair")
+
+    repaired = _verify_phase(project, phase_tree)
+
+    assert repaired.reused_from is None
+    assert len(calls) == 2
+    assert [arg for arg in calls[1] if arg.endswith(".py")] == ["tests/test_later.py"]
+    earlier = _output(repaired)["earlier"]
+    assert is_string_mapping(earlier)
+    assert earlier["revision"] == closed.revision
+
+    _git(phase_tree, "merge", "-q", "--no-edit", "main")
+
+    merged = _verify_phase(project, phase_tree)
+
+    assert merged.reused_from is None
+    assert len(calls) == 3
+    assert "earlier" not in _output(merged)
+    assert {"tests/test_app.py", "tests/test_later.py"} <= set(calls[2])

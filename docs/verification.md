@@ -21,28 +21,49 @@ or changes. It also runs the guard tests named by `[verify.test-impacted].always
 (`tests/guards/**` and `tests/deliver/test_deliver_guard.py`). Those tests read source as text,
 so coverage never records the link. Selected files run in separate `pytest -n auto`
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
-that would collide in one process. The check runs the commands of `full_suite`
-in any of these cases.
+that would collide in one process.
 
-- A changed or deleted Python file has no map entry, and no test or mapped source names that file.
-- A map entry for a changed file names a test path absent at the tested revision.
-- A changed or deleted file that is not Python has no map entry, sits inside a `source_roots`
-  directory, and no test or mapped source names that file. Code there loads schemas
-  and templates at run time.
-- The diff changes or deletes `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py`.
+### Selection rules
 
-When the full suite runs, the check summary names the path that forced it. The
-check runs every `full_suite` command, even after a failure. For each failing
-command, the summary gives the exit code, up to 10 failed test names and the last
-40 lines of output. Each `full_suite` command must run pytest from the repository
-root, and all of them must share one pytest root directory. The check compares
-failed tests by the names that pytest prints. The `test-impacted` check timeout is long enough for that
-suite. A changed file that is not Python, has no map entry, and sits outside
-both `source_roots` and the test roots selects no tests. An unmapped non-Python file under a test root,
-including a fixture, runs the test files in its own directory. When that
-directory has no test files, it runs the test files of the coverage-map batch
-that contains the file. The coverage map records `.py` sources only, so it
-cannot name the tests that read a fixture.
+`test-impacted` never runs the full suite. A test path in the map that no longer
+exists is skipped, and the other mapped tests run. These cases select tests by
+another rule. Each one is a reduced case.
+
+| Changed path | Selected tests |
+|---|---|
+| A new, deleted or unmapped file inside a `source_roots` directory, or an unmapped Python file | The tests that name it, or cover a file that names it. The search also follows the files that the change adds. |
+| The same, when no test is found | The tests of the mapped files that are direct children of the nearest parent directory. `__init__.py` does not count. The search stops at the source root. A file outside each source root has no such step. |
+| `orchestra.toml`, `pyproject.toml`, `uv.lock`, or a `conftest.py` at the repository root or directly in a test root | The test files that match `suite_wide`. |
+| Another `conftest.py` | The test files below its directory. |
+| An unmapped file below a test root that is not Python | The test files in its directory. Else the test files of its coverage-map batch. Else, outside each batch, the test files that name the file or its directory. |
+
+Changed tests and the `always` patterns run in every case. A file that selects no
+test does not fail the check.
+
+The check output lists the selected files in `files`. It lists each reduced case
+in `reduced`, with the path, the reason and the number of tests. The summary says
+that the selection is reduced, names each path that is not covered, and names the
+place of the full suite.
+
+### Runs after a repair
+
+The output also holds `merge_base`, `definition_digest` (the check definition
+and the policy files), `failed_files` and `not_run_files`. At `phase-verify`,
+the check starts from the latest phase result at a revision that the head
+descends from. It selects the tests that the later changes affect, the failed
+files and the files that did not run. The map cannot tell what a test that the
+phase adds or changes loads. All of these tests run again when a later change is
+a Python file other than a test, a file in a `source_roots` directory, or a
+data file below a test root. After another change, such a test runs when it names
+the changed file. `earlier` names that revision and its check-run.
+
+This selection does not follow a dependency that the phase added and the map does not
+know. For example, existing tests of a caller do not run again when the phase added the
+import of the repaired module. The full suite, in CI or local, finds such a failure.
+
+The check selects the tests for the whole phase diff when no such result exists,
+when the result lacks these lists, or when the merge base, the check definition
+or a policy file differs.
 
 The check fails, and names `orchestra coverage-map fetch`, when the map is missing or
 malformed, or when its commit is more than `max_map_age_days` behind the tip of `base`.
@@ -53,13 +74,37 @@ resolve locally, or when the map's commit is not in the clone.
 
 - `base`: the branch that the map is built on and that the phase branches from.
 - `source_roots`: the directories whose non-Python files the code loads at run
-  time, such as package data. `tests/` is not a source root: an unmapped fixture
-  does not force the full suite, and it runs the tests in its directory or batch.
-- `full_suite`: the command checks that the fallback runs.
+  time, such as package data. `tests/` is not a source root.
+- `full_suite`: the command checks of the full suite. `[verification].full_suite`
+  moves these suites. See [Where the full suite runs](#where-the-full-suite-runs).
 - `max_map_age_days`: how far behind the tip of `base` the map's commit may be.
 - `batches`: the pytest argument lists that `coverage-map build` runs, one per suite.
 
 The optional `always` list holds globs for test files that run on every impacted check.
+The optional `suite_wide` list holds globs for the test files that a suite-wide
+change selects. This repository lists the config tests and the catalog tests.
+
+## Where the full suite runs
+
+Set the mode with one line in `orchestra.toml`:
+
+```toml
+[verification]
+full_suite = "ci"   # or "local"
+```
+
+| Mode | Phase verification |
+|---|---|
+| `"ci"` | Runs a blocking `test-impacted` in place of the suites in `[verify.test-impacted].full_suite`. It keeps each other check. CI runs the suites. |
+| `"local"` | Runs the checks of its levels. |
+| not set | The same as `"local"`, without the config rule of `local`. |
+
+`ci` needs `[merge_evidence]`, a check named `test-impacted`, and each listed
+suite in `[ci].checks`. `local` needs each listed suite in a `phase-verify`
+level. A standing constraint that is bound to a listed suite cannot pass in `ci`
+mode. Bind it to a check that phase verification selects.
+
+This repository sets `ci`.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.
@@ -79,12 +124,13 @@ check definition in `orchestra.toml` (command or plugin, cwd, timeout, scope,
 `tools`, the blobs of `orchestra.toml`, `pyproject.toml`, and `uv.lock`, and a
 hash of the files matching `inputs`.
 With no `inputs`, that hash covers the whole tracked tree. A plugin check also
-includes the resolved base commit and the head tree. A changed definition,
+includes the resolved base commit and the head tree. For `test-impacted`, the
+base commit is the merge base of the head and its own base branch. A changed definition,
 input, policy file, or tool version re-runs the check. A tool that fails to
 print a version makes the check run. The lookup uses a passing, non-flaky
-check-run of the same phase, check, and trigger. Test selection applies at task
-close. `phase-verify` keeps the three full test checks and can reuse their cached
-results. CI runs the full suite.
+check-run of the same phase, check, and trigger. `test-impacted` is the one
+exception: `phase-verify` also reads its task-close runs. A reused run keeps the
+stored output of the original.
 
 `orchestra levels parity` fails when CI has no run line for a command check of a
 `land` level or of `[ci] checks`. List each check that CI must run and land does not

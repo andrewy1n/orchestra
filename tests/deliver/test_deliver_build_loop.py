@@ -18,8 +18,9 @@ from deliver_run_support import (
 from deliver_support import add_blueprint, add_item, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents import AgentJob, AgentResult
 from orchestra.conductor.agents.telemetry import read_events
+from orchestra.conductor.verification.levels import budget
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, commit_tree
 
@@ -78,6 +79,43 @@ def test_a_build_job_gets_the_builder_check_commands_of_the_repo(
 
     assert set(runner.roles()) == {role}
     assert all("  - `run-the-guards`" in call.prompt for call in runner.calls)
+
+
+@pytest.mark.parametrize(("executor", "role"), [("subagent", "build"), ("inline", "batch")])
+def test_only_build_batch_and_fix_jobs_get_the_builder_paths_as_their_pytest_limit(
+    tmp_path: Path, executor: str, role: str
+) -> None:
+    config = (
+        '[deliver]\nbuilder_checks = ["guards"]\n\n'
+        '[checks.guards]\nkind = "static"\ncommand = "pytest -n auto orchestra.toml"\n\n'
+        + CLEAN_CHECK
+    )
+    project, repo = _world(tmp_path, {"a": executor, "b": executor}, config=config)
+    limits: list[tuple[str, str | None]] = []
+
+    class Recording(FakeRunner):
+        def run(self, job: AgentJob) -> AgentResult:
+            limits.append((job.role, job.extra_env.get(budget.JOB_PYTEST_PATHS)))
+            return super().run(job)
+
+    def behave(call: Call) -> None:
+        write_tasks(call)
+        broken = call.cwd / "BROKEN"
+        if call.role == "fix":
+            broken.unlink()
+        elif call.role in ("build", "batch"):
+            broken.write_text("x\n")
+
+    run = start_run(project, repo, Recording(behave))
+    assert build(run) is None
+    tree = run.ready.place.worktree
+    run.job("repair", "lane", "p", tree, route=run.role_route("repair"))
+
+    assert {name for name, _ in limits} == {role, "fix", "repair"}
+    allowed = '[["orchestra.toml"]]'
+    assert [limit for name, limit in limits] == [
+        None if name == "repair" else allowed for name, _ in limits
+    ]
 
 
 def test_the_inline_tasks_of_a_wave_share_one_batch_job(tmp_path: Path) -> None:
