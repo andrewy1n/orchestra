@@ -96,13 +96,14 @@ describe("Build graph model", () => {
 					role: "build",
 					task: "a",
 					runner: "mini",
+					model: "opencode-go/muse-ember-1.1",
 					duration_s: null,
 					cost_usd: null,
 				}),
 			]),
 		);
 		expect(model.lanes[0]?.nodes[0]?.details).toMatchObject({
-			runner: "mini",
+			model: "opencode-go/muse-ember-1.1",
 			duration: "19s",
 			cost: "$1.25",
 		});
@@ -155,11 +156,11 @@ describe("Build graph model", () => {
 		expect(nodes[0]?.frame?.id).not.toBe(nodes[2]?.frame?.id);
 		expect(nodes[4]?.frame).toBeUndefined();
 		expect(nodes[4]?.details).toMatchObject({
-			runner: "historical",
+			model: "historical",
 			duration: "19s",
 		});
 		expect(nodes[0]?.details).toMatchObject({
-			runner: "mini",
+			model: "mini",
 			duration: "24s",
 			cost: "$0.00",
 			sizeTier: "S light",

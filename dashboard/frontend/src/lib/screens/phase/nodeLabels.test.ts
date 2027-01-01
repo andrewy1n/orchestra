@@ -30,6 +30,16 @@ describe("formatModelName", () => {
 		expect(formatModelName("auto")).toBe("Cursor Auto");
 	});
 
+	it.each([
+		["opencode-go/deepseek-v4.1-flash", "DeepSeek V4.1 Flash"],
+		["opencode-go/muse-ember-1.1", "Muse Ember 1.1"],
+		["opencode-go/subq-savant-1.5", "SubQ Savant 1.5"],
+		["opencode-go/kimi-k3.2-flash", "Kimi K3.2 Flash"],
+		["opencode/claude-sonnet-5-5", "Claude Sonnet 5.5"],
+	])("names the OpenCode model %s", (id, name) => {
+		expect(formatModelName(id)).toBe(name);
+	});
+
 	it("shows an unknown id as recorded", () => {
 		expect(formatModelName("codex-mini")).toBe("codex-mini");
 		expect(formatModelName("Claude Sonnet")).toBe("Claude Sonnet");
@@ -48,6 +58,11 @@ describe("modelProvider", () => {
 		["grok-4.7-high", "grok"],
 		["gemini-3.2-pro", "gemini"],
 		["auto", "cursor"],
+		["opencode-go/deepseek-v4.1-flash", "deepseek"],
+		["opencode-go/kimi-k3.2-flash", "kimi"],
+		["opencode-go/muse-ember-1.1", "muse"],
+		["opencode-go/subq-savant-1.5", "opencode"],
+		["opencode/claude-sonnet-5-5", "claude"],
 		["house-model", ""],
 	])("knows who makes %s", (id, provider) => {
 		expect(modelProvider(id)).toBe(provider);
