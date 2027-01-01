@@ -13,11 +13,16 @@ from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_run, read_check
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.workspace import data_dir
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.tasks import land_task, wave
 from orchestra.conductor.tasks.close import task_close
 from orchestra.conductor.tasks.task_checks import run_task_checks
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
+from orchestra.conductor.verification.levels.progress import (
+    check_output_path,
+    read_check_runs_progress,
+)
 from orchestra.conductor.verification.levels.records import (
     RESULT_BY_STATUS,
     new_check_run,
@@ -85,7 +90,7 @@ def test_a_failing_selected_test_blocks_task_close(
     project, tree, revision = _task(tmp_path)
     calls: list[list[str]] = []
 
-    def fail(_root: Path, argv: Sequence[str]) -> RunResult:
+    def fail(_root: Path, argv: Sequence[str], *, mirror: Path | None = None) -> RunResult:
         calls.append(list(argv))
         return RunResult(1, "FAILED tests/test_app.py::test_app\nassert False\n", "")
 
@@ -111,6 +116,31 @@ def test_a_failing_selected_test_blocks_task_close(
         and record["payload"].get("result") == "fail"
         for record in project.records()
     )
+
+
+def test_the_impacted_tests_write_their_output_beside_the_delivery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    project, tree, revision = _task(tmp_path)
+    phase_deliver_dir(tree, PHASE).mkdir(parents=True)
+
+    run_task_checks(
+        project,
+        tree,
+        phase=PHASE,
+        effort=EFFORT,
+        base=f"phase/{PHASE}",
+        revision=revision,
+        work_item=read_work_item(project.resolve("score:work-item", "a")),
+    )
+
+    (run,) = read_check_runs_progress(tree, PHASE)
+    assert [check.name for check in run.checks] == ["test-impacted"]
+    output = check_output_path(tree, PHASE, run.run_id, "test-impacted").read_text()
+    assert "test session starts" in output
+    assert "1 passed" in output
 
 
 def test_meta_checks_record_the_task_diff_and_block_unruled_suppressions(
@@ -323,7 +353,7 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
     monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
     calls: list[list[str]] = []
 
-    def passing(_root: Path, argv: Sequence[str]) -> RunResult:
+    def passing(_root: Path, argv: Sequence[str], *, mirror: Path | None = None) -> RunResult:
         calls.append(list(argv))
         return RunResult(0)
 

@@ -43,6 +43,7 @@ class PluginRun:
     base: str | None = None
     phase: str = ""
     earlier: EarlierResult | None = None
+    live_output: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,7 @@ class PluginRequest:
     base: str | None
     phase: str
     earlier: EarlierResult | None = None
+    live_output: Path | None = None
 
     def to_json(self) -> JsonObject:
         return {
@@ -74,6 +76,7 @@ class PluginRequest:
                 "revision": self.earlier.revision,
                 "output": self.earlier.output,
             },
+            "live_output": None if self.live_output is None else str(self.live_output),
         }
 
 
@@ -110,6 +113,7 @@ def request_from_json(text: str) -> PluginRequest:
                 return EarlierResult(record_id, revision, output)
         raise PluginProcessError("plugin request has an invalid earlier")
 
+    live_output = optional("live_output")
     return PluginRequest(
         Path(required("root")),
         required("check_id"),
@@ -120,6 +124,7 @@ def request_from_json(text: str) -> PluginRequest:
         optional("base"),
         required("phase"),
         earlier_result(),
+        None if live_output is None else Path(live_output),
     )
 
 
@@ -146,6 +151,7 @@ def _context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
         domain=invocation.domain,
         phase=invocation.phase,
         earlier_result=invocation.earlier,
+        live_output=invocation.live_output,
     )
     if invocation.base:
         context = replace(context, base_revision=invocation.base)
@@ -193,6 +199,7 @@ def _invoke_in_process(
         invocation.base,
         invocation.phase,
         invocation.earlier,
+        invocation.live_output,
     )
     with TemporaryDirectory(prefix="orchestra-plugin-") as scratch:
         directory = Path(scratch)

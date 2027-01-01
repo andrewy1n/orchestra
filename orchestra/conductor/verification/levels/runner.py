@@ -670,7 +670,7 @@ def run_trigger(
         run = runner if runner is not None else partial(_shell, mirror=mirror)
 
         def execute() -> CheckOutcome:
-            invoked = invocation
+            invoked = replace(invocation, live_output=mirror)
             if (
                 check.plugin == "test-impacted"
                 and trigger == "phase-verify"
@@ -678,7 +678,7 @@ def run_trigger(
                 and revision
             ):
                 earlier = _earlier_result(root, cache_lookup, check.id, revision)
-                invoked = replace(invocation, earlier=earlier)
+                invoked = replace(invoked, earlier=earlier)
             return run_check(
                 root,
                 selected,
