@@ -301,13 +301,17 @@ def _decision(
     place = phase_place(phase, root)
     if gh.details.state != "OPEN":
         return MergeDecision(
-            head, "blocked", (MergeReason("pull-request-closed", "pull request is no longer open"),)
+            head,
+            "blocked",
+            (MergeReason("pull-request-closed", "pull request is no longer open"),),
+            False,
         )
     if not place.worktree.is_dir():
         return MergeDecision(
             head,
             "blocked",
             (MergeReason("phase-gate", f"phase worktree {place.worktree} is missing"),),
+            False,
         )
     git = Git(place.worktree)
     local = git.head()
@@ -338,6 +342,7 @@ def _decision(
                     f"base commit {base} is not in the local repository",
                 ),
             ),
+            False,
         )
     base_config = load_project_config_at_revision(place.worktree, base)
     deviations = land.detect_contract_deviations(

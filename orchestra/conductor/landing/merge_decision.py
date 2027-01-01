@@ -56,6 +56,7 @@ class MergeDecision:
     head: str
     decision: DecisionKind
     reasons: tuple[MergeReason, ...]
+    mergeability_checked: bool
 
     @property
     def pending_ci(self) -> bool:
@@ -147,7 +148,7 @@ def decide_merge(
     else:
         blocked.extend(MergeReason(issue.kind, issue.detail) for issue in ci_issues(snapshot))
     if blocked:
-        return MergeDecision(head, "blocked", tuple(blocked))
+        return MergeDecision(head, "blocked", tuple(blocked), True)
 
     milestone_auto = (
         is_milestone_branch(pull_request.base_branch) and base_config.milestone_policy == "auto"
@@ -172,7 +173,7 @@ def decide_merge(
         reasons.append(MergeReason("ui", "UI changes require human approval"))
     if not milestone_auto and base_config.merge_policy == "human":
         reasons.append(MergeReason("human-policy", "land.merge is human"))
-    return MergeDecision(head, "wait-for-human" if reasons else "merge", tuple(reasons))
+    return MergeDecision(head, "wait-for-human" if reasons else "merge", tuple(reasons), True)
 
 
 def _touches_visual_scope(config: ProjectConfig, changed_paths: Sequence[str]) -> bool:

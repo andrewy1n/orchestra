@@ -552,6 +552,7 @@ describe("pull request card and Review tab", () => {
 			decision: "blocked",
 			reasons: [{ kind: "ci-pending", detail: "test-b is running" }],
 			pending_ci: true,
+			mergeability_checked: true,
 		},
 	});
 
@@ -670,6 +671,7 @@ describe("pull request card and Review tab", () => {
 					decision: "blocked",
 					reasons: [{ kind: "phase-gate", detail: "x" }],
 					pending_ci: false,
+					mergeability_checked: true,
 				},
 			}),
 		);
@@ -761,6 +763,17 @@ describe("pull request card and Review tab", () => {
 			?.click();
 		await settle();
 		expect(document.querySelector('main [data-screen="home"]')).not.toBeNull();
+	});
+
+	it("R9 shows a Review tab error when the merge decision is unknown", async () => {
+		const data = reviewResponse();
+		const decision = data.merge_decision;
+		if (!decision) throw new Error("fixture has no merge decision");
+		const raw: { decision: string } = decision;
+		raw.decision = "mystery";
+		await mountApp(REVIEW_PAGE, building(), data);
+		expect(document.querySelector("[data-review-error]")).not.toBeNull();
+		expect(text("[data-review-error]")).toContain("Unknown merge decision");
 	});
 
 	it("R9 shows reviewer findings without GitHub data", async () => {

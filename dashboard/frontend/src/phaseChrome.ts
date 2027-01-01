@@ -197,7 +197,10 @@ export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
 		draft || (blocked && items.length > 0)
 			? { title: draft ? "Draft PR blockers" : "Blockers", items }
 			: null;
-	const readyToClose = !phaseDone && progress?.reason === "ready-to-close";
+	const readyToClose =
+		!phaseDone &&
+		(progress?.current === "close" ||
+			progress?.pull_request?.state === "merged");
 	return {
 		title: detail.title || detail.subject,
 		lead: splitSentence(firstParagraph(markdownSection(detail.body, "Problem")))

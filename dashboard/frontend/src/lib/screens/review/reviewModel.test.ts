@@ -78,6 +78,7 @@ function review(
 			decision: "wait-for-human",
 			reasons: [{ kind: "human-policy", detail: "land.merge is human" }],
 			pending_ci: false,
+			mergeability_checked: true,
 		},
 		request_state: "none",
 		merge_action: "merge",
@@ -125,6 +126,7 @@ describe("merge control", () => {
 					decision: "blocked",
 					reasons: [{ kind: "ci-pending", detail: "x" }],
 					pending_ci: true,
+					mergeability_checked: true,
 				},
 			}),
 			"",
@@ -305,7 +307,11 @@ describe("card", () => {
 				"",
 				missing,
 			),
-		).toMatchObject({ kind: "pending", title: "Loading GitHub data" });
+		).toMatchObject({
+			kind: "pending",
+			title: "Loading GitHub data",
+			facts: [],
+		});
 		expect(
 			cardModel(
 				review({
@@ -320,10 +326,12 @@ describe("card", () => {
 		).toMatchObject({
 			kind: "unavailable",
 			title: "GitHub data is unavailable",
+			facts: [],
 		});
 		expect(cardModel(null, "boom", missing)).toMatchObject({
 			kind: "unavailable",
 			title: "Review data unavailable",
+			facts: [],
 		});
 	});
 });
@@ -491,6 +499,7 @@ describe("change view", () => {
 						decision: "blocked",
 						reasons: [{ kind: "conflicts", detail: "x" }],
 						pending_ci: false,
+						mergeability_checked: true,
 					},
 				}),
 			),
@@ -503,6 +512,7 @@ describe("change view", () => {
 						decision: "blocked",
 						reasons: [{ kind: "mergeability-unavailable", detail: "unknown" }],
 						pending_ci: false,
+						mergeability_checked: true,
 					},
 				}),
 			),
@@ -523,8 +533,16 @@ describe("change view", () => {
 			merge_commit: "d0a90cd1234",
 		});
 		expect(changeView(merged)).toMatchObject({
-			note: "Mergeability not checked",
-			noteTone: "dim",
+			note: "Merged into main",
+			noteTone: "done",
+		});
+		const closed = withPull({
+			state: "CLOSED",
+			closed_at: "2026-01-05T11:28:00Z",
+		});
+		expect(changeView(closed)).toMatchObject({
+			note: "Closed without a merge",
+			noteTone: "bad",
 		});
 		const missingBase = review({
 			merge_decision: {
@@ -537,6 +555,7 @@ describe("change view", () => {
 					},
 				],
 				pending_ci: false,
+				mergeability_checked: false,
 			},
 		});
 		expect(changeView(missingBase)).toMatchObject({
@@ -770,6 +789,7 @@ describe("verdict heading", () => {
 						{ kind: "human-findings", detail: "The focus ring is missing." },
 					],
 					pending_ci: false,
+					mergeability_checked: true,
 				},
 				review: {
 					verdict: "NEEDS_WORK",
@@ -803,6 +823,7 @@ describe("verdict heading", () => {
 					},
 				],
 				pending_ci: false,
+				mergeability_checked: false,
 			},
 		});
 		const verdict = verdictView(data);
@@ -830,6 +851,7 @@ describe("verdict heading", () => {
 				decision: "blocked",
 				reasons: [{ kind: "mergeability-unavailable", detail: "unknown" }],
 				pending_ci: false,
+				mergeability_checked: true,
 			},
 		});
 		expect(verdictView(data)).toEqual({
@@ -878,6 +900,7 @@ describe("verdict heading", () => {
 					decision: "blocked",
 					reasons: [{ kind: "ci-pending", detail: "x" }],
 					pending_ci: true,
+					mergeability_checked: true,
 				},
 			}),
 		);
@@ -906,6 +929,7 @@ describe("verdict heading", () => {
 				decision: "wait-for-human",
 				reasons: [{ kind: "human-policy", detail: "land.merge is human" }],
 				pending_ci: false,
+				mergeability_checked: false,
 			},
 			merge_action: "merge",
 		});
@@ -921,15 +945,52 @@ describe("verdict heading", () => {
 		});
 		const refused =
 			"Merge refused: the head changed on GitHub. Reload the page.";
-		expect(verdictView(data, refused)).toEqual({
+		const failure = { action: "merge" as const, message: refused };
+		expect(verdictView(data, failure)).toEqual({
 			label: "Merge refused",
 			tone: "bad",
 			why: refused,
 		});
-		expect(landingRow(data, refused)).toMatchObject({
+		expect(landingRow(data, failure)).toMatchObject({
 			label: "Merge refused",
 			tone: "bad",
 			note: refused,
+		});
+		expect(
+			verdictView(data, {
+				action: "merge",
+				message: "Checks changed. Reload.",
+			}),
+		).toMatchObject({ label: "Merge failed", why: "Checks changed. Reload." });
+		expect(
+			verdictView(data, {
+				action: "cancel",
+				message: "Merge refused: no request is possible in this state.",
+			}),
+		).toMatchObject({ label: "Auto-merge cancel refused" });
+		expect(
+			verdictView(data, { action: "cancel", message: "Failed to fetch" }),
+		).toMatchObject({ label: "Auto-merge cancel failed" });
+		const mergedData = withPull({
+			state: "MERGED",
+			merged_at: "2026-01-05T11:28:00Z",
+			merge_commit: "d0a90cd1234",
+		});
+		expect(verdictView(mergedData, failure)).toMatchObject({
+			label: "Merged into main",
+			tone: "done",
+		});
+		expect(landingRow(mergedData, failure)).toMatchObject({
+			label: "Merged into main",
+			tone: "done",
+		});
+		const closedData = withPull({
+			state: "CLOSED",
+			closed_at: "2026-01-05T11:28:00Z",
+		});
+		expect(verdictView(closedData, failure)).toMatchObject({
+			label: "Closed without a merge",
+			tone: "bad",
 		});
 	});
 });
@@ -954,6 +1015,7 @@ describe("landing row", () => {
 							{ kind: "human-findings", detail: "The focus ring is missing." },
 						],
 						pending_ci: false,
+						mergeability_checked: true,
 					},
 					review: {
 						verdict: "NEEDS_WORK",
@@ -977,6 +1039,7 @@ describe("landing row", () => {
 							decision: "blocked",
 							reasons: [{ kind: "draft", detail: "pull request is a Draft" }],
 							pending_ci: false,
+							mergeability_checked: true,
 						},
 					},
 				),

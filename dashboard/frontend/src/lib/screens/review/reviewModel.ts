@@ -388,19 +388,20 @@ export function cardModel(
 		merged: null,
 		message: "",
 	};
-	if (loadError)
+	if (loadError) {
+		const unknown = fallback.label === NO_PR_LABEL;
 		return {
 			...base,
 			kind: "unavailable",
 			tone: "run",
-			title:
-				fallback.label === NO_PR_LABEL
-					? "Review data unavailable"
-					: fallback.label,
-			url: fallback.label === NO_PR_LABEL ? "" : fallback.url,
-			facts: [{ icon: "dot", tone: "dim", text: "Review data is unavailable" }],
+			title: unknown ? "Review data unavailable" : fallback.label,
+			url: unknown ? "" : fallback.url,
+			facts: unknown
+				? []
+				: [{ icon: "dot", tone: "dim", text: "Review data is unavailable" }],
 			message: loadError,
 		};
+	}
 	if (review === null) return base;
 	if (review.github_state === "no-pull-request")
 		return {
@@ -423,7 +424,7 @@ export function cardModel(
 			tone: "run",
 			title: unknown ? status : fallback.label,
 			url: unknown ? "" : fallback.url,
-			facts: [{ icon: "dot", tone: "dim", text: status }],
+			facts: unknown ? [] : [{ icon: "dot", tone: "dim", text: status }],
 			message: review.github_error ?? "",
 		};
 	}
@@ -675,29 +676,36 @@ function reasonSummary(
 	].join(" ");
 }
 
-function earlyBlockedReason(review: PhaseReviewResponse): boolean {
-	const pull = review.pull_request;
-	if (pull?.state !== "OPEN") return true;
-	const decision = review.merge_decision;
-	if (!decision) return true;
-	if (decision.decision !== "blocked") return false;
-	const reasons = decision.reasons ?? [];
-	return reasons.some(
-		(reason) =>
-			reason.kind === "pull-request-closed" ||
-			(reason.kind === "phase-gate" &&
-				((reason.detail.startsWith("phase worktree ") &&
-					reason.detail.endsWith(" is missing")) ||
-					(reason.detail.startsWith("base commit ") &&
-						reason.detail.endsWith(" is not in the local repository")))),
-	);
+export interface ActionFailure {
+	action: "merge" | "cancel";
+	message: string;
 }
 
-function mergeabilityChecked(review: PhaseReviewResponse): boolean {
-	return review.github_state === "available" && !earlyBlockedReason(review);
+function failureState(failure: ActionFailure): LandingState {
+	const refused = /refused/i.test(failure.message);
+	const verdictLabel =
+		failure.action === "cancel"
+			? refused
+				? "Auto-merge cancel refused"
+				: "Auto-merge cancel failed"
+			: refused
+				? "Merge refused"
+				: "Merge failed";
+	return {
+		tone: "bad",
+		landingTone: "bad",
+		icon: "x",
+		verdictLabel,
+		verdictWhy: failure.message,
+		landingLabel: verdictLabel,
+		landingNote: failure.message,
+	};
 }
 
-function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
+function landingState(
+	review: PhaseReviewResponse,
+	failure: ActionFailure | null = null,
+): LandingState {
 	const pull = review.pull_request;
 	if (review.github_state !== "available" || !pull)
 		return {
@@ -708,16 +716,6 @@ function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
 			verdictWhy: review.github_error ?? "GitHub data is unavailable.",
 			landingLabel: "Not available",
 			landingNote: "",
-		};
-	if (refusal)
-		return {
-			tone: "bad",
-			landingTone: "bad",
-			icon: "x",
-			verdictLabel: "Merge refused",
-			verdictWhy: refusal,
-			landingLabel: "Merge refused",
-			landingNote: refusal,
 		};
 	const view = checksView(review.checks ?? []);
 	const findings = findingsView(review);
@@ -752,6 +750,7 @@ function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
 			landingLabel: "Closed without a merge",
 			landingNote: "",
 		};
+	if (failure) return failureState(failure);
 	const decision = review.merge_decision;
 	if (!decision)
 		return {
@@ -880,16 +879,6 @@ function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
 			landingLabel: "Review unavailable",
 			landingNote: "the review result cannot be read",
 		};
-	if (!mergeabilityChecked(review))
-		return {
-			tone: "dim",
-			landingTone: "dim",
-			icon: "dash",
-			verdictLabel: "Mergeability not checked",
-			verdictWhy: "The backend did not check mergeability for this head.",
-			landingLabel: "Mergeability not checked",
-			landingNote: "mergeability was not checked",
-		};
 	if (view.total === 0)
 		return {
 			tone: "run",
@@ -930,6 +919,16 @@ function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
 				: "checks must pass before merging",
 		};
 	}
+	if (!decision.mergeability_checked)
+		return {
+			tone: "dim",
+			landingTone: "dim",
+			icon: "dash",
+			verdictLabel: "Mergeability not checked",
+			verdictWhy: "The backend did not check mergeability for this head.",
+			landingLabel: "Mergeability not checked",
+			landingNote: "mergeability was not checked",
+		};
 	const notes = findings.items.length;
 	const parts = [
 		`${view.passed} of ${plural(view.total, "check")} passed`,
@@ -964,9 +963,9 @@ function landingState(review: PhaseReviewResponse, refusal = ""): LandingState {
 
 export function verdictView(
 	review: PhaseReviewResponse,
-	refusal = "",
+	failure: ActionFailure | null = null,
 ): VerdictView {
-	const state = landingState(review, refusal);
+	const state = landingState(review, failure);
 	return {
 		label: state.verdictLabel,
 		tone: state.tone,
@@ -976,9 +975,9 @@ export function verdictView(
 
 export function landingRow(
 	review: PhaseReviewResponse,
-	refusal = "",
+	failure: ActionFailure | null = null,
 ): LandingView {
-	const state = landingState(review, refusal);
+	const state = landingState(review, failure);
 	return {
 		tone: state.landingTone,
 		icon: state.icon,
@@ -1045,8 +1044,14 @@ export function changeView(review: PhaseReviewResponse): ChangeView {
 	);
 	let note = "Merge status unavailable";
 	let noteTone: RowTone = "dim";
-	if (decision) {
-		if (!mergeabilityChecked(review)) {
+	if (review.pull_request?.state === "MERGED") {
+		note = "Merged into main";
+		noteTone = "done";
+	} else if (review.pull_request?.state === "CLOSED") {
+		note = "Closed without a merge";
+		noteTone = "bad";
+	} else if (decision) {
+		if (!decision.mergeability_checked) {
 			note = "Mergeability not checked";
 			noteTone = "dim";
 		} else if (conflicts) {

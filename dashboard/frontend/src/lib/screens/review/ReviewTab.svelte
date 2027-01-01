@@ -21,7 +21,7 @@
   import GateReceipt from "./GateReceipt.svelte";
   import ReviewVerdict from "./ReviewVerdict.svelte";
   import "./review.css";
-  import type { FindingsView, RowTone } from "./reviewModel";
+  import type { ActionFailure, FindingsView, RowTone } from "./reviewModel";
   import {
     changeView,
     checksDetail,
@@ -52,8 +52,13 @@
   const findings = $derived(data ? findingsView(data) : null);
   const change = $derived(data ? changeView(data) : null);
   const totals = $derived(data ? diffTotals(data.diff ?? []) : null);
-  const verdict = $derived(data ? verdictView(data, review.actionError) : null);
-  const landing = $derived(data ? landingRow(data, review.actionError) : null);
+  const failure: ActionFailure | null = $derived(
+    review.actionError && review.actionErrorAction
+      ? { action: review.actionErrorAction, message: review.actionError }
+      : null,
+  );
+  const verdict = $derived(data ? verdictView(data, failure) : null);
+  const landing = $derived(data ? landingRow(data, failure) : null);
 </script>
 
 {#snippet reviewRow(view: FindingsView, tone: RowTone)}

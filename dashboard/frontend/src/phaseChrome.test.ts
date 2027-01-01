@@ -104,6 +104,19 @@ describe("buildPhaseChrome", () => {
 		);
 		expect(chrome.state).toBe("ready to close");
 		expect(chrome.stateTone).toBe("merged");
+		const gated = buildPhaseChrome(
+			phaseResponse(
+				{ state: "in_progress" },
+				progress({
+					current: "close",
+					stages: stagesAt("close"),
+					pull_request: pullRequest("merged", 163),
+					reason: "a human gate is open",
+				}),
+			),
+		);
+		expect(gated.state).toBe("ready to close");
+		expect(gated.stateTone).toBe("merged");
 	});
 
 	it("R1 a blocked stage with blockers shows the card without a PR", () => {
