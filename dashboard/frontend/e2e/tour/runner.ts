@@ -1,7 +1,15 @@
 /// <reference lib="dom" />
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+	mkdir,
+	mkdtemp,
+	readFile,
+	rename,
+	rm,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -300,9 +308,22 @@ function collectScenarios(value: unknown): TourScenario[] {
 	return found;
 }
 
+const HELPERS_IMPORT = /from\s+["'][^"']*helpers(?:\.ts)?["']/g;
+
 async function loadScenarios(scriptPath: string): Promise<TourScenario[]> {
 	clearRegisteredScenarios();
-	const loaded: unknown = await import(pathToFileURL(scriptPath).href);
+	const source = await readFile(scriptPath, "utf8");
+	const staged = join(import.meta.dirname, `.tour-script-${process.pid}.ts`);
+	await writeFile(
+		staged,
+		source.replace(HELPERS_IMPORT, 'from "./helpers.ts"'),
+	);
+	let loaded: unknown;
+	try {
+		loaded = await import(pathToFileURL(staged).href);
+	} finally {
+		await unlink(staged).catch(() => undefined);
+	}
 	let exported: unknown = loaded;
 	if (isRecord(loaded)) {
 		exported = loaded.default ?? loaded.scenarios ?? loaded.tour;
@@ -366,34 +387,24 @@ test("tour", async ({ browser }) => {
 			outDir,
 		);
 		totalClipMs += wide.durationMs;
-		let final = wide;
-		if (wide.result === "passed") {
-			const narrow = await runScenarioAtWidth(
-				browser,
-				tree,
-				revision,
-				scenario,
-				390,
-				outDir,
-			);
-			final = {
-				result: narrow.result,
-				error: narrow.error,
-				screenshot: narrow.screenshot,
-				clip: wide.clip,
-				images: [...wide.images, ...narrow.images],
-				durationMs: wide.durationMs,
-			};
-		}
+		const narrow = await runScenarioAtWidth(
+			browser,
+			tree,
+			revision,
+			scenario,
+			390,
+			outDir,
+		);
+		const failed = wide.result === "failed" || narrow.result === "failed";
 		results.push({
 			id: scenario.id,
 			sentence: scenario.sentence,
 			new: scenario.new,
-			result: final.result,
-			error: final.error,
-			screenshot: final.screenshot,
-			clip: final.clip,
-			images: final.images,
+			result: failed ? "failed" : "passed",
+			error: wide.error ?? narrow.error,
+			screenshot: wide.screenshot ?? narrow.screenshot,
+			clip: wide.clip,
+			images: [...wide.images, ...narrow.images],
 		});
 	}
 	assertWalkthroughWithinLimit(totalClipMs);

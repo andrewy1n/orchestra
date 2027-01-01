@@ -9,10 +9,16 @@ phase, not a committed test. Run it with `npm run tour` from
 ## Helpers
 
 Import `scenario`, `seed`, `page` and `show` from
-`dashboard/frontend/e2e/tour/helpers.ts`.
+`dashboard/frontend/e2e/tour/helpers.ts`. A script under `.suite/tour/` uses
+that path relative to the script file.
 
 ```ts
-import { page, scenario, seed, show } from "./helpers.ts";
+import {
+	page,
+	scenario,
+	seed,
+	show,
+} from "../../dashboard/frontend/e2e/tour/helpers.ts";
 
 export default [
 	scenario(

@@ -1,5 +1,4 @@
 import { defineConfig, devices } from "@playwright/test";
-import { CAPTURE_TEST_TIMEOUT_MS } from "./src/testing/walkthroughLimit.ts";
 
 delete process.env.ORCHESTRA_JOB;
 
@@ -11,7 +10,7 @@ export default defineConfig({
 	retries: 0,
 	forbidOnly: !!process.env.CI,
 	reporter: process.env.CI ? "github" : "list",
-	timeout: CAPTURE_TEST_TIMEOUT_MS,
+	timeout: 900_000,
 	use: {
 		headless: true,
 		timezoneId: "UTC",
