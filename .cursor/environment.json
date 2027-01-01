@@ -1,0 +1,4 @@
+{
+  "user": "ubuntu",
+  "install": "bash scripts/cloud-agent-setup.sh --cloud-agent"
+}
