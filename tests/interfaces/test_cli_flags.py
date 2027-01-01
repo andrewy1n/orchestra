@@ -121,6 +121,18 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "sessions": (),
     "sessions report": ("--records",),
     "sessions aggregate": (),
+    "settings": (),
+    "settings describe": ("--cwd", "--revision"),
+    "settings validate": ("--changes-file", "--cwd", "--revision", "--scope"),
+    "settings preview": ("--changes-file", "--cwd", "--revision", "--scope"),
+    "settings apply": (
+        "--changes-file",
+        "--cwd",
+        "--expected-revision",
+        "--revision",
+        "--scope",
+    ),
+    "settings reset": ("--cwd", "--expected-revision", "--revision", "--scope"),
     "review-brief": ("--base", "--cwd", "--out", "--phase", "--phase-head", "--store"),
     "repair-brief": (
         "--cwd",

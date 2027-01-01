@@ -251,8 +251,11 @@ def _resume_merged(
             else:
                 saved = load_saved(place.repo, phase)
                 if saved is None:
-                    settings = config.deliver
-                    merge_timeout_s = config.merge_timeout_s
+                    resolved = resolve_current(
+                        worktree=None, primary=place.repo, revision=landing.head_sha
+                    )
+                    settings = resolved.deliver
+                    merge_timeout_s = resolved.merge_timeout_s
                 else:
                     applied = apply_saved(config, saved, "settings.json")
                     settings = applied.deliver

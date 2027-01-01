@@ -27,7 +27,8 @@ from orchestra.conductor.landing.landing import (
     phase_place,
 )
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.config.project_config import load_project_config
+from orchestra.config.project_config import MAX_PARALLEL as MAX_PARALLEL
+from orchestra.config.resolve import resolve_worktree
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.phase_touches import phase_patterns
 from orchestra.stage import deliver
@@ -49,7 +50,6 @@ from orchestra.stage.deliver.routing import (
     configured_adapter,
 )
 
-MAX_PARALLEL = 2
 _CANCEL_JOIN_SECONDS = 30
 _SHARED_STOPS = {"store-failure", "no-quota", "post-merge-failed", "environment-failure"}
 _EXIT_CODES = {
@@ -465,7 +465,7 @@ def _parallel_loop(
     active: dict[tuple[str, str], Running],
 ) -> tuple[str, str]:
     results: SimpleQueue[tuple[tuple[str, str], JsonObject | BaseException]] = SimpleQueue()
-    timeout = load_project_config(runner.repo).shutdown_timeout_s
+    timeout = resolve_worktree(runner.repo, runner.repo).shutdown_timeout_s
     opened = runner.workspace.opened
     workspace = (
         replace(runner.workspace, store=opened.store_path, opened=None)

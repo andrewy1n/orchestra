@@ -26,6 +26,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
         sub = selection
     from orchestra.composer import cli as composer_cli
     from orchestra.conductor import cli as conductor_cli
+    from orchestra.config import cli as config_cli
     from orchestra.metrics import cli as metrics_cli
     from orchestra.score import cli as score_cli
     from orchestra.sessions import cli as sessions_cli
@@ -35,6 +36,7 @@ def build_parser(argv: list[str] | None = None) -> argparse.ArgumentParser:
 
     scan, recover = stage_cli.store_operations()
     command_kit.mount(sub, views_cli.commands())
+    command_kit.mount(sub, config_cli.commands())
     command_kit.mount(sub, stage_cli.commands())
     command_kit.mount(sub, views_status.commands())
     command_kit.mount(sub, metrics_cli.commands())

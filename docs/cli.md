@@ -19,6 +19,7 @@ subcommands and shells to `canon` for store reads/writes:
 | `task` | Land one task, or name the step where an interrupted task resumes. |
 | `review-brief` | Build the phase-end reviewer brief from records and a diff. |
 | `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. `milestone` runs or resumes a milestone. [`queue`](deliver.md#deliver-queue) runs an ordered list of aligned items. |
+| `settings` | `describe`, `validate`, `preview`, `apply` and `reset` scoped settings from `orchestra.toml`, `~/.canon/config.toml` and `orchestra.local.toml`. Writes no store records. The settings API cannot change `dashboard.merge_users`. |
 | `artifact` | `publish`, `associate`, `list`, `history` and `export` planning artifacts in the bound store. |
 | `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Writes no records. |
 | `blueprint-hash` | Print `contract_sha256` for a blueprint body. Pass `--artifact-id` for revision pins. |
@@ -33,6 +34,31 @@ subcommands and shells to `canon` for store reads/writes:
 | `store` | Resolve the bound store and run `canon` through it. |
 | `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
 | `dev` | `up`, `status`, `logs`, `reset`, `down` and `doctor` for named worktree services. `--json` prints machine output. `--cwd` selects the worktree. |
+
+## Settings
+
+`orchestra settings describe|validate|preview|apply|reset` prints JSON.
+`--cwd` selects the worktree and `--revision` reads the project layer at that
+commit. `validate`, `preview` and `apply` take `--scope project|global|local`,
+an optional `--changes-file` and `KEY=VALUE` changes. `apply` and `reset`
+require `--expected-revision`; `reset` takes setting names.
+
+Machine defaults load from `~/.canon/config.toml`. Resolution applies built-in
+defaults, then project `orchestra.toml`, then `~/.canon/config.toml`, then the
+primary checkout's `orchestra.local.toml`, then run overrides. Global and local
+files accept only `deliver.job_timeout_s`, `deliver.fix_retries`,
+`deliver.poll_interval_s`, `land.merge_timeout_s`, `queue.shutdown_timeout_s`,
+`queue.parallel` and `[agents]`. The local file also accepts
+`dashboard.merge_users`. Machine files cannot set checks, levels, sandbox,
+builder checks, review or land policy. `queue.parallel` defaults to 1 and
+accepts 1 or 2; `deliver queue start` uses it when `--parallel` is omitted, and
+an explicit `--parallel` overrides it for that run.
+
+Settings activate at `phase-boundary` (`deliver.adapter`, `deliver.model`,
+`deliver.job_timeout_s`, `deliver.fix_retries`, `deliver.poll_interval_s`,
+`land.merge_timeout_s` and every `agents.*` setting), at `next-queue-run`
+(`queue.shutdown_timeout_s` and `queue.parallel`) or at `next-command` for the
+other settings. The settings API cannot change `dashboard.merge_users`.
 
 ## Development runtime
 

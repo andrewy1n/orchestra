@@ -1,1 +1,1 @@
-"""Project, agent and dashboard configuration."""
+"""Project, agent, dashboard and scoped machine configuration."""
