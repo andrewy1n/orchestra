@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageStat
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object
 from orchestra.conductor.agents.types import AgentJob
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery, SignInState
 from orchestra.tools.cli_tool import CliTool, read_json
 
 _SESSION_FIELDS = "payload"
@@ -66,6 +67,59 @@ class _Codex(CliTool):
 class CodexAdapter(CliAdapter):
     name: ClassVar[str] = "codex"
     cli: ClassVar[type[CliTool]] = _Codex
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        sign_in, sign_in_reason = self._sign_in(cwd)
+        return ProviderDiscovery(
+            installed=True,
+            sign_in=sign_in,
+            login_instruction="codex login",
+            models=self._models(cwd),
+            sign_in_reason=sign_in_reason,
+        )
+
+    def _sign_in(self, cwd: Path) -> tuple[SignInState, str | None]:
+        args = ["login", "status"]
+        attempt = self.run_discovery(cwd, args)
+        if attempt.timed_out or attempt.returncode is None:
+            reason = self.discovery_failure_reason(args, attempt)
+            return "unavailable", reason or "codex login status failed"
+        if attempt.returncode == 0:
+            return "signed-in", None
+        combined = f"{attempt.stdout}\n{attempt.stderr}".lower()
+        if "not logged in" in combined:
+            return "signed-out", None
+        reason = self.discovery_failure_reason(args, attempt)
+        return "unavailable", reason or f"codex exited with code {attempt.returncode}"
+
+    def _models(self, cwd: Path) -> ModelCatalog:
+        args = ["debug", "models"]
+        command = "codex debug models"
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return ModelCatalog.unavailable(reason)
+        parsed = read_json(attempt.stdout)
+        entries = parsed.get("models") if is_object(parsed) else None
+        if not is_array(entries):
+            return ModelCatalog.unavailable(f"{command} printed unparseable output")
+        models: list[str] = []
+        seen: set[str] = set()
+        for entry in entries:
+            if not is_object(entry):
+                return ModelCatalog.unavailable(f"{command} printed unparseable output")
+            if entry.get("visibility") == "hide":
+                continue
+            slug = entry.get("slug")
+            if not isinstance(slug, str) or not slug:
+                return ModelCatalog.unavailable(f"{command} printed unparseable output")
+            if slug not in seen:
+                seen.add(slug)
+                models.append(slug)
+        return ModelCatalog.available(tuple(models))
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         args = ["exec", "--json", "--ignore-user-config", "-C", str(job.cwd)]

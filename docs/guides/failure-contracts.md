@@ -263,6 +263,12 @@ or read its records still fails the request.
 A phase record with no `## Landing` section has no worktree to bind. Discovery
 leaves that phase unbound and still lists the registered Git worktrees.
 
+## Provider discovery isolates adapter failures
+
+A factory-load or `discover` exception becomes an unavailable provider with a
+non-empty `sign_in_reason` and `models.reason`. Other providers still list.
+Malformed plugin catalog metadata still raises `PluginCatalogError`.
+
 ## Deliver lands a Draft when the demonstration seal fails
 
 When the blueprint declares `### Demonstrations`, `finish` checks that the retained demonstration digest matches the reviewed digest before it lands a Ready pull request.

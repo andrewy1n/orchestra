@@ -13,10 +13,12 @@ from orchestra.conductor.agents.base import (
     is_array,
     is_object,
     json_events,
+    listed_model_catalog,
     without_events,
 )
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery, SignInState
+from orchestra.tools.cli_tool import CliTool, read_json
 
 _PROMPT_LIMIT = 100_000
 
@@ -28,6 +30,46 @@ class _Cursor(CliTool):
 class CursorAdapter(CliAdapter):
     name: ClassVar[str] = "cursor"
     cli: ClassVar[type[CliTool]] = _Cursor
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        sign_in, sign_in_reason = self._sign_in(cwd)
+        return ProviderDiscovery(
+            installed=True,
+            sign_in=sign_in,
+            login_instruction="cursor-agent login",
+            models=self._models(cwd),
+            sign_in_reason=sign_in_reason,
+        )
+
+    def _sign_in(self, cwd: Path) -> tuple[SignInState, str | None]:
+        args = ["status", "--format", "json"]
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return "unavailable", reason
+        parsed = read_json(attempt.stdout)
+        authenticated = parsed.get("isAuthenticated") if is_object(parsed) else None
+        if type(authenticated) is not bool:
+            return "unavailable", "cursor-agent status --format json printed unparseable output"
+        if authenticated:
+            return "signed-in", None
+        return "signed-out", None
+
+    def _models(self, cwd: Path) -> ModelCatalog:
+        args = ["models"]
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return ModelCatalog.unavailable(reason)
+        return listed_model_catalog(
+            attempt.stdout,
+            "cursor-agent models",
+            cursor=True,
+            strip_zero_width=True,
+        )
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         args = ["-p", "--output-format", "stream-json", "--trust"]

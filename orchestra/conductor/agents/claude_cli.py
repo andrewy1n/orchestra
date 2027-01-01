@@ -18,7 +18,8 @@ from orchestra.conductor.agents.base import (
     without_events,
 )
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery, SignInState
+from orchestra.tools.cli_tool import CliTool, read_json
 
 _EDIT_TOOLS = "Read,Edit,Write,Glob,Grep,Bash"
 _READ_TOOLS = "Read,Glob,Grep,Bash"
@@ -60,6 +61,36 @@ class _Claude(CliTool):
 class ClaudeCliAdapter(CliAdapter):
     name: ClassVar[str] = "claude-cli"
     cli: ClassVar[type[CliTool]] = _Claude
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        sign_in, sign_in_reason = self._sign_in(cwd)
+        return ProviderDiscovery(
+            installed=True,
+            sign_in=sign_in,
+            login_instruction="claude auth login",
+            models=ModelCatalog.unavailable("claude-cli does not support model discovery"),
+            sign_in_reason=sign_in_reason,
+        )
+
+    def _sign_in(self, cwd: Path) -> tuple[SignInState, str | None]:
+        args = ["auth", "status", "--json"]
+        attempt = self.run_discovery(cwd, args)
+        if attempt.timed_out or attempt.returncode is None:
+            reason = self.discovery_failure_reason(args, attempt)
+            return "unavailable", reason or "claude auth status --json failed"
+        if attempt.returncode not in (0, 1):
+            reason = self.discovery_failure_reason(args, attempt)
+            return "unavailable", reason or f"claude exited with code {attempt.returncode}"
+        parsed = read_json(attempt.stdout)
+        logged_in = parsed.get("loggedIn") if is_object(parsed) else None
+        if type(logged_in) is not bool:
+            return "unavailable", "claude auth status --json printed unparseable output"
+        if logged_in:
+            return "signed-in", None
+        return "signed-out", None
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         read_only = job.tools == "read-only"

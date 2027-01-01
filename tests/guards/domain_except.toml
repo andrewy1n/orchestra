@@ -1561,3 +1561,19 @@ function = "_field_errors"
 catches = ["ProjectConfigError"]
 index = 0
 reason = "collects field validation messages so one error names every forbidden or invalid machine key"
+
+[[handler]]
+path = "orchestra/config/providers.py"
+function = "_discover_one"
+catches = ["Exception"]
+index = 0
+reason = "reports a factory-load failure as an unavailable provider so the other providers still list"
+contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"
+
+[[handler]]
+path = "orchestra/config/providers.py"
+function = "_discover_one"
+catches = ["Exception"]
+index = 1
+reason = "reports a discover exception as an unavailable provider so the other providers still list"
+contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"
