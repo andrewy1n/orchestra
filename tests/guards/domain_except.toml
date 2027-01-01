@@ -1111,6 +1111,97 @@ catches = ["_Stopped"]
 index = 0
 reason = "serializes the stopped outcome and its cause for callers and the saved report"
 
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_open_existing"
+catches = ["OSError"]
+index = 0
+reason = "treats a missing or unreadable entry directory as not live so the forecast and run continue"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_is_live"
+catches = ["OSError"]
+index = 0
+reason = "treats a failed liveness probe as a dead entry so a queue entry never stops or delays a run"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_lock_entry"
+catches = ["OSError"]
+index = 0
+reason = "leaves the entry unpublished when its lock cannot be taken so the run still takes the lane lock"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_read_json"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "treats an unreadable or malformed queue entry or hold file as absent for the forecast"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_write_json"
+catches = ["OSError"]
+index = 0
+reason = "drops an entry or hold update that cannot be written so the run never stops or delays"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_close_entry"
+catches = ["OSError"]
+index = 0
+reason = "ignores a descriptor close failure while releasing a completed queue entry"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_create_entry"
+catches = ["OSError"]
+index = 0
+reason = "publishes no entry in a read-only lane so the run still waits on the lane lock alone"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "predicted_wait"
+catches = ["OSError"]
+index = 0
+reason = "returns zero wait when the lane entries cannot be listed"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "read_test_times"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "treats an absent test-times file as no recorded times or speed samples"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "parse_junit_durations"
+catches = ["ValueError"]
+index = 0
+reason = "skips a JUnit case whose time attribute is not a number"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "default_worker_count"
+catches = ["ValueError"]
+index = 0
+reason = "falls back to the CPU limit when the worker environment value is not an integer"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "_body"
+catches = ["JSONDecodeError", "ValueError"]
+index = 0
+reason = "skips a check-run whose body is not JSON when collecting machine speed samples"
+
+[[handler]]
+path = "orchestra/tuner/selection/impacted.py"
+function = "_record_local_times"
+catches = ["OSError", "TestTimesError"]
+index = 0
+reason = "keeps the local check verdict when the times file cannot be read or written"
+
 [[suppress]]
 path = "orchestra/canon/sqlite_schema.py"
 function = "migrate_record_refs"

@@ -194,6 +194,8 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
     "task": (),
     "task resume": ("--cwd", "--json", "--store"),
     "task land": ("--cwd", "--evidence", "--json", "--schema", "--store"),
+    "test-times": (),
+    "test-times seed": ("--cwd", "--log", "--store"),
     "artifact": (),
     "artifact publish": (
         "--cwd",

@@ -60,6 +60,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "store path",
         "store scan",
         "task resume",
+        "test-times seed",
         "verify assertion-red",
         "verify attest emit",
         "verify attest verify",

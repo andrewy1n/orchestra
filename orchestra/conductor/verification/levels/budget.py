@@ -85,9 +85,19 @@ def announce_queue(name: str) -> None:
     print(f"{name}: queued for host verification", file=sys.stderr, flush=True)
 
 
+def predicted_wait(*, small: bool = False) -> float:
+    """Return the predicted wait for a new arrival at the host slot."""
+    directory = queue_wait.lane_directory(os.environ, small=small)
+    return queue_wait.predicted_wait(directory)
+
+
 @contextmanager
 def verification_slot(
-    name: str, on_queue: QueueCallback | None = None, *, small: bool = False
+    name: str,
+    on_queue: QueueCallback | None = None,
+    *,
+    small: bool = False,
+    predicted_s: float | None = None,
 ) -> Generator[float]:
     if inherited():
         yield 0.0
@@ -99,15 +109,21 @@ def verification_slot(
         waited = 0.0
         if not lock.acquire(blocking=False):
             started = time.monotonic()
-            if on_queue is None:
-                announce_queue(name)
-            else:
-                on_queue(name)
-            try:
-                with queue_wait.signalled():
-                    lock.acquire()
-            finally:
-                if on_queue is not None:
-                    on_queue(None)
-            waited = time.monotonic() - started
-        yield waited
+            with queue_wait.queue_entry(directory, name, predicted_s, holder=False) as entry:
+                if on_queue is None:
+                    announce_queue(name)
+                else:
+                    on_queue(name)
+                try:
+                    with queue_wait.signalled():
+                        lock.acquire()
+                    if entry is not None:
+                        entry.becoming_holder()
+                finally:
+                    if on_queue is not None:
+                        on_queue(None)
+                waited = time.monotonic() - started
+                yield waited
+            return
+        with queue_wait.queue_entry(directory, name, predicted_s, holder=True):
+            yield waited

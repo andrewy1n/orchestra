@@ -116,6 +116,25 @@ or stale. A failed fetch leaves the later task-close check to fail and name the 
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
 Fetch refuses a malformed map.
 
+`test-times.json` sits beside the coverage map and stores local and CI seconds for each
+test file separately, plus machine speed samples. A local `test-impacted` run replaces
+the local seconds of each file named by its JUnit reports. An estimate uses local seconds
+first, then CI seconds, then one second for an unknown file. A malformed times file makes
+the estimate unavailable with a reason that names the file; the check still runs locally
+and keeps its verdict. Machine speed is the median of the last 20 ratios of real time to
+unscaled time. With no sample it is 1.0. Unscaled time is the sum of the file seconds
+divided by the worker count.
+
+`orchestra test-times seed --log <path>` fills CI seconds from a saved CI log and machine
+speed from recorded check-runs. The log can be plain pytest `--durations` output or `gh run
+view --log` output. Each file in the log gets the sum of its setup, call and teardown
+seconds. Speed samples come from passed `test-impacted` check-runs that were not reused;
+the seed reads their selected files from the check-run body and their real time from
+`duration_s`. The check-run body may name its worker count; otherwise the seed uses the
+log's xdist worker count, or the automatic worker limit. A second run with the same input
+gives the same file. A missing log, or a log with no duration line, exits non-zero with
+the path and leaves the times file unchanged.
+
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass
 with `reused_from` set to that earlier run. The key is the check name, the

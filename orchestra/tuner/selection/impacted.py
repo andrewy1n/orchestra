@@ -31,6 +31,12 @@ from orchestra.tuner.selection.coverage_map import (
     can_load_tests,
     read_coverage_map,
 )
+from orchestra.tuner.selection.durations import (
+    TIMES_FILENAME,
+    TestTimesError,
+    junit_node_id,
+    record_junit_reports,
+)
 from orchestra.tuner.selection.settings import (
     PLUGIN_ID,
     always_patterns,
@@ -132,9 +138,14 @@ class ImpactedPlugin:
                 raise ValueError(f"test-impacted output {key} must list test files")
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
-        chosen = _choose(config, context, self._map_path or coverage_map_path(context.root))
+        map_path = self._map_path or coverage_map_path(context.root)
+        chosen = _choose(config, context, map_path)
         return _run_selected(
-            config, context, self._run or partial(run_argv, mirror=context.live_output), chosen
+            config,
+            context,
+            self._run or partial(run_argv, mirror=context.live_output),
+            chosen,
+            map_path.with_name(TIMES_FILENAME),
         )
 
 
@@ -489,6 +500,7 @@ def _run_selected(
     context: PluginContext,
     runner: Runner,
     plan: _Plan,
+    times_path: Path | None = None,
 ) -> TechniqueResult:
     files = plan.selection.files
     reduced = plan.selection.reduced
@@ -525,6 +537,7 @@ def _run_selected(
             argv = _with_confcutdir(base_runner, confcutdir)
             result = runner(context.root, _expand(argv, group, report))
             junit_ids = _junit_failures(report_path, group) if result.code != 0 else ()
+            _record_local_times(times_path, report_path, group)
         finally:
             report_path.unlink(missing_ok=True)
         ran_groups.append({"files": _json_strings(group), "exit_code": result.code})
@@ -698,22 +711,17 @@ def _junit_failures(path: Path, files: Sequence[str] = ()) -> tuple[str, ...]:
             continue
         classname = case.get("classname") or ""
         name = case.get("name") or ""
-        failed.append(_node_id(classname, name, files))
+        failed.append(junit_node_id(classname, name, files))
     return tuple(failed)
 
 
-def _node_id(classname: str, name: str, files: Sequence[str]) -> str:
-    """Turn a JUnit classname into a pytest node id when the test file is known."""
-    modules = {path[:-3].replace("/", "."): path for path in files if path.endswith(".py")}
-    parts = classname.split(".") if classname else []
-    for end in range(len(parts), 0, -1):
-        path = modules.get(".".join(parts[:end]))
-        if path is None:
-            continue
-        return "::".join((path, *parts[end:], name))
-    if classname:
-        return f"{classname}::{name}" if name else classname
-    return name
+def _record_local_times(path: Path | None, report: Path, files: Sequence[str]) -> None:
+    if path is None:
+        return
+    try:
+        record_junit_reports(path, [(report, files)])
+    except (OSError, TestTimesError):
+        return
 
 
 def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
