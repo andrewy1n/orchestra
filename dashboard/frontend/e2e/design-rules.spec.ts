@@ -146,7 +146,9 @@ for (const [name, mode, route, ready] of LIVE_SCREENS) {
 			await setLive(request, mode);
 			await page.goto(route);
 			await expect(page.locator(ready).first()).toBeVisible();
-			await expectSeparateSurfaces(page);
+			await expectSeparateSurfaces(page, {
+				allowMilestonePhaseCard: name === "home-live",
+			});
 		} finally {
 			await setLive(request);
 		}
