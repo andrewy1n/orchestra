@@ -92,7 +92,10 @@ def repository_merge_lock(repo: Path) -> Generator[None]:
 
 
 def _blocked(run: Run, landing: Landing, kind: ReasonKind, reason: str) -> Delivered:
-    _record(run, MergeDecision(landing.head_sha or "", "blocked", (MergeReason(kind, reason),)))
+    _record(
+        run,
+        MergeDecision(landing.head_sha or "", "blocked", (MergeReason(kind, reason),), False),
+    )
     return Delivered(landing.url, False, reason)
 
 

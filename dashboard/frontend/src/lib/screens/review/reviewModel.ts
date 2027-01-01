@@ -125,6 +125,8 @@ export interface Finding {
 	tag: string;
 	blocking: boolean;
 	text: string;
+	expected: string;
+	locations: string[];
 	details: string[];
 	tone?: "warn" | "bad";
 }
@@ -145,6 +147,8 @@ function reviewerFindings(review: PhaseReviewResponse): FindingsView {
 		tag: finding.blocking ? "Blocks merge" : sentenceCase(finding.severity),
 		blocking: finding.blocking,
 		text: finding.observed || finding.expected,
+		expected: finding.expected,
+		locations: finding.locations ?? [],
 		details: [
 			finding.expected,
 			finding.trigger,
@@ -190,6 +194,8 @@ export function findingsView(review: PhaseReviewResponse): FindingsView {
 				tone: item.tone,
 				blocking: false,
 				text: item.summary,
+				expected: "",
+				locations: [],
 				details: item.details ?? [],
 			})),
 		],
@@ -299,11 +305,18 @@ function nodePositions(count: number): number[] {
 	return [0.25, 0.45, 0.65];
 }
 
+export function mergedSpan(review: PhaseReviewResponse): string | null {
+	const pull = review.pull_request;
+	const opened = timeOf(pull?.created_at);
+	const merged = timeOf(pull?.merged_at);
+	if (opened === null || merged === null || merged < opened) return null;
+	return formatSpan(merged - opened);
+}
+
 export function mergedView(review: PhaseReviewResponse): MergedView | null {
 	const pull = review.pull_request;
 	if (pull?.state !== "MERGED") return null;
 	const opened = timeOf(pull.created_at);
-	const merged = timeOf(pull.merged_at);
 	const view = checksView(review.checks ?? []);
 	const totals = diffTotals(review.diff ?? []);
 	const after = (time: number | null): string | null =>
@@ -329,9 +342,10 @@ export function mergedView(review: PhaseReviewResponse): MergedView | null {
 	const at = nodePositions(kept.length);
 	const net = totals.additions - totals.deletions;
 	const stats: Stat[] = [];
-	if (opened !== null && merged !== null)
+	const span = mergedSpan(review);
+	if (span !== null)
 		stats.push({
-			value: formatSpan(merged - opened),
+			value: span,
 			label: "from open to merge",
 		});
 	if (view.total > 0)
@@ -374,14 +388,20 @@ export function cardModel(
 		merged: null,
 		message: "",
 	};
-	if (loadError)
+	if (loadError) {
+		const unknown = fallback.label === NO_PR_LABEL;
 		return {
 			...base,
 			kind: "unavailable",
 			tone: "run",
-			facts: [{ icon: "dot", tone: "dim", text: "Review data is unavailable" }],
+			title: unknown ? "Review data unavailable" : fallback.label,
+			url: unknown ? "" : fallback.url,
+			facts: unknown
+				? []
+				: [{ icon: "dot", tone: "dim", text: "Review data is unavailable" }],
 			message: loadError,
 		};
+	}
 	if (review === null) return base;
 	if (review.github_state === "no-pull-request")
 		return {
@@ -392,23 +412,22 @@ export function cardModel(
 			url: "",
 		};
 	const pull = review.pull_request;
-	if (review.github_state !== "available" || !pull)
+	if (review.github_state !== "available" || !pull) {
+		const status =
+			review.github_state === "loading"
+				? "Loading GitHub data"
+				: "GitHub data is unavailable";
+		const unknown = fallback.label === NO_PR_LABEL;
 		return {
 			...base,
 			kind: review.github_state === "loading" ? "pending" : "unavailable",
 			tone: "run",
-			facts: [
-				{
-					icon: "dot",
-					tone: "dim",
-					text:
-						review.github_state === "loading"
-							? "Loading GitHub data"
-							: "GitHub data is unavailable",
-				},
-			],
+			title: unknown ? status : fallback.label,
+			url: unknown ? "" : fallback.url,
+			facts: unknown ? [] : [{ icon: "dot", tone: "dim", text: status }],
 			message: review.github_error ?? "",
 		};
+	}
 	const view = checksView(review.checks ?? []);
 	const totals = diffTotals(review.diff ?? []);
 	const merged = mergedView(review);
@@ -456,21 +475,39 @@ export function cardModel(
 	};
 }
 
+export type RowTone = "ok" | "run" | "bad" | "dim" | "done";
 export type BarState = "ok" | "run" | "wait" | "fail";
 
-export interface Bar {
+export interface CheckLine {
 	name: string;
+	source: string;
 	state: BarState;
-	height: number;
+	duration: string;
 	text: string;
 	url: string;
 }
 
-export interface CiView {
-	count: string;
-	bars: Bar[];
-	caption: string;
+export interface CheckGroup {
+	state: BarState;
+	label: string;
+	items: CheckLine[];
 }
+
+export interface ChecksDetail {
+	tone: RowTone;
+	summary: string;
+	meta: string;
+	strip: BarState[];
+	lines: CheckLine[];
+	groups: CheckGroup[];
+}
+
+const CHECK_GROUP_ORDER: readonly { state: BarState; label: string }[] = [
+	{ state: "fail", label: "Failed" },
+	{ state: "run", label: "Running" },
+	{ state: "wait", label: "Not started" },
+	{ state: "ok", label: "Passed" },
+];
 
 const BAR_STATES: Readonly<Record<ReviewCheck["state"], BarState>> = {
 	pass: "ok",
@@ -502,40 +539,461 @@ function barText(check: ReviewCheck, state: BarState): string {
 	}
 }
 
-export function ciView(checks: readonly ReviewCheck[]): CiView {
+export function checksDetail(checks: readonly ReviewCheck[]): ChecksDetail {
 	const view = checksView(checks);
 	const sorted = [...checks].sort(
 		(a, b) =>
-			(a.duration_seconds ?? 0) - (b.duration_seconds ?? 0) ||
+			(b.duration_seconds ?? -1) - (a.duration_seconds ?? -1) ||
 			a.name.localeCompare(b.name),
 	);
-	const longest = Math.max(
-		1,
-		...sorted.map((check) => check.duration_seconds ?? 0),
-	);
-	const bars = sorted.map((check) => {
+	const lines = sorted.map((check) => {
 		const state = BAR_STATES[check.state];
 		return {
 			name: check.name,
+			source: check.source,
 			state,
-			height: Math.max(
-				8,
-				100 * Math.sqrt((check.duration_seconds ?? 0) / longest),
-			),
+			duration:
+				check.duration_seconds === null
+					? ""
+					: formatDuration(check.duration_seconds),
 			text: barText(check, state),
 			url: check.url,
 		};
 	});
-	const slowest = sorted.at(-1)?.duration_seconds ?? 0;
+	const slowest = Math.max(
+		0,
+		...checks.map((check) => check.duration_seconds ?? 0),
+	);
+	let tone: RowTone = "dim";
+	let summary = "No checks";
+	let meta = "";
+	if (view.total > 0) {
+		if (view.failed > 0) {
+			tone = "bad";
+			summary = `${view.passed} of ${view.total} passed, ${view.failed} failed`;
+			meta = `slowest ${formatDuration(slowest)}`;
+		} else if (view.pending > 0) {
+			tone = "run";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta =
+				view.missing > 0
+					? `${view.pending} running, ${view.missing} not started`
+					: `${view.pending} running`;
+		} else if (view.passed === view.total) {
+			tone = "ok";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta = `slowest ${formatDuration(slowest)}`;
+		} else if (view.passed === 0) {
+			tone = "dim";
+			summary = "Not started";
+			meta = "no check has reported on this head";
+		} else {
+			tone = "dim";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta = view.missing > 0 ? `${view.missing} not started` : "";
+		}
+	}
+	const groups = CHECK_GROUP_ORDER.flatMap(({ state, label }) => {
+		const items = lines.filter((line) => line.state === state);
+		return items.length ? [{ state, label, items }] : [];
+	});
 	return {
-		count:
-			view.total === 0 ? "No checks" : `${view.passed} of ${view.total} passed`,
-		bars,
-		caption:
-			view.total > 0 && view.passed === view.total
-				? `Each bar is one check. The slowest took ${formatDuration(slowest)}.`
-				: "Each bar is one check. Taller bars take longer.",
+		tone,
+		summary,
+		meta,
+		strip: sorted.map((check) => BAR_STATES[check.state]),
+		lines,
+		groups,
 	};
+}
+
+export interface VerdictView {
+	label: string;
+	tone: RowTone;
+	why: string;
+}
+
+export interface LandingView {
+	tone: RowTone;
+	icon: "click" | "x" | "merge" | "run" | "dash";
+	label: string;
+	note: string;
+}
+
+interface LandingState {
+	tone: RowTone;
+	landingTone: RowTone;
+	icon: LandingView["icon"];
+	verdictLabel: string;
+	verdictWhy: string;
+	landingLabel: string;
+	landingNote: string;
+}
+
+function joinSentence(parts: string[]): string {
+	if (parts.length === 0) return "";
+	if (parts.length === 1) return `${parts[0]}.`;
+	const head = parts.slice(0, -1).join(", ");
+	const tail = parts[parts.length - 1];
+	return `${head} and ${tail}.`;
+}
+
+function reasonText(kind: string, detail: string): string {
+	switch (kind) {
+		case "human-policy":
+			return "The landing policy asks a person to merge.";
+		case "ui":
+			return "UI changes require human approval.";
+		case "mergeability-unavailable":
+			return "Mergeability is unavailable for this head.";
+		case "conflicts":
+			return "The pull request has conflicts with main.";
+		case "base-overlap":
+			return `Base overlaps main at ${detail}.`;
+		case "trust-surface":
+			return `Trust-surface path changed: ${detail}.`;
+		case "migration":
+			return `Schema migration path changed: ${detail}.`;
+		case "human-findings": {
+			const text = detail.replace(/\.$/, "");
+			return text
+				? `${sentenceCase(text)}.`
+				: "An open finding blocks the merge.";
+		}
+		default: {
+			const text = detail.replace(/\.$/, "");
+			if (text) return `${sentenceCase(text)}.`;
+			return `${sentenceCase(kind.replace(/-/g, " "))}.`;
+		}
+	}
+}
+
+function reasonSummary(
+	reasons: readonly { kind: string; detail: string }[],
+): string {
+	return [
+		...new Set(reasons.map((reason) => reasonText(reason.kind, reason.detail))),
+	].join(" ");
+}
+
+export interface ActionFailure {
+	action: "merge" | "cancel";
+	message: string;
+}
+
+function failureState(failure: ActionFailure): LandingState {
+	const refused = /refused/i.test(failure.message);
+	const verdictLabel =
+		failure.action === "cancel"
+			? refused
+				? "Auto-merge cancel refused"
+				: "Auto-merge cancel failed"
+			: refused
+				? "Merge refused"
+				: "Merge failed";
+	return {
+		tone: "bad",
+		landingTone: "bad",
+		icon: "x",
+		verdictLabel,
+		verdictWhy: failure.message,
+		landingLabel: verdictLabel,
+		landingNote: failure.message,
+	};
+}
+
+function landingState(
+	review: PhaseReviewResponse,
+	failure: ActionFailure | null = null,
+): LandingState {
+	const pull = review.pull_request;
+	if (review.github_state !== "available" || !pull)
+		return {
+			tone: "dim",
+			landingTone: "dim",
+			icon: "dash",
+			verdictLabel: "Review unavailable",
+			verdictWhy: review.github_error ?? "GitHub data is unavailable.",
+			landingLabel: "Not available",
+			landingNote: "",
+		};
+	const view = checksView(review.checks ?? []);
+	const findings = findingsView(review);
+	const span = mergedSpan(review);
+	if (pull.state === "MERGED") {
+		const merged = mergedView(review);
+		const parts: string[] = [];
+		if (span !== null) parts.push(`Merged ${span} after it opened`);
+		if (merged?.sha) parts.push(`as commit ${merged.sha}`);
+		if (view.total > 0)
+			parts.push(`after ${view.passed} of ${view.total} checks passed`);
+		const why = joinSentence(parts);
+		return {
+			tone: "done",
+			landingTone: "done",
+			icon: "merge",
+			verdictLabel: "Merged into main",
+			verdictWhy: why
+				? `${sentenceCase(why)}`
+				: "The pull request is merged into main.",
+			landingLabel: "Merged into main",
+			landingNote: span !== null ? `${span} from open to merge` : "",
+		};
+	}
+	if (pull.state === "CLOSED")
+		return {
+			tone: "bad",
+			landingTone: "bad",
+			icon: "x",
+			verdictLabel: "Closed without a merge",
+			verdictWhy: "This pull request was closed before it landed.",
+			landingLabel: "Closed without a merge",
+			landingNote: "",
+		};
+	if (failure) return failureState(failure);
+	const decision = review.merge_decision;
+	if (!decision)
+		return {
+			tone: "dim",
+			landingTone: "dim",
+			icon: "dash",
+			verdictLabel: "Merge status unavailable",
+			verdictWhy: "The backend did not return a merge decision for this head.",
+			landingLabel: "Merge status unavailable",
+			landingNote: "The merge decision is missing.",
+		};
+	const reasons = decision.reasons ?? [];
+	const kinds = new Set(reasons.map((reason) => reason.kind));
+	const summary = reasonSummary(reasons);
+	if (decision.decision === "blocked") {
+		if (decision.pending_ci) {
+			const auto = review.merge_action === "cancel";
+			return {
+				tone: "run",
+				landingTone: "run",
+				icon: "run",
+				verdictLabel: auto ? "Auto-merge on" : "Waiting for checks",
+				verdictWhy: auto
+					? "Merges as soon as the remaining checks pass."
+					: `${view.passed} of ${plural(view.total, "check")} passed, ${view.pending} still running.`,
+				landingLabel: auto ? "Auto-merge on" : "Waiting for checks",
+				landingNote: auto
+					? "merges when checks pass"
+					: "enable auto-merge to land it when checks pass",
+			};
+		}
+		if (kinds.size === 1 && kinds.has("repair-sign-off"))
+			return {
+				tone: "run",
+				landingTone: "run",
+				icon: "click",
+				verdictLabel: "Needs repair sign-off",
+				verdictWhy: summary || "A person must sign off the repair.",
+				landingLabel: "Needs repair sign-off",
+				landingNote: summary || "a person must sign off the repair",
+			};
+		let verdictLabel = "Merge is blocked";
+		let tone: RowTone = "bad";
+		let icon: LandingView["icon"] = "x";
+		if (kinds.has("human-findings")) {
+			const count = reasons.filter(
+				(reason) => reason.kind === "human-findings",
+			).length;
+			verdictLabel = `Blocked by ${plural(count, "problem")} to fix`;
+		} else if (kinds.has("conflicts")) {
+			verdictLabel = "Blocked by conflicts";
+		} else if (kinds.has("mergeability-unavailable")) {
+			verdictLabel = "Mergeability is unavailable";
+		} else if (kinds.has("ci-failed")) {
+			const count = reasons.filter(
+				(reason) => reason.kind === "ci-failed",
+			).length;
+			verdictLabel = `${plural(count, "check")} failed`;
+		} else if (kinds.size === 1 && kinds.has("draft")) {
+			verdictLabel = "Draft pull request";
+			tone = "run";
+			icon = "dash";
+		} else if (kinds.size === 1 && kinds.has("head-mismatch")) {
+			verdictLabel = "Head changed";
+			tone = "run";
+			icon = "dash";
+		}
+		const blocked = summary || "The merge decision blocks this head.";
+		return {
+			tone,
+			landingTone: tone,
+			icon,
+			verdictLabel,
+			verdictWhy: blocked,
+			landingLabel:
+				kinds.size === 1 && kinds.has("draft") ? "Draft" : "Blocked",
+			landingNote: blocked,
+		};
+	}
+	if (decision.decision !== "wait-for-human" && decision.decision !== "merge")
+		throw new Error(`Unknown merge decision: ${String(decision.decision)}`);
+	const auto = review.merge_action === "cancel";
+	if (auto)
+		return {
+			tone: "run",
+			landingTone: "run",
+			icon: "run",
+			verdictLabel: "Auto-merge on",
+			verdictWhy: "Merges as soon as the remaining checks and review pass.",
+			landingLabel: "Auto-merge on",
+			landingNote: "merges when checks and review pass",
+		};
+	const stale =
+		review.review !== null &&
+		review.review !== undefined &&
+		pull.head_sha !== ""
+			? review.review.head !== pull.head_sha
+			: false;
+	if (stale)
+		return {
+			tone: "run",
+			landingTone: "run",
+			icon: "click",
+			verdictLabel: "Review is out of date",
+			verdictWhy: "The latest review covers an older commit.",
+			landingLabel: "Review is out of date",
+			landingNote: "review the current head before merging",
+		};
+	if (review.review_state === "no-review")
+		return {
+			tone: "run",
+			landingTone: "run",
+			icon: "run",
+			verdictLabel: "No review yet",
+			verdictWhy: "The reviewer has not reported on this head.",
+			landingLabel: "No review yet",
+			landingNote: "the reviewer has not reported on this head",
+		};
+	if (review.review_state === "unavailable")
+		return {
+			tone: "dim",
+			landingTone: "dim",
+			icon: "dash",
+			verdictLabel: "Review unavailable",
+			verdictWhy: "The review result cannot be read.",
+			landingLabel: "Review unavailable",
+			landingNote: "the review result cannot be read",
+		};
+	if (view.total === 0)
+		return {
+			tone: "run",
+			landingTone: "run",
+			icon: "dash",
+			verdictLabel: "No checks reported",
+			verdictWhy: "No checks have reported for this head.",
+			landingLabel: "No checks reported",
+			landingNote: "no checks have reported for this head",
+		};
+	if (view.failed > 0) {
+		const why = `${view.passed} of ${view.total} checks passed, ${view.failed} failed.`;
+		return {
+			tone: "bad",
+			landingTone: "bad",
+			icon: "x",
+			verdictLabel: `${plural(view.failed, "check")} failed`,
+			verdictWhy: why,
+			landingLabel: "Blocked",
+			landingNote: why,
+		};
+	}
+	if (view.passed < view.total) {
+		const notStarted = view.pending === 0 && view.missing > 0;
+		const label = notStarted ? "Checks have not started" : "Waiting for checks";
+		const why = notStarted
+			? `No check has reported on this head; ${view.passed} of ${view.total} passed.`
+			: `${view.passed} of ${plural(view.total, "check")} passed, ${view.pending} still running${view.missing > 0 ? `, ${view.missing} not started` : ""}.`;
+		return {
+			tone: "run",
+			landingTone: "run",
+			icon: "run",
+			verdictLabel: label,
+			verdictWhy: why,
+			landingLabel: label,
+			landingNote: notStarted
+				? "checks have not reported on this head"
+				: "checks must pass before merging",
+		};
+	}
+	if (!decision.mergeability_checked)
+		return {
+			tone: "dim",
+			landingTone: "dim",
+			icon: "dash",
+			verdictLabel: "Mergeability not checked",
+			verdictWhy: "The backend did not check mergeability for this head.",
+			landingLabel: "Mergeability not checked",
+			landingNote: "mergeability was not checked",
+		};
+	const notes = findings.items.length;
+	const parts = [
+		`${view.passed} of ${plural(view.total, "check")} passed`,
+		notes > 0 ? `review passed with ${plural(notes, "note")}` : "review passed",
+		"no conflicts with main",
+	];
+	const base = joinSentence(parts);
+	if (decision.decision === "wait-for-human") {
+		const landingNote = summary || "The landing policy asks a person to merge.";
+		return {
+			tone: "ok",
+			landingTone: "run",
+			icon: "click",
+			verdictLabel: "Ready for you to merge",
+			verdictWhy: `${sentenceCase(base)}${summary ? ` ${summary}` : ""}`,
+			landingLabel: "Needs your click",
+			landingNote,
+		};
+	}
+	if (decision.decision === "merge")
+		return {
+			tone: "ok",
+			landingTone: "ok",
+			icon: "merge",
+			verdictLabel: "Ready to merge",
+			verdictWhy: `${sentenceCase(base)} No person is needed to land it.`,
+			landingLabel: "Automatic merge",
+			landingNote: "merges when checks and review pass",
+		};
+	throw new Error(`Unknown merge decision: ${String(decision.decision)}`);
+}
+
+export function verdictView(
+	review: PhaseReviewResponse,
+	failure: ActionFailure | null = null,
+): VerdictView {
+	const state = landingState(review, failure);
+	return {
+		label: state.verdictLabel,
+		tone: state.tone,
+		why: state.verdictWhy,
+	};
+}
+
+export function landingRow(
+	review: PhaseReviewResponse,
+	failure: ActionFailure | null = null,
+): LandingView {
+	const state = landingState(review, failure);
+	return {
+		tone: state.landingTone,
+		icon: state.icon,
+		label: state.landingLabel,
+		note: state.landingNote,
+	};
+}
+
+export function reviewTone(review: PhaseReviewResponse): RowTone {
+	if (review.review_state === "no-review") return "dim";
+	if (review.review_state === "unavailable" || !review.review) return "dim";
+	const head = review.pull_request?.head_sha;
+	if (head && review.review.head !== head) return "run";
+	const view = reviewerFindings(review);
+	if (view.problems > 0 || review.review.verdict === "NEEDS_WORK") return "bad";
+	return "ok";
 }
 
 const GROUP_LABELS: Readonly<Record<ReviewDiffGroup["group"], string>> = {
@@ -561,6 +1019,7 @@ export interface ChangeView {
 	files: string;
 	rows: ChangeRow[];
 	note: string;
+	noteTone: RowTone;
 }
 
 export function changeView(review: PhaseReviewResponse): ChangeView {
@@ -577,11 +1036,35 @@ export function changeView(review: PhaseReviewResponse): ChangeView {
 		1,
 		...largest.map((row) => row.additions + row.deletions),
 	);
-	const reasons = review.merge_decision?.reasons ?? [];
+	const decision = review.merge_decision;
+	const reasons = decision?.reasons ?? [];
 	const conflicts = reasons.some((reason) => reason.kind === "conflicts");
 	const unknown = reasons.some(
 		(reason) => reason.kind === "mergeability-unavailable",
 	);
+	let note = "Merge status unavailable";
+	let noteTone: RowTone = "dim";
+	if (review.pull_request?.state === "MERGED") {
+		note = "Merged into main";
+		noteTone = "done";
+	} else if (review.pull_request?.state === "CLOSED") {
+		note = "Closed without a merge";
+		noteTone = "bad";
+	} else if (decision) {
+		if (!decision.mergeability_checked) {
+			note = "Mergeability not checked";
+			noteTone = "dim";
+		} else if (conflicts) {
+			note = "Conflicts with main";
+			noteTone = "bad";
+		} else if (unknown) {
+			note = "Mergeability is unavailable";
+			noteTone = "dim";
+		} else {
+			note = "No conflicts with main";
+			noteTone = "ok";
+		}
+	}
 	return {
 		files: plural(totals.files, "file"),
 		rows: largest.map((row) => ({
@@ -591,13 +1074,8 @@ export function changeView(review: PhaseReviewResponse): ChangeView {
 			addShare: (100 * row.additions) / widest,
 			delShare: (100 * row.deletions) / widest,
 		})),
-		note: !review.merge_decision
-			? ""
-			: conflicts
-				? "Conflicts with main"
-				: unknown
-					? "Mergeability is unavailable"
-					: "No conflicts with main",
+		note,
+		noteTone,
 	};
 }
 

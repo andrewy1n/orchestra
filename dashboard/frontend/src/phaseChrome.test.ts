@@ -11,6 +11,7 @@ import {
 import {
 	blueprint,
 	phaseResponse,
+	progress,
 	pullRequest,
 	stagesAt,
 } from "./testing/phaseFixture";
@@ -87,6 +88,35 @@ describe("buildPhaseChrome", () => {
 		);
 		expect(chrome.pr).toMatchObject({ label: "⇄ Merged #163", tone: "merged" });
 		expect(chrome.next).toBe("Run close.");
+	});
+
+	it("R1 a merged PR ready to close does not read in progress", () => {
+		const chrome = buildPhaseChrome(
+			phaseResponse(
+				{ state: "in_progress" },
+				progress({
+					current: "close",
+					stages: stagesAt("close"),
+					pull_request: pullRequest("merged", 163),
+					reason: "ready-to-close",
+				}),
+			),
+		);
+		expect(chrome.state).toBe("ready to close");
+		expect(chrome.stateTone).toBe("merged");
+		const gated = buildPhaseChrome(
+			phaseResponse(
+				{ state: "in_progress" },
+				progress({
+					current: "close",
+					stages: stagesAt("close"),
+					pull_request: pullRequest("merged", 163),
+					reason: "a human gate is open",
+				}),
+			),
+		);
+		expect(gated.state).toBe("ready to close");
+		expect(gated.stateTone).toBe("merged");
 	});
 
 	it("R1 a blocked stage with blockers shows the card without a PR", () => {

@@ -65,13 +65,20 @@
             <PhaseNotes outcome={phase.chrome.outcome} linkCtx={phase.linkCtx} />
           {/if}
         {:else}
-          <ReviewTab
-            proof={detail.proof}
-            landed={phase.chrome.outcome?.landed ?? ""}
-            effort={detail.effort}
-            phase={detail.subject}
-            linkCtx={phase.linkCtx}
-          />
+          <svelte:boundary>
+            <ReviewTab
+              proof={detail.proof}
+              landed={phase.chrome.outcome?.landed ?? ""}
+              effort={detail.effort}
+              phase={detail.subject}
+              linkCtx={phase.linkCtx}
+            />
+            {#snippet failed(error)}
+              <p class="error-note" role="alert" data-review-error>
+                {error instanceof Error ? error.message : String(error)}
+              </p>
+            {/snippet}
+          </svelte:boundary>
         {/if}
       </PhaseTabBar>
     {:else}

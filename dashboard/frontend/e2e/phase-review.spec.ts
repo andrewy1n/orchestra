@@ -232,8 +232,14 @@ test("@r9 a refused merge request shows its message on the card", async ({
 }) => {
 	await setReviewState(request, "refused");
 	await openReview(page);
+	await expect(page.locator("[data-review-verdict]")).toHaveText(
+		"Checks have not started",
+	);
 	await control(page).click();
 	await expect(card(page).locator("[data-merge-error]")).toContainText(
+		"Merge refused",
+	);
+	await expect(page.locator("[data-review-verdict]")).toHaveText(
 		"Merge refused",
 	);
 	await expect(control(page)).toHaveText("Merge");
@@ -250,45 +256,44 @@ test("@r9 a phase without a pull request shows no control", async ({
 	await expect(page.locator("[data-review-walkthrough]")).toHaveCount(0);
 });
 
-test("@r9 the CI bars reach each check name with a click", async ({
+test("@r9 the Checks row opens to the check names and times", async ({
 	page,
 	request,
 }) => {
 	await setReviewState(request, "ready");
 	await openReview(page);
-	await expect(page.locator("[data-check-bar]")).toHaveCount(21);
-	await page.locator('[data-check-bar="test-contracts"]').click();
-	await expect(page.locator("[data-ci-caption]")).toContainText(
-		"test-contracts, passed in 5m 33s",
-	);
-	await page.locator('[data-check-bar="checks"]').click();
-	await expect(page.locator("[data-ci-caption]")).toContainText(
-		"checks, passed in 18s",
+	const row = page.locator("[data-review-ci]");
+	await expect(row).toContainText("21 of 21 passed");
+	await row.locator("> summary").click();
+	await expect(row.locator("[data-check-line]")).toHaveCount(21);
+	await expect(row.locator('[data-check-line="test-contracts"]')).toContainText(
+		"5m 33s",
 	);
 });
 
-test("@r9 a running check shows the time that it has used", async ({
+test("@r9 a running check shows how many checks still run", async ({
 	page,
 	request,
 }) => {
 	await setReviewState(request, "running");
 	await openReview(page);
-	await expect(page.locator('[data-bar-state="run"]')).toHaveCount(4);
-	await expect(page.locator('[data-bar-state="wait"]')).toHaveCount(2);
-	await page.locator('[data-bar-state="run"]').first().click();
-	await expect(page.locator("[data-ci-caption]")).toContainText(
-		/running for \d+s|running for \d+m/,
-	);
+	const row = page.locator("[data-review-ci]");
+	await expect(row.locator('[data-bar-state="run"]')).toHaveCount(4);
+	await expect(row.locator('[data-bar-state="wait"]')).toHaveCount(2);
+	await expect(row).toContainText("15 of 21 passed");
+	await expect(row).toContainText("4 running");
 });
 
-test("@r9 the Change panel lists the four largest groups", async ({
+test("@r9 the Change row lists the four largest groups", async ({
 	page,
 	request,
 }) => {
 	await setReviewState(request, "ready");
 	await openReview(page);
-	await expect(page.locator("[data-change-files]")).toHaveText("39 files");
-	await expect(page.locator("[data-change-row]")).toHaveText([
+	const row = page.locator("[data-review-change]");
+	await expect(row.locator("[data-change-files]")).toHaveText("39 files");
+	await row.locator("> summary").click();
+	await expect(row.locator("[data-change-row]")).toHaveText([
 		/Styles/,
 		/Components/,
 		/Tests/,
@@ -305,11 +310,11 @@ test("@r9 the findings show the tag, the text and the place", async ({
 	const blocking = page.locator('[data-finding][data-blocking="true"]');
 	await expect(blocking).toContainText("Blocks merge");
 	await expect(blocking).toContainText("shows no focus ring");
-	await blocking.locator("summary").click();
 	await expect(blocking.getByText(/ConfirmModal.svelte:31/)).toBeVisible();
-	await expect(
-		page.locator('[data-finding][data-blocking="false"]'),
-	).toContainText("Minor");
+	const minor = page.locator('[data-finding][data-blocking="false"]');
+	await expect(minor).toContainText("Minor");
+	await minor.locator("summary").click();
+	await expect(minor.getByText(/shared.css:14/)).toBeVisible();
 });
 
 test("@r9 the video chapters list the changed and new screens and seek", async ({
@@ -448,18 +453,11 @@ test("the scenario rail switches the demo by click and arrow keys", async ({
 	await expect(first).toBeFocused();
 	await second.click();
 	await expect(second).toHaveAttribute("aria-pressed", "true");
-	await demo.getByRole("button", { name: "Expand" }).click();
-	await expect(rail).toHaveCount(0);
-	await demo.getByRole("button", { name: "Stacked" }).click();
-	await expectAbove(
-		demo.getByRole("heading", { name: "Before" }),
-		demo.getByRole("heading", { name: "After" }),
-	);
-	await demo.getByRole("button", { name: "Side by side" }).click();
 	await expect(
-		demo.getByRole("button", { name: "Side by side" }),
-	).toHaveAttribute("aria-pressed", "true");
-	await demo.getByRole("button", { name: "Restore rail" }).click();
+		demo.getByRole("button", {
+			name: /Side by side|Stacked|Expand|Restore rail/,
+		}),
+	).toHaveCount(0);
 	await expect(second).toHaveAttribute("aria-pressed", "true");
 	const notice = page
 		.locator("[data-finding]")

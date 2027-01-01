@@ -218,6 +218,7 @@ def review_response(
             else "blocked",
             "reasons": reasons,
             "pending_ci": running,
+            "mergeability_checked": state in ("ready", "noui", "single-demo", "running", "auto"),
         },
         "request_state": "requested" if state == "auto" else "none",
         "requested_head": head if state == "auto" else None,
