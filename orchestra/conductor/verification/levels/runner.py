@@ -6,6 +6,7 @@ import time
 from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -20,6 +21,7 @@ from orchestra.conductor.verification.levels.plugin_run import (
     PluginTimeout,
     run_plugin,
 )
+from orchestra.conductor.verification.levels.progress import CheckWatch
 from orchestra.conductor.verification.levels.sarif_check import (
     SarifVerdict,
     discard_report,
@@ -134,8 +136,19 @@ class TriggerRun:
         return any(o.gate == "block" and o.status not in (PASS, SKIP) for o in self.outcomes)
 
 
-def _shell(command: str, *, cwd: Path, env: Mapping[str, str], timeout: int) -> _Completed:
-    return CliTool(cwd, timeout=timeout, env=env).capture_group(["sh", "-c", command])
+def _shell(
+    command: str,
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    timeout: int,
+    mirror: Path | None = None,
+) -> _Completed:
+    # A Python child holds its output in a buffer when stdout is not a terminal.
+    live = env if mirror is None else {**env, "PYTHONUNBUFFERED": "1"}
+    return CliTool(cwd, timeout=timeout, env=live).capture_group(
+        ["sh", "-c", command], mirror=mirror
+    )
 
 
 @dataclass
@@ -512,6 +525,35 @@ def _collect(outcome: CheckOutcome, sink: Callable[[CheckOutcome], None] | None)
     return outcome
 
 
+def _watched(
+    selection: Sequence[SelectedCheck],
+    settle: Callable[[SelectedCheck], CheckOutcome],
+    sink: Callable[[CheckOutcome], None] | None,
+    watch: CheckWatch,
+) -> tuple[CheckOutcome, ...]:
+    outcomes: list[CheckOutcome] = []
+    watch.planned(tuple(item.check.id for item in selection))
+    try:
+        for item in selection:
+            watch.started(item.check.id)
+            outcome = _collect(settle(item), sink)
+            watch.finished(
+                outcome.check_id,
+                outcome.status,
+                seconds=outcome.duration_s,
+                queued_s=outcome.queue_s,
+                reason=outcome.reason,
+                reused=outcome.reused_from is not None,
+                output=outcome.output_tail,
+            )
+            outcomes.append(outcome)
+    except BaseException:
+        watch.close("interrupted")
+        raise
+    watch.close("finished")
+    return tuple(outcomes)
+
+
 def git_paths(root: Path, *args: str) -> tuple[str, ...] | Unavailable:
     result = Git(root).run("diff", "--name-only", "--no-renames", "-z", *args)
     if result.returncode != 0:
@@ -573,6 +615,7 @@ def run_trigger(
     kind: str | None = None,
     domain: str | None = None,
     cache_lookup: Callable[[str], Sequence[Record]] | None = None,
+    watch: CheckWatch | None = None,
 ) -> TriggerRun:
     del records
     config = load_project_config(root)
@@ -581,14 +624,23 @@ def run_trigger(
     env = pinned_code.without_pin(os.environ)
     if trigger == LAND_TRIGGER and config.ci.python:
         env["UV_PYTHON"] = config.ci.python
-    run = runner if runner is not None else _shell
     source = _path_source(root, trigger, changed_paths, base)
 
     invocation = PluginRun(config, kind=kind, domain=domain, base=base, phase=phase or "")
 
+    def queued(name: str | None) -> None:
+        if watch is not None:
+            watch.queued(name)
+        if on_queue is not None:
+            on_queue(name)
+        elif name is not None:
+            budget.announce_queue(name)
+
     def settle(selected: SelectedCheck) -> CheckOutcome:
         check = selected.check
         paths = source
+        mirror = None if watch is None else watch.output(check.id)
+        run = runner if runner is not None else partial(_shell, mirror=mirror)
 
         def execute() -> CheckOutcome:
             return run_check(
@@ -600,7 +652,7 @@ def run_trigger(
                 reuse,
                 revision,
                 plugins=invocation,
-                on_queue=on_queue,
+                on_queue=queued,
                 trigger=trigger,
             )
 
@@ -647,7 +699,10 @@ def run_trigger(
     if only_checks is not None:
         allowed = set(only_checks)
         selection = tuple(item for item in selection if item.check.id in allowed)
-    outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
+    if watch is None:
+        outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
+    else:
+        outcomes = _watched(selection, settle, on_outcome, watch)
     timings: list[LevelTiming] = []
     for spec in config.levels.values():
         if spec.trigger != trigger:

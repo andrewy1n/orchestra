@@ -11,6 +11,7 @@ from typing import TypeGuard
 
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.levels.cache_lookup import store_cache_lookup
+from orchestra.conductor.verification.levels.progress import watch_checks
 from orchestra.conductor.verification.levels.quarantine import read_quarantined
 from orchestra.conductor.verification.levels.runner import (
     CheckOutcome,
@@ -143,6 +144,17 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
             phase=phase if isinstance(phase, str) else None,
             cache_lookup=lookup,
             only_checks=_only_checks(request.get("only_checks")),
+            watch=(
+                watch_checks(
+                    Path(request["root"]),
+                    phase,
+                    trigger=request["trigger"],
+                    scope=phase,
+                    revision=request["revision"],
+                )
+                if isinstance(phase, str)
+                else None
+            ),
         )
         timings = list(finished.levels)
         reason = "completed"

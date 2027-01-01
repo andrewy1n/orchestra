@@ -250,6 +250,13 @@ def read_deliver_transcript_tail(
         return handle.read(size - start), start > 0
 
 
+def read_transcript_from(repo: Path, phase: str, name: str, offset: int) -> bytes:
+    """Read one transcript from byte `offset` to its end."""
+    with _transcript_path(repo, phase, name).open("rb") as handle:
+        handle.seek(offset)
+        return handle.read()
+
+
 def _transcript_path(repo: Path, phase: str, name: str) -> Path:
     _check_transcript_name(name)
     directory = phase_deliver_dir(repo, phase)

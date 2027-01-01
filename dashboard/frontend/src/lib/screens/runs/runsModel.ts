@@ -1,5 +1,6 @@
 import type {
 	RunJob,
+	RunnerStatus,
 	RunPhase,
 	RunRow,
 	RunsResponse,
@@ -327,31 +328,59 @@ export function faultLabel(kind: RunJob["error_kind"]): string {
 	return kind === "none" ? "" : FAULTS[kind][0];
 }
 
-export interface RunnerRow {
-	name: string;
+export interface ModelRow {
+	model: string;
 	jobs: number;
 	detail: string;
+	limit: string;
 }
 
-export function runnerRows(entries: RunEntry[]): RunnerRow[] {
-	const byRunner = new Map<string, RunJob[]>();
+function limitText(runners: RunnerStatus[]): string {
+	const notes = runners.flatMap((runner) => {
+		if (runner.cooldown_end !== null)
+			return [`Paused until ${clockTime(runner.cooldown_end * 1000)}`];
+		if (runner.quota_reset !== null)
+			return [`Quota used until ${clockTime(runner.quota_reset * 1000)}`];
+		if (runner.quota_max !== null)
+			return [`${runner.quota_used} of ${runner.quota_max} quota jobs used`];
+		return [];
+	});
+	return [...new Set(notes)].join(", ");
+}
+
+/** The work of each model in the runs, and what limits it now. */
+export function modelRows(
+	entries: RunEntry[],
+	runners: RunnerStatus[],
+): ModelRow[] {
+	const byModel = new Map<string, RunJob[]>();
 	for (const job of entries.flatMap(({ run }) => run.jobs)) {
-		byRunner.set(job.runner, [...(byRunner.get(job.runner) ?? []), job]);
+		const model = job.model || job.runner;
+		byModel.set(model, [...(byModel.get(model) ?? []), job]);
 	}
-	return [...byRunner]
+	for (const runner of runners) {
+		const model = runner.model || runner.name;
+		if (!byModel.has(model) && limitText([runner])) byModel.set(model, []);
+	}
+	return [...byModel]
 		.sort(([, a], [, b]) => b.length - a.length)
-		.map(([name, jobs]) => {
+		.map(([model, jobs]) => {
 			const faults = FAULT_KINDS.flatMap((kind) => {
 				const count = jobs.filter((job) => job.error_kind === kind).length;
 				return count ? [plural(count, ...FAULTS[kind])] : [];
 			});
 			return {
-				name,
+				model,
 				jobs: jobs.length,
-				detail: [
-					formatLength(total(jobs.map((job) => job.duration_s ?? 0))),
-					...faults,
-				].join(", "),
+				detail: jobs.length
+					? [
+							formatLength(total(jobs.map((job) => job.duration_s ?? 0))),
+							...faults,
+						].join(", ")
+					: "",
+				limit: limitText(
+					runners.filter((runner) => (runner.model || runner.name) === model),
+				),
 			};
 		});
 }

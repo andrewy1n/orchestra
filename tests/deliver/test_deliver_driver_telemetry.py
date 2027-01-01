@@ -502,7 +502,6 @@ def test_a_shared_batch_logs_its_members_and_counts_cost_once(tmp_path: Path) ->
     assert attempt.job_id is not None
     assert view.totals.tokens_total == attempt.tokens_total
     assert view.totals.cost_usd == (attempt.cost_usd or 0.0)
-    assert sum(cost.jobs for cost in view.role_costs) == 1
     job_events = [event for event in read_events(repo, PHASE) if event.kind == "JOB"]
     assert [event.fields.get("point") for event in job_events] == ["start", "end"]
     assert [event.fields.get("members") for event in job_events] == [["a", "b"], ["a", "b"]]

@@ -19,6 +19,7 @@ from orchestra.conductor.agents.runs import (
     StoppedRun,
     deliver_runs,
     event_time,
+    live_phases,
     resume_prompt,
     stopped_runs,
 )
@@ -49,6 +50,7 @@ class RunJob:
     role: str
     name: str
     runner: str
+    model: str
     started_at: datetime
     duration_s: float | None
     tokens_total: int | None
@@ -101,7 +103,8 @@ def runs_view(target: Project, now: datetime, pull_requests: PullRequestListing)
     """
     root = target.project_root
     history = deliver_runs(root)
-    stopped = stopped_runs(history)
+    live = live_phases(root)
+    stopped = stopped_runs(history, live)
     records = store.catalog_records(target)
     known = current_phases(records)
     since = now - RUN_WINDOW
@@ -112,7 +115,15 @@ def runs_view(target: Project, now: datetime, pull_requests: PullRequestListing)
         jobs = read_jobs(root, name)
         events = read_events(root, name)
         phase = _phase(
-            root, records, known.get(name), name, runs, stopped.get(name), jobs, pull_requests
+            root,
+            records,
+            known.get(name),
+            name,
+            runs,
+            stopped.get(name),
+            jobs,
+            pull_requests,
+            name in live,
         )
         shown = [
             _row(run, runs[index + 1] if index + 1 < len(runs) else None, jobs, events)
@@ -136,21 +147,22 @@ def _phase(
     stopped: StoppedRun | None,
     jobs: Sequence[JobRecord],
     pull_requests: PullRequestListing,
+    live: bool,
 ) -> RunPhase:
     found = phase_pull_request(records, record, root, pull_requests) if record else None
     merged_at = next(
         (item.merged_at for item in pull_requests if found and item.number == found.number), None
     )
     merged = found is not None and found.state == "merged"
-    state = _state(record, runs[-1], stopped, merged)
-    live = read_run_state(root, name) if state == "running" else None
+    state = _state(record, runs[-1], stopped, merged, live)
+    run = read_run_state(root, name) if state == "running" else None
     counts = phase_counts(records, name)
     return RunPhase(
         subject=name,
         title=phase_title(record) if record else name,
         effort=(record_effort(record) or "") if record else "",
         state=state,
-        stage=live.stage if live else "",
+        stage=run.stage if run else "",
         prompt=resume_prompt(runs[-1]) if state == "stopped" else "",
         merged_at=merged_at,
         runs=len(runs),
@@ -167,9 +179,13 @@ def _phase(
 
 
 def _state(
-    record: Record | None, latest: DeliverRun, stopped: StoppedRun | None, merged: bool
+    record: Record | None,
+    latest: DeliverRun,
+    stopped: StoppedRun | None,
+    merged: bool,
+    live: bool,
 ) -> RunPhaseState:
-    if latest.outcome == "running":
+    if live or latest.outcome == "running":
         return "running"
     if merged or latest.outcome == "merged":
         return "merged"
@@ -225,6 +241,7 @@ def _jobs(run: DeliverRun, entries: Sequence[JobRecord]) -> tuple[RunJob, ...]:
             role=entry.role,
             name=entry.name,
             runner=entry.runner,
+            model=entry.model or "",
             started_at=event_time(entry.at) - timedelta(seconds=entry.duration_s),
             duration_s=entry.duration_s,
             tokens_total=entry.tokens_total,
@@ -239,6 +256,7 @@ def _jobs(run: DeliverRun, entries: Sequence[JobRecord]) -> tuple[RunJob, ...]:
                 role=entry.role,
                 name=entry.name,
                 runner=entry.runner,
+                model=entry.model or "",
                 started_at=event_time(entry.at),
                 duration_s=None,
                 tokens_total=None,

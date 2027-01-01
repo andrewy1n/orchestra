@@ -9,7 +9,7 @@ from orchestra.canon.lifecycle import LIVE_STAGED_STATES, is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections
 from orchestra.canon.types import Record
-from orchestra.conductor.agents.runs import phase_runs, stopped_runs
+from orchestra.conductor.agents.runs import live_phases, phase_runs, stopped_runs
 from orchestra.conductor.landing.landing import PROOF_PACKET, proof_packet
 from orchestra.conductor.tasks.assignment import ASSIGNMENT
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
@@ -206,7 +206,10 @@ def load_phase_detail(
                 catalog_records(target),
                 effort,
                 progress_by_phase,
-                stopped_runs({phase_subject: phase_runs(target.project_root, phase_subject)}),
+                stopped_runs(
+                    {phase_subject: phase_runs(target.project_root, phase_subject)},
+                    live_phases(target.project_root),
+                ),
             ),
         )
     phase_tasks = [

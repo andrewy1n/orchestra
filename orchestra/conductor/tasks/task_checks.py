@@ -12,6 +12,7 @@ from orchestra.canon.types import Record
 from orchestra.conductor.verification.levels import run_trigger
 from orchestra.conductor.verification.levels.cache_lookup import phase_cache_lookup
 from orchestra.conductor.verification.levels.calibration import known_calibration
+from orchestra.conductor.verification.levels.progress import watch_checks
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.records import (
     RESULT_BY_STATUS,
@@ -120,6 +121,9 @@ def task_check_refusals(
             for ob in plan(records).obligations
             if ob.source == "catalog" and ob.verifiers
         },
+        watch=watch_checks(
+            tree, phase, trigger=TASK_TRIGGER, scope=work_item.subject, revision=revision
+        ),
     )
     results = [
         new_check_run(

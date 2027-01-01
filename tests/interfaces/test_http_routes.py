@@ -237,9 +237,15 @@ CASES: dict[str, tuple[str, Callable[[Seed], dict[str, str]]]] = {
     "error-idea-unknown": ("/api/ideas/rec-missing", lambda _l: {}),
     "error-phase-missing-param": ("/api/phase", lambda _l: {"effort": "alpha"}),
     "deliver": ("/api/deliver", lambda _l: {"effort": "alpha", "phase": "p-one"}),
-    "deliver-transcript-invalid": (
-        "/api/deliver/transcript",
-        lambda _l: {"effort": "alpha", "phase": "p-one", "file": "../run.json"},
+    "live": ("/api/live", lambda _l: {}),
+    "deliver-story": ("/api/deliver/story", lambda _l: {"phase": "p-one"}),
+    "deliver-conversation-invalid": (
+        "/api/deliver/conversation",
+        lambda _l: {"phase": "p-one", "file": "../run.json"},
+    ),
+    "deliver-check-invalid": (
+        "/api/deliver/check",
+        lambda _l: {"phase": "p-one", "run": "../run", "name": "unit"},
     ),
     "runners": ("/api/runners", lambda _l: {}),
 }

@@ -145,7 +145,8 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                 need.kind == "run-stopped" and need.phase == phase.subject
                 for need in effort.needs_you
             )
-            running = progress.tasks.running > 0 and not stopped
+            live = phase.subject in snapshot.live_phases
+            running = live or (progress.tasks.running > 0 and not stopped)
             phases.append(
                 HubItem(
                     kind="phase",
@@ -167,6 +168,11 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
                     origins=snapshot.origins.get((effort.effort, phase.subject), []),
                 )
             )
+    needs = [
+        item
+        for item in needs
+        if item.kind != "draft-pr-blockers" or item.phase not in snapshot.live_phases
+    ]
     signing = {(item.effort, item.phase) for item in needs if item.kind == "repair-sign-off"}
     needs = [
         item

@@ -54,6 +54,10 @@ def _inherited() -> bool:
     return 0 < pid < 2**31 and pid != os.getpid() and ProcessHandle.pid_exists(pid)
 
 
+def announce_queue(name: str) -> None:
+    print(f"{name}: queued for host verification", file=sys.stderr, flush=True)
+
+
 @contextmanager
 def verification_slot(
     name: str, on_queue: QueueCallback | None = None, *, small: bool = False
@@ -69,7 +73,7 @@ def verification_slot(
         if not lock.acquire(blocking=False):
             started = time.monotonic()
             if on_queue is None:
-                print(f"{name}: queued for host verification", file=sys.stderr, flush=True)
+                announce_queue(name)
             else:
                 on_queue(name)
             try:

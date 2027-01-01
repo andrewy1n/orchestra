@@ -168,7 +168,7 @@ describe("stabilize model", () => {
 			lanes: [
 				{
 					name: "tests",
-					model: "Sonnet 5.5",
+					model: "Claude Sonnet 5.5",
 					status: "done",
 					duration: "2m 05s",
 					cost: "$0.40",

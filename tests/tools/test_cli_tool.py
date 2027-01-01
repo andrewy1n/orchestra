@@ -5,12 +5,13 @@ import sys
 import threading
 import time
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import ClassVar, Literal, overload
 
 import pytest
 
-from orchestra.tools.cli_tool import CliTool, run_subprocess
+from orchestra.tools.cli_tool import CliTool, process_alive, run_subprocess
 from orchestra.tools.errors import ToolError, ToolTimeoutError
 
 
@@ -413,3 +414,43 @@ def test_a_paused_command_gets_its_limit_moved(
     )
 
     assert attempt.timed_out is timed_out
+
+
+def test_mirrored_output_is_readable_while_the_command_runs(tmp_path: Path) -> None:
+    mirror = tmp_path / "check.log"
+    gate = tmp_path / "gate"
+    script = (
+        "import pathlib, sys, time\n"
+        "print('first', flush=True)\n"
+        f"gate = pathlib.Path({str(gate)!r})\n"
+        "while not gate.exists():\n    time.sleep(0.01)\n"
+        "print('last', file=sys.stderr)\n"
+        "raise SystemExit(3)\n"
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        running = pool.submit(
+            CliTool(tmp_path, timeout=30).capture_group,
+            [sys.executable, "-c", script],
+            mirror=mirror,
+        )
+        deadline = time.monotonic() + 20
+        while not mirror.is_file() or "first" not in mirror.read_text(encoding="utf-8"):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        assert not running.done()
+        gate.touch()
+        result = running.result(timeout=20)
+
+    assert (result.returncode, result.stdout, result.stderr) == (3, "first\n", "last\n")
+    assert mirror.read_text(encoding="utf-8") == "first\nlast\n"
+
+
+def test_mirrored_command_stops_its_process_group_on_timeout(tmp_path: Path) -> None:
+    child = tmp_path / "child"
+    command = ["sh", "-c", f"sleep 60 & echo $! > {child}; echo started; wait"]
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        CliTool(tmp_path, timeout=1).capture_group(command, mirror=tmp_path / "check.log")
+
+    assert (tmp_path / "check.log").read_text(encoding="utf-8") == "started\n"
+    assert not process_alive(int(child.read_text(encoding="utf-8")))

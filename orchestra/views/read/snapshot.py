@@ -25,7 +25,7 @@ from orchestra.composer.records import (
     read_area,
     read_idea,
 )
-from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, stopped_runs
+from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, live_phases, stopped_runs
 from orchestra.conductor.landing.landing import PROOF_PACKET
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
@@ -236,6 +236,7 @@ class Snapshot:
     pull_requests: PullRequestListing = ()
     project_needs: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
     origins: dict[tuple[str, str], list[PhaseOrigin]] = field(default_factory=dict)
+    live_phases: frozenset[str] = frozenset()
 
 
 _SNAPSHOT_TYPES = (
@@ -481,7 +482,8 @@ def _load_snapshot(
 ) -> Snapshot:
     catalog = store.catalog_at_token(target, token)
     progress = load_phase_progress(target, token, read_ref, pull_requests, strict_refs)
-    stopped = stopped_runs(deliver_runs(target.project_root))
+    live = live_phases(target.project_root)
+    stopped = stopped_runs(deliver_runs(target.project_root), live)
     listed = _list_all(target, _SNAPSHOT_TYPES, token)
     settings = configured_executor_settings(target)
     goals = [
@@ -646,6 +648,7 @@ def _load_snapshot(
             *repair_needs_items(every_record, target.project_root),
         ],
         phase_origins(every_record),
+        live,
     )
 
 
@@ -699,7 +702,8 @@ def _load_work_snapshot(
     target: Project, now: datetime, token: str, pull_requests: PullRequestListing
 ) -> Snapshot:
     progress = load_phase_progress(target, token, pull_requests=pull_requests)
-    stopped = stopped_runs(deliver_runs(target.project_root))
+    live = live_phases(target.project_root)
+    stopped = stopped_runs(deliver_runs(target.project_root), live)
     catalog = store.catalog_at_token(target, token)
     every_record = catalog.records
     listed: dict[str, list[Record]] = {record_type: [] for record_type in _WORK_TYPES}
@@ -833,4 +837,5 @@ def _load_work_snapshot(
             *repair_needs_items(every_record, target.project_root),
         ],
         phase_origins(every_record),
+        live,
     )

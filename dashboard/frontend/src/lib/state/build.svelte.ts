@@ -11,14 +11,12 @@ class BuildState {
 	data = $state<DeliverResponse | null>(null);
 	error = $state("");
 	loading = $state(false);
-	receivedAt = $state(0);
 	key = "";
 
 	reset() {
 		this.data = null;
 		this.error = "";
 		this.loading = false;
-		this.receivedAt = 0;
 		this.key = "";
 	}
 }
@@ -80,7 +78,6 @@ export function bindBuild() {
 				if (stale()) return;
 				deliverOk = true;
 				build.data = data;
-				build.receivedAt = Date.now();
 				build.loading = false;
 				build.error = phaseDone ? phaseMessage : "";
 				fetchedKey = key;
