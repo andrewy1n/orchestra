@@ -104,7 +104,7 @@ def test_setting_fields_cover_each_declared_domain() -> None:
         "config",
         "merge_timeout_s",
     )
-    assert _names(QUEUE_FIELDS) == ("shutdown_timeout_s",)
+    assert _names(QUEUE_FIELDS) == ("shutdown_timeout_s", "parallel")
     assert _names(AGENT_FIELDS) == (
         "runners",
         "tier_order",
@@ -138,6 +138,8 @@ def test_setting_fields_cover_each_declared_domain() -> None:
     assert QUEUE_FIELDS[0].inherits == "deliver.job_timeout_s"
     assert LAND_FIELDS[-1].default is None
     assert QUEUE_FIELDS[0].default is None
+    assert QUEUE_FIELDS[1].default == 1
+    assert QUEUE_FIELDS[1].inherits is None
 
 
 def test_parsers_read_declared_names_and_still_refuse_unknown_keys(tmp_path: Path) -> None:
@@ -311,6 +313,7 @@ def test_unset_operational_values_and_waits_have_default_origins(tmp_path: Path)
         "deliver.poll_interval_s",
         "land.merge_timeout_s",
         "queue.shutdown_timeout_s",
+        "queue.parallel",
     ):
         origin = resolved.origins[key]
         assert origin.layer == "default"
@@ -318,6 +321,8 @@ def test_unset_operational_values_and_waits_have_default_origins(tmp_path: Path)
         assert origin.commit is None
     assert resolved.origins["land.merge_timeout_s"].key == "deliver.job_timeout_s"
     assert resolved.origins["queue.shutdown_timeout_s"].key == "deliver.job_timeout_s"
+    assert resolved.origins["queue.parallel"].key == "queue.parallel"
+    assert resolved.queue_parallel == 1
     assert resolved.merge_timeout_s == resolved.deliver.job_timeout_s
     assert resolved.shutdown_timeout_s == resolved.deliver.job_timeout_s
 

@@ -49,11 +49,13 @@ tokens, cost, duration, pick, and the bare prompt and transcript filenames.
 The first run context of a phase writes `settings.json` with `job_timeout_s`,
 `fix_retries`, `poll_interval_s`, `merge_timeout_s` and the agent settings. Later
 `deliver run`, `deliver start`, `deliver respond` and a merged-phase resume reuse
-those values after `orchestra.toml` or `orchestra.local.toml` change. Verification,
-review, trust, land and sandbox policy still come from the current revision. An
-unreadable or invalid saved file refuses the run and names `--refresh-settings`.
-A merged-phase resume with no saved file and without `--refresh-settings` uses
-the config at the landing head and writes nothing.
+those values after `orchestra.toml`, `~/.canon/config.toml` or
+`orchestra.local.toml` change. Those operational values activate at the next
+phase boundary. Verification, review, trust, land and sandbox policy still come
+from the current revision. An unreadable or invalid saved file refuses the run
+and names `--refresh-settings`. A merged-phase resume with no saved file and
+without `--refresh-settings` resolves operational settings from the landing
+head's project config plus the global and local layers and writes nothing.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
@@ -88,9 +90,16 @@ server and approves each permission that your config does not deny. Name an
 ## Runner pools
 
 An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
-Setting either key beside it fails config load. An untracked
-`orchestra.local.toml` in the primary checkout may set `[agents]` and
+Setting either key beside it fails config load. Machine defaults load from
+`~/.canon/config.toml`. Resolution applies built-in defaults, then project
+`orchestra.toml`, then the global file, then the primary checkout's untracked
+`orchestra.local.toml`, then run overrides. Global and local files may set
+`deliver.job_timeout_s`, `deliver.fix_retries`, `deliver.poll_interval_s`,
+`land.merge_timeout_s`, `queue.shutdown_timeout_s`, `queue.parallel` and
+`[agents]`. The local file may also set
 [dashboard merge access](guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
+Machine files cannot set checks, levels, sandbox, builder checks, review or land
+policy.
 
 ```toml
 [agents]
@@ -285,13 +294,17 @@ merge_timeout_s = 900         # default: deliver.job_timeout_s
 
 [queue]
 shutdown_timeout_s = 900      # default: deliver.job_timeout_s
+parallel = 1                  # 1 or 2
 ```
 
 `land.merge_timeout_s` limits merge, sync and post-merge waits.
 `queue.shutdown_timeout_s` limits how long the queue waits for running items
-after a stop. `deliver.job_timeout_s` still limits each agent job and the finish
-wait. Each new field is a positive integer when present. An unknown key in
-`[queue]` is a config error.
+after a stop. Those waits inherit the project `deliver.job_timeout_s` and ignore
+a machine override of the job timeout unless the wait field itself is set.
+`queue.parallel` defaults to 1 and accepts 1 or 2. `queue.shutdown_timeout_s`
+and `queue.parallel` activate at the next queue run. `deliver.job_timeout_s`
+still limits each agent job and the finish wait. Each timeout field is a
+positive integer when present. An unknown key in `[queue]` is a config error.
 
 `job_timeout_s` limits one agent job. A process of the job can wait for a
 [verification lane](testing.md#keeping-local-verification-responsive). The
@@ -673,8 +686,9 @@ standalone phase, or `remove --finished` to clear completed and stopped items.
 Start the worker with `orchestra deliver queue start --until 06:00`. The
 time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
 offset. Start accepts the same runner flags as `deliver milestone`.
-The default is one item at a time. Use `--parallel 2` to run two items in
-queue order. Phases whose planned file patterns overlap wait for one
+The default is `queue.parallel`, which is one item at a time unless a project,
+global or local file sets it. Use `--parallel 2` to run two items in
+queue order for that start. Phases whose planned file patterns overlap wait for one
 another in claim order. The worker finishes work already in progress
 and checks the deadline before starting the next item or a new phase,
 including after a phase waits for a file claim. A standalone item ends at

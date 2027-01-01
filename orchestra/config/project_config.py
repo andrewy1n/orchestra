@@ -28,6 +28,8 @@ DEV_READINESS_KINDS = ("tcp", "http", "command")
 DEFAULT_AGENT_ADAPTER = "claude-cli"
 DEFAULT_FIX_RETRIES = 2
 DEFAULT_POLL_INTERVAL_SECONDS = 10
+DEFAULT_QUEUE_PARALLEL = 1
+MAX_PARALLEL = 2
 StageName = Literal["task", "phase", "milestone"]
 PluginName = str
 TRIGGERS: tuple[str, ...] = (
@@ -120,6 +122,7 @@ SandboxMode = Literal["required", "off"]
 SANDBOX_MODES: tuple[SandboxMode, ...] = ("required", "off")
 DEFAULT_SANDBOX_MODE: SandboxMode = "required"
 _PROJECT_SOURCE = (CONFIG_PATH,)
+_MACHINE_SOURCE = (CONFIG_PATH, "~/.canon/config.toml", "orchestra.local.toml")
 DELIVER_FIELDS: tuple[SettingField, ...] = (
     SettingField(
         "adapter",
@@ -142,7 +145,7 @@ DELIVER_FIELDS: tuple[SettingField, ...] = (
         "int",
         DEFAULT_JOB_TIMEOUT_SECONDS,
         None,
-        _PROJECT_SOURCE,
+        _MACHINE_SOURCE,
         "Seconds allowed for one agent job and for the finish wait.",
     ),
     SettingField(
@@ -150,7 +153,7 @@ DELIVER_FIELDS: tuple[SettingField, ...] = (
         "int",
         DEFAULT_FIX_RETRIES,
         None,
-        _PROJECT_SOURCE,
+        _MACHINE_SOURCE,
         "Fix rounds after a failed check or review.",
     ),
     SettingField(
@@ -158,7 +161,7 @@ DELIVER_FIELDS: tuple[SettingField, ...] = (
         "int",
         DEFAULT_POLL_INTERVAL_SECONDS,
         None,
-        _PROJECT_SOURCE,
+        _MACHINE_SOURCE,
         "Seconds between merge, sync and verification polls.",
     ),
     SettingField(
@@ -233,7 +236,7 @@ LAND_FIELDS: tuple[SettingField, ...] = (
         "int",
         None,
         "deliver.job_timeout_s",
-        _PROJECT_SOURCE,
+        _MACHINE_SOURCE,
         "Seconds allowed for merge, sync and post-merge waits.",
     ),
 )
@@ -243,8 +246,16 @@ QUEUE_FIELDS: tuple[SettingField, ...] = (
         "int",
         None,
         "deliver.job_timeout_s",
-        _PROJECT_SOURCE,
+        _MACHINE_SOURCE,
         "Seconds the queue waits for running items after a stop.",
+    ),
+    SettingField(
+        "parallel",
+        "int",
+        DEFAULT_QUEUE_PARALLEL,
+        None,
+        _MACHINE_SOURCE,
+        "Queue items that may run at the same time.",
     ),
 )
 
@@ -412,6 +423,7 @@ class ProjectConfig:
     base_capture_setup: str | None = None
     merge_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
     shutdown_timeout_s: int = DEFAULT_JOB_TIMEOUT_SECONDS
+    queue_parallel: int = DEFAULT_QUEUE_PARALLEL
 
     @property
     def executor_settings(self) -> ExecutorSettings:
@@ -528,6 +540,7 @@ def parse_project_config(text: str, *, source: str) -> ProjectConfig:
         base_capture_setup=_parse_base_capture(root.get("base_capture")),
         merge_timeout_s=_parse_merge_timeout(land_value, deliver.job_timeout_s),
         shutdown_timeout_s=_parse_queue_timeout(root.get("queue"), deliver.job_timeout_s),
+        queue_parallel=_parse_queue_parallel(root.get("queue")),
     )
 
 
@@ -1363,16 +1376,34 @@ def _parse_merge_timeout(value: object, job_timeout_s: int) -> int:
 
 
 def _parse_queue_timeout(value: object, job_timeout_s: int) -> int:
-    if value is None:
+    raw = _queue_table(value)
+    if raw is None or "shutdown_timeout_s" not in raw:
         return job_timeout_s
+    return positive_int(raw.get("shutdown_timeout_s"), "queue.shutdown_timeout_s")
+
+
+def parse_queue_parallel(value: object, label: str = "queue.parallel") -> int:
+    if type(value) is not int or not 1 <= value <= MAX_PARALLEL:
+        raise ProjectConfigError(f"{label} must be an integer from 1 to {MAX_PARALLEL}")
+    return value
+
+
+def _parse_queue_parallel(value: object) -> int:
+    raw = _queue_table(value)
+    if raw is None or "parallel" not in raw:
+        return DEFAULT_QUEUE_PARALLEL
+    return parse_queue_parallel(raw.get("parallel"))
+
+
+def _queue_table(value: object) -> Mapping[str, object] | None:
+    if value is None:
+        return None
     raw = toml_table(value, "queue")
     keys = tuple(field.name for field in QUEUE_FIELDS)
     for key in raw:
         if key not in keys:
             raise ProjectConfigError(f"queue has an unknown key: {key}; use {', '.join(keys)}")
-    if "shutdown_timeout_s" not in raw:
-        return job_timeout_s
-    return positive_int(raw.get("shutdown_timeout_s"), "queue.shutdown_timeout_s")
+    return raw
 
 
 def _parse_land_policy(

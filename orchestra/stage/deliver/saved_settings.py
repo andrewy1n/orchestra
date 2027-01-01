@@ -247,7 +247,7 @@ def _parse_origins(value: JsonValue | None, path: Path) -> dict[str, SettingOrig
         file = item.get("file")
         commit = item.get("commit")
         origin_key = item.get("key")
-        if layer not in ("project", "local", "default"):
+        if layer not in ("default", "project", "global", "local", "run"):
             raise SavedSettingsError(f"invalid saved settings {path}; run with {REFRESH_FLAG}")
         if file is not None and not isinstance(file, str):
             raise SavedSettingsError(f"invalid saved settings {path}; run with {REFRESH_FLAG}")

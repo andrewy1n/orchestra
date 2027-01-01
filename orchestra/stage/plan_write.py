@@ -27,7 +27,7 @@ from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.landing.landing import phase_place, update_milestone_branch
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
-from orchestra.config.project_config import load_project_config
+from orchestra.config.resolve import resolve_worktree
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
 from orchestra.score.lookups import current_phases, live_work_items
@@ -728,7 +728,7 @@ def _locked_run(
         if inputs is None:
             return _already_planned(project, records, slug, tree, revision)
         agents = plan_review.checked_agents(tree, landing_repo, flags)
-        settings = load_project_config(tree).deliver
+        settings = resolve_worktree(tree, landing_repo).deliver
         progress = ReviewProgress(directory, stream, repo=landing_repo, phase=slug)
         router = Router(
             agents,

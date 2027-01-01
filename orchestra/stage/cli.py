@@ -348,7 +348,7 @@ def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None
     if operation == "start":
         _configure_deliver_run(parser, positional=None)
         parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
-        parser.add_argument("--parallel", type=int, default=1, help="Maximum concurrent items")
+        parser.add_argument("--parallel", type=int, default=None, help="Maximum concurrent items")
         return
     parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
     if operation in ("add", "remove"):
@@ -376,6 +376,7 @@ def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.types import JsonObject
     from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.stage.deliver import queue_job, queue_store
     from orchestra.stage.deliver.routing import RunnerFlags
     from orchestra.tools.errors import ToolError
@@ -402,15 +403,28 @@ def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
         elif operation == "start":
             workspace = resolve_for_command(cwd, Access.READ)
             flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            parallel = args.parallel
+            if parallel is None:
+                from orchestra.config.resolve import resolve_worktree
+
+                parallel = resolve_worktree(Git(cwd).root(), repo).queue_parallel
             worker = queue_job.start(
-                workspace, cwd, repo, args.until, flags=flags, parallel=args.parallel
+                workspace, cwd, repo, args.until, flags=flags, parallel=parallel
             )
             output = {"state": "started", "run_id": worker.run_id, "pid": worker.pid}
         elif operation == "poll":
             output = queue_job.poll(repo, wait_s=args.wait if args.wait is not None else 0.0)
         else:
             output = queue_job.cancel(repo)
-    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+    except (
+        LookupError,
+        OSError,
+        ProjectConfigError,
+        RuntimeError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as error:
         raise CommandError(str(error)) from error
     code = output.get("exit_code", 0)
     if type(code) is not int:

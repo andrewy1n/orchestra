@@ -13,7 +13,8 @@ from orchestra.conductor.landing.merge_evidence import (
     ci_issues,
     collect_evidence,
 )
-from orchestra.config.project_config import DeliverSettings, ProjectConfig, load_project_config
+from orchestra.config.project_config import DeliverSettings, ProjectConfig
+from orchestra.config.resolve import resolve_worktree
 from orchestra.stage import plan_review
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.build_loop import resolve_conflict
@@ -171,7 +172,7 @@ def _repair_conflict(
 ) -> str | None:
     directory = _sync_directory(repo, slug)
     agents = plan_review.checked_agents(tree, repo, flags)
-    settings = load_project_config(tree).deliver
+    settings = resolve_worktree(tree, repo).deliver
     progress = ReviewProgress(directory, stream, repo=repo, phase=slug)
     router = Router(
         agents,
@@ -419,7 +420,8 @@ def sync_main(
                 f"milestone tip moved from {milestone_tip} to {pull.base_sha}",
                 pull.url,
             )
-        config = load_project_config(repo)
+        resolved = resolve_worktree(repo, repo)
+        config = resolved.project
         waited = _wait_for_checks(
             repo,
             client,

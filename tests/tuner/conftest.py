@@ -14,6 +14,46 @@ import pytest
 os.environ.setdefault("TEXTUAL_ANIMATIONS", "none")
 os.environ.pop("ORCHESTRA_JOB", None)
 
+_REAL_HOME = Path(os.environ["HOME"]) if os.environ.get("HOME") else Path.home()
+_REAL_CONFIG = _REAL_HOME / ".canon" / "config.toml"
+
+
+def _real_config_bytes() -> bytes | None:
+    try:
+        return _REAL_CONFIG.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+_REAL_CONFIG_BYTES = _real_config_bytes()
+
+
+@pytest.fixture(scope="session")
+def real_home() -> Path:
+    return _REAL_HOME
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_home(tmp_path_factory: pytest.TempPathFactory) -> object:
+    home = tmp_path_factory.mktemp("session-home")
+    previous = os.environ.get("HOME")
+    os.environ["HOME"] = str(home)
+    yield home
+    if previous is None:
+        os.environ.pop("HOME", None)
+    else:
+        os.environ["HOME"] = previous
+    if _real_config_bytes() != _REAL_CONFIG_BYTES:
+        raise AssertionError(f"real config changed: {_REAL_CONFIG}")
+
+
+@pytest.fixture(autouse=True)
+def _assert_real_home_config() -> object:
+    yield
+    if _real_config_bytes() != _REAL_CONFIG_BYTES:
+        raise AssertionError(f"real config changed: {_REAL_CONFIG}")
+
+
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parents[1]
 SCHEMA_FILES = (

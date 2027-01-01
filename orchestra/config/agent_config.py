@@ -1,4 +1,4 @@
-"""Runner pool settings from `[agents]` in orchestra.toml and orchestra.local.toml."""
+"""Runner pool settings from `[agents]` in project, global and local files."""
 
 from __future__ import annotations
 
@@ -21,8 +21,6 @@ from orchestra.config.project_config import (
     string_list,
     toml_table,
 )
-from orchestra.tools.errors import ToolError
-from orchestra.tools.git import Git
 
 LOCAL_CONFIG_PATH = "orchestra.local.toml"
 DEFAULT_QUOTA_WAIT_MAX_SECONDS = 900
@@ -35,7 +33,7 @@ SIZES = ("XS", "S", "M", "L", "XL")
 REQUIRED_ROLES = ("repair", "review")
 ROLES = (*REQUIRED_ROLES, "outcome", "triage", "plan")
 _WINDOW_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-_AGENT_SOURCES = (CONFIG_PATH, LOCAL_CONFIG_PATH)
+_AGENT_SOURCES = (CONFIG_PATH, "~/.canon/config.toml", LOCAL_CONFIG_PATH)
 AGENT_FIELDS: tuple[SettingField, ...] = (
     SettingField(
         "runners", "table", None, None, _AGENT_SOURCES, "Named runners that can take a job."
@@ -169,9 +167,12 @@ def load_agent_settings_at_revision(primary: Path, revision: str) -> AgentSettin
 
 
 def merged_agent_table(
-    tracked: Mapping[str, object], local: Mapping[str, object]
+    tracked: Mapping[str, object],
+    local: Mapping[str, object],
+    global_table: Mapping[str, object] | None = None,
 ) -> Mapping[str, object] | None:
-    sources = [source["agents"] for source in (tracked, local) if "agents" in source]
+    layers = (tracked, global_table or {}, local)
+    sources = [source["agents"] for source in layers if "agents" in source]
     if not sources:
         return None
     merged: Mapping[str, object] = {}
@@ -204,16 +205,6 @@ def _single_runner(deliver: DeliverSettings) -> AgentSettings:
     )
 
 
-def _read_toml(path: Path) -> Mapping[str, object]:
-    try:
-        text = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as exc:
-        raise ProjectConfigError(f"cannot decode project config: {path}") from exc
-    except OSError as exc:
-        raise ProjectConfigError(f"cannot read project config: {path}") from exc
-    return parse_toml(text, str(path))
-
-
 def parse_toml(text: str, source: str) -> Mapping[str, object]:
     try:
         raw = load_toml(text)
@@ -223,21 +214,10 @@ def parse_toml(text: str, source: str) -> Mapping[str, object]:
 
 
 def read_local_config(primary: Path) -> Mapping[str, object]:
-    path = primary / LOCAL_CONFIG_PATH
-    if not path.exists() and not path.is_symlink():
-        return {}
-    try:
-        tracked = Git(primary).text("ls-files", "--", LOCAL_CONFIG_PATH)
-    except ToolError as exc:
-        raise ProjectConfigError(f"cannot tell whether git tracks {path}: {exc}") from exc
-    if tracked:
-        raise ProjectConfigError(f"git tracks {path}; {LOCAL_CONFIG_PATH} must stay untracked")
-    local = _read_toml(path)
-    if others := [key for key in local if key not in ("agents", "dashboard")]:
-        raise ProjectConfigError(
-            f"{path} may set [agents] and [dashboard] only, not: {', '.join(others)}"
-        )
-    return local
+    from orchestra.config.machine_config import read_local_config as read_machine_local
+
+    table, _path = read_machine_local(primary)
+    return table
 
 
 def _merge(base: Mapping[str, object], override: Mapping[str, object]) -> Mapping[str, object]:
