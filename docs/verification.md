@@ -51,8 +51,11 @@ The output also holds `merge_base`, `definition_digest` (the check definition
 and the policy files), `failed_files` and `not_run_files`. At `phase-verify`,
 the check starts from the latest phase result at a revision that the head
 descends from. It selects the tests that the later changes affect, the failed
-files and the files that did not run. A test that the phase adds runs again when
-it names a changed file. `earlier` names that revision and its check-run.
+files and the files that did not run. The map cannot tell what a test that the
+phase adds or changes loads. All of these tests run again when a later change is
+a Python file other than a test, a file in a `source_roots` directory, or a
+data file below a test root. After another change, such a test runs when it names
+the changed file. `earlier` names that revision and its check-run.
 
 The check selects the tests for the whole phase diff when no such result exists,
 when the result lacks these lists, or when the merge base, the check definition

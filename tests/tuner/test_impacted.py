@@ -815,6 +815,36 @@ def test_a_run_after_a_repair_selects_only_what_the_repair_affects(tmp_path: Pat
     assert result.output["earlier"] == {"revision": first, "check_run": "run-1"}
 
 
+@pytest.mark.parametrize(
+    ("test_source", "repaired"),
+    [
+        pytest.param("from pkg import newmod\n", "pkg/newmod.py", id="from-package-import"),
+        pytest.param("import pkg.facade\n", "pkg/newmod.py", id="through-unchanged-module"),
+        pytest.param("import pkg.facade\n", "pkg/schema.json", id="package-data"),
+    ],
+)
+def test_a_run_after_a_repair_runs_the_phase_tests_that_do_not_name_the_file(
+    tmp_path: Path, test_source: str, repaired: str
+) -> None:
+    repo = _repo(tmp_path)
+    _add_to_phase(repo, "pkg/facade.py", "from pkg import newmod\n")
+
+    def work(root: Path) -> None:
+        _write(root / repaired, "1\n")
+        _write(root / "tests/test_phase.py", test_source)
+
+    first = _commit(repo.root, "work", work)
+    before, _calls = _run(repo, "phase/ph", first)
+    _write(repo.root / repaired, "2\n")
+    _git(repo.root, "commit", "-qam", "repair")
+    head = _git(repo.root, "rev-parse", "HEAD")
+
+    result, calls = _run(repo, "phase/ph", head, earlier=_earlier(before, first))
+
+    assert "tests/test_phase.py" in _pytest_files(calls)
+    assert "earlier" in result.output
+
+
 def test_a_run_after_a_failure_runs_the_failed_and_unrun_files_again(tmp_path: Path) -> None:
     repo, first = _two_groups(tmp_path)
     before, _calls = _run(repo, "phase/ph", first, code=1)

@@ -274,8 +274,8 @@ def choose_tests(
 ) -> Selection:
     """Return the sorted test files to run and the changed paths with a reduced selection.
 
-    With `since_earlier`, `changes` starts at an earlier result, so a test that the phase
-    changes runs only when it names one of those paths.
+    With `since_earlier`, `changes` starts at an earlier result. The map cannot tell which
+    phase tests load a changed file, so all of them run when a change can affect a test.
     """
     present = frozenset(tracked)
     phase_tests = frozenset(
@@ -299,7 +299,12 @@ def choose_tests(
         ),
         named_only=phase_tests if since_earlier else frozenset(),
     )
-    selected: set[str] = set() if since_earlier else set(phase_tests)
+    affects_phase_tests = not since_earlier or any(
+        not is_test_module(change.path, roots)
+        and (can_load_tests(change.path, source_roots) or _under_test_root(change.path, roots))
+        for change in changes
+    )
+    selected: set[str] = set(phase_tests) if affects_phase_tests else set()
     reduced: list[ReducedCase] = []
     for change in changes:
         if change.status != "D" and change.path not in present:

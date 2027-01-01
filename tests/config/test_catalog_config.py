@@ -415,4 +415,5 @@ def test_local_and_unset_modes_keep_the_checks_of_the_levels(tmp_path: Path, mod
 def test_an_unsafe_full_suite_mode_is_a_config_error(
     tmp_path: Path, extra: str, message: str
 ) -> None:
-    fails(tmp_path, _SUITE_MODE + extra, message)
+    with pytest.raises(ProjectConfigError, match=message):
+        load(tmp_path, _SUITE_MODE + extra)
