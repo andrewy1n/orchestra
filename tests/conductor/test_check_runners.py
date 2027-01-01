@@ -28,7 +28,7 @@ from orchestra.conductor.verification.runners.local import LocalRunner
 from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools import Git
 from orchestra.tools.cli_tool import ProcessLock
-from orchestra.tuner.plugins.work import TestWork
+from orchestra.tuner.plugins.work import TestGroup, TestWork
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME
 from orchestra.tuner.selection.durations import TIMES_FILENAME, read_test_times
 
@@ -512,6 +512,31 @@ def test_local_records_junit_seconds_and_a_speed_sample(tmp_path: Path, lane: Pa
     assert stored.local.get("tests/test_a.py", 0.0) > 0.0
     assert len(stored.speed_samples) == 1
     assert stored.speed_samples[0] > 0.0
+
+
+def test_local_keeps_a_passing_report_with_invalid_junit_xml(tmp_path: Path, lane: Path) -> None:
+    del lane
+    root = tmp_path / "invalid-junit"
+    root.mkdir()
+    argv = (
+        sys.executable,
+        "-c",
+        "import sys; open(sys.argv[1], 'w').write('<not-xml')",
+        "{report}",
+    )
+    work = TestWork(
+        files=("tests/test_a.py",),
+        groups=(TestGroup(("tests/test_a.py",), argv),),
+    )
+    times_path = tmp_path / "store" / TIMES_FILENAME
+    context = context_for(root, work, times_path=times_path)
+
+    report = run_sync(LocalRunner(), context)
+
+    assert len(report.groups) == 1
+    assert report.groups[0].exit_code == 0
+    assert report.groups[0].junit == "<not-xml"
+    assert not times_path.exists()
 
 
 def test_runner_fault_fails_the_check_and_names_the_runner_and_cause(

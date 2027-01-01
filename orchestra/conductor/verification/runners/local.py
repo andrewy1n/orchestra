@@ -20,7 +20,6 @@ from orchestra.tuner.plugins.work import GroupReport, RunnerReport
 from orchestra.tuner.selection.durations import (
     MAX_SPEED_SAMPLES,
     TestTimes,
-    TestTimesError,
     read_test_times,
     record_junit_reports,
     update_test_times,
@@ -152,7 +151,7 @@ class LocalRunner:
             return
         try:
             updated = record_junit_reports(path, reports)
-        except (OSError, TestTimesError):
+        except (OSError, ValueError):
             return
         if not math.isfinite(report.run_s) or report.run_s <= 0:
             return
@@ -173,7 +172,7 @@ class LocalRunner:
                     (*current.speed_samples, sample)[-MAX_SPEED_SAMPLES:],
                 ),
             )
-        except (OSError, TestTimesError):
+        except (OSError, ValueError):
             return
 
 

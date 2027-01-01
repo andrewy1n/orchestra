@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import statistics
 import tempfile
@@ -28,6 +29,7 @@ _HOLD_PREFIX = "holds-"
 _HOLD_LIMIT = 10
 DEFAULT_HOLD_S = 120.0
 OVERDUE_FRACTION = 0.1
+_LOCK_LINE = re.compile(r"^\S+\s+FLOCK\s+\S+\s+\S+\s+\S+\s+([0-9a-fA-F]+):([0-9a-fA-F]+):(\d+)\s")
 
 
 def lane_directory(env: Mapping[str, str], *, small: bool = False) -> Path:
@@ -93,10 +95,19 @@ def _is_live(directory: Path) -> bool:
     if descriptor is None:
         return False
     try:
+        stat = os.fstat(descriptor)
+        identity = (os.major(stat.st_dev), os.minor(stat.st_dev), stat.st_ino)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            text = Path("/proc/locks").read_text(encoding="utf-8")
         except OSError:
-            return True
+            return False
+        for line in text.splitlines():
+            match = _LOCK_LINE.match(line)
+            if match is None:
+                continue
+            key = (int(match.group(1), 16), int(match.group(2), 16), int(match.group(3)))
+            if key == identity:
+                return True
         return False
     finally:
         os.close(descriptor)

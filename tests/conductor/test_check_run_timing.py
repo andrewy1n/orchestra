@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from canon_support import make_project, seed_effort
 from test_impacted_task_close import EFFORT, PHASE, _task
 
 from orchestra.canon.check_run import CHECK_RUN_TYPE, read_check_runs
-from orchestra.canon.types import JsonObject, JsonValue
+from orchestra.canon.types import JsonValue
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.landing.land_levels import run_land_levels
 from orchestra.conductor.tasks.task_checks import run_task_checks
@@ -23,11 +24,15 @@ from orchestra.tuner.selection.coverage_map import MAP_FILENAME
 _PYTEST = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
 
 
-def _config(*, land: bool = False) -> str:
+def _config(*, land: bool = False, phase: bool = False) -> str:
     runner = [*_PYTEST, "{tests}", "--junitxml={report}"]
-    extra = (
-        '[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = ["test-impacted"]\n' if land else ""
-    )
+    extra = ""
+    if land:
+        extra += '[levels.land]\ntrigger = "land"\nbudget = 60\nchecks = ["test-impacted"]\n\n'
+    if phase:
+        extra += (
+            '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["test-impacted"]\n\n'
+        )
     return (
         "[verify.unit]\n"
         f"runner = {json.dumps(runner)}\n\n"
@@ -81,67 +86,60 @@ def test_task_close_stores_the_runner_prediction_queue_and_run_time(
     _assert_timing_fields(run.signed_payload())
 
 
-def test_phase_verification_collect_stores_the_timing_fields(tmp_path: Path) -> None:
-    project = make_project(tmp_path)
+def test_phase_verification_collect_stores_the_timing_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CANON_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
+    monkeypatch.delenv("ORCHESTRA_PINNED_CODE", raising=False)
+    root = tmp_path / "repo"
+    project = make_project(root)
     seed_effort(project)
-    root = tmp_path
-    runner = [*_PYTEST, "{tests}", "--junitxml={report}"]
-    (root / "orchestra.toml").write_text(
-        "[verify.unit]\n"
-        f"runner = {json.dumps(runner)}\n\n"
-        '[checks.tests]\nkind = "dynamic"\ncommand = "true"\n\n'
-        '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["tests"]\n',
+    (root / "orchestra.toml").write_text(_config(phase=True), encoding="utf-8")
+    (root / "src").mkdir()
+    (root / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests" / "test_app.py").write_text(
+        "def test_app():\n    assert True\n", encoding="utf-8"
+    )
+    git = Git(root)
+    git.text("add", "-A")
+    git.text("commit", "-qm", "base")
+    git.text("branch", "-M", "main")
+    main = git.text("rev-parse", "HEAD")
+    map_path = data_dir(project) / MAP_FILENAME
+    map_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "commit": main,
+                "entries": {"src/app.py": ["tests/test_app.py"]},
+            }
+        ),
         encoding="utf-8",
     )
-    run_id = "a" * 32
-    directory = root / ".suite" / "levels" / run_id
-    directory.mkdir(parents=True)
-    job.write_json(
-        directory / "request.json",
-        {
-            "run_id": run_id,
-            "root": str(root),
-            "trigger": "phase-verify",
-            "revision": "rev1",
-            "base": "main",
-            "store": None,
-            "kind": None,
-            "domain": None,
-            "phase": "p1",
-            "only_checks": None,
-        },
-    )
-    state: JsonObject = {
-        "run_id": run_id,
-        "state": "done",
-        "reason": "completed",
-        "duration_s": 3.0,
-        "results": [
-            {
-                "check_id": "tests",
-                "status": "pass",
-                "gate": "block",
-                "levels": ["phase"],
-                "exit_code": 0,
-                "duration_s": 2.5,
-                "timed_out": False,
-                "reason": "ok",
-                "runner": "local",
-                "predicted_queue_s": 1.25,
-                "predicted_run_s": 2.0,
-                "queue_s": 0.5,
-                "run_s": 1.75,
-            }
-        ],
-        "levels": [],
-    }
+    git.text("switch", "-qc", "work")
+    (root / "src" / "app.py").write_text("x = 2\n", encoding="utf-8")
+    git.text("add", "-A")
+    git.text("commit", "-qm", "change")
+    head = git.text("rev-parse", "HEAD")
+
+    run_id = job.start(root, "phase-verify", head, "main", phase="p1")
+    deadline = time.monotonic() + 60
+    state = job.poll(root, run_id)
+    while state["state"] == job.RUNNING and time.monotonic() < deadline:
+        time.sleep(0.05)
+        state = job.poll(root, run_id)
+    assert state.get("reason") == "completed", state
 
     collected = collect_module.collect_run(project, root, run_id, state, phase="p1", effort="alpha")
 
     (run,) = read_check_runs(collected.records)
+    assert run.trigger == "phase-verify"
+    assert run.result == "pass"
     _assert_timing_fields(run.signed_payload())
-    assert run.queue_s == pytest.approx(0.5)
-    assert run.run_s == pytest.approx(1.75)
+    assert run.queue_s is not None and run.queue_s >= 0.0
+    assert run.run_s is not None and run.run_s > 0.0
 
 
 def test_land_stores_the_runner_prediction_queue_and_run_time(tmp_path: Path) -> None:

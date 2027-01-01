@@ -1740,14 +1740,14 @@ reason = "kills the local worker after the cancel grace period"
 [[handler]]
 path = "orchestra/conductor/verification/runners/local.py"
 function = "LocalRunner._record"
-catches = ["OSError", "TestTimesError"]
+catches = ["OSError", "ValueError"]
 index = 0
-reason = "skips local duration recording when the times file cannot be read or updated"
+reason = "skips local duration recording when the times file or junit report cannot be read or updated"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/local.py"
 function = "LocalRunner._record"
-catches = ["OSError", "TestTimesError"]
+catches = ["OSError", "ValueError"]
 index = 1
 reason = "skips the speed sample when the times file cannot be read or updated"
 

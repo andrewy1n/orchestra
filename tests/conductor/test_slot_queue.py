@@ -263,3 +263,14 @@ def test_unreadable_entry_never_stops_a_run_or_the_forecast(
     assert budget.predicted_wait() == pytest.approx(120.0)
     holder.release()
     holder.finish()
+
+
+def test_forecast_takes_no_lock_on_the_lane(lane: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    lane.mkdir(parents=True)
+    assert budget.predicted_wait() == 0.0
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("the forecast took a lock")
+
+    monkeypatch.setattr("orchestra.tools.queue_wait.fcntl.flock", forbidden)
+    assert budget.predicted_wait() == 0.0
