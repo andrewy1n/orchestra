@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -157,8 +158,19 @@ def _resolved(
     overrides: Mapping[str, object] | None,
 ) -> ResolvedSettings:
     applied = _apply_operational(project, global_table, local, overrides)
-    agents_table = merged_agent_table(tracked, local, global_table)
-    agents = agent_settings_from_table(applied.deliver, agents_table)
+    try:
+        agents_table = merged_agent_table(tracked, local, global_table)
+        agents = agent_settings_from_table(applied.deliver, agents_table)
+    except ProjectConfigError as exc:
+        raise _agent_error(
+            exc,
+            tracked=tracked,
+            global_table=global_table,
+            local=local,
+            source_file=source_file,
+            global_file=global_file,
+            local_file=local_file,
+        ) from exc
     origins = _origins(
         tracked,
         global_table,
@@ -174,6 +186,63 @@ def _resolved(
     return ResolvedSettings(
         applied, agents, MappingProxyType(origins), agents_table, source_file, commit
     )
+
+
+_AGENT_PATH = re.compile(r"agents(?:\.[A-Za-z0-9_-]+)*")
+_UNKNOWN_AGENT_KEY = re.compile(
+    r"^(agents(?:\.[A-Za-z0-9_-]+)*) has an unknown key: ([A-Za-z0-9_-]+)"
+)
+
+
+def _agent_error(
+    error: ProjectConfigError,
+    *,
+    tracked: Mapping[str, object],
+    global_table: Mapping[str, object],
+    local: Mapping[str, object],
+    source_file: str,
+    global_file: str | None,
+    local_file: str,
+) -> ProjectConfigError:
+    message = str(error)
+    layers: list[tuple[str, Mapping[str, object]]] = []
+    for table, display in (
+        (tracked, source_file),
+        (global_table, global_file),
+        (local, local_file),
+    ):
+        agents = table.get("agents")
+        if is_string_mapping(agents) and display:
+            layers.append((display, agents))
+    if not layers:
+        return ProjectConfigError(f"{source_file}: {message}")
+    path = _agent_error_path(message)
+    if path is None:
+        return ProjectConfigError(f"{source_file}: {message}")
+    parts = path.split(".")[1:]
+    scored = [(1 + _mapping_depth(agents, parts), display) for display, agents in layers]
+    best = max(score for score, _ in scored)
+    files = [display for score, display in scored if score == best]
+    return ProjectConfigError(f"{', '.join(files)}: {message}")
+
+
+def _agent_error_path(message: str) -> str | None:
+    unknown = _UNKNOWN_AGENT_KEY.match(message)
+    if unknown is not None:
+        return f"{unknown.group(1)}.{unknown.group(2)}"
+    found = _AGENT_PATH.match(message)
+    return found.group(0) if found is not None else None
+
+
+def _mapping_depth(table: Mapping[str, object], parts: list[str]) -> int:
+    current: object = table
+    depth = 0
+    for part in parts:
+        if not is_string_mapping(current) or part not in current:
+            break
+        current = current[part]
+        depth += 1
+    return depth
 
 
 def _apply_operational(

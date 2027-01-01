@@ -12,7 +12,6 @@ from orchestra.config.project_config import (
     parse_queue_parallel,
     positive_int,
     string_list,
-    toml_table,
 )
 from orchestra.tools.errors import ToolError
 from orchestra.tools.git import Git
@@ -63,53 +62,64 @@ def read_local_config(primary: Path) -> tuple[Mapping[str, object], str | None]:
 
 def validate_machine_table(table: Mapping[str, object], path: Path, *, local: bool) -> None:
     allowed = _LOCAL_TABLES if local else _GLOBAL_TABLES
+    errors: list[str] = []
     for key, value in table.items():
         if key not in allowed:
             if not local and key == "dashboard":
-                _reject_global_dashboard(value, path)
-            raise ProjectConfigError(f"{path}: {key} is not allowed")
-        if key == "deliver":
-            _validate_fields(value, path, "deliver", MACHINE_DELIVER_KEYS)
+                errors.extend(_global_dashboard_errors(value))
+            else:
+                errors.append(f"{key} is not allowed")
+        elif key == "deliver":
+            errors.extend(_field_errors(value, "deliver", MACHINE_DELIVER_KEYS))
         elif key == "land":
-            _validate_fields(value, path, "land", MACHINE_LAND_KEYS)
+            errors.extend(_field_errors(value, "land", MACHINE_LAND_KEYS))
         elif key == "queue":
-            _validate_fields(value, path, "queue", MACHINE_QUEUE_KEYS)
+            errors.extend(_field_errors(value, "queue", MACHINE_QUEUE_KEYS))
         elif key == "agents":
-            toml_table(value, f"{path}: agents")
+            if not is_string_mapping(value):
+                errors.append("agents must be a TOML table")
         elif key == "dashboard":
-            _validate_local_dashboard(value, path)
+            errors.extend(_local_dashboard_errors(value))
+    if errors:
+        raise ProjectConfigError(f"{path}: {'; '.join(errors)}")
 
 
-def _reject_global_dashboard(value: object, path: Path) -> None:
+def _global_dashboard_errors(value: object) -> list[str]:
     if not is_string_mapping(value) or not value:
-        raise ProjectConfigError(f"{path}: dashboard.merge_users is not allowed")
+        return ["dashboard.merge_users is not allowed"]
     if "merge_users" in value:
-        raise ProjectConfigError(f"{path}: dashboard.merge_users is not allowed")
-    named = next(iter(value))
-    raise ProjectConfigError(f"{path}: dashboard.{named} is not allowed")
+        errors = ["dashboard.merge_users is not allowed"]
+        errors.extend(f"dashboard.{key} is not allowed" for key in value if key != "merge_users")
+        return errors
+    return [f"dashboard.{key} is not allowed" for key in value]
 
 
-def _validate_local_dashboard(value: object, path: Path) -> None:
-    raw = toml_table(value, f"{path}: dashboard")
-    for key in raw:
-        if key != "merge_users":
-            raise ProjectConfigError(f"{path}: dashboard.{key} is not allowed")
-    if "merge_users" in raw:
-        string_list(raw.get("merge_users"), f"{path}: dashboard.merge_users")
+def _local_dashboard_errors(value: object) -> list[str]:
+    if not is_string_mapping(value):
+        return ["dashboard must be a TOML table"]
+    errors = [f"dashboard.{key} is not allowed" for key in value if key != "merge_users"]
+    if "merge_users" in value:
+        try:
+            string_list(value.get("merge_users"), "dashboard.merge_users")
+        except ProjectConfigError as exc:
+            errors.append(str(exc))
+    return errors
 
 
-def _validate_fields(
-    value: object, path: Path, table: str, allowed: tuple[str, ...]
-) -> Mapping[str, object]:
-    raw = toml_table(value, f"{path}: {table}")
-    if not raw:
-        return raw
-    for key, item in raw.items():
+def _field_errors(value: object, table: str, allowed: tuple[str, ...]) -> list[str]:
+    if not is_string_mapping(value):
+        return [f"{table} must be a TOML table"]
+    errors: list[str] = []
+    for key, item in value.items():
         dotted = f"{table}.{key}"
         if key not in allowed:
-            raise ProjectConfigError(f"{path}: {dotted} is not allowed")
-        _validate_machine_value(item, f"{path}: {dotted}", dotted)
-    return raw
+            errors.append(f"{dotted} is not allowed")
+            continue
+        try:
+            _validate_machine_value(item, dotted, dotted)
+        except ProjectConfigError as exc:
+            errors.append(str(exc))
+    return errors
 
 
 def _validate_machine_value(value: object, label: str, dotted: str) -> None:

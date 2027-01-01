@@ -36,7 +36,7 @@ from orchestra.config.resolve import (
     resolve_worktree,
 )
 from orchestra.tools.cli_tool import ProcessLock
-from orchestra.tools.errors import OrchestraError
+from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
 
 Scope = Literal["project", "global", "local"]
@@ -264,7 +264,11 @@ def _write(
             raise SettingsStaleError(f"stale settings revision for {target}")
         before, local, local_file = _load(worktree, revision)
         _check_changes(before, parsed, changes, reset=reset)
-        document = _document(current_bytes)
+        if parsed == "project" and revision is not None:
+            revision_text, _ = _revision_project(Git(worktree).primary_checkout(), revision)
+            document = _document(revision_text.encode("utf-8"))
+        else:
+            document = _document(current_bytes)
         if reset:
             for key in changes:
                 _delete_key(document, key)
@@ -291,8 +295,12 @@ def _candidate_settings(
     *,
     reset: bool,
 ) -> ResolvedSettings:
-    target = _target(worktree, scope)
-    document = _document(_read_bytes(target))
+    if scope == "project" and revision is not None:
+        revision_text, _ = _revision_project(Git(worktree).primary_checkout(), revision)
+        document = _document(revision_text.encode("utf-8"))
+    else:
+        target = _target(worktree, scope)
+        document = _document(_read_bytes(target))
     if reset:
         for key in changes:
             _delete_key(document, key)
@@ -307,7 +315,7 @@ def _candidate_from_text(
 ) -> ResolvedSettings:
     primary = Git(worktree).primary_checkout()
     if scope == "project":
-        return _resolve_texts(worktree, primary, project_text=text, revision=None)
+        return _resolve_texts(worktree, primary, project_text=text, revision=revision)
     return _resolve_texts(
         worktree,
         primary,
@@ -316,6 +324,36 @@ def _candidate_from_text(
         global_text=text if scope == "global" else None,
         local_text=text if scope == "local" else None,
     )
+
+
+def _revision_project(primary: Path, revision: str) -> tuple[str, str]:
+    try:
+        git = Git(primary)
+        commit = git.resolve(revision)
+        if commit is None:
+            raise ProjectConfigError(f"cannot resolve commit {revision}")
+        blob = git.show_bytes(commit, CONFIG_PATH)
+        if blob is None:
+            raise ProjectConfigError(f"cannot load {CONFIG_PATH} at commit {revision}")
+        return blob.decode("utf-8"), commit
+    except ToolNotFoundError as exc:
+        raise ProjectConfigError("git executable not found while loading project config") from exc
+    except ToolError as exc:
+        raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
+    except UnicodeDecodeError as exc:
+        raise ProjectConfigError(f"cannot decode {CONFIG_PATH} at {revision}: {exc}") from exc
+
+
+def _revision_commit(primary: Path, revision: str) -> str:
+    try:
+        commit = Git(primary).resolve(revision)
+    except ToolNotFoundError as exc:
+        raise ProjectConfigError("git executable not found while loading project config") from exc
+    except ToolError as exc:
+        raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
+    if commit is None:
+        raise ProjectConfigError(f"cannot resolve commit {revision}")
+    return commit
 
 
 def _resolve_texts(
@@ -337,25 +375,23 @@ def _resolve_texts(
             tracked_text = path.read_text(encoding="utf-8")
             source = str(path)
             commit = None
+            label = source
         else:
-            resolved = resolve_revision(primary, revision)
-            commit = resolved.commit
-            blob = Git(primary).show_bytes(commit or revision, CONFIG_PATH)
-            if blob is None or commit is None:
-                raise ProjectConfigError(f"cannot load {CONFIG_PATH} at commit {revision}")
-            tracked_text = blob.decode("utf-8")
+            tracked_text, commit = _revision_project(primary, revision)
             source = CONFIG_PATH
-        tracked = parse_toml(
-            tracked_text, source if commit is None else f"{CONFIG_PATH} at {commit}"
-        )
-        project = parse_project_config(
-            tracked_text, source=source if commit is None else f"{CONFIG_PATH} at {commit}"
-        )
+            label = f"{CONFIG_PATH} at {commit}"
     else:
-        source = str(worktree / CONFIG_PATH)
-        tracked = parse_toml(project_text, source)
-        project = parse_project_config(project_text, source=source)
-        commit = None
+        tracked_text = project_text
+        if revision is None:
+            source = str(worktree / CONFIG_PATH)
+            commit = None
+            label = source
+        else:
+            commit = _revision_commit(primary, revision)
+            source = CONFIG_PATH
+            label = f"{CONFIG_PATH} at {commit}"
+    tracked = parse_toml(tracked_text, label)
+    project = parse_project_config(tracked_text, source=label)
     if global_text is None:
         global_table, global_file = read_global_config()
     else:
