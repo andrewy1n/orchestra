@@ -28,7 +28,7 @@ from orchestra.composer.records import (
 )
 from orchestra.conductor.agents.milestone_runs import MilestoneRun, milestone_runs
 from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, live_phases, stopped_runs
-from orchestra.conductor.landing.landing import PROOF_PACKET
+from orchestra.conductor.landing.landing import PROOF_PACKET, kept_milestone_ref
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
 from orchestra.conductor.phases.progress.attention import (
@@ -472,7 +472,19 @@ def _activity(
 
 def _milestone_auto(repo: Path, slug: str) -> bool:
     branch = f"milestone/{slug}"
-    tip = Git(repo).resolve(f"refs/heads/{branch}")
+    git = Git(repo)
+    refs = (
+        f"refs/heads/{branch}",
+        kept_milestone_ref(branch),
+        f"refs/remotes/origin/{branch}",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/HEAD",
+        "HEAD",
+    )
+    tip = next(
+        (found for ref in refs if (found := git.resolve(ref)) is not None),
+        None,
+    )
     if tip is None:
         return False
     config = load_project_config_at_revision(repo, tip)
