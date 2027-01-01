@@ -444,6 +444,67 @@ def test_an_invalid_ui_defect_report_counts_as_a_failed_attempt(tmp_path: Path) 
     assert _review_bodies(project) == []
 
 
+def test_an_invalid_ui_defect_from_the_first_job_on_a_passing_head_counts_as_failed(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path, fix_retries=1)
+    tour_calls = 0
+
+    def behave(call: Call) -> str | AgentResult | None:
+        nonlocal tour_calls
+        if call.role == "tour":
+            tour_calls += 1
+            path = call.cwd / SCRIPT_PATH
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(FAKE.format(fail="False"), encoding="utf-8")
+            return "UI-DEFECT `sample`: the screen is broken"
+        if call.role == "review":
+            return _tour_review(call.prompt)
+        write_tasks(call)
+        return None
+
+    runner, run = _run(project, repo, behave)
+
+    with pytest.raises(JobFailed, match="sample"):
+        verify(run)
+
+    assert tour_calls == 2
+    assert runner.roles() == ["build", "tour", "tour"]
+    assert _review_bodies(project) == []
+
+
+def test_an_invalid_ui_defect_from_a_fix_job_on_a_passing_head_counts_as_failed(
+    tmp_path: Path,
+) -> None:
+    project, repo = _world(tmp_path, fix_retries=1)
+    tour_calls = 0
+
+    def behave(call: Call) -> str | AgentResult | None:
+        nonlocal tour_calls
+        if call.role == "tour":
+            tour_calls += 1
+            path = call.cwd / SCRIPT_PATH
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if tour_calls == 1:
+                path.write_text(FAKE.format(fail="True"), encoding="utf-8")
+                return "wrote script"
+            path.write_text(FAKE.format(fail="False"), encoding="utf-8")
+            return "UI-DEFECT `second`: not the failing scenario"
+        if call.role == "review":
+            return _tour_review(call.prompt)
+        write_tasks(call)
+        return None
+
+    runner, run = _run(project, repo, behave)
+
+    with pytest.raises(JobFailed, match="sample"):
+        verify(run)
+
+    assert tour_calls == 2
+    assert runner.roles() == ["build", "tour", "tour"]
+    assert _review_bodies(project) == []
+
+
 def test_tracked_or_unignored_changes_by_the_tour_job_raise_unsafe(
     tmp_path: Path,
 ) -> None:

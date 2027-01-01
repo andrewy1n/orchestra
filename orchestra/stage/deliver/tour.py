@@ -187,6 +187,30 @@ def _run_job(run: Run, name: str, prompt: str) -> str:
     return confirmed.final_text
 
 
+def _failures(error: TourEvidenceError) -> tuple[str, ...]:
+    if error.failed_scenarios:
+        return error.failed_scenarios
+    return (error.scenario,) if error.scenario is not None else ()
+
+
+def _invalid_defect_error(
+    identifier: str,
+    base: TourEvidenceError | None = None,
+) -> TourEvidenceError:
+    message = f"tour job reported UI-DEFECT for scenario {identifier!r}, which did not fail at HEAD"
+    if base is None:
+        return TourEvidenceError(message, scenario=identifier)
+    failures = _failures(base)
+    scenario = base.scenario or (failures[0] if failures else identifier)
+    return TourEvidenceError(
+        f"{base}; {message}",
+        scenario=scenario,
+        failed_scenarios=base.failed_scenarios,
+        screenshot=base.screenshot,
+        screenshots=base.screenshots,
+    )
+
+
 def ensure_tour_evidence(run: Run, head: str, spec: TourSpec) -> tuple[TourManifest, bool]:
     """Retain and run the tour at `head`; return the manifest and whether a review covers it."""
     tree = run.ready.place.worktree
@@ -212,54 +236,57 @@ def ensure_tour_evidence(run: Run, head: str, spec: TourSpec) -> tuple[TourManif
         pending = _parse_ui_defect(reply)
     reported = reported_defects(log_dir, head)
     attempts: dict[str | None, int] = {}
-    rejected_defect = False
     fix_number = 0
+    pending_failure: tuple[TourEvidenceError, str | None, tuple[str, ...]] | None = None
     while True:
-        try:
-            manifest = capture_tour(
-                tree,
-                base=run.ready.place.base,
-                log_dir=log_dir,
-                spec=spec,
-                config=config,
-                script=script,
-                ui_defects=tuple(sorted(reported)),
-            )
-        except TourEvidenceError as error:
-            failures = error.failed_scenarios or ((error.scenario,) if error.scenario else ())
-            if pending is not None:
-                identifier, text = pending
+        if pending_failure is None:
+            try:
+                manifest = capture_tour(
+                    tree,
+                    base=run.ready.place.base,
+                    log_dir=log_dir,
+                    spec=spec,
+                    config=config,
+                    script=script,
+                    ui_defects=tuple(sorted(reported)),
+                )
+            except TourEvidenceError as error:
+                actual = _failures(error)
+                if pending is not None:
+                    identifier, text = pending
+                    pending = None
+                    if identifier in actual:
+                        reported[identifier] = text
+                        _save_defects(log_dir, head, reported)
+                        continue
+                    error = _invalid_defect_error(identifier, error)
+                key = actual[0] if actual else None
+                pending_failure = (error, key, actual)
+            else:
+                if pending is None:
+                    return manifest, reviewed == manifest.digest
+                identifier, _text = pending
                 pending = None
-                if identifier in failures:
-                    reported[identifier] = text
-                    _save_defects(log_dir, head, reported)
-                    continue
-                rejected_defect = True
-            key = failures[0] if failures else None
-            remaining = attempts.get(key, run.settings.fix_retries)
-            if rejected_defect:
-                remaining -= 1
-                rejected_defect = False
-            if remaining <= 0:
-                attempts[key] = 0
-                raise
-            remaining -= 1
-            attempts[key] = remaining
-            fix_number += 1
-            run.progress.event(f"review: tour failed at {head[:12]}: {error}")
-            reply = _run_job(
-                run,
-                f"{run.phase}-fix-{fix_number}",
-                _prompt(run, head, spec, config, error=error),
-            )
-            _remember_script(log_dir, tree, spec)
-            defect = _parse_ui_defect(reply)
-            if defect is not None:
-                identifier, text = defect
-                if identifier in failures:
-                    reported[identifier] = text
-                    _save_defects(log_dir, head, reported)
-        else:
-            if pending is not None:
-                pending = None
-            return manifest, reviewed == manifest.digest
+                pending_failure = (_invalid_defect_error(identifier), identifier, ())
+        error, key, actual = pending_failure
+        used = attempts.get(key, 0)
+        if used >= run.settings.fix_retries:
+            raise error
+        attempts[key] = used + 1
+        fix_number += 1
+        run.progress.event(f"review: tour failed at {head[:12]}: {error}")
+        reply = _run_job(
+            run,
+            f"{run.phase}-fix-{fix_number}",
+            _prompt(run, head, spec, config, error=error),
+        )
+        _remember_script(log_dir, tree, spec)
+        pending_failure = None
+        defect = _parse_ui_defect(reply)
+        if defect is not None:
+            identifier, text = defect
+            if identifier in actual:
+                reported[identifier] = text
+                _save_defects(log_dir, head, reported)
+            else:
+                pending_failure = (_invalid_defect_error(identifier, error), key, actual)
