@@ -133,7 +133,49 @@ the seed reads their selected files from the check-run body and their real time 
 `duration_s`. The check-run body may name its worker count; otherwise the seed uses the
 log's xdist worker count, or the automatic worker limit. A second run with the same input
 gives the same file. A missing log, or a log with no duration line, exits non-zero with
-the path and leaves the times file unchanged.
+the path and leaves the times file unchanged. A local run that no timeout or cancel
+stopped also appends its JUnit seconds and one speed sample.
+
+### Check runners
+
+`test-impacted` selects its tests before it takes the host slot. It then runs the selected
+groups through a check runner plugin in the `conductor.check_runner` scope. A runner
+implements `estimate`, `start`, `poll`, `collect`, and `cancel`. A failed test is a runner
+report. A runner fault fails the check and its reason names the runner and the cause.
+
+Configure runners and the route in `[verification.runners]` and `[verification.routing]`.
+Both tables merge from `orchestra.toml` and `orchestra.local.toml`, and the machine values
+win. Without either table the pool is the built-in `local` runner.
+
+```toml
+[verification.runners.mine]
+adapter = "local"
+config = {}
+
+[verification.routing]
+pool = ["mine"]
+policy = "fastest"
+prefer_remote_within = "5m"
+```
+
+Each runner table has the required text `adapter` and an optional `config` table that the
+adapter's plugin config shape checks. The name `local` always selects the built-in
+`local` adapter. `[verification.routing]` takes `pool`, a list of runner names with
+default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
+`"preference"`; and `prefer_remote_within`, a positive integer with `s`, `m`, `h` or `d`
+and no default. Until a router exists, a pool with more than one runner is refused. An
+unknown adapter, an invalid adapter config, an unknown key, an undefined pool name, an
+invalid policy or an invalid duration raises `ProjectConfigError` with the full key name.
+`deliver start` refuses it. Each run that selects `test-impacted`, at task close, at phase
+verification, or from `orchestra levels run`, refuses it before a test runs.
+
+A routed `test-impacted` check-run stores `runner`, `predicted_queue_s`,
+`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`. The estimate uses the
+local seconds first, then CI seconds, then one second, divided by the worker count and
+multiplied by machine speed. Its queue wait is the queue forecast and zero while a parent
+process holds the slot. If the estimate is unavailable, both predicted fields are omitted
+and the check output names the reason. Any other check that waited for the slot stores
+`queue_s`.
 
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass

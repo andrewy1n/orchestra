@@ -28,9 +28,11 @@ from orchestra.config.agent_config import (
 )
 from orchestra.config.project_config import (
     ProjectConfig,
+    ProjectConfigError,
     load_project_config,
     load_project_config_at_revision,
 )
+from orchestra.config.runner_config import load_check_routing
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.planning.blueprint import (
@@ -227,6 +229,10 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
     check_flags(place, flags)
     _check_repairs(records, phase, place)
     _prepare_worktree(place)
+    try:
+        load_check_routing(place.worktree, place.repo)
+    except ProjectConfigError as error:
+        raise Refused(str(error)) from error
     _ensure_coverage_map(project, place.worktree)
     try:
         problems = blueprint_problems(records, slug, place.worktree, project=project)

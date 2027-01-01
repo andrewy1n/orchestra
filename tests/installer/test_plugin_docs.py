@@ -16,6 +16,8 @@ def test_plugin_author_guide_covers_each_scope_and_compiles_python_examples() ->
         "orchestra.tuner.verify",
         "orchestra.conductor.land",
         "orchestra.conductor.merge_evidence",
+        "orchestra.conductor.check_runner",
+        "CheckRunner",
         "IdeaSourceRequest",
         "IdeaSourceItem",
         "list_ideas",

@@ -32,6 +32,12 @@ def _texts(item: JsonObject, key: str) -> tuple[str, ...]:
     return tuple(str(value) for value in get_list(item, key) or [])
 
 
+def _optional_number(value: JsonValue) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
+
+
 def _collected_gate(item: JsonObject, gates: dict[str, str], quarantined: frozenset[str]) -> str:
     check_id = str(item["check_id"])
     ran_advisory = item["gate"] == "advise" or check_id in quarantined
@@ -83,6 +89,7 @@ def collect_run(
         original = item.get("reused_from")
         owner = item.get("owner")
         replay = item.get("replay_revision")
+        runner = item.get("runner")
         runs.append(
             new_check_run(
                 phase=phase,
@@ -94,6 +101,11 @@ def collect_run(
                 result=RESULT_BY_STATUS[status],
                 exit_code=exit_code if isinstance(exit_code, int) else None,
                 duration_s=float(duration) if isinstance(duration, (int, float)) else None,
+                runner=runner if isinstance(runner, str) else None,
+                predicted_queue_s=_optional_number(item.get("predicted_queue_s")),
+                predicted_run_s=_optional_number(item.get("predicted_run_s")),
+                queue_s=_optional_number(item.get("queue_s")),
+                run_s=_optional_number(item.get("run_s")),
                 timed_out=bool(item["timed_out"]),
                 body=body if isinstance(body, str) else "",
                 skip_reason=str(item["reason"]) if status == SKIP else None,

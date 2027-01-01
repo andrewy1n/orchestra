@@ -33,6 +33,11 @@ def build_check_run_payload(
     phase: str | None = None,
     exit_code: int | None = None,
     duration_s: float | None = None,
+    runner: str | None = None,
+    predicted_queue_s: float | None = None,
+    predicted_run_s: float | None = None,
+    queue_s: float | None = None,
+    run_s: float | None = None,
     timed_out: bool = False,
     execution_digest: str | None = None,
     scope_digest: str | None = None,
@@ -92,6 +97,11 @@ def build_check_run_payload(
         "signature": signature,
         "reused_from": reused_from,
         "skip_reason": skip_reason,
+        "runner": runner,
+        "predicted_queue_s": predicted_queue_s,
+        "predicted_run_s": predicted_run_s,
+        "queue_s": queue_s,
+        "run_s": run_s,
     }
     for name, value in optional.items():
         if value is not None:

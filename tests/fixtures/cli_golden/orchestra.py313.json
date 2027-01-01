@@ -679,7 +679,7 @@
   ],
   "exit_code": 0,
   "stderr": "",
-  "stdout": "usage: orchestra plugins list [-h]\n                              [--scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,canon.rules}]\n                              [--format {table,json}]\n\noptions:\n  -h, --help            show this help message and exit\n  --scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,canon.rules}\n  --format {table,json}\n"
+  "stdout": "usage: orchestra plugins list [-h]\n                              [--scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,conductor.check_runner,canon.rules}]\n                              [--format {table,json}]\n\noptions:\n  -h, --help            show this help message and exit\n  --scope {composer.ideas,tuner.verify,tuner.profiles,conductor.land,conductor.merge_evidence,conductor.agent,conductor.check_runner,canon.rules}\n  --format {table,json}\n"
  },
  "help project add": {
   "argv": [

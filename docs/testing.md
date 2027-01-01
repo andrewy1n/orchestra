@@ -95,7 +95,8 @@ with the default time. A dead entry counts zero. An unreadable entry or an entry
 that cannot be written never stops or delays a run; the OS lock alone decides who
 runs. A sandboxed job that cannot write the lane publishes no entry, and others
 count it as a holder with the default time. The last ten hold times per name sit in
-the lane and are written by the holder.
+the lane and are written by the holder. A local check runner publishes the predicted
+run time of its check in the entry, and its queue wait is the forecast at that time.
 
 A direct `pytest -n auto` run is small when it names 1 to 10 test files or test
 nodes and no directory. A small run uses the small lane, `small/` inside the lock

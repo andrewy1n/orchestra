@@ -153,10 +153,19 @@ def read_local_config(primary: Path) -> Mapping[str, object]:
     if tracked:
         raise ProjectConfigError(f"git tracks {path}; {LOCAL_CONFIG_PATH} must stay untracked")
     local = _read_toml(path)
-    if others := [key for key in local if key not in ("agents", "dashboard")]:
+    if others := [key for key in local if key not in ("agents", "dashboard", "verification")]:
         raise ProjectConfigError(
-            f"{path} may set [agents] and [dashboard] only, not: {', '.join(others)}"
+            f"{path} may set [agents], [dashboard] and [verification] only, "
+            f"not: {', '.join(others)}"
         )
+    if "verification" in local:
+        verification = toml_table(local["verification"], "verification")
+        for key in verification:
+            if key not in ("runners", "routing"):
+                raise ProjectConfigError(
+                    f"{path}: verification.{key} is not allowed in {LOCAL_CONFIG_PATH}; "
+                    "use verification.runners or verification.routing"
+                )
     return local
 
 

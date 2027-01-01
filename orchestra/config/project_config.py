@@ -986,9 +986,10 @@ def _parse_verification(value: object) -> VerificationConfig:
         return VerificationConfig()
     raw = toml_table(value, "verification")
     for key in raw:
-        if key not in {"trust_surface", "domains", "full_suite"}:
+        if key not in {"trust_surface", "domains", "full_suite", "runners", "routing"}:
             raise ProjectConfigError(
-                f"verification has an unknown key: {key}; use trust_surface, domains or full_suite"
+                f"verification.{key} is an unknown key; "
+                "use trust_surface, domains, full_suite, runners or routing"
             )
     return VerificationConfig(
         trust_surface=_parse_trust_surface(raw.get("trust_surface")),

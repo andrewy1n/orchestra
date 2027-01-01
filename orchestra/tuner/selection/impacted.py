@@ -24,6 +24,13 @@ from orchestra.tuner.meta.runner import conftest_groups, meta_runner
 from orchestra.tuner.meta.testroots import is_test_module, no_recurse_dirs, test_roots
 from orchestra.tuner.plugins.api import EarlierResult, PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
+from orchestra.tuner.plugins.work import (
+    GroupReport,
+    ReducedPath,
+    RunnerReport,
+    TestGroup,
+    TestWork,
+)
 from orchestra.tuner.selection.coverage_map import (
     MAP_FILENAME,
     CoverageMap,
@@ -137,16 +144,53 @@ class ImpactedPlugin:
             if _strings_in(result.output, key) is None:
                 raise ValueError(f"test-impacted output {key} must list test files")
 
-    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+    def select(self, config: ProjectConfig, context: PluginContext) -> TestWork:
         map_path = self._map_path or coverage_map_path(context.root)
         chosen = _choose(config, context, map_path)
-        return _run_selected(
-            config,
-            context,
-            self._run or partial(run_argv, mirror=context.live_output),
-            chosen,
-            map_path.with_name(TIMES_FILENAME),
-        )
+        return _work(config, context, chosen, map_path.with_name(TIMES_FILENAME))
+
+    def conclude(
+        self,
+        config: ProjectConfig,
+        context: PluginContext,
+        work: TestWork,
+        report: RunnerReport,
+    ) -> TechniqueResult:
+        return _conclude(config, context, work, report)
+
+    def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
+        work = self.select(config, context)
+        if not work.groups:
+            return self.conclude(config, context, work, RunnerReport())
+        runner = self._run or partial(run_argv, mirror=context.live_output)
+        times_path = Path(work.times_path) if work.times_path is not None else None
+        groups: list[GroupReport] = []
+        for group in work.groups:
+            fd, report = tempfile.mkstemp(suffix=".xml")
+            os.close(fd)
+            report_path = Path(report)
+            try:
+                argv = _expand_placeholder(group.argv, str(report_path))
+                result = runner(context.root, argv)
+                junit = (
+                    report_path.read_text(encoding="utf-8", errors="replace")
+                    if report_path.is_file()
+                    else ""
+                )
+                _record_local_times(times_path, report_path, group.files)
+            finally:
+                report_path.unlink(missing_ok=True)
+            groups.append(
+                GroupReport(
+                    group.files,
+                    result.code,
+                    _combine_output(result.stdout, result.stderr),
+                    junit,
+                )
+            )
+            if result.code != 0:
+                break
+        return self.conclude(config, context, work, RunnerReport(tuple(groups)))
 
 
 @dataclass(frozen=True)
@@ -495,91 +539,132 @@ def _readers(root: Path, head: str, needles: Sequence[str], path: str) -> tuple[
     return tuple(sorted(found))
 
 
-def _run_selected(
+def _work(
     config: ProjectConfig,
     context: PluginContext,
-    runner: Runner,
     plan: _Plan,
-    times_path: Path | None = None,
-) -> TechniqueResult:
+    times_path: Path,
+) -> TestWork:
     files = plan.selection.files
-    reduced = plan.selection.reduced
-    cases: list[JsonValue] = [
-        {"path": case.path, "reason": case.reason, "tests": case.tests} for case in reduced
-    ]
+    reduced = tuple(
+        ReducedPath(case.path, case.reason, case.tests) for case in plan.selection.reduced
+    )
+    note = _reduced_note(config, plan.selection.reduced)
+    groups: list[TestGroup] = []
+    if files:
+        base_runner = _with_auto(meta_runner(config))
+        for confcutdir, group in _selected_groups(context.root, pytest_batches(config), files):
+            argv = _with_confcutdir(base_runner, confcutdir)
+            groups.append(TestGroup(group, tuple(_expand_tests(argv, group))))
+    return TestWork(
+        files=files,
+        groups=tuple(groups),
+        reduced=reduced,
+        merge_base=plan.merge_base,
+        definition_digest=plan.definition,
+        earlier_revision=None if plan.earlier is None else plan.earlier.revision,
+        earlier_record_id=None if plan.earlier is None else plan.earlier.record_id,
+        note=note,
+        times_path=str(times_path),
+    )
+
+
+def _conclude(
+    config: ProjectConfig,
+    context: PluginContext,
+    work: TestWork,
+    report: RunnerReport,
+) -> TechniqueResult:
+    cases: list[JsonValue] = [item.to_json() for item in work.reduced]
     payload: JsonObject = {
-        "files": _json_strings(files),
+        "files": _json_strings(work.files),
         "reduced": cases,
-        "merge_base": plan.merge_base,
-        "definition_digest": plan.definition,
+        "merge_base": work.merge_base,
+        "definition_digest": work.definition_digest,
         "failed_files": [],
         "not_run_files": [],
     }
-    if plan.earlier is not None:
+    if work.earlier_record_id is not None and work.earlier_revision is not None:
         payload["earlier"] = {
-            "revision": plan.earlier.revision,
-            "check_run": plan.earlier.record_id,
+            "revision": work.earlier_revision,
+            "check_run": work.earlier_record_id,
         }
-    note = _reduced_note(config, reduced)
-    if not files:
+    note = work.note or _reduced_note(config, work.reduced)
+    if not work.files:
         return outcome("pass", PLUGIN_ID, context, f"no impacted tests{note}", payload)
-    base_runner = _with_auto(meta_runner(config))
-    groups = _selected_groups(context.root, pytest_batches(config), files)
-    failed: RunResult | None = None
-    failed_tests: tuple[str, ...] = ()
-    pytest_root = context.root
+    missing: list[str] = []
+    for group in work.groups:
+        if not any(item.files == group.files for item in report.groups):
+            missing.extend(group.files)
+    failed_groups: list[tuple[TestGroup, GroupReport]] = []
     ran_groups: list[JsonValue] = []
-    for index, (confcutdir, group) in enumerate(groups):
-        fd, report = tempfile.mkstemp(suffix=".xml")
-        os.close(fd)
-        report_path = Path(report)
-        try:
-            argv = _with_confcutdir(base_runner, confcutdir)
-            result = runner(context.root, _expand(argv, group, report))
-            junit_ids = _junit_failures(report_path, group) if result.code != 0 else ()
-            _record_local_times(times_path, report_path, group)
-        finally:
-            report_path.unlink(missing_ok=True)
-        ran_groups.append({"files": _json_strings(group), "exit_code": result.code})
-        if result.code != 0:
-            failed = result
-            reported = _failed_ids(result.stdout, result.stderr)
-            failed_tests = reported or junit_ids
-            if reported:
-                pytest_root = pytest_output.pytest_rootdir(
-                    f"{result.stdout}\n{result.stderr}", context.root
-                )
-            payload["failed_files"] = _json_strings(
-                _failed_files(group, result, (*reported, *junit_ids))
-            )
-            payload["not_run_files"] = _json_strings(
-                tuple(item for _, later in groups[index + 1 :] for item in later)
-            )
-            break
+    for report_group in report.groups:
+        match = next((item for item in work.groups if item.files == report_group.files), None)
+        if match is None:
+            continue
+        ran_groups.append(
+            {"files": _json_strings(match.files), "exit_code": report_group.exit_code}
+        )
+        if report_group.exit_code != 0:
+            failed_groups.append((match, report_group))
     payload["groups"] = ran_groups
-    if failed is None:
+    if not failed_groups:
         payload["exit_code"] = 0
+        payload["not_run_files"] = _json_strings(_dedupe(missing))
         return outcome(
             "pass",
             PLUGIN_ID,
             context,
-            f"selected: {len(files)} impacted test file(s){note}",
+            f"selected: {len(work.files)} impacted test file(s){note}",
             payload,
         )
-    output_tail = _output_tail(failed.stdout, failed.stderr)
-    payload["exit_code"] = failed.code
+    failed_code = failed_groups[0][1].exit_code
+    failed_files: list[str] = []
+    failed_tests: list[str] = []
+    tails: list[str] = []
+    pytest_root = context.root
+    had_reported = False
+    for group, group_report in failed_groups:
+        junit_ids = _junit_failures_text(group_report.junit, group.files)
+        reported = _failed_ids(group_report.output)
+        if reported and not had_reported:
+            pytest_root = pytest_output.pytest_rootdir(group_report.output, context.root)
+            had_reported = True
+        failed_tests.extend(reported or junit_ids)
+        failed_files.extend(
+            _failed_files(
+                group.files, group_report.exit_code, group_report.output, (*reported, *junit_ids)
+            )
+        )
+        tail = _output_tail(group_report.output)
+        if tail:
+            tails.append(tail)
+    failed_files = list(_dedupe(failed_files))
+    failed_tests = list(_dedupe(failed_tests))
+    payload["not_run_files"] = _json_strings(_dedupe(missing))
+    payload["exit_code"] = failed_code
+    payload["failed_files"] = _json_strings(failed_files)
     payload["failed_tests"] = _json_strings(failed_tests)
     payload["pytest_rootdir"] = str(pytest_root)
+    output_tail = "\n".join(tails)
     payload["output_tail"] = output_tail
     summary = _failure_summary(
-        f"selected: impacted tests exited {failed.code}{note}",
+        f"selected: impacted tests exited {failed_code}{note}",
         failed_tests,
         output_tail,
     )
     return outcome("fail", PLUGIN_ID, context, summary, payload)
 
 
-def _reduced_note(config: ProjectConfig, reduced: Sequence[ReducedCase]) -> str:
+def _dedupe(items: Sequence[str]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(items))
+
+
+def _combine_output(stdout: str, stderr: str) -> str:
+    return "\n".join(part for part in (stdout, stderr) if part)
+
+
+def _reduced_note(config: ProjectConfig, reduced: Sequence[ReducedCase | ReducedPath]) -> str:
     if not reduced:
         return ""
     place = "CI" if config.verification.full_suite == "ci" else "phase verification"
@@ -597,12 +682,12 @@ def _listed(items: Sequence[str]) -> str:
 
 
 def _failed_files(
-    group: Sequence[str], result: RunResult, node_ids: Sequence[str]
+    group: Sequence[str], exit_code: int, output: str, node_ids: Sequence[str]
 ) -> tuple[str, ...]:
     """Return the files of a failed group to run again: all of them when unsure."""
-    if result.code != 1:
+    if exit_code != 1:
         return tuple(group)
-    names = [*node_ids, *_COLLECTION_ERROR.findall(f"{result.stdout}\n{result.stderr}")]
+    names = [*node_ids, *_COLLECTION_ERROR.findall(output)]
     matched: set[str] = set()
     for name in names:
         found = {item for item in group if _names_file(name, item)}
@@ -698,15 +783,15 @@ def _with_confcutdir(runner: Sequence[str], confcutdir: str | None) -> list[str]
     return argv
 
 
-def _junit_failures(path: Path, files: Sequence[str] = ()) -> tuple[str, ...]:
-    if not path.is_file() or path.stat().st_size == 0:
+def _junit_failures_text(text: str, files: Sequence[str] = ()) -> tuple[str, ...]:
+    if not text:
         return ()
     try:
-        document = ElementTree.parse(path)
+        root = ElementTree.fromstring(text)
     except ElementTree.ParseError as error:
-        raise ValueError(f"pytest junit report {path} is not valid XML: {error}") from error
+        raise ValueError(f"pytest junit report is not valid XML: {error}") from error
     failed: list[str] = []
-    for case in document.getroot().iter("testcase"):
+    for case in root.iter("testcase"):
         if case.find("failure") is None and case.find("error") is None:
             continue
         classname = case.get("classname") or ""
@@ -724,15 +809,12 @@ def _record_local_times(path: Path | None, report: Path, files: Sequence[str]) -
         return
 
 
-def _failed_ids(stdout: str, stderr: str) -> tuple[str, ...]:
-    text = "\n".join(part for part in (stdout, stderr) if part)
-    return tuple(pytest_output.parse_failing_node_ids(text))
+def _failed_ids(output: str) -> tuple[str, ...]:
+    return tuple(pytest_output.parse_failing_node_ids(output))
 
 
-def _output_tail(stdout: str, stderr: str) -> str:
-    lines = [
-        line.rstrip() for part in (stdout, stderr) for line in part.splitlines() if line.strip()
-    ]
+def _output_tail(output: str) -> str:
+    lines = [line.rstrip() for line in output.splitlines() if line.strip()]
     return "\n".join(lines[-_TAIL_LINES:])
 
 
@@ -795,11 +877,15 @@ def _with_auto(runner: Sequence[str]) -> list[str]:
     return argv
 
 
-def _expand(runner: Sequence[str], files: Sequence[str], report: str) -> list[str]:
+def _expand_tests(runner: Sequence[str], files: Sequence[str]) -> list[str]:
     argv: list[str] = []
     for element in runner:
         if element == "{tests}":
             argv.extend(files)
         else:
-            argv.append(element.replace("{report}", report))
+            argv.append(element)
     return argv
+
+
+def _expand_placeholder(argv: Sequence[str], report: str) -> list[str]:
+    return [element.replace("{report}", report) for element in argv]
