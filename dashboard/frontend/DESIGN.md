@@ -73,9 +73,12 @@ The Change map summarizes affected areas, and the Gate receipt starts collapsed 
 proof details available on demand.
 
 - The card is one `surface`. Its graph, facts and control are not surfaces.
-- Each check bar is a button. A click shows the check name, so no name lives only in a hover.
-- A state has a word and an icon, and the bars add a pattern for a running check. Colour is never
-  the only signal.
+- The Checks row lists every check by its full name and duration, grouped by state. No name is
+  truncated or lives only in a hover.
+- A state has a word and an icon, and the check strip adds a pattern for a running check. Colour is
+  never the only signal.
+- The verdict and Landing row follow the backend merge decision. A blocked decision shows its
+  reasons.
 - The parts live in `src/lib/screens/review`, and `reviewModel.ts` holds the state logic.
 
 ## Shared parts

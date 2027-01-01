@@ -21,6 +21,7 @@
   import GateReceipt from "./GateReceipt.svelte";
   import ReviewVerdict from "./ReviewVerdict.svelte";
   import "./review.css";
+  import type { FindingsView, RowTone } from "./reviewModel";
   import {
     changeView,
     checksDetail,
@@ -52,14 +53,38 @@
   const change = $derived(data ? changeView(data) : null);
   const totals = $derived(data ? diffTotals(data.diff ?? []) : null);
   const landing = $derived(data ? landingRow(data) : null);
-  const mergeableTone = $derived(
-    change?.note === "Conflicts with main"
-      ? "bad"
-      : change?.note === "Mergeability is unavailable"
-        ? "dim"
-        : "ok",
-  );
 </script>
+
+{#snippet reviewRow(view: FindingsView, tone: RowTone)}
+  <details
+    class="ledger-row"
+    data-tone={tone}
+    data-review-review
+    open={view.items.length > 0}
+  >
+    <summary class="ledger-head">
+      <span class="state">
+        {#if tone === "ok"}
+          <Check size={20} aria-hidden="true" />
+        {:else if tone === "bad"}
+          <X size={20} aria-hidden="true" />
+        {:else if tone === "run"}
+          <LoaderCircle size={20} aria-hidden="true" />
+        {:else}
+          <CircleDashed size={20} aria-hidden="true" />
+        {/if}
+      </span>
+      <span class="name">Review</span>
+      <span class="outcome">
+        <b data-review-result>{view.heading}</b>
+      </span>
+      <ChevronRight class="chev" size={16} aria-hidden="true" />
+    </summary>
+    <div class="ledger-evidence">
+      <FindingsList view={view} />
+    </div>
+  </details>
+{/snippet}
 
 <div class="phase-sections" data-tab-review>
   {#if data === null}
@@ -76,36 +101,9 @@
       <ReviewVerdict view={verdictView(data)} />
       <div class="surface ledger" data-review-ledger>
         <ChecksRow detail={checksDetail(data.checks ?? [])} />
-        <details
-          class="ledger-row"
-          data-tone={reviewTone(data)}
-          data-review-review
-          open={findings.items.length > 0}
-        >
-          <summary class="ledger-head">
-            <span class="state">
-              {#if reviewTone(data) === "ok"}
-                <Check size={20} aria-hidden="true" />
-              {:else if reviewTone(data) === "bad"}
-                <X size={20} aria-hidden="true" />
-              {:else if reviewTone(data) === "run"}
-                <LoaderCircle size={20} aria-hidden="true" />
-              {:else}
-                <CircleDashed size={20} aria-hidden="true" />
-              {/if}
-            </span>
-            <span class="name">Review</span>
-            <span class="outcome">
-              <b data-review-result>{findings.heading}</b>
-            </span>
-            <ChevronRight class="chev" size={16} aria-hidden="true" />
-          </summary>
-          <div class="ledger-evidence">
-            <FindingsList view={findings} />
-          </div>
-        </details>
+        {@render reviewRow(findings, reviewTone(data))}
         {#if change.note}
-          <div class="ledger-row info" data-tone={mergeableTone} data-review-mergeable>
+          <div class="ledger-row info" data-tone={change.noteTone} data-review-mergeable>
             <span class="state"><GitBranch size={20} aria-hidden="true" /></span>
             <span class="name">Mergeable</span>
             <span class="outcome"><b>{change.note}</b></span>
@@ -136,17 +134,19 @@
         </div>
         <ReviewLaunch {effort} {phase} />
       </div>
-    {:else if data.github_state === "no-pull-request"}
-      <p class="empty-note" data-review-no-pr>No pull request yet. CI and size appear after the phase lands.</p>
-      <div class="surface ledger">
-        <ReviewLaunch {effort} {phase} />
-      </div>
     {:else}
-      <p class="empty-note" data-review-github>
-        {data.github_state === "loading" ? "Loading GitHub data…" : "GitHub data is unavailable."}
-        {#if data.github_error}{data.github_error}{/if}
-      </p>
-      <div class="surface ledger">
+      {#if data.github_state === "no-pull-request"}
+        <p class="empty-note" data-review-no-pr>No pull request yet. CI and size appear after the phase lands.</p>
+      {:else}
+        <p class="empty-note" data-review-github>
+          {data.github_state === "loading" ? "Loading GitHub data…" : "GitHub data is unavailable."}
+          {#if data.github_error}{data.github_error}{/if}
+        </p>
+      {/if}
+      <div class="surface ledger" data-review-ledger>
+        {#if findings}
+          {@render reviewRow(findings, reviewTone(data))}
+        {/if}
         <ReviewLaunch {effort} {phase} />
       </div>
     {/if}

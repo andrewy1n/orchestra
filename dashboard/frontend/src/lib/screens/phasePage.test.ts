@@ -763,6 +763,47 @@ describe("pull request card and Review tab", () => {
 		expect(document.querySelector('main [data-screen="home"]')).not.toBeNull();
 	});
 
+	it("R9 shows reviewer findings without GitHub data", async () => {
+		for (const state of [
+			"loading",
+			"unavailable",
+			"no-pull-request",
+		] as const) {
+			await mountApp(
+				REVIEW_PAGE,
+				building(),
+				reviewResponse({
+					github_state: state,
+					github_error: state === "unavailable" ? "gh timed out" : null,
+					pull_request: null,
+					checks: [],
+					diff: [],
+					media_state: "no-ui-change",
+					media: null,
+					merge_decision: null,
+					merge_action: null,
+					review_state: "available",
+					review: {
+						verdict: "NEEDS_WORK",
+						head: REVIEW_HEAD,
+						findings: [
+							reviewFinding({
+								severity: "major",
+								observed: "The close button shows no focus ring.",
+								blocking: true,
+							}),
+						],
+					},
+				}),
+			);
+			expect(
+				document.querySelector('main [data-finding][data-blocking="true"]'),
+			).not.toBeNull();
+			expect(text("[data-review-findings]")).toContain("shows no focus ring");
+			expect(text("[data-review-result]")).toBe("1 problem to fix");
+		}
+	});
+
 	it("R9 a phase with no UI change shows no Walkthrough and no Screens", async () => {
 		await mountApp(
 			REVIEW_PAGE,

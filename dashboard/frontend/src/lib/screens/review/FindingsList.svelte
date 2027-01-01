@@ -25,7 +25,7 @@
             <dd><code>{item.locations.join(", ")}</code></dd>
           {/if}
           {#each rest as detail, detailIndex (detailIndex)}
-            <dt>Also</dt>
+            <dt>Detail</dt>
             <dd>{detail}</dd>
           {/each}
           {#if !item.expected && !item.locations.length && !rest.length}

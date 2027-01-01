@@ -258,17 +258,17 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
 	gap: 8px;
+	align-items: baseline;
 	min-width: 0;
-	white-space: nowrap;
+}
+
+.check-grid li span:first-child {
+	overflow-wrap: anywhere;
 }
 
 .check-grid .time {
 	color: var(--text-muted);
-}
-
-.check-grid li span:first-child {
-	overflow: hidden;
-	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .check-grid a {

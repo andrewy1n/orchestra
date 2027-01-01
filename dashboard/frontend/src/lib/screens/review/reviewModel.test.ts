@@ -382,6 +382,7 @@ describe("checks detail", () => {
 			"busy, running for 12s",
 		);
 		expect(view.strip).toEqual(["ok", "fail", "run", "ok", "wait"]);
+		expect(view.lines[0]?.source).toBe("ci");
 	});
 
 	it("names the slowest check when all pass", () => {
@@ -440,7 +441,10 @@ describe("change view", () => {
 	});
 
 	it("reports conflicts only from the merge decision", () => {
-		expect(changeView(review()).note).toBe("No conflicts with main");
+		expect(changeView(review())).toMatchObject({
+			note: "No conflicts with main",
+			noteTone: "ok",
+		});
 		expect(
 			changeView(
 				review({
@@ -451,9 +455,27 @@ describe("change view", () => {
 						pending_ci: false,
 					},
 				}),
-			).note,
-		).toBe("Conflicts with main");
-		expect(changeView(review({ merge_decision: null })).note).toBe("");
+			),
+		).toMatchObject({ note: "Conflicts with main", noteTone: "bad" });
+		expect(
+			changeView(
+				review({
+					merge_decision: {
+						head: HEAD,
+						decision: "blocked",
+						reasons: [{ kind: "mergeability-unavailable", detail: "unknown" }],
+						pending_ci: false,
+					},
+				}),
+			),
+		).toMatchObject({
+			note: "Mergeability is unavailable",
+			noteTone: "dim",
+		});
+		expect(changeView(review({ merge_decision: null }))).toMatchObject({
+			note: "Merge status unavailable",
+			noteTone: "dim",
+		});
 	});
 });
 
@@ -545,7 +567,12 @@ it("keeps attention details available before reviewer findings arrive", () => {
 	);
 	expect(view.heading).toBe("No review yet");
 	expect(view.items).toMatchObject([
-		{ tag: "Meta gap", text: "Missing check", details: ["Add a check."] },
+		{
+			tag: "Meta gap",
+			text: "Missing check",
+			expected: "",
+			details: ["Add a check."],
+		},
 	]);
 });
 
@@ -669,6 +696,14 @@ describe("verdict heading", () => {
 	it("puts a blocking problem first", () => {
 		const view = verdictView(
 			review({
+				merge_decision: {
+					head: HEAD,
+					decision: "blocked",
+					reasons: [
+						{ kind: "human-findings", detail: "The focus ring is missing." },
+					],
+					pending_ci: false,
+				},
 				review: {
 					verdict: "NEEDS_WORK",
 					head: HEAD,
@@ -685,7 +720,82 @@ describe("verdict heading", () => {
 		expect(view).toMatchObject({
 			label: "Blocked by 1 problem to fix",
 			tone: "bad",
+			why: "The focus ring is missing.",
 		});
+	});
+
+	it("follows a blocked merge decision even when checks and review pass", () => {
+		const data = review({
+			merge_decision: {
+				head: HEAD,
+				decision: "blocked",
+				reasons: [
+					{
+						kind: "phase-gate",
+						detail: "phase worktree .worktrees/x is missing",
+					},
+				],
+				pending_ci: false,
+			},
+		});
+		const verdict = verdictView(data);
+		expect(verdict).toEqual({
+			label: "Merge is blocked",
+			tone: "bad",
+			why: "Phase worktree .worktrees/x is missing.",
+		});
+		expect(verdict.why).not.toContain("no conflicts");
+		expect(landingRow(data)).toMatchObject({
+			label: "Blocked",
+			tone: "bad",
+			note: "Phase worktree .worktrees/x is missing.",
+		});
+	});
+
+	it("does not claim mergeability when mergeability is unknown", () => {
+		const data = review({
+			merge_decision: {
+				head: HEAD,
+				decision: "blocked",
+				reasons: [{ kind: "mergeability-unavailable", detail: "unknown" }],
+				pending_ci: false,
+			},
+		});
+		expect(verdictView(data)).toEqual({
+			label: "Mergeability is unavailable",
+			tone: "bad",
+			why: "Mergeability is unavailable for this head.",
+		});
+		expect(landingRow(data)).toMatchObject({
+			label: "Blocked",
+			tone: "bad",
+			note: "Mergeability is unavailable for this head.",
+		});
+		expect(changeView(data)).toMatchObject({
+			note: "Mergeability is unavailable",
+			noteTone: "dim",
+		});
+	});
+
+	it("reports a missing merge decision instead of assuming ready", () => {
+		const data = review({ merge_decision: null });
+		expect(verdictView(data)).toEqual({
+			label: "Merge status unavailable",
+			tone: "dim",
+			why: "The backend did not return a merge decision for this head.",
+		});
+		expect(landingRow(data)).toMatchObject({
+			label: "Merge status unavailable",
+			tone: "dim",
+		});
+	});
+
+	it("agrees between verdict and Landing for a stale review", () => {
+		const data = review({
+			review: { verdict: "PASS", head: "b".repeat(40), findings: [] },
+		});
+		expect(verdictView(data).label).toBe("Review is out of date");
+		expect(landingRow(data).label).toBe("Review is out of date");
 	});
 
 	it("describes waiting checks, auto-merge and a merge", () => {
@@ -732,6 +842,14 @@ describe("landing row", () => {
 		expect(
 			landingRow(
 				review({
+					merge_decision: {
+						head: HEAD,
+						decision: "blocked",
+						reasons: [
+							{ kind: "human-findings", detail: "The focus ring is missing." },
+						],
+						pending_ci: false,
+					},
 					review: {
 						verdict: "NEEDS_WORK",
 						head: HEAD,
@@ -739,11 +857,26 @@ describe("landing row", () => {
 					},
 				}),
 			),
-		).toMatchObject({ tone: "bad", label: "Blocked" });
-		expect(landingRow(withPull({ is_draft: true }))).toMatchObject({
-			tone: "run",
-			label: "Draft",
+		).toMatchObject({
+			tone: "bad",
+			label: "Blocked",
+			note: "The focus ring is missing.",
 		});
+		expect(
+			landingRow(
+				withPull(
+					{ is_draft: true },
+					{
+						merge_decision: {
+							head: HEAD,
+							decision: "blocked",
+							reasons: [{ kind: "draft", detail: "pull request is a Draft" }],
+							pending_ci: false,
+						},
+					},
+				),
+			),
+		).toMatchObject({ tone: "run", label: "Draft" });
 		expect(
 			landingRow(
 				withPull({
@@ -751,6 +884,20 @@ describe("landing row", () => {
 					merged_at: "2026-01-05T11:28:00Z",
 				}),
 			),
-		).toMatchObject({ tone: "done", label: "Merged into main" });
+		).toMatchObject({
+			tone: "done",
+			label: "Merged into main",
+			note: "28 min from open to merge",
+		});
+	});
+
+	it("does not use a stat as the merged duration when timestamps are missing", () => {
+		const data = withPull({
+			state: "MERGED",
+			merged_at: null,
+			merge_commit: null,
+		});
+		expect(landingRow(data).note).toBe("");
+		expect(verdictView(data).why).toBe("After 2 of 2 checks passed.");
 	});
 });

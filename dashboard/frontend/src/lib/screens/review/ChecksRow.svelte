@@ -53,7 +53,7 @@
           <span class="count">{group.items.length}</span>
         </div>
         <ul class="check-grid">
-          {#each group.items as line (line.name)}
+          {#each group.items as line (`${line.name}:${line.source}`)}
             <li data-check-line={line.name}>
               <span>
                 {#if line.url}

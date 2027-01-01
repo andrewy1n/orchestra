@@ -239,8 +239,8 @@
     }
 
     .rail {
-      grid-auto-flow: column;
-      grid-auto-columns: minmax(0, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+      gap: 4px;
       border-right: 0;
       border-bottom: 1px solid var(--border);
     }

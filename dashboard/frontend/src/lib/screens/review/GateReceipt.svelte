@@ -210,13 +210,13 @@
     border-radius: var(--corner-small);
   }
 
-  .receipt .chev {
+  .receipt :global(.chev) {
     flex: none;
     color: var(--text-muted);
     transition: transform 0.15s;
   }
 
-  .receipt details[open] > summary .chev {
+  .receipt details[open] > summary :global(.chev) {
     transform: rotate(90deg);
   }
 
@@ -266,7 +266,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .receipt .chev {
+    .receipt :global(.chev) {
       transition: none;
     }
   }
