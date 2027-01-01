@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { getJson, postJson } from "../../api";
+import { ApiError, getJson, postJson } from "../../api";
 import type { PhaseMergeResponse, PhaseReviewResponse } from "../../api-types";
 import {
 	type MergeControl,
@@ -15,6 +15,7 @@ export class ReviewState {
 	acting = $state(false);
 	actionError = $state("");
 	actionErrorAction = $state<MergeControl["action"] | "">("");
+	actionErrorStatus = $state<number | null>(null);
 	key = "";
 	private controller: AbortController | null = null;
 
@@ -23,9 +24,14 @@ export class ReviewState {
 		this.data = null;
 		this.error = "";
 		this.acting = false;
+		this.clearActionError();
+		this.key = "";
+	}
+
+	private clearActionError() {
 		this.actionError = "";
 		this.actionErrorAction = "";
-		this.key = "";
+		this.actionErrorStatus = null;
 	}
 
 	cancel() {
@@ -47,8 +53,7 @@ export class ReviewState {
 			this.data = data;
 			this.error = "";
 			if (before && after && before !== after) {
-				this.actionError = "";
-				this.actionErrorAction = "";
+				this.clearActionError();
 			}
 		} catch (err: unknown) {
 			if (own.signal.aborted || this.key !== key) return;
@@ -64,8 +69,7 @@ export class ReviewState {
 		if (!page || this.acting) return;
 		const key = this.key;
 		this.acting = true;
-		this.actionError = "";
-		this.actionErrorAction = "";
+		this.clearActionError();
 		try {
 			await postJson<PhaseMergeResponse>(
 				"phase/merge",
@@ -75,6 +79,7 @@ export class ReviewState {
 			if (this.key === key) {
 				this.actionError = err instanceof Error ? err.message : String(err);
 				this.actionErrorAction = control.action;
+				this.actionErrorStatus = err instanceof ApiError ? err.status : null;
 			}
 		}
 		if (this.key === key) {

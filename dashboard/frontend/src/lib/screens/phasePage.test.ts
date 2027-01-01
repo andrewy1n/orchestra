@@ -640,12 +640,28 @@ describe("pull request card and Review tab", () => {
 
 	it("R9 a refused merge request shows its message on the card", async () => {
 		mergeReply = { status: 409, body: { error: "Checks changed. Reload." } };
-		await mountApp(PAGE, building(), reviewResponse());
+		await mountApp(`${PAGE}/tab/review`, building(), reviewResponse());
 		control()?.click();
 		await settle();
 		expect(text("[data-phase-pr] [data-merge-error]")).toBe(
 			"Checks changed. Reload.",
 		);
+		expect(text("[data-review-verdict]")).toBe("Merge refused");
+		expect(control()?.textContent?.trim()).toBe("Merge");
+	});
+
+	it("R9 a merge request that fails without a refusal status is labeled failed", async () => {
+		mergeReply = {
+			status: 500,
+			body: { error: "Merge refused: the command crashed." },
+		};
+		await mountApp(`${PAGE}/tab/review`, building(), reviewResponse());
+		control()?.click();
+		await settle();
+		expect(text("[data-phase-pr] [data-merge-error]")).toBe(
+			"Merge refused: the command crashed.",
+		);
+		expect(text("[data-review-verdict]")).toBe("Merge failed");
 		expect(control()?.textContent?.trim()).toBe("Merge");
 	});
 

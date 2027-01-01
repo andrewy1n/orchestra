@@ -54,7 +54,11 @@
   const totals = $derived(data ? diffTotals(data.diff ?? []) : null);
   const failure: ActionFailure | null = $derived(
     review.actionError && review.actionErrorAction
-      ? { action: review.actionErrorAction, message: review.actionError }
+      ? {
+          action: review.actionErrorAction,
+          message: review.actionError,
+          status: review.actionErrorStatus,
+        }
       : null,
   );
   const verdict = $derived(data ? verdictView(data, failure) : null);
