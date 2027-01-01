@@ -7,7 +7,7 @@ from threading import Barrier
 
 import pytest
 from deliver_run_support import Call, FakeClock, FakeRunner
-from deliver_support import EFFORT, LANDING, PHASE, PHASE_BODY, git
+from deliver_support import EFFORT, LANDING, PHASE, PHASE_BODY, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace
@@ -59,6 +59,19 @@ def run_directory(root: Path) -> Path:
     run_dir = job.runs_dir(root) / "test"
     run_dir.mkdir(parents=True, exist_ok=True)
     return run_dir
+
+
+def test_invalid_check_routing_stops_a_queued_phase_as_phase_failed(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path)
+    (repo / "orchestra.local.toml").write_text(
+        '[verification.routing]\npolicy = "random"\n', encoding="utf-8"
+    )
+    clock = FakeClock()
+    queue = driver(repo, runner(), MilestonePulls(repo, tmp_path), clock)
+    with pytest.raises(milestone.Stopped) as stopped:
+        queue.deliver_phase(PHASE)
+    assert stopped.value.result.reason == "phase-failed"
+    assert "verification.routing.policy" in str(stopped.value)
 
 
 def test_parallel_crash_recovery_runs_serially_until_charged_items_finish(
