@@ -2,7 +2,11 @@
 
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PhaseResponse, PhaseReviewResponse } from "../../api-types";
+import type {
+	LiveRun,
+	PhaseResponse,
+	PhaseReviewResponse,
+} from "../../api-types";
 import {
 	blueprint,
 	phaseResponse,
@@ -17,11 +21,13 @@ import {
 	reviewFinding,
 	reviewResponse,
 } from "../../testing/reviewFixture";
+import { liveRun } from "../../testing/storyFixture";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
 
 beforeEach(() => {
+	liveRuns = [];
 	mergeReply = { status: 200, body: { ok: true } };
 	reviewData = reviewResponse({
 		github_state: "no-pull-request",
@@ -69,6 +75,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
+let liveRuns: LiveRun[] = [];
 let current: PhaseResponse = phaseResponse();
 let reviewData: PhaseReviewResponse = reviewResponse({
 	github_state: "no-pull-request",
@@ -150,6 +157,7 @@ async function mountApp(
 		async (input: RequestInfo | URL, _init?: RequestInit) => {
 			const url = String(input);
 			if (url.includes("/api/areas")) return json([]);
+			if (url.includes("/api/live")) return json({ runs: liveRuns });
 			if (url.includes("/api/phase/merge"))
 				return new Response(JSON.stringify(mergeReply.body), {
 					status: mergeReply.status,
@@ -227,6 +235,29 @@ describe("phase page", () => {
 		await mountApp(PAGE);
 		expect(text("[data-phase-next]")).toContain("Wait for the build");
 		expect(text("[data-phase-pr]")).toContain("No pull request yet");
+	});
+
+	it("hides the Next line and the old blockers while a delivery runs", async () => {
+		liveRuns = [liveRun()];
+		await mountApp(
+			PAGE,
+			phaseResponse(
+				{ blueprint: blueprint() },
+				{
+					current: "build",
+					stages: stagesAt("build"),
+					blockers: {
+						items: ["test-canon fails"],
+						more: 0,
+						shown: [],
+						text: "",
+					},
+				},
+			),
+		);
+		expect(document.querySelector("main [data-phase-title]")).not.toBeNull();
+		expect(document.querySelector("main [data-phase-next]")).toBeNull();
+		expect(document.querySelector("main [data-phase-blockers]")).toBeNull();
 	});
 
 	it("R1 a draft PR shows its badge and the blocker card", async () => {

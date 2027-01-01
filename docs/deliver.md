@@ -37,7 +37,9 @@ Progress goes to stderr and `run.log`. The same directory,
 status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
 `jobs.jsonl`. Each attempt appends a start line before the runner and an end
 line after it. The end line has the role, status, runner, model, tokens, cost,
-duration, pick, and the bare prompt and transcript filenames.
+duration, pick, and the bare prompt and transcript filenames. `checks/<run-id>/` holds `progress.json` and one
+`<check>.log` for each check run of the phase. These files stay after the worktree
+goes away.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its

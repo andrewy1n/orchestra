@@ -40,7 +40,6 @@ from orchestra.conductor.agents.telemetry import (
 )
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
-from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
@@ -429,7 +428,7 @@ class Reader:
 
     def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
         with self.cache.request():
-            self._require_deliver_phase(effort, phase)
+            self.require_phase(effort, phase)
             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
         try:
@@ -497,16 +496,6 @@ class Reader:
             return runners_response(runner_pools(self.target.project_root))
         except TelemetryError as exc:
             raise WriteError(str(exc), 500) from exc
-
-    def _require_deliver_phase(self, effort: str, phase: str) -> None:
-        try:
-            phase_deliver_dir(self.target.project_root, phase)
-        except TelemetryInputError as exc:
-            raise WriteError(str(exc), 400) from exc
-        self.cache.effort(effort)
-        phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
-        if current_phase_model(phase, phases) is None:
-            raise store.ModelNotFoundError(f"phase {phase} not found in {effort}")
 
     def require_phase(self, effort: str, phase: str) -> Phase:
         try:

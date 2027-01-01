@@ -16,6 +16,7 @@
   import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import ModelName from "$lib/parts/ModelName.svelte";
   import Peek from "$lib/parts/Peek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
@@ -208,7 +209,7 @@
     </div>
   </Sample>
 
-  <Sample title="Status and Label" use="A state is a plain word. Only a problem gets a shape. A label is a tag on an item.">
+  <Sample title="Status and Label" use="A state is a plain word. Only a problem gets a shape. A label is a tag on an item. A model shows its full name.">
     <div class="flex flex-wrap items-center gap-5">
       <Status>Not started</Status>
       <Status tone="now">In progress</Status>
@@ -218,6 +219,9 @@
     </div>
     <div class="flex flex-wrap gap-2">
       {#each ["dashboard", "design"] as label (label)}<Label>{label}</Label>{/each}
+    </div>
+    <div class="flex flex-wrap gap-5">
+      {#each ["claude-opus-5-5", "gpt-5.5"] as model (model)}<ModelName {model} />{/each}
     </div>
   </Sample>
 

@@ -5,10 +5,12 @@ import { join, resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { ArtifactHistoryRevision } from "../src/api-types.js";
 import {
+	LIVE_SCREENS,
 	openTab,
 	phaseUrl,
 	REVIEW_PHASE,
 	REVIEW_STATES,
+	setLive,
 	setReviewState,
 	waitForPullRequests,
 } from "./blueprint-support.ts";
@@ -222,6 +224,19 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				}
 			}
 			await setReviewState(request, "default");
+			for (const [screen, mode, route, ready] of LIVE_SCREENS) {
+				await setLive(request, mode);
+				await page.goto(route);
+				await page.reload();
+				await expect(page.locator(ready).first()).toBeVisible();
+				await capture(screen);
+			}
+			await page.setViewportSize({ width, height: 900 });
+			await settle(page);
+			await page.locator('[data-step="review"]').first().click();
+			await expect(page.locator("[data-step-dialog]")).toBeVisible();
+			await capture("phase-live-step", { fullPage: false });
+			await setLive(request);
 			await page.goto(phaseUrl("bp-done"));
 			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
 			await capture("phase-done");
@@ -241,6 +256,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await expect(page.locator("[data-save-idea]")).toBeVisible();
 			await capture("idea-edit");
 		} finally {
+			await setLive(request);
 			await context.close();
 		}
 	}

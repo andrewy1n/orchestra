@@ -42,14 +42,14 @@
     {/if}
     <div class="board">
       <div class="active" data-runs-active>
-        {#each active as phase (phase.subject)}
-          <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
-        {/each}
         {#each unlisted as run (run.phase)}
           <article class="surface unlisted" data-run-card={run.phase} data-run-state="running">
             <b>{titles.get(run.phase) ?? run.phase}</b>
             <LiveLine {run} />
           </article>
+        {/each}
+        {#each active as phase (phase.subject)}
+          <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
         {/each}
         {#if !active.length && !unlisted.length}
           <p class="quiet">{quietText(entries[0], runs.now)}</p>

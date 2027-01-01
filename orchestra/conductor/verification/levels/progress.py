@@ -9,6 +9,7 @@ import json
 import os
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, get_args
@@ -57,15 +58,24 @@ class CheckRunProgress:
 class CheckWatch:
     """Record each check as it starts and ends. Commands write their output to `output(name)`."""
 
-    def __init__(self, directory: Path, *, trigger: str, scope: str, revision: str) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        trigger: str,
+        scope: str,
+        revision: str,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self._directory = directory
+        self._clock = clock
         self._run = CheckRunProgress(
             run_id=directory.name,
             trigger=trigger,
             scope=scope,
             revision=revision,
             pid=os.getpid(),
-            started_at=time.time(),
+            started_at=clock(),
             ended_at=None,
             state="running",
             checks=(),
@@ -78,7 +88,7 @@ class CheckWatch:
         self._write(replace(self._run, checks=tuple(CheckProgress(name=name) for name in names)))
 
     def started(self, name: str) -> None:
-        self._change(name, status=RUNNING, started_at=time.time())
+        self._change(name, status=RUNNING, started_at=self._clock())
 
     def queued(self, name: str | None) -> None:
         if name is not None:
@@ -86,7 +96,7 @@ class CheckWatch:
             return
         for check in self._run.checks:
             if check.status == QUEUED:
-                self._change(check.name, status=RUNNING, started_at=time.time())
+                self._change(check.name, status=RUNNING, started_at=self._clock())
 
     def finished(
         self,
@@ -107,7 +117,7 @@ class CheckWatch:
         )
 
     def close(self, state: CheckRunEnd) -> None:
-        self._write(replace(self._run, state=state, ended_at=time.time()))
+        self._write(replace(self._run, state=state, ended_at=self._clock()))
 
     def _change(
         self,
@@ -146,7 +156,13 @@ class CheckWatch:
 
 
 def watch_checks(
-    repo: Path, phase: str, *, trigger: str, scope: str, revision: str
+    repo: Path,
+    phase: str,
+    *,
+    trigger: str,
+    scope: str,
+    revision: str,
+    clock: Callable[[], float] = time.time,
 ) -> CheckWatch | None:
     """Watch a check run of a phase that has a delivery. Other runs leave no files."""
     directory = phase_deliver_dir(repo, phase)
@@ -154,7 +170,11 @@ def watch_checks(
         return None
     run_id = uuid.uuid4().hex
     return CheckWatch(
-        directory / "checks" / run_id, trigger=trigger, scope=scope, revision=revision
+        directory / "checks" / run_id,
+        trigger=trigger,
+        scope=scope,
+        revision=revision,
+        clock=clock,
     )
 
 
