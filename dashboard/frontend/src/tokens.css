@@ -16,6 +16,7 @@
 	--waiting: #53565e;
 	--done: #28633d;
 	--fail: #903b36;
+	--diff-del: #9c6b76;
 	--warn: #5d544f;
 	--ok-bg: #e9f2eb;
 	--warn-bg: #f1eeec;
@@ -84,6 +85,7 @@ html[data-theme="dark"] {
 	--waiting: #b1b3ba;
 	--done: #a4cbad;
 	--fail: #ecaaa5;
+	--diff-del: #c99aa8;
 	--warn: #d4c3b9;
 	--ok-bg: #223228;
 	--warn-bg: #292624;

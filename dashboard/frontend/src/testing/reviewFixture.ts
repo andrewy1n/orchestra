@@ -146,6 +146,7 @@ export function reviewResponse(
 			decision: "wait-for-human",
 			reasons: [{ kind: "human-policy", detail: "land.merge is human" }],
 			pending_ci: false,
+			mergeability_checked: true,
 		},
 		request_state: "none",
 		requested_head: null,

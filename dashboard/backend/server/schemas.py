@@ -1259,6 +1259,7 @@ class ReviewMergeDecision(Model):
     decision: DecisionKind
     reasons: tuple[ReviewMergeReason, ...]
     pending_ci: bool
+    mergeability_checked: bool
 
 
 class ReviewAttentionItem(Model):

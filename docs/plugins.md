@@ -306,6 +306,41 @@ It returns a result for each runner outcome and does not raise for one.
 Set the `adapter` of an `[agents]` runner to the entry-point name. Without an `[agents]` table,
 set `[deliver] adapter`. See [runner pools](deliver.md#runner-pools).
 
+An adapter may also implement optional discovery. `discover(cwd)` returns a
+`ProviderDiscovery` from `orchestra.config.providers`, which reports installed
+state, sign-in state, a login instruction, and a `ModelCatalog`. Adapters that
+implement only `AgentAdapter.run` continue to load and run. Discovery does not
+enable a provider, create a runner, or store credentials. Enable a provider
+with `[agents] enabled_providers` or an explicit runner, then select models
+as described in [runner pools](deliver.md#runner-pools). List discovery results
+with `orchestra settings providers`.
+
+```python
+from pathlib import Path
+
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery
+from orchestra.conductor.agents.types import AgentJob, AgentResult
+
+
+class Adapter:
+    def run(self, job: AgentJob) -> AgentResult:
+        return AgentResult(
+            status="ok",
+            error_kind="none",
+            final_text="done",
+            runner="acme-agent",
+        )
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        del cwd
+        return ProviderDiscovery(
+            installed=True,
+            sign_in="signed-in",
+            login_instruction="acme-agent login",
+            models=ModelCatalog.available(("acme-model",)),
+        )
+```
+
 ## Merge evidence plugins
 
 Register a class in `orchestra.conductor.merge_evidence` that implements

@@ -33,7 +33,6 @@ from orchestra.conductor.dev.paths import environment_dir
 from orchestra.conductor.dev.runtime import DevError, DevRuntime
 from orchestra.conductor.dev.store import read_metadata
 from orchestra.conductor.verification.review.demo_evidence import capture_demo_evidence
-from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.blueprint import DemoSpec
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
@@ -121,10 +120,11 @@ def _run(project: Project, repo: Path, adapter: object) -> Run:
             flags=NO_FLAGS,
             progress=progress,
         ),
-        load_project_config(ready.place.worktree).deliver,
+        ready.resolved.deliver,
         progress,
         render_brief,
         architecture_context,
+        ready.resolved.merge_timeout_s,
     )
 
 

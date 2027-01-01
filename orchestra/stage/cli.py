@@ -255,6 +255,20 @@ def _configure_deliver_run(
     parser.add_argument("--runner", metavar="RUNNER", help="Run every job on this runner")
 
 
+def _configure_deliver_phase(
+    parser: argparse.ArgumentParser,
+    *,
+    phase_help: str = "Phase slug with an active blueprint",
+    positional: str | None = "phase",
+) -> None:
+    _configure_deliver_run(parser, phase_help=phase_help, positional=positional)
+    parser.add_argument(
+        "--refresh-settings",
+        action="store_true",
+        help="Resolve the operational settings again and replace the saved file",
+    )
+
+
 def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
     _configure_deliver_run(parser, phase_help="Milestone slug", positional="slug")
     modes = parser.add_mutually_exclusive_group()
@@ -334,7 +348,7 @@ def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None
     if operation == "start":
         _configure_deliver_run(parser, positional=None)
         parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
-        parser.add_argument("--parallel", type=int, default=1, help="Maximum concurrent items")
+        parser.add_argument("--parallel", type=int, default=None, help="Maximum concurrent items")
         return
     parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
     if operation in ("add", "remove"):
@@ -362,6 +376,7 @@ def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.types import JsonObject
     from orchestra.canon.workspace import Access, resolve_for_command
+    from orchestra.config.project_config import ProjectConfigError
     from orchestra.stage.deliver import queue_job, queue_store
     from orchestra.stage.deliver.routing import RunnerFlags
     from orchestra.tools.errors import ToolError
@@ -388,15 +403,28 @@ def _deliver_queue(args: argparse.Namespace, *, operation: str) -> int:
         elif operation == "start":
             workspace = resolve_for_command(cwd, Access.READ)
             flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            parallel = args.parallel
+            if parallel is None:
+                from orchestra.config.resolve import resolve_worktree
+
+                parallel = resolve_worktree(Git(cwd).root(), repo).queue_parallel
             worker = queue_job.start(
-                workspace, cwd, repo, args.until, flags=flags, parallel=args.parallel
+                workspace, cwd, repo, args.until, flags=flags, parallel=parallel
             )
             output = {"state": "started", "run_id": worker.run_id, "pid": worker.pid}
         elif operation == "poll":
             output = queue_job.poll(repo, wait_s=args.wait if args.wait is not None else 0.0)
         else:
             output = queue_job.cancel(repo)
-    except (LookupError, OSError, RuntimeError, StoreError, ToolError, ValueError) as error:
+    except (
+        LookupError,
+        OSError,
+        ProjectConfigError,
+        RuntimeError,
+        StoreError,
+        ToolError,
+        ValueError,
+    ) as error:
         raise CommandError(str(error)) from error
     code = output.get("exit_code", 0)
     if type(code) is not int:
@@ -433,7 +461,7 @@ def _configure_deliver_resolve(parser: argparse.ArgumentParser) -> None:
 
 
 def _configure_deliver_respond(parser: argparse.ArgumentParser) -> None:
-    _configure_deliver_run(parser)
+    _configure_deliver_phase(parser)
     parser.add_argument(
         "--only",
         type=int,
@@ -467,6 +495,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
     try:
         repo = Git(start).primary_checkout()
         flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+        refresh_settings = bool(getattr(args, "refresh_settings", False))
         if respond:
             delivered = deliver.respond_to_reviews(
                 workspace,
@@ -478,6 +507,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
                 flags=flags,
                 only=args.only,
                 skip=args.skip,
+                refresh_settings=refresh_settings,
             )
         else:
             delivered = deliver.deliver(
@@ -489,6 +519,7 @@ def _deliver_command(args: argparse.Namespace, *, respond: bool) -> int:
                 render_brief=render_brief,
                 architecture_context=architecture_context,
                 flags=flags,
+                refresh_settings=refresh_settings,
             )
     except (
         ArtifactError,
@@ -576,7 +607,14 @@ def _deliver_start(args: argparse.Namespace) -> int:
     try:
         repo = Git(start).primary_checkout()
         flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
-        started = deliver.job.start(workspace, start, repo, args.phase, flags=flags)
+        started = deliver.job.start(
+            workspace,
+            start,
+            repo,
+            args.phase,
+            flags=flags,
+            refresh_settings=bool(getattr(args, "refresh_settings", False)),
+        )
     except deliver.job.AlreadyMerged as exc:
         raise CommandError(f"{args.phase}: {exc}", 1) from exc
     except (
@@ -671,6 +709,13 @@ def _deliver_poll(args: argparse.Namespace) -> int:
             if runner_value is not None and not isinstance(runner_value, str):
                 raise CommandError(f"{args.phase}: crashed deliver request runner must be a string")
             runner = runner_value if isinstance(runner_value, str) else None
+            refresh_settings = False
+            if request.get("refresh_settings") is True:
+                digest = request.get("settings_digest")
+                if isinstance(digest, str):
+                    from orchestra.stage.deliver.saved_settings import digest_saved
+
+                    refresh_settings = digest == digest_saved(repo, args.phase)
             started = deliver.job.start(
                 workspace,
                 start,
@@ -681,6 +726,7 @@ def _deliver_poll(args: argparse.Namespace) -> int:
                     _string_list(request.get("exclude"), "exclude"),
                     runner,
                 ),
+                refresh_settings=refresh_settings,
             )
             state = deliver.job.poll(repo, args.phase, run_id=started.run_id, wait_s=args.wait)
     except (LookupError, OSError, RuntimeError, ToolError, ValueError) as exc:
@@ -998,13 +1044,13 @@ def commands() -> list[Command]:
                 Command(
                     "run",
                     "Run the waves, checks, review and repairs, then open the pull request",
-                    configure=_configure_deliver_run,
+                    configure=_configure_deliver_phase,
                     handle=_deliver_run,
                 ),
                 Command(
                     "start",
                     "Start a detached deliver worker for a planned phase",
-                    configure=_configure_deliver_run,
+                    configure=_configure_deliver_phase,
                     handle=_deliver_start,
                 ),
                 Command(

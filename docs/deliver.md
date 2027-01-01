@@ -23,6 +23,13 @@ For runs that outlive a shell or tool timeout, run the driver detached instead:
   (exit `3` while running, `0` when Ready or merged, `1` when blocked, `2` on error).
   With `--wait`, a crashed worker is started again once and the poll continues
   on the new run. A Draft or cancelled run stays stopped.
+  The restart repeats `--refresh-settings` only when that option was in the
+  crashed request and the saved settings file is unchanged since that run started.
+- `orchestra deliver run <phase> --refresh-settings`,
+  `orchestra deliver start <phase> --refresh-settings` and
+  `orchestra deliver respond <phase> --refresh-settings` resolve the operational
+  settings again. Preflight uses the new values. The run context then replaces
+  the saved file. A failed resolution or preflight keeps the previous file.
 - `orchestra deliver cancel <phase>` stops an active detached worker.
 
 A second run reads the store and git and continues from the first unfinished
@@ -34,12 +41,23 @@ pass. The command fails when the phase has no active contradiction. Then run
 
 Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
-status, CLI flags, and any quota wait), `events.jsonl` (structured events), and
-`jobs.jsonl`. Each attempt appends a start line before the runner and an end
-line after it. The end line has the role, status, runner, model, tokens, cost,
-duration, pick, and the bare prompt and transcript filenames. `checks/<run-id>/` holds `progress.json` and one
-`<check>.log` for each check run of the phase. These files stay after the worktree
-goes away.
+status, CLI flags, and any quota wait), `events.jsonl` (structured events),
+`jobs.jsonl` and `settings.json`. Each attempt appends a start line before the
+runner and an end line after it. The end line has the role, status, runner, model,
+tokens, cost, duration, pick, and the bare prompt and transcript filenames.
+`checks/<run-id>/` holds `progress.json` and one `<check>.log` for each check run
+of the phase. These files stay after the worktree goes away.
+
+The first run context of a phase writes `settings.json` with `job_timeout_s`,
+`fix_retries`, `poll_interval_s`, `merge_timeout_s` and the agent settings. Later
+`deliver run`, `deliver start`, `deliver respond` and a merged-phase resume reuse
+those values after `orchestra.toml`, `~/.canon/config.toml` or
+`orchestra.local.toml` change. Those operational values activate at the next
+phase boundary. Verification, review, trust, land and sandbox policy still come
+from the current revision. An unreadable or invalid saved file refuses the run
+and names `--refresh-settings`. A merged-phase resume with no saved file and
+without `--refresh-settings` resolves operational settings from the landing
+head's project config plus the global and local layers and writes nothing.
 
 `task land` records `runner`, `model`, `tokens_total`, `cost_usd`,
 `job_duration_s` and `attempt` on each execution report. A batch job splits its
@@ -74,9 +92,20 @@ server and approves each permission that your config does not deny. Name an
 ## Runner pools
 
 An `[agents]` table in `orchestra.toml` replaces `[deliver] adapter` and `model`.
-Setting either key beside it fails config load. An untracked
-`orchestra.local.toml` in the primary checkout may set `[agents]` and
+Setting either key beside it fails config load. Machine defaults load from
+`~/.canon/config.toml`. Resolution applies built-in defaults, then project
+`orchestra.toml`, then the global file, then the primary checkout's untracked
+`orchestra.local.toml`, then run overrides. Global and local files may set
+`deliver.job_timeout_s`, `deliver.fix_retries`, `deliver.poll_interval_s`,
+`land.merge_timeout_s`, `queue.shutdown_timeout_s`, `queue.parallel` and
+`[agents]`. The local file may also set
 [dashboard merge access](guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
+Machine files cannot set checks, levels, sandbox, builder checks, review or land
+policy. Use `orchestra settings describe|validate|preview|apply|reset` to inspect
+or edit these settings; see [Settings](cli.md#settings). Operational settings
+activate at the next `phase-boundary`, and `queue.shutdown_timeout_s` and
+`queue.parallel` activate at the `next-queue-run`. The settings API cannot change
+`dashboard.merge_users`.
 
 ```toml
 [agents]
@@ -115,6 +144,36 @@ review = "heavy"
 A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
 `[agents.profiles.<name>]` takes a `pool` and a `min_context`.
 
+`[agents] enabled_providers = ["claude-cli", ...]` lists providers that a tier
+may select by model. Each name must be a registered `conductor.agent` plugin,
+and a duplicate fails config load. An adapter named by an explicit
+`[agents.runners.*]` also counts as enabled. Discovery alone creates no runner
+and never enables a provider. An explicit runner stays valid when its provider
+is not listed. Config load does not run provider commands.
+
+A tier sets exactly one of `pool` or `models`. `models` is a list of
+`<provider>:<model>` strings with non-empty parts. Each distinct reference
+generates one internal runner named exactly `<provider>:<model>`, with
+`adapter` set to the provider. The name is stable across runs and tiers, so
+quota and cooldown state stay attached to that model. A selected model needs
+no `[agents.runners.*]` table. The provider must be enabled; otherwise config
+load fails and names the provider and `agents.enabled_providers`. Optional
+`[[agents.models]]` entries supply `provider`, `model`, `tags`, `context`,
+`weight` and `quota` for generated runners. Unknown fields, duplicate
+provider/model pairs and unknown providers fail.
+
+`[agents.tiers.<tier>.weights]` maps a runner name or `<provider>:<model>` in
+that tier's pool to a positive integer. The `weighted` policy uses the tier
+weight when it is set and otherwise uses the runner `weight`, which is
+`[[agents.models]].weight` for a generated runner. The same model can have
+different weights in two tiers. A tier without `weights` uses the runner
+weight.
+
+`orchestra settings providers` lists discovered providers and their model
+catalogs. See [Settings](cli.md#settings). An unavailable catalog has a reason.
+An available catalog with no models is empty. Discovery does not store,
+refresh, or write provider credentials, and it does not run a login flow.
+
 A work item picks its route with three fields:
 
 | Field | Effect |
@@ -143,7 +202,7 @@ Each job picks its runner in these steps:
 | `preference` | The first runner in pool order |
 | `least-used` | The runner with the fewest jobs in the last 24 hours |
 | `round-robin` | The next runner after the last pick from the pool |
-| `weighted` | A random runner, by `weight` |
+| `weighted` | A random runner, by the tier `weights` entry when set, else the runner `weight` |
 
 The run refuses a task with an undefined profile. It also refuses a task that no
 runner of its route, or of a higher tier, can serve.
@@ -276,7 +335,23 @@ poll_interval_s = 10
 sandbox = "required"          # "required" (default) or "off"
 sandbox_writable_paths = []   # optional extra writable directories
 builder_checks = []           # optional ids of command checks that a builder runs
+
+[land]
+merge_timeout_s = 900         # default: deliver.job_timeout_s
+
+[queue]
+shutdown_timeout_s = 900      # default: deliver.job_timeout_s
+parallel = 1                  # 1 or 2
 ```
+
+`land.merge_timeout_s` limits merge, sync and post-merge waits.
+`queue.shutdown_timeout_s` limits how long the queue waits for running items
+after a stop. Those waits inherit the project `deliver.job_timeout_s` and ignore
+a machine override of the job timeout unless the wait field itself is set.
+`queue.parallel` defaults to 1 and accepts 1 or 2. `queue.shutdown_timeout_s`
+and `queue.parallel` activate at the next queue run. `deliver.job_timeout_s`
+still limits each agent job and the finish wait. Each timeout field is a
+positive integer when present. An unknown key in `[queue]` is a config error.
 
 `job_timeout_s` limits one agent job. A process of the job can wait for a
 [verification lane](testing.md#keeping-local-verification-responsive). The
@@ -665,8 +740,9 @@ standalone phase, or `remove --finished` to clear completed and stopped items.
 Start the worker with `orchestra deliver queue start --until 06:00`. The
 time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
 offset. Start accepts the same runner flags as `deliver milestone`.
-The default is one item at a time. Use `--parallel 2` to run two items in
-queue order. Phases whose planned file patterns overlap wait for one
+The default is `queue.parallel`, which is one item at a time unless a project,
+global or local file sets it. Use `--parallel 2` to run two items in
+queue order for that start. Phases whose planned file patterns overlap wait for one
 another in claim order. The worker finishes work already in progress
 and checks the deadline before starting the next item or a new phase,
 including after a phase waits for a file claim. A standalone item ends at

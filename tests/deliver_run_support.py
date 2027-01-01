@@ -15,7 +15,6 @@ from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentJob, AgentResult, ErrorKind, JobRole
 from orchestra.conductor.agents.ledger import Ledger, ledger_path
 from orchestra.conductor.agents.telemetry import RunFlags
-from orchestra.config.project_config import load_project_config
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.context import Run
 from orchestra.stage.deliver.progress import Progress
@@ -179,8 +178,9 @@ def start_run(
             flags=flags,
             progress=progress,
         ),
-        load_project_config(ready.place.worktree).deliver,
+        ready.resolved.deliver,
         progress,
         render_brief,
         architecture_context,
+        ready.resolved.merge_timeout_s,
     )

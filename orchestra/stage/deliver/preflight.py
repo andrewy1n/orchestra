@@ -32,6 +32,7 @@ from orchestra.config.project_config import (
     load_project_config,
     load_project_config_at_revision,
 )
+from orchestra.config.resolve import ResolvedSettings
 from orchestra.config.runner_config import load_check_routing
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import ArtifactError
@@ -44,6 +45,11 @@ from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.repair import linked_repairs
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags, can_serve, task_route
+from orchestra.stage.deliver.saved_settings import (
+    SavedSettingsError,
+    load_saved,
+    phase_settings,
+)
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
@@ -67,7 +73,12 @@ class Ready:
     phase: Phase
     blueprint: Blueprint
     place: LandingPlace
-    agents: AgentSettings
+    resolved: ResolvedSettings
+    saved: bool = False
+
+    @property
+    def agents(self) -> AgentSettings:
+        return self.resolved.agents
 
 
 @dataclass(frozen=True)
@@ -118,23 +129,48 @@ def _prepare_worktree(place: LandingPlace) -> None:
         raise Refused(str(error)) from error
 
 
-def _check_runner_names(place: LandingPlace, flags: RunnerFlags) -> None:
+def _revision_for(place: LandingPlace) -> str:
+    return place.branch if Git(place.repo).branch_tip(place.branch) else place.base
+
+
+def _saved_agents(place: LandingPlace, phase: str, refresh: bool) -> AgentSettings | None:
+    if refresh:
+        return None
+    try:
+        saved = load_saved(place.repo, phase)
+    except SavedSettingsError as error:
+        raise Refused(str(error)) from error
+    return None if saved is None else saved.agents
+
+
+def _check_runner_names(place: LandingPlace, flags: RunnerFlags, phase: str, refresh: bool) -> None:
     if not flags.names():
+        if not refresh:
+            try:
+                load_saved(place.repo, phase)
+            except SavedSettingsError as error:
+                raise Refused(str(error)) from error
         return
-    if place.worktree.is_dir():
-        agents = load_agent_settings(place.worktree, place.repo)
-    else:
-        revision = place.branch if Git(place.repo).branch_tip(place.branch) else place.base
-        agents = load_agent_settings_at_revision(place.repo, revision)
+    agents = _saved_agents(place, phase, refresh)
+    if agents is None:
+        if place.worktree.is_dir():
+            agents = load_agent_settings(place.worktree, place.repo)
+        else:
+            agents = load_agent_settings_at_revision(place.repo, _revision_for(place))
     if unknown := [name for name in dict.fromkeys(flags.names()) if name not in agents.runners]:
         raise Refused(
             f"unknown runner: {', '.join(unknown)}; use one of {', '.join(agents.runners)}"
         )
 
 
-def _route_problem(agents: AgentSettings, item: WorkItem, flags: RunnerFlags) -> str:
+def _route_problem(
+    agents: AgentSettings, item: WorkItem, flags: RunnerFlags, *, saved: bool
+) -> str:
     if item.profile is not None and item.profile not in agents.profiles:
-        return f"task {item.subject} names an undefined profile: {item.profile}"
+        message = f"task {item.subject} names an undefined profile: {item.profile}"
+        if saved:
+            return f"{message}; saved settings are in use; run with --refresh-settings"
+        return message
     route = task_route(agents, item)
     if can_serve(agents, route, flags):
         return ""
@@ -179,12 +215,10 @@ def _ensure_coverage_map(project: Project, worktree: Path) -> None:
 
 
 def _proof_runner_problem(place: LandingPlace) -> str | None:
-    git = Git(place.repo)
     if place.worktree.is_dir():
         config = load_project_config(place.worktree)
     else:
-        revision = place.branch if git.branch_tip(place.branch) else place.base
-        config = load_project_config_at_revision(place.repo, revision)
+        config = load_project_config_at_revision(place.repo, _revision_for(place))
     return runner_problem(meta_runner(config))
 
 
@@ -206,13 +240,26 @@ def _check_repairs(records: Sequence[Record], phase: Phase, place: LandingPlace)
         raise Refused("linked repairs cannot be proven:\n" + "\n".join(problems))
 
 
-def check_flags(place: LandingPlace, flags: RunnerFlags) -> None:
+def check_flags(
+    place: LandingPlace,
+    flags: RunnerFlags,
+    *,
+    phase: str,
+    refresh_settings: bool = False,
+) -> None:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise Refused("--runner cannot be used with --prefer or --exclude")
-    _check_runner_names(place, flags)
+    _check_runner_names(place, flags, phase, refresh_settings)
 
 
-def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLAGS) -> Ready:
+def prepare(
+    project: Project,
+    repo: Path,
+    slug: str,
+    flags: RunnerFlags = NO_FLAGS,
+    *,
+    refresh_settings: bool = False,
+) -> Ready:
     records = project.records()
     phase = current_phase_model(slug, records)
     if phase is None:
@@ -226,7 +273,7 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
         place = phase_place(phase, repo)
     except LandingPlaceError as error:
         raise Refused(f"{error}; run `align` to add it") from error
-    check_flags(place, flags)
+    check_flags(place, flags, phase=slug, refresh_settings=refresh_settings)
     _check_repairs(records, phase, place)
     _prepare_worktree(place)
     try:
@@ -241,7 +288,17 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
         raise Refused(f"blueprint check failed: {exc}") from exc
     if blueprint is None:
         raise Refused("blueprint check failed:\n" + "\n".join(problems))
-    deliver = load_project_config(place.worktree).deliver
+    try:
+        resolved, saved = phase_settings(
+            place.repo,
+            slug,
+            worktree=place.worktree,
+            primary=place.repo,
+            refresh=refresh_settings,
+        )
+    except (ProjectConfigError, SavedSettingsError) as error:
+        raise Refused(str(error)) from error
+    deliver = resolved.deliver
     if deliver.sandbox == "required":
         probe = probe_sandbox()
         if not probe.available:
@@ -256,10 +313,10 @@ def prepare(project: Project, repo: Path, slug: str, flags: RunnerFlags = NO_FLA
             raise Refused(
                 f"deliver.sandbox_writable_paths path does not exist: {', '.join(missing)}"
             )
-    agents = load_agent_settings(place.worktree, place.repo)
+    agents = resolved.agents
     open_items = [item for item in map(read_work_item, items) if item.lifecycle_state != "done"]
     if unroutable := [
-        found for item in open_items if (found := _route_problem(agents, item, flags))
+        found for item in open_items if (found := _route_problem(agents, item, flags, saved=saved))
     ]:
         raise Refused("runner check failed:\n" + "\n".join(unroutable))
-    return Ready(phase, blueprint, place, agents)
+    return Ready(phase, blueprint, place, resolved, saved)

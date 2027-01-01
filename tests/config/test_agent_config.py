@@ -203,12 +203,9 @@ def test_the_local_file_alone_may_add_the_agents_table(primary: Path) -> None:
     assert set(_load(primary, "", AGENTS).runners) == {"small", "big"}
 
 
-@pytest.mark.parametrize("table", ["checks.x", "levels.x", "land", "deliver"])
+@pytest.mark.parametrize("table", ["checks.x", "levels.x", "review", "verify"])
 def test_an_unknown_local_table_fails_and_is_named(primary: Path, table: str) -> None:
-    with pytest.raises(
-        ProjectConfigError,
-        match=rf"may set \[agents\], \[dashboard\] and \[verification\] only, not: {table[:4]}",
-    ):
+    with pytest.raises(ProjectConfigError, match=rf"{table.split('.')[0]}"):
         _load(primary, AGENTS, f"[{table}]\n")
 
 

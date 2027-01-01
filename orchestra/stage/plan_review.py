@@ -15,7 +15,7 @@ from orchestra.canon.sections import body_section
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.config.agent_config import AgentSettings, load_agent_settings
-from orchestra.config.project_config import load_project_config
+from orchestra.config.resolve import resolve_worktree
 from orchestra.score.lookups import current_phases, live_work_items
 from orchestra.score.planning.artifacts import (
     PinnedArtifact,
@@ -335,7 +335,7 @@ def review(
     report = directory / REPORT_NAME
     report.unlink(missing_ok=True)
     progress = ReviewProgress(directory, stream, repo=repo, phase=slug)
-    settings = load_project_config(root).deliver
+    settings = resolve_worktree(root, repo).deliver
     router = Router(
         agents,
         Ledger(ledger_path(repo), clock),
