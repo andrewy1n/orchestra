@@ -12,6 +12,7 @@ from typing import Protocol
 from PIL import Image
 
 from dashboard.dev.errors import DashboardDevError
+from dashboard.dev.live import write_milestone_lock
 from dashboard.dev.store import store_path
 from orchestra.canon.backend import open_backend
 from orchestra.canon.project import Project
@@ -60,6 +61,9 @@ BP_BUILD = "bp-build"
 BP_DRAFT = "bp-draft"
 BP_MERGED = "bp-merged"
 BP_LEGACY = "bp-legacy"
+DELIVERY_EFFORT = "e2e-delivery"
+DELIVERY_MILESTONE = "checkout-rebuild"
+PLANNED_MILESTONE = "saved-carts"
 PR_URL = "https://github.com/e2e/e2e/pull/"
 EXIT_CRITERIA = (
     "Blueprint pages render for every phase state.",
@@ -989,7 +993,7 @@ def seed_blueprints(
         },
     )
     git(store_root, "branch", "-M", "main")
-    git(store_root, "add", "-f", "design")
+    git(store_root, "add", "-f", "design", "orchestra.toml")
     git(store_root, "commit", "-qm", "design files")
     main_head = git(store_root, "rev-parse", "HEAD")
 
@@ -1019,8 +1023,9 @@ def seed_blueprints(
         *states: str,
         milestone: str = "",
         depends_on: tuple[str, ...] = (),
+        effort: str = BP_EFFORT,
     ) -> None:
-        payload: JsonObject = {"title": title, "ordinal": ordinal, "effort": BP_EFFORT}
+        payload: JsonObject = {"title": title, "ordinal": ordinal, "effort": effort}
         if milestone:
             payload["milestone"] = milestone
         if depends_on:
@@ -1028,14 +1033,16 @@ def seed_blueprints(
         create("score:phase", subject, payload, body=body)
         transition("score:phase", subject, *states)
 
-    def blueprint(subject: str, artifacts: list[str], plan: str = PLAN_TEXT) -> None:
+    def blueprint(
+        subject: str, artifacts: list[str], plan: str = PLAN_TEXT, effort: str = BP_EFFORT
+    ) -> None:
         body = blueprint_body(plan)
         create(
             "score:blueprint",
             subject,
             {
                 "phase": subject,
-                "effort": BP_EFFORT,
+                "effort": effort,
                 "domain": "general",
                 "requirements": ["R1", "R2"],
                 "artifacts": [*artifacts],
@@ -1052,13 +1059,14 @@ def seed_blueprints(
         requirement: str,
         *states: str,
         depends_on: tuple[str, ...] = (),
+        effort: str = BP_EFFORT,
     ) -> None:
         payload: JsonObject = {
             "title": f"Work {subject}",
             "phase": phase_subject,
             "kind": "deliver",
             "assignee": "agent",
-            "effort": BP_EFFORT,
+            "effort": effort,
             "requirements": [requirement],
             "attempts": 0,
             "estimate_minutes": 0,
@@ -1221,6 +1229,44 @@ def seed_blueprints(
     )
 
     phase(BP_LEGACY, "Phase without a blueprint", 7, sections, "in_progress")
+
+    create(
+        "score:effort", DELIVERY_EFFORT, {"goal": "Rebuild the shop checkout", "kind": "deliver"}
+    )
+    for ordinal, slug, title, goal in (
+        (1, DELIVERY_MILESTONE, "Checkout rebuild", "A buyer pays on one short page."),
+        (2, PLANNED_MILESTONE, "Saved carts", "A buyer returns and finds the same cart."),
+    ):
+        create(
+            "score:milestone",
+            slug,
+            {"title": title, "ordinal": ordinal, "effort": DELIVERY_EFFORT},
+            body=f"## Goal\n\n{goal}\n\n## Exit criteria\n\n- The shop tests pass.",
+        )
+
+    def delivery_phase(
+        subject: str, title: str, ordinal: int, milestone: str, *states: str
+    ) -> None:
+        phase(
+            subject,
+            title,
+            ordinal,
+            sections,
+            *states,
+            milestone=milestone,
+            effort=DELIVERY_EFFORT,
+        )
+
+    delivery_phase("cart-totals", "Cart totals", 1, DELIVERY_MILESTONE, "in_progress", "done")
+    delivery_phase("payment-step", "Payment step", 2, DELIVERY_MILESTONE, "in_progress")
+    blueprint("payment-step", [], effort=DELIVERY_EFFORT)
+    work_item("payment-step-1", "payment-step", "R1", "in_progress", "done", effort=DELIVERY_EFFORT)
+    work_item("payment-step-2", "payment-step", "R2", "in_progress", effort=DELIVERY_EFFORT)
+    delivery_phase("order-receipt", "Order receipt", 3, DELIVERY_MILESTONE)
+    delivery_phase("store-the-cart", "Store the cart", 4, PLANNED_MILESTONE)
+    blueprint("store-the-cart", [], effort=DELIVERY_EFFORT)
+    delivery_phase("restore-the-cart", "Restore the cart", 5, PLANNED_MILESTONE)
+    write_milestone_lock(store_root, DELIVERY_MILESTONE)
 
 
 SHIPPED_CHANGES = (

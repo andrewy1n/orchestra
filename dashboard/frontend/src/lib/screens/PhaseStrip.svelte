@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { stopState } from "../../milestoneBranch";
+  import { type BranchPhase, stopState } from "../../milestoneBranch";
   import { phaseWaves, type ShapeTask } from "../../phaseShape";
-  import type { PhaseRow } from "../../types";
   import PhaseGraph from "./PhaseGraph.svelte";
 
   let {
@@ -10,7 +9,7 @@
     width,
     fill = false,
   }: {
-    phases: PhaseRow[];
+    phases: BranchPhase[];
     tasks: ShapeTask[];
     /** The oldest phases are left out when they do not fit in this width. */
     width: number;

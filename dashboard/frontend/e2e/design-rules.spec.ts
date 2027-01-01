@@ -38,12 +38,26 @@ const PAGES = [
 	],
 ] as const;
 
-async function expectSeparateSurfaces(page: Page): Promise<void> {
+async function expectSeparateSurfaces(
+	page: Page,
+	{ allowMilestonePhaseCard = false } = {},
+): Promise<void> {
 	await expect(page.locator(".surface").first()).toBeVisible();
 	const nested = await page
 		.locator(".surface .surface")
-		.evaluateAll((elements) =>
-			elements.map((element) => element.outerHTML.slice(0, 160)),
+		.evaluateAll(
+			(elements, allow) =>
+				elements
+					.filter(
+						(element) =>
+							!(
+								allow &&
+								element.matches("[data-phase-card]") &&
+								element.closest(".surface[data-milestone-delivery]")
+							),
+					)
+					.map((element) => element.outerHTML.slice(0, 160)),
+			allowMilestonePhaseCard,
 		);
 	expect(nested).toEqual([]);
 }
@@ -54,7 +68,9 @@ for (const [name, route, ready] of PAGES) {
 	}) => {
 		await page.goto(route);
 		await expect(page.locator(ready).first()).toBeVisible();
-		await expectSeparateSurfaces(page);
+		await expectSeparateSurfaces(page, {
+			allowMilestonePhaseCard: name === "Work",
+		});
 	});
 }
 
@@ -130,7 +146,9 @@ for (const [name, mode, route, ready] of LIVE_SCREENS) {
 			await setLive(request, mode);
 			await page.goto(route);
 			await expect(page.locator(ready).first()).toBeVisible();
-			await expectSeparateSurfaces(page);
+			await expectSeparateSurfaces(page, {
+				allowMilestonePhaseCard: name === "home-live",
+			});
 		} finally {
 			await setLive(request);
 		}

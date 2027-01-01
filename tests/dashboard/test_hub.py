@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -17,6 +18,7 @@ from orchestra.canon import record as record_module
 from orchestra.canon.project import Project
 from orchestra.conductor.phases.progress.phase_progress import STAGES, PhaseProgress, StageState
 from orchestra.conductor.phases.progress.phase_progress import Stage as StageId
+from orchestra.tools.github import GitHubPullRequest
 from orchestra.views.read.phase import PhaseEvidence, PhaseRow
 from orchestra.views.read.snapshot import BacklogItem, EffortView, NeedsYouItem, Snapshot
 from orchestra.views.read.task import TaskRow
@@ -289,13 +291,14 @@ def test_r12_active_phases_use_running_then_recent_order() -> None:
 
 
 @pytest.fixture
-def ticking_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+def ticking_clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[], str]:
     ticks = itertools.count()
-    monkeypatch.setattr(
-        record_module,
-        "now",
-        lambda: (datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=next(ticks))).isoformat(),
-    )
+
+    def clock() -> str:
+        return (datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=next(ticks))).isoformat()
+
+    monkeypatch.setattr(record_module, "now", clock)
+    return clock
 
 
 def _suite_run(
@@ -363,3 +366,353 @@ def test_head_evidence_suite_keeps_legacy_tier2_display(tmp_path: Path) -> None:
     )
 
     assert _suite_label(project, "p") == "suite ok@feedfac"
+
+
+def _milestone_project(
+    tmp_path: Path, config: str = "", *, phases: tuple[str, ...] = ("one", "two")
+) -> Project:
+    from canon_support import make_project
+
+    project = make_project(tmp_path / "repo")
+    project.create(
+        record_type="score:effort",
+        subject="alpha",
+        payload={"goal": "Ship alpha", "kind": "deliver"},
+    )
+    project.create(
+        record_type="score:milestone",
+        subject="launch",
+        payload={"title": "Launch", "ordinal": 1, "effort": "alpha"},
+        body="## Goal\n\nShip the launch.\n\n## Exit criteria\n\n- It works.\n",
+    )
+    for ordinal, name in enumerate(phases, 1):
+        project.create(
+            record_type="score:phase",
+            subject=name,
+            payload={
+                "title": name.title(),
+                "ordinal": ordinal,
+                "effort": "alpha",
+                "milestone": "launch",
+            },
+            body="## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n",
+        )
+    if config:
+        from orchestra.tools.git import Git
+
+        repo = project.project_root
+        git = Git(repo)
+        branch = git.text("rev-parse", "--abbrev-ref", "HEAD")
+        git.text("checkout", "-q", "-b", "milestone/launch")
+        (repo / "orchestra.toml").write_text(
+            (repo / "orchestra.toml").read_text(encoding="utf-8") + config,
+            encoding="utf-8",
+        )
+        git.text("add", "orchestra.toml")
+        git.text("commit", "-qm", "Milestone policy")
+        git.text("checkout", "-q", branch)
+    return project
+
+
+def _write_milestone_run(project: Project, result: dict[str, object] | None) -> None:
+    import json
+
+    from orchestra.conductor.agents.milestone_runs import LATEST_FILE, RUNS_DIR, milestone_dir
+
+    directory = milestone_dir(project.project_root, "launch")
+    run = directory / RUNS_DIR / "r1"
+    run.mkdir(parents=True)
+    (directory / LATEST_FILE).write_text('{"run_id": "r1"}', encoding="utf-8")
+    if result is not None:
+        (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
+
+
+def _hold_driver_lock(project: Project) -> int:
+    import fcntl
+    import os
+
+    from orchestra.conductor.agents.milestone_runs import DRIVER_LOCK, milestone_dir
+
+    path = milestone_dir(project.project_root, "launch") / DRIVER_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    return fd
+
+
+def _add_phase(project: Project, subject: str, *, ordinal: int, done: bool = False) -> None:
+    record = project.create(
+        record_type="score:phase",
+        subject=subject,
+        payload={"title": subject.title(), "ordinal": ordinal, "effort": "alpha"},
+        body="## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n",
+    )
+    if done:
+        record = project.update(record["id"], transition="in_progress")
+        project.update(record["id"], transition="done")
+
+
+def _landing(project: Project, phase: str, number: int) -> None:
+    project.create(
+        record_type="conductor:landing",
+        subject=phase,
+        payload={
+            "phase": phase,
+            "effort": "alpha",
+            "number": number,
+            "url": f"https://github.com/o/r/pull/{number}",
+            "head_sha": "abc",
+            "result": "success",
+        },
+    )
+
+
+def _merged_pull(number: int, phase: str) -> GitHubPullRequest:
+    return GitHubPullRequest(
+        number=number,
+        url=f"https://github.com/o/r/pull/{number}",
+        state="MERGED",
+        is_draft=False,
+        merged_at=NOW,
+        head_branch=f"phase/{phase}",
+        head_sha="abc",
+        title=f"Merge {phase}",
+        additions=1,
+        deletions=1,
+    )
+
+
+def _phase_needs(project: Project) -> tuple[GitHubPullRequest, ...]:
+    open_phase = project.resolve("score:phase", "one")
+    project.update(open_phase["id"], transition="in_progress")
+    _landing(project, "one", 7)
+    merged_phase = project.resolve("score:phase", "two")
+    project.update(
+        merged_phase["id"],
+        transition="in_progress",
+        body=f"{merged_phase.get('body') or ''}\n## Landing\n",
+    )
+    _landing(project, "two", 8)
+    return (_merged_pull(8, "two"),)
+
+
+def test_r1_hub_lists_a_stopped_milestone_delivery_with_its_phases(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    _write_milestone_run(project, {"result": "stopped", "detail": "The store locked."})
+    hub = build_hub(load_work_snapshot(project, NOW), NOW)
+
+    [delivery] = hub.milestone_deliveries
+    assert (delivery.slug, delivery.title, delivery.effort) == ("launch", "Launch", "alpha")
+    assert (delivery.state, delivery.detail) == ("stopped", "The store locked.")
+    assert [
+        (phase.subject, phase.title, phase.state, phase.ordinal) for phase in delivery.phases
+    ] == [
+        ("one", "One", "planned", 1),
+        ("two", "Two", "planned", 2),
+    ]
+
+
+def test_r1_hub_marks_a_held_driver_lock_running(tmp_path: Path) -> None:
+    import os
+
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    fd = _hold_driver_lock(project)
+    try:
+        hub = build_hub(load_work_snapshot(project, NOW), NOW)
+    finally:
+        os.close(fd)
+    [delivery] = hub.milestone_deliveries
+    assert (delivery.state, delivery.detail) == ("running", "")
+
+
+def test_r1_a_done_milestone_has_no_delivery_entry(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    for name in ("one", "two"):
+        phase = project.resolve("score:phase", name)
+        project.update(phase["id"], transition="in_progress")
+        project.update(phase["id"], transition="done")
+    _write_milestone_run(project, {"result": "stopped", "detail": "x"})
+    hub = build_hub(load_work_snapshot(project, NOW), NOW)
+    assert hub.milestone_deliveries == []
+
+
+def test_r2_hub_lists_planned_milestones_with_blueprints_newest_first(
+    tmp_path: Path, ticking_clock: Callable[[], str]
+) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    blueprint = {
+        "phase": "two",
+        "effort": "alpha",
+        "domain": "general",
+        "requirements": ["R1"],
+        "contract_sha256": "sha256:" + "a" * 64,
+        "template_version": 1,
+    }
+    project.create(
+        record_type="score:blueprint",
+        subject="bp-two",
+        payload=blueprint,
+        body="## Contract\n\nR1: Works.\n\n## Implementation Plan\n\nDo it.\n",
+    )
+    project.create(
+        record_type="score:milestone",
+        subject="second",
+        payload={"title": "Second", "ordinal": 2, "effort": "alpha"},
+        body="## Goal\n\nShip the second.\n\n## Exit criteria\n\n- It works.\n",
+    )
+    hub = build_hub(load_work_snapshot(project, NOW), NOW)
+    assert [row.slug for row in hub.planned_milestones] == ["second", "launch"]
+    planned = next(row for row in hub.planned_milestones if row.slug == "launch")
+    assert (planned.slug, planned.title, planned.effort) == ("launch", "Launch", "alpha")
+    assert planned.goal == "Ship the launch."
+    assert [(phase.subject, phase.plan_ready, phase.ordinal) for phase in planned.phases] == [
+        ("one", False, 1),
+        ("two", True, 2),
+    ]
+    assert planned.updated_at is not None
+
+
+def test_r2_planned_milestone_filters_delivery_and_phase_in_progress(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    phase = project.resolve("score:phase", "one")
+    project.update(phase["id"], transition="in_progress")
+    assert build_hub(load_work_snapshot(project, NOW), NOW).planned_milestones == []
+
+    project = _milestone_project(tmp_path / "second")
+    _write_milestone_run(project, {"result": "stopped", "detail": "x"})
+    hub = build_hub(load_work_snapshot(project, NOW), NOW)
+    assert [delivery.slug for delivery in hub.milestone_deliveries] == ["launch"]
+    assert hub.planned_milestones == []
+
+
+def test_r2_planned_milestone_with_no_phases_is_listed(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, phases=())
+    _add_phase(project, "later", ordinal=1)
+    hub = build_hub(load_work_snapshot(project, NOW), NOW)
+    [planned] = hub.planned_milestones
+    assert (planned.slug, planned.phases) == ("launch", ())
+
+
+def test_r2_planned_milestone_with_all_phases_done_is_hidden(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    for name in ("one", "two"):
+        phase = project.resolve("score:phase", name)
+        project.update(phase["id"], transition="in_progress")
+        project.update(phase["id"], transition="done")
+    _add_phase(project, "later", ordinal=3)
+    assert build_hub(load_work_snapshot(project, NOW), NOW).planned_milestones == []
+
+
+def test_r2_planned_milestone_is_hidden_for_a_finished_effort(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, phases=())
+    _add_phase(project, "shipped", ordinal=1, done=True)
+    assert build_hub(load_work_snapshot(project, NOW), NOW).planned_milestones == []
+
+
+def test_r2_planned_milestone_is_hidden_for_a_dormant_effort(
+    tmp_path: Path, ticking_clock: Callable[[], str]
+) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, phases=())
+    assert build_hub(load_work_snapshot(project, NOW), NOW).planned_milestones == []
+
+
+@pytest.mark.parametrize(("policy", "waiting"), [("auto", False), ("human", True)])
+def test_r3_running_milestone_hides_pull_request_needs(
+    tmp_path: Path, policy: str, waiting: bool
+) -> None:
+    import os
+
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, f'\n[land]\nmilestone = "{policy}"\n')
+    pulls = _phase_needs(project)
+    fd = _hold_driver_lock(project)
+    try:
+        hub = build_hub(load_work_snapshot(project, NOW, pull_requests=pulls), NOW)
+    finally:
+        os.close(fd)
+    kinds = [item.kind for item in hub.needs_you]
+    assert ("pr-awaiting-merge" in kinds) is waiting
+    assert ("merged-awaiting-close" in kinds) is waiting
+
+
+def test_r3_a_stopped_auto_milestone_keeps_the_pull_request_needs(tmp_path: Path) -> None:
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, '\n[land]\nmilestone = "auto"\n')
+    pulls = _phase_needs(project)
+    _write_milestone_run(project, {"result": "stopped", "detail": "x"})
+    hub = build_hub(load_work_snapshot(project, NOW, pull_requests=pulls), NOW)
+    kinds = [item.kind for item in hub.needs_you]
+    assert "pr-awaiting-merge" in kinds
+    assert "merged-awaiting-close" in kinds
+
+
+def test_r3_running_auto_milestone_reads_the_policy_without_a_local_branch(tmp_path: Path) -> None:
+    import os
+
+    from orchestra.tools.git import Git
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path, '\n[land]\nmilestone = "auto"\n')
+    git = Git(project.project_root)
+    tip = git.branch_tip("milestone/launch")
+    assert tip is not None
+    git.text("update-ref", "refs/remotes/origin/milestone/launch", tip)
+    git.text("branch", "-D", "milestone/launch")
+    pulls = _phase_needs(project)
+    fd = _hold_driver_lock(project)
+    try:
+        hub = build_hub(load_work_snapshot(project, NOW, pull_requests=pulls), NOW)
+    finally:
+        os.close(fd)
+    kinds = [item.kind for item in hub.needs_you]
+    assert "pr-awaiting-merge" not in kinds
+    assert "merged-awaiting-close" not in kinds
+
+
+def test_r3_running_auto_milestone_reads_the_policy_before_the_branch_exists(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from orchestra.tools.git import Git
+    from orchestra.views.read.snapshot import load_work_snapshot
+
+    project = _milestone_project(tmp_path)
+    repo = project.project_root
+    git = Git(repo)
+    (repo / "orchestra.toml").write_text(
+        (repo / "orchestra.toml").read_text(encoding="utf-8") + '\n[land]\nmilestone = "auto"\n',
+        encoding="utf-8",
+    )
+    git.text("add", "orchestra.toml")
+    git.text("commit", "-qm", "Milestone policy")
+    git.text("update-ref", "refs/remotes/origin/main", git.head())
+    pulls = _phase_needs(project)
+    fd = _hold_driver_lock(project)
+    try:
+        hub = build_hub(load_work_snapshot(project, NOW, pull_requests=pulls), NOW)
+    finally:
+        os.close(fd)
+    kinds = [item.kind for item in hub.needs_you]
+    assert "pr-awaiting-merge" not in kinds
+    assert "merged-awaiting-close" not in kinds

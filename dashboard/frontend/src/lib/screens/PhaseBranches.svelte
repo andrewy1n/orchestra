@@ -1,7 +1,11 @@
 <script lang="ts">
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
   import { phaseHref } from "../../detail";
-  import { type BranchStop, branchStops } from "../../milestoneBranch";
+  import {
+    type BranchPhase,
+    type BranchStop,
+    branchStops,
+  } from "../../milestoneBranch";
   import {
     columnLimit,
     columnWidths,
@@ -11,7 +15,6 @@
     shapeHeight,
     type Wave,
   } from "../../phaseShape";
-  import type { PhaseRow } from "../../types";
   import PhaseGraph from "./PhaseGraph.svelte";
   import PhaseStrip from "./PhaseStrip.svelte";
   import PhasePeek from "./peeks/PhasePeek.svelte";
@@ -23,15 +26,21 @@
     label,
     foldDone = false,
     showMilestone = false,
+    compact = false,
+    phaseNote,
   }: {
     effort: string;
-    phases: PhaseRow[];
+    phases: BranchPhase[];
     tasks: ShapeTask[];
     label: string;
     /** Name only the open phases when there are any. */
     foldDone?: boolean;
     /** Name the milestone of each planned phase. */
     showMilestone?: boolean;
+    /** Draw shorter narrow rows for a side column card. */
+    compact?: boolean;
+    /** Use this note for a phase stop when it returns text. */
+    phaseNote?: (phase: BranchPhase) => string | undefined;
   } = $props();
 
   const NARROW = 560;
@@ -60,7 +69,11 @@
     if (narrow) {
       return rows.map((row) => ({
         ...row,
-        size: row.stop.kind === "fold" ? 48 : 56 + 20 * Math.min(row.waves.length, 8),
+        size: compact
+          ? 42
+          : row.stop.kind === "fold"
+            ? 48
+            : 56 + 20 * Math.min(row.waves.length, 8),
       }));
     }
     const fold = rows.find((row) => row.stop.key === "earlier");
@@ -93,6 +106,8 @@
   const finished = $derived(stops.every((stop) => stop.state === "done"));
 
   function noteText(stop: BranchStop & { kind: "phase" }): string {
+    const custom = phaseNote?.(stop.phase);
+    if (custom) return custom;
     const milestone = showMilestone && stop.state === "planned" ? stop.phase.milestone_title : "";
     return milestone || stop.note || STATE_WORDS[stop.state];
   }
@@ -130,6 +145,7 @@
 <div
   class="branches"
   class:narrow
+  class:compact
   class:finished
   style="--height: {height}px"
   bind:clientWidth={width}
@@ -296,5 +312,15 @@
   .narrow .stop-name {
     -webkit-line-clamp: 3;
     line-clamp: 3;
+  }
+
+  .compact .stop {
+    min-height: 42px;
+  }
+
+  @media (pointer: coarse) {
+    .compact .stop {
+      min-height: 44px;
+    }
   }
 </style>

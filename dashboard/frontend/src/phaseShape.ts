@@ -1,6 +1,5 @@
 import type { TaskRow } from "./api-types";
-import { type StopState, stopState } from "./milestoneBranch";
-import type { PhaseRow } from "./types";
+import { type BranchPhase, type StopState, stopState } from "./milestoneBranch";
 
 export type ShapeTask = Pick<TaskRow, "phase" | "status" | "wave">;
 
@@ -43,7 +42,10 @@ const MAX_LANES = 4;
 
 const lanes = (wave: Wave): number => Math.min(wave.count, MAX_LANES);
 
-export function phaseWaves(phase: PhaseRow, tasks: ShapeTask[]): Wave[] {
+export function phaseWaves(
+	phase: Pick<BranchPhase, "subject" | "state">,
+	tasks: ShapeTask[],
+): Wave[] {
 	const state = stopState(phase);
 	const byWave = new Map<number, ShapeTask[]>();
 	for (const task of tasks) {

@@ -117,6 +117,8 @@ export async function recordWalkthrough(
 
 		await page.goto("/#/", { timeout: 4_000 });
 		await chapter("home", "main [data-hub]");
+		await page.locator('[data-panel="planned"]').scrollIntoViewIfNeeded();
+		await page.waitForTimeout(1500);
 		await openSection("runs");
 		await chapter("runs", "[data-run-card]");
 		await openSection("shipped");

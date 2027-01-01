@@ -6,6 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import orchestra.views.read.store as store
 from orchestra.canon.check_run import read_check_run
@@ -25,8 +26,9 @@ from orchestra.composer.records import (
     read_area,
     read_idea,
 )
+from orchestra.conductor.agents.milestone_runs import MilestoneRun, milestone_runs
 from orchestra.conductor.agents.runs import StoppedRun, deliver_runs, live_phases, stopped_runs
-from orchestra.conductor.landing.landing import PROOF_PACKET
+from orchestra.conductor.landing.landing import PROOF_PACKET, kept_milestone_ref
 from orchestra.conductor.model_types import planning_payload as record_payload
 from orchestra.conductor.phases.progress.activity import activity_entries
 from orchestra.conductor.phases.progress.attention import (
@@ -47,6 +49,7 @@ from orchestra.conductor.workspace_types import (
     INTEGRATION_REPORT_TYPE,
     RELEASE_TYPE,
 )
+from orchestra.config.project_config import load_project_config_at_revision
 from orchestra.score.facts.detail_facts import (
     ACCEPTANCE_TYPE,
     DECISION_TYPE,
@@ -61,26 +64,37 @@ from orchestra.score.facts.workspace_facts import (
     effort_summary,
     work_item_efforts,
 )
-from orchestra.score.lookups import subject_owners
-from orchestra.score.planning.effort import EFFORT, current_efforts
+from orchestra.score.lookups import current_phases, subject_owners
+from orchestra.score.planning.blueprint import BLUEPRINT_TYPE, current_blueprint_record
+from orchestra.score.planning.effort import EFFORT, current_efforts, record_effort
 from orchestra.score.planning.idea_origin import (
     OriginIdea,
     milestone_origin_ideas,
     origin_ideas,
 )
-from orchestra.score.planning.phase import structured_phases
+from orchestra.score.planning.milestone import (
+    current_milestone,
+    milestone_facts,
+    milestone_goal,
+)
+from orchestra.score.planning.phase import Phase, read_phase, structured_phases
 from orchestra.score.planning.repair import REPAIR_TYPE, read_repair
 from orchestra.score.planning.requirements import SPECIFICATION
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.git import Git
 from orchestra.tools.hash_route import hash_route
 from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE, FINDING_TYPE
 from orchestra.views.read.blueprint import blueprint_requirement_texts
 from orchestra.views.read.landing import RefReader
 from orchestra.views.read.phase import (
+    MilestoneDelivery,
+    MilestoneDeliveryPhase,
     MilestoneRow,
     PhaseEvidence,
     PhaseOrigin,
     PhaseRow,
+    PlannedMilestone,
+    PlannedMilestonePhase,
     attach_milestones,
     current_phase_models,
     evidence_records_by_phase,
@@ -237,12 +251,16 @@ class Snapshot:
     project_needs: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
     origins: dict[tuple[str, str], list[PhaseOrigin]] = field(default_factory=dict)
     live_phases: frozenset[str] = frozenset()
+    milestone_deliveries: list[MilestoneDelivery] = field(default_factory=list[MilestoneDelivery])
+    planned_milestones: list[PlannedMilestone] = field(default_factory=list[PlannedMilestone])
+    auto_milestones: frozenset[str] = frozenset()
 
 
 _SNAPSHOT_TYPES = (
     EFFORT,
     PHASE_TYPE,
     MILESTONE_TYPE,
+    BLUEPRINT_TYPE,
     WORK_ITEM_TYPE,
     CONTINUITY_QUESTION_TYPE,
     FINDING_TYPE,
@@ -452,6 +470,126 @@ def _activity(
     }
 
 
+def _milestone_auto(repo: Path, slug: str) -> bool:
+    branch = f"milestone/{slug}"
+    git = Git(repo)
+    refs = (
+        f"refs/heads/{branch}",
+        kept_milestone_ref(branch),
+        f"refs/remotes/origin/{branch}",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/HEAD",
+        "HEAD",
+    )
+    tip = next(
+        (found for ref in refs if (found := git.resolve(ref)) is not None),
+        None,
+    )
+    if tip is None:
+        return False
+    config = load_project_config_at_revision(repo, tip)
+    return config.milestone_policy == "auto"
+
+
+def _milestone_views(
+    repo: Path,
+    milestone_records: Sequence[Record],
+    phase_records: Sequence[Record],
+    blueprint_records: Sequence[Record],
+    statuses: Mapping[str, EffortStatus],
+) -> tuple[list[MilestoneDelivery], list[PlannedMilestone], frozenset[str]]:
+    by_milestone: dict[str, list[Phase]] = {}
+    for record in current_phases(list(phase_records)).values():
+        if record["lifecycle_state"] not in LIVE_STAGED_STATES:
+            continue
+        phase = read_phase(record)
+        if phase.milestone:
+            by_milestone.setdefault(phase.milestone, []).append(phase)
+    for phases in by_milestone.values():
+        phases.sort(key=lambda phase: (phase.ordinal, phase.subject))
+
+    current: dict[str, Record] = {}
+    for subject in sorted({record["subject"] for record in milestone_records}):
+        record = current_milestone(subject, milestone_records)
+        if record is not None and record["lifecycle_state"] in LIVE_STAGED_STATES:
+            current[subject] = record
+
+    runs: dict[str, MilestoneRun] = milestone_runs(repo)
+    deliveries: list[MilestoneDelivery] = []
+    auto: set[str] = set()
+    for slug, run in sorted(runs.items()):
+        record = current.get(slug)
+        if record is None:
+            continue
+        phases = by_milestone.get(slug, [])
+        if not any(phase.record["lifecycle_state"] != "done" for phase in phases):
+            continue
+        facts = milestone_facts(record)
+        deliveries.append(
+            MilestoneDelivery(
+                slug=slug,
+                title=facts.title,
+                effort=record_effort(record) or "",
+                state=run.state,
+                detail=run.detail,
+                phases=tuple(
+                    MilestoneDeliveryPhase(
+                        phase.subject,
+                        phase.title,
+                        phase.ordinal,
+                        phase.record["lifecycle_state"],
+                    )
+                    for phase in phases
+                ),
+            )
+        )
+        if run.state == "running" and _milestone_auto(repo, slug):
+            auto.add(slug)
+
+    delivered = {delivery.slug for delivery in deliveries}
+    planned: list[PlannedMilestone] = []
+    for slug, record in sorted(current.items()):
+        effort = record_effort(record) or ""
+        if statuses.get(effort) != "live" or slug in delivered:
+            continue
+        phases = by_milestone.get(slug, [])
+        states = [phase.record["lifecycle_state"] for phase in phases]
+        if "in_progress" in states or (states and all(state == "done" for state in states)):
+            continue
+        facts = milestone_facts(record)
+        blueprint_by_phase = {
+            phase.subject: current_blueprint_record(blueprint_records, phase.subject)
+            for phase in phases
+        }
+        stamps = [recorded_at(record), *(recorded_at(phase.record) for phase in phases)]
+        stamps.extend(
+            recorded_at(blueprint)
+            for blueprint in blueprint_by_phase.values()
+            if blueprint is not None
+        )
+        planned.append(
+            PlannedMilestone(
+                slug=slug,
+                title=facts.title,
+                effort=effort,
+                goal=milestone_goal(record.get("body") or ""),
+                updated_at=max(stamps),
+                phases=tuple(
+                    PlannedMilestonePhase(
+                        phase.subject,
+                        phase.title,
+                        phase.ordinal,
+                        phase.record["lifecycle_state"],
+                        blueprint_by_phase[phase.subject] is not None,
+                    )
+                    for phase in phases
+                ),
+            )
+        )
+    planned.sort(key=lambda row: (-row.updated_at.timestamp(), row.effort, row.slug))
+    return deliveries, planned, frozenset(auto)
+
+
 def load_snapshot(
     target: Project,
     now: datetime | None = None,
@@ -638,6 +776,13 @@ def _load_snapshot(
             )
         )
     efforts.sort(key=lambda view: view.finished)
+    deliveries, planned, auto = _milestone_views(
+        target.project_root,
+        listed.get(MILESTONE_TYPE) or [],
+        listed[PHASE_TYPE],
+        listed.get(BLUEPRINT_TYPE) or [],
+        status_by_effort,
+    )
     return Snapshot(
         efforts,
         token,
@@ -649,6 +794,9 @@ def _load_snapshot(
         ],
         phase_origins(every_record),
         live,
+        deliveries,
+        planned,
+        auto,
     )
 
 
@@ -667,6 +815,8 @@ def _unavailable_area_label(area: str) -> str:
 _WORK_TYPES = (
     EFFORT,
     PHASE_TYPE,
+    MILESTONE_TYPE,
+    BLUEPRINT_TYPE,
     WORK_ITEM_TYPE,
     ACCEPTANCE_TYPE,
     CONTINUITY_QUESTION_TYPE,
@@ -827,6 +977,13 @@ def _load_work_snapshot(
                 },
             )
         )
+    deliveries, planned, auto = _milestone_views(
+        target.project_root,
+        listed[MILESTONE_TYPE],
+        listed[PHASE_TYPE],
+        listed[BLUEPRINT_TYPE],
+        status_by_effort,
+    )
     return Snapshot(
         efforts,
         token,
@@ -838,4 +995,7 @@ def _load_work_snapshot(
         ],
         phase_origins(every_record),
         live,
+        deliveries,
+        planned,
+        auto,
     )

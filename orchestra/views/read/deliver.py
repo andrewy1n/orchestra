@@ -203,7 +203,7 @@ def deliver_fingerprint(repo: Path) -> str:
                 else _stat_token(path)
                 for path in transcripts
             )
-        lines.append(runs_fingerprint(repo))
+    lines.append(runs_fingerprint(repo))
     return "\n".join(lines)
 
 

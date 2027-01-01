@@ -7,7 +7,11 @@ from dashboard.backend.progress import Progress, build_progress, phase_members, 
 from orchestra.canon.sections import body_section
 from orchestra.conductor.phases.progress.attention import NeedsYouItem
 from orchestra.tools.hash_route import hash_route
-from orchestra.views.read.phase import PhaseRow
+from orchestra.views.read.phase import (
+    MilestoneDelivery,
+    PhaseRow,
+    PlannedMilestone,
+)
 from orchestra.views.read.snapshot import EffortView, PhaseOrigin, Snapshot
 
 WORK_NEXT_LIMIT = 5
@@ -71,6 +75,8 @@ class HubView:
     work_next: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
     needs_you: list[NeedsYouItem] = field(default_factory=list[NeedsYouItem])
     active_phases: list[HubItem] = field(default_factory=list)
+    milestone_deliveries: list[MilestoneDelivery] = field(default_factory=list[MilestoneDelivery])
+    planned_milestones: list[PlannedMilestone] = field(default_factory=list[PlannedMilestone])
     generated_at: datetime | None = None
 
 
@@ -179,10 +185,24 @@ def build_hub(snapshot: Snapshot, now: datetime) -> HubView:
         for item in needs
         if item.kind != "pr-awaiting-merge" or (item.effort, item.phase) not in signing
     ]
+    auto_phases = {
+        (delivery.effort, phase.subject)
+        for delivery in snapshot.milestone_deliveries
+        if delivery.state == "running" and delivery.slug in snapshot.auto_milestones
+        for phase in delivery.phases
+    }
+    needs = [
+        item
+        for item in needs
+        if item.kind not in ("pr-awaiting-merge", "merged-awaiting-close")
+        or (item.effort, item.phase) not in auto_phases
+    ]
     needs.sort(key=_need_order)
     return HubView(
         work_next=needs[:WORK_NEXT_LIMIT],
         needs_you=needs,
         active_phases=sorted(phases, key=_order),
+        milestone_deliveries=list(snapshot.milestone_deliveries),
+        planned_milestones=list(snapshot.planned_milestones),
         generated_at=now,
     )
