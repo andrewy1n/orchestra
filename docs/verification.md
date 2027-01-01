@@ -104,6 +104,7 @@ suite in `[ci].checks`. `local` needs each listed suite in a `phase-verify`
 level. A standing constraint that is bound to a listed suite cannot pass in `ci`
 mode. Bind it to a check that phase verification selects.
 
+This repository sets `ci`.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.

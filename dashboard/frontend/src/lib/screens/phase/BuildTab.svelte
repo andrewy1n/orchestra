@@ -7,23 +7,22 @@
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { build } from "$lib/state/build.svelte";
   import { bindInspector, inspector } from "$lib/state/inspector.svelte";
+  import { live } from "$lib/state/live.svelte";
   import type { PhaseBlueprint, TaskRow } from "../../../api-types";
   import TaskGraphBoard from "../../../TaskGraphBoard.svelte";
   import PhaseEnvironment from "../environment/PhaseEnvironment.svelte";
-  import BuildStatusBar from "./BuildStatusBar.svelte";
+  import RunStory from "../story/RunStory.svelte";
   import { buildModel } from "./buildModel";
   import { inspectNode } from "./inspectorModel";
   import NodeInspector from "./NodeInspector.svelte";
-  import ObservabilityDock from "./ObservabilityDock.svelte";
-  import RunTimeline from "./RunTimeline.svelte";
   import StabilizeView from "./StabilizeView.svelte";
   import { buildStabilize, STABILIZE_ID } from "./stabilizeModel";
 
   let {
     blueprint,
     tasks,
-    done = false,
-  }: { blueprint: PhaseBlueprint; tasks: TaskRow[]; done?: boolean } = $props();
+    phase,
+  }: { blueprint: PhaseBlueprint; tasks: TaskRow[]; phase: string } = $props();
 
   bindInspector();
 
@@ -38,9 +37,7 @@
       (inspector.selectedId ? stabilize.nodes.get(inspector.selectedId) : undefined),
   );
 
-  type BuildView = "waves" | "activity";
-
-  let view: BuildView = $state("waves");
+  const running = $derived(!!live.run(phase));
   let stabilizeOpen = $state(false);
   let stabilizeExpanded = $state(false);
   let stabilizeExpandButton: HTMLButtonElement | null = $state(null);
@@ -48,7 +45,6 @@
   $effect(() => {
     inspector.phaseName;
     untrack(() => {
-      view = "waves";
       stabilizeOpen = false;
       stabilizeExpanded = false;
     });
@@ -57,14 +53,6 @@
   $effect(() => {
     inspector.view = inspected ? inspectNode(inspected, blueprint.requirements) : null;
   });
-
-  function show(next: BuildView) {
-    stabilizeOpen = false;
-    stabilizeExpanded = false;
-    if (next === view) return;
-    if (next === "activity") inspector.close();
-    view = next;
-  }
 
   function activate(id: string) {
     if (id === STABILIZE_ID) {
@@ -133,34 +121,15 @@
   const drawerOpen = $derived(inspector.open || stabilizeOpen);
 </script>
 
-{#snippet activity()}
-  <ObservabilityDock data={build.data} loading={build.loading} error={build.error} {nodes} {selected} />
-{/snippet}
-
 <div class="phase-sections" data-tab-build>
+  {#if running}<RunStory {phase} />{/if}
   <section>
-    <div class="run-head">
-      <SectionHeading title="Tasks" />
-      {#if model.show}
-        <fieldset class="build-view-control" aria-label="Build view">
-          <button type="button" aria-pressed={view === "waves"} data-build-view="waves" onclick={() => show("waves")}>Waves</button>
-          <button type="button" aria-pressed={view === "activity"} data-build-view="activity" onclick={() => show("activity")}>Activity</button>
-        </fieldset>
-      {/if}
-      {#if build.data}
-        <BuildStatusBar data={build.data} receivedAt={build.receivedAt} {done} />
-      {:else if build.loading}
-        <p class="m-0 text-xs text-muted-foreground" data-build-status-loading>Loading run status…</p>
-      {/if}
-    </div>
+    <SectionHeading title="Tasks" />
     {#if build.error}
       <p class="error-note" data-build-error>{build.error}</p>
     {/if}
     {#if !model.show}
       <p class="m-0 text-sm text-muted-foreground" data-build-empty>No waves yet.</p>
-      {@render activity()}
-    {:else if view === "activity"}
-      {@render activity()}
     {:else}
       <div class="build-graph-split surface" data-build-graph-split>
         <TaskGraphBoard graph={model} selectedId={inspector.open ? inspector.selectedId : stabilizeOpen ? STABILIZE_ID : null} onselect={activate} />
@@ -214,7 +183,7 @@
       </div>
     {/if}
   </section>
-  {#if build.data}<RunTimeline data={build.data} />{/if}
+  {#if !running}<RunStory {phase} />{/if}
   <PhaseEnvironment />
 </div>
 

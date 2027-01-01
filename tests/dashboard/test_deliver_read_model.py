@@ -29,15 +29,13 @@ from orchestra.conductor.agents.telemetry import (
 from orchestra.views.read.deliver import (
     DeliverTotals,
     EventGroup,
-    RoleCost,
     RunnerPoolsView,
     RunnerStatus,
     TaskAttempt,
     TierPool,
-    TranscriptTail,
     deliver_fingerprint,
     phase_deliver_view,
-    read_deliver_transcript,
+    runner_pools,
 )
 
 PHASE = "observability"
@@ -325,7 +323,7 @@ def test_events_group_into_steps_with_counts_and_cost(tmp_path: Path) -> None:
     )
 
 
-def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) -> None:
+def test_job_costs_sum_and_keep_routing_on_each_attempt(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     append_job(
         repo,
@@ -465,10 +463,6 @@ def test_job_costs_sum_by_role_and_keep_routing_on_each_attempt(tmp_path: Path) 
             members=(),
         ),
     )
-    assert view.role_costs == (
-        RoleCost(role="build", jobs=1, tokens_total=100, cost_usd=1.0, share=0.25),
-        RoleCost(role="review", jobs=1, tokens_total=300, cost_usd=3.0, share=0.75),
-    )
     assert view.totals == DeliverTotals(
         cost_usd=4.0,
         tokens_total=400,
@@ -516,9 +510,6 @@ def test_a_phase_with_no_deliver_logs_uses_canon_execution_reports(tmp_path: Pat
             job_id=None,
             members=(),
         ),
-    )
-    assert view.role_costs == (
-        RoleCost(role="", jobs=1, tokens_total=1200, cost_usd=0.42, share=1.0),
     )
     assert view.totals == DeliverTotals(
         cost_usd=0.42,
@@ -712,9 +703,6 @@ def test_legacy_job_summaries_become_finished_attempts_with_no_job_id_or_time(
             members=(),
         ),
     )
-    assert view.role_costs == (
-        RoleCost(role="build", jobs=1, tokens_total=790373, cost_usd=0.69, share=1.0),
-    )
 
 
 def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path) -> None:
@@ -731,9 +719,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
     write_run_state(repo, _state())
     ledger.start("busy", ("busy",), PHASE, "build", "alpha")
 
-    view = phase_deliver_view(repo, PHASE, now=NOW)
-
-    assert view.runners == RunnerPoolsView(
+    assert runner_pools(repo, now=NOW) == RunnerPoolsView(
         tiers=(
             TierPool(tier="light", policy="least-used", runners=("paused", "warming", "limited")),
             TierPool(tier="heavy", policy="preference", runners=("busy",)),
@@ -741,6 +727,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
         runners=(
             RunnerStatus(
                 name="paused",
+                model="",
                 state="paused",
                 phase=None,
                 role=None,
@@ -753,6 +740,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
             ),
             RunnerStatus(
                 name="warming",
+                model="",
                 state="idle",
                 phase=None,
                 role=None,
@@ -765,6 +753,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
             ),
             RunnerStatus(
                 name="limited",
+                model="",
                 state="quota",
                 phase=None,
                 role=None,
@@ -777,6 +766,7 @@ def test_runner_pools_report_pause_quota_and_the_open_assignment(tmp_path: Path)
             ),
             RunnerStatus(
                 name="busy",
+                model="",
                 state="busy",
                 phase=PHASE,
                 role="build",
@@ -827,61 +817,6 @@ def test_fingerprint_follows_logs_and_which_transcripts_exist(tmp_path: Path) ->
     assert deliver_fingerprint(repo) != with_jobs
 
 
-@pytest.mark.parametrize(
-    ("name", "match"),
-    [
-        ("../secret.transcript", "bare filename"),
-        ("nested/job.transcript", "bare filename"),
-        ("notes.txt", "must end in"),
-    ],
-)
-def test_a_transcript_name_cannot_escape_the_phase_directory(
-    tmp_path: Path, name: str, match: str
-) -> None:
-    repo = _repo(tmp_path)
-
-    with pytest.raises(TelemetryError, match=match):
-        read_deliver_transcript(repo, PHASE, name)
-
-
-def test_transcript_tail_is_bounded_and_an_escaping_symlink_is_refused(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    directory = phase_deliver_dir(repo, PHASE)
-    directory.mkdir(parents=True)
-    body = "ABCDEFGHIJ"
-    (directory / "0001-build.transcript").write_text(body, encoding="utf-8")
-    (directory / "0001-build.md").write_text("prompt\n", encoding="utf-8")
-    (directory / "alias.transcript").symlink_to("0001-build.transcript")
-    secret = tmp_path / "secret.transcript"
-    secret.write_text("secret\n", encoding="utf-8")
-    (directory / "linked.transcript").symlink_to(secret)
-    outside = directory.parent / "other.transcript"
-    outside.write_text("other\n", encoding="utf-8")
-    (directory / "up.transcript").symlink_to(outside)
-
-    assert read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=4) == (
-        TranscriptTail(text="GHIJ", truncated=True)
-    )
-    assert read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=0) == (
-        TranscriptTail(text="", truncated=True)
-    )
-    assert read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=10) == (
-        TranscriptTail(text=body, truncated=False)
-    )
-    assert read_deliver_transcript(repo, PHASE, "alias.transcript", max_bytes=4) == (
-        TranscriptTail(text="GHIJ", truncated=True)
-    )
-    assert read_deliver_transcript(repo, PHASE, "0001-build.md") == TranscriptTail(
-        text="prompt\n", truncated=False
-    )
-    with pytest.raises(TelemetryError, match="outside"):
-        read_deliver_transcript(repo, PHASE, "linked.transcript")
-    with pytest.raises(TelemetryError, match="outside"):
-        read_deliver_transcript(repo, PHASE, "up.transcript")
-    with pytest.raises(ValueError, match="max_bytes"):
-        read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=-1)
-
-
 def test_a_live_run_counts_elapsed_from_now(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     write_run_state(repo, _state())
@@ -913,7 +848,7 @@ def test_a_dead_run_leaves_an_open_job_interrupted_and_the_runner_idle(tmp_path:
     assert view.run is not None and view.run.status == "stopped"
     assert view.task_attempts[0].running is False
     assert view.task_attempts[0].status == "interrupted"
-    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+    busy = next(runner for runner in runner_pools(repo, now=NOW).runners if runner.name == "busy")
     assert busy.state != "busy"
     assert busy.phase is None
 
@@ -937,7 +872,7 @@ def test_a_live_open_job_keeps_the_runner_busy(tmp_path: Path) -> None:
     view = phase_deliver_view(repo, PHASE, now=NOW)
 
     assert view.task_attempts[0].running is True
-    busy = next(runner for runner in view.runners.runners if runner.name == "busy")
+    busy = next(runner for runner in runner_pools(repo, now=NOW).runners if runner.name == "busy")
     assert busy.state == "busy"
 
 
@@ -986,19 +921,3 @@ def test_review_verify_events_do_not_count_as_verify_rounds(tmp_path: Path) -> N
     )
 
     assert phase_deliver_view(repo, PHASE).totals.verify_rounds == 1
-
-
-@pytest.mark.parametrize("max_bytes", [6, 100])
-def test_transcript_tail_reads_a_file_that_is_still_being_written(
-    tmp_path: Path, max_bytes: int
-) -> None:
-    repo = _repo(tmp_path)
-    directory = phase_deliver_dir(repo, PHASE)
-    directory.mkdir(parents=True)
-    with (directory / "0001-build.transcript").open("wb") as writer:
-        writer.write("running é".encode()[:-1])
-        writer.flush()
-
-        tail = read_deliver_transcript(repo, PHASE, "0001-build.transcript", max_bytes=max_bytes)
-
-    assert tail.text.endswith("ng \ufffd")

@@ -34,7 +34,6 @@ from orchestra.conductor.agents.telemetry import (
     RunState,
     TelemetryError,
     deliver_root,
-    read_deliver_transcript_tail,
     read_events,
     read_jobs,
     read_run_state,
@@ -50,7 +49,6 @@ RunnerState = Literal["busy", "idle", "paused", "quota"]
 _LOG_NAMES = ("run.json", "events.jsonl", "jobs.jsonl", "merge-request")
 _TRANSCRIPT_SUFFIXES = (".transcript", ".md")
 _LIVE_STATUSES = ("running", "waiting")
-_TAIL_BYTES = 65536
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,15 +85,6 @@ class TaskAttempt:
 
 
 @dataclass(frozen=True, kw_only=True)
-class RoleCost:
-    role: str
-    jobs: int
-    tokens_total: int
-    cost_usd: float
-    share: float
-
-
-@dataclass(frozen=True, kw_only=True)
 class DeliverTotals:
     cost_usd: float
     tokens_total: int
@@ -114,6 +103,7 @@ class TierPool:
 @dataclass(frozen=True, kw_only=True)
 class RunnerStatus:
     name: str
+    model: str
     state: RunnerState
     phase: str | None
     role: str | None
@@ -137,15 +127,7 @@ class PhaseDeliverView:
     run: RunState | None
     event_groups: tuple[EventGroup, ...]
     task_attempts: tuple[TaskAttempt, ...]
-    role_costs: tuple[RoleCost, ...]
     totals: DeliverTotals
-    runners: RunnerPoolsView
-
-
-@dataclass(frozen=True, kw_only=True)
-class TranscriptTail:
-    text: str
-    truncated: bool
 
 
 def phase_deliver_view(
@@ -166,9 +148,7 @@ def phase_deliver_view(
         run=run,
         event_groups=_event_groups(events),
         task_attempts=tuple(attempts),
-        role_costs=_role_costs(attempts),
         totals=_totals(run, events, attempts, moment),
-        runners=runner_pools(repo, now=moment),
     )
 
 
@@ -192,18 +172,6 @@ def runner_pools(repo: Path, *, now: float | None = None) -> RunnerPoolsView:
             seen.add(name)
             statuses.append(_runner_status(settings, name, history, open_jobs.get(name), moment))
     return RunnerPoolsView(tiers=tiers, runners=tuple(statuses))
-
-
-def read_deliver_transcript(
-    repo: Path, phase: str, filename: str, max_bytes: int = _TAIL_BYTES
-) -> TranscriptTail:
-    """Return the tail of one bare `.transcript` or `.md` file inside the phase directory."""
-    if type(max_bytes) is not int or max_bytes < 0:
-        raise ValueError("max_bytes must be a non-negative integer")
-    raw, cut = read_deliver_transcript_tail(repo, phase, filename, max_bytes)
-    if not cut:
-        return TranscriptTail(text=raw.decode("utf-8", errors="replace"), truncated=False)
-    return TranscriptTail(text=_utf8_tail(raw), truncated=True)
 
 
 def deliver_fingerprint(repo: Path) -> str:
@@ -445,36 +413,6 @@ def _counts(events: Sequence[DeliverEvent]) -> tuple[tuple[str, int], ...]:
     return tuple((kind, totals[kind]) for kind in order)
 
 
-def _role_costs(attempts: Sequence[TaskAttempt]) -> tuple[RoleCost, ...]:
-    order: list[str] = []
-    jobs: dict[str, int] = {}
-    tokens: dict[str, int] = {}
-    cost: dict[str, float] = {}
-    for attempt in attempts:
-        if attempt.running or attempt.status == "interrupted":
-            continue
-        role = attempt.role
-        if role not in jobs:
-            order.append(role)
-            jobs[role] = 0
-            tokens[role] = 0
-            cost[role] = 0.0
-        jobs[role] += 1
-        tokens[role] += attempt.tokens_total or 0
-        cost[role] += attempt.cost_usd or 0.0
-    spent = sum(cost.values())
-    return tuple(
-        RoleCost(
-            role=role,
-            jobs=jobs[role],
-            tokens_total=tokens[role],
-            cost_usd=cost[role],
-            share=(cost[role] / spent) if spent else 0.0,
-        )
-        for role in order
-    )
-
-
 def _totals(
     run: RunState | None,
     events: Sequence[DeliverEvent],
@@ -536,6 +474,7 @@ def _runner_status(
         state = "idle"
     return RunnerStatus(
         name=name,
+        model=spec.model or "",
         state=state,
         phase=None if assignment is None else assignment.phase,
         role=None if assignment is None else assignment.role,
@@ -596,11 +535,3 @@ def _stat_token(path: Path) -> str:
         return f"{label}:missing"
     info = path.stat()
     return f"{label}:{info.st_mtime_ns}:{info.st_size}"
-
-
-def _utf8_tail(raw: bytes) -> str:
-    start = 0
-    limit = min(len(raw), 3)
-    while start < limit and 0x80 <= raw[start] <= 0xBF:
-        start += 1
-    return raw[start:].decode("utf-8", errors="replace")

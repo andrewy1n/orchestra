@@ -555,9 +555,12 @@ CASES: dict[str, Callable[[dict], tuple[str, str, dict, dict | None]]] = {
     "task-dependent": _get("/api/task", id=_alpha("task_next")),
     "task-running": _get("/api/task", id=_alpha("task_running")),
     "task-minimal": _get("/api/task", id=_beta("task")),
-    "deliver-transcript-invalid": _get(
-        "/api/deliver/transcript", effort="alpha", phase="p-work", file="../run.json"
+    "live": _get("/api/live"),
+    "deliver-story": _get("/api/deliver/story", phase="p-work"),
+    "deliver-conversation-invalid": _get(
+        "/api/deliver/conversation", phase="p-work", file="../run.json"
     ),
+    "deliver-check-invalid": _get("/api/deliver/check", phase="p-work", run="../run", name="unit"),
     "record-finding": _get("/api/record", id=_id("tuner:finding", "human-finding")),
     "artifact-unlisted": lambda _seed: (
         "GET",

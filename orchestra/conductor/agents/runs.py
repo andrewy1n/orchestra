@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,6 +20,7 @@ from orchestra.conductor.agents.telemetry import (
     phase_deliver_dir,
     process_alive,
     read_events,
+    read_run_state,
 )
 from orchestra.score.workflow.workflow_blockers import PhaseDependencyError
 from orchestra.tools.cli_tool import read_json
@@ -116,10 +117,34 @@ def deliver_runs(repo: Path) -> dict[str, tuple[DeliverRun, ...]]:
     return {phase: runs for phase in phases if (runs := phase_runs(repo, phase))}
 
 
-def stopped_runs(runs: Mapping[str, Sequence[DeliverRun]]) -> dict[str, StoppedRun]:
-    """Return each phase whose latest run ended without finishing, unless a person cancelled it."""
+def live_phases(repo: Path) -> frozenset[str]:
+    """Return every phase that a delivery works on now.
+
+    A milestone run drives its phases without a run directory for each one.
+    """
+    root = _logs_root(repo)
+    if root is None:
+        return frozenset()
+    names = [path.parent.name for path in root.glob("*/run.json")]
+    return frozenset(
+        name
+        for name in names
+        if (state := read_run_state(repo, name)) is not None
+        and state.status in ("running", "waiting")
+    )
+
+
+def stopped_runs(
+    runs: Mapping[str, Sequence[DeliverRun]], live: Collection[str] = ()
+) -> dict[str, StoppedRun]:
+    """Return each phase whose latest run ended without finishing.
+
+    A run that a person cancelled does not count, and neither does a phase in `live`.
+    """
     found: dict[str, StoppedRun] = {}
     for phase, history in runs.items():
+        if phase in live:
+            continue
         in_a_row = 0
         for run in reversed(history):
             if run.outcome not in ("stopped", "no-result"):

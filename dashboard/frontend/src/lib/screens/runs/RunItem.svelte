@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ModelName from "$lib/parts/ModelName.svelte";
   import { phaseHref } from "../../../detail";
   import { formatTokens } from "../phase/buildStatus";
   import { clockTime, faultLabel, formatLength, type RunEntry, runWork } from "./runsModel";
@@ -29,14 +30,14 @@
       <div class="jobs">
         <table>
           <thead class="sr-only">
-            <tr><th>Start</th><th>Job</th><th>Runner</th><th>Length</th><th>Tokens</th><th>Fault</th></tr>
+            <tr><th>Start</th><th>Job</th><th>Model</th><th>Length</th><th>Tokens</th><th>Fault</th></tr>
           </thead>
           <tbody>
             {#each run.jobs as job (`${job.started_at} ${job.role} ${job.name} ${job.runner}`)}
               <tr>
                 <td class="quiet">{clockTime(Date.parse(job.started_at))}</td>
                 <td class="role">{job.role}</td>
-                <td>{job.runner}</td>
+                <td><ModelName model={job.model || job.runner} /></td>
                 <td class="quiet">
                   {job.duration_s === null
                     ? `${formatLength((now - Date.parse(job.started_at)) / 1000)} so far`

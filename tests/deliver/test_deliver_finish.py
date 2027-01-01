@@ -151,6 +151,35 @@ def test_a_blocked_task_lands_a_draft_that_names_it(tmp_path: Path) -> None:
     assert git(repo, "rev-list", "--count", f"main..phase/{PHASE}") == "1"
 
 
+def test_a_blocked_repair_with_uncommitted_edits_opens_a_draft(tmp_path: Path) -> None:
+    config = PHASE_CHECKS + '\n[land]\nadapter = "github-pr"\n'
+    _, repo = make_world(tmp_path, config=config)
+    origin = tmp_path / "origin.git"
+    git(repo, "init", "-q", "--bare", str(origin))
+    git(repo, "remote", "add", "origin", str(origin))
+
+    def behave(call: Call) -> str | AgentResult | None:
+        if call.role == "build":
+            write_tasks(call)
+            (call.cwd / "BROKEN").write_text("x\n")
+            return None
+        if call.role == "repair":
+            (call.cwd / "BROKEN").unlink()
+            (call.cwd / "attempt.txt").write_text("x\n")
+            return "BLOCKED lane-1: R1 forbids the fix"
+        return _behave(call)
+
+    delivered = _deliver(repo, FakeRunner(behave), _NoChecks)
+
+    blocker = "repair lane-1: unspecified: R1 forbids the fix"
+    assert delivered == Delivered("https://github.com/o/r/pull/7", True, blocker)
+    published = git(origin, "ls-tree", "--name-only", f"phase/{PHASE}").splitlines()
+    assert "attempt.txt" not in published
+    assert "BROKEN" in published
+    log = repo / ".git" / "orchestra" / "deliver" / PHASE / "run.log"
+    assert "uncommitted work stays in" in log.read_text()
+
+
 def _blocked_then(call: Call) -> str | AgentResult | None:
     if call.role == "build":
         return "BLOCKED a: R1 is impossible"

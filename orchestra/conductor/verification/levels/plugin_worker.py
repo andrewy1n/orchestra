@@ -20,7 +20,13 @@ def run(directory: Path) -> int:
     request = request_from_json((directory / "request.json").read_text(encoding="utf-8"))
     config = load_project_config(request.root)
     invocation = PluginRun(
-        config, request.kind, request.domain, request.base, request.phase, request.earlier
+        config,
+        request.kind,
+        request.domain,
+        request.base,
+        request.phase,
+        request.earlier,
+        request.live_output,
     )
     answer: JsonObject
     try:

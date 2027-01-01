@@ -15,13 +15,17 @@ in it. On a phone, the sidebar is a bar at the bottom of the screen.
 
 | Page | Contents |
 |---|---|
-| Work | What needs you, active phases, and work to start next. A phase whose last run stopped appears in Needs you with the prompt that resumes it. |
-| Runs | The `orchestra deliver` runs of the last seven days, by phase. |
+| Work | What needs you, active phases, and work to start next. A phase whose last run stopped appears in Needs you with the prompt that resumes it. A phase whose delivery runs now shows the step, the model and the current command or check. |
+| Runs | The deliveries that run now, and the `orchestra deliver` runs of the last seven days, by phase. The side column shows the work of each model. |
 | Shipped | Merged pull requests by day. A phase links to its phase page. The page covers the 200 newest pull requests and needs the `github-pr` land adapter. |
 | Areas | The product areas and their efforts. |
 | Ideas | Every current idea, by stage. Open ideas are Ready to promote, Needs research and Rough. Closed ideas are Promoted, Answered and Dismissed. |
 | Repairs | Every repair, by stage. |
 | Artifacts | The published artifact revisions. |
+
+The Overview tab of a phase tells the story of its run, newest step first. The step that runs now
+shows its conversation, or its checks with their live output. Select a step to read the full
+conversation, the review findings or the output of each check.
 
 ## Hosting
 

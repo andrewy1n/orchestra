@@ -123,123 +123,6 @@ header.phase-head .status {
 	min-width: 0;
 }
 
-.run-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 10px 14px;
-}
-
-.run-status {
-	display: flex;
-	flex: 1 1 100%;
-	flex-wrap: wrap;
-	justify-content: space-between;
-	gap: 4px 20px;
-	min-width: 0;
-	font-size: var(--text-xs);
-	overflow-wrap: anywhere;
-}
-
-.run-status.is-done {
-	flex: 0 1 auto;
-	margin-inline-start: auto;
-}
-
-.run-state {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px 12px;
-	min-width: 0;
-}
-
-.run-state b::first-letter {
-	text-transform: uppercase;
-}
-
-.run-state b {
-	display: inline-block;
-}
-
-.run-metrics {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px 16px;
-	color: var(--text-muted);
-	font-variant-numeric: tabular-nums;
-}
-
-.run-metrics b {
-	color: var(--ink);
-	font-weight: 600;
-}
-
-.run-timeline ol {
-	display: grid;
-	gap: 12px;
-	margin: 0;
-	padding: 18px 22px;
-	list-style: none;
-	--note-room: 0px;
-}
-
-.run-timeline ol.is-crowded {
-	--note-room: 220px;
-}
-
-.run-timeline li {
-	display: grid;
-	grid-template-columns: 150px minmax(0, 1fr);
-	align-items: center;
-	gap: 4px 16px;
-	font-size: var(--text-sm);
-}
-
-.run-label {
-	font-weight: 550;
-}
-
-.run-track {
-	--span: calc(100% - var(--note-room));
-	position: relative;
-	height: 20px;
-}
-
-.run-bar {
-	position: absolute;
-	top: 4px;
-	left: calc(var(--span) * var(--from));
-	width: max(6px, calc(var(--span) * (var(--to) - var(--from))));
-	height: 12px;
-	border-radius: var(--corner);
-	background: var(--stage-done);
-}
-
-.run-bar.is-live {
-	background: var(--stage-now);
-}
-
-.run-note {
-	position: absolute;
-	left: calc(var(--span) * var(--to) + 12px);
-	color: var(--text-muted);
-	font-size: var(--text-xs);
-	line-height: 20px;
-	white-space: nowrap;
-	font-variant-numeric: tabular-nums;
-}
-
-.run-note.is-before {
-	right: calc(100% - var(--span) * var(--from) + 12px);
-	left: auto;
-}
-
-.run-note b {
-	margin-inline-end: 4px;
-	color: var(--ink);
-	font-weight: 600;
-}
-
 .phase-notes {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
@@ -287,30 +170,8 @@ header.phase-head .status {
 	}
 }
 
-@media (max-width: 37.5rem) {
-	.run-timeline ol.is-crowded {
-		--note-room: 0px;
-	}
-
-	.run-timeline li {
-		grid-template-columns: minmax(0, 1fr);
-	}
-
-	.run-track {
-		height: auto;
-		padding-top: 18px;
-	}
-
-	.run-note,
-	.run-note.is-before {
-		position: static;
-		white-space: normal;
-	}
-}
-
 @media (pointer: coarse) {
 	.phase-tab[data-slot="tabs-trigger"],
-	.build-view-control button,
 	.phase-notes .peek-hint {
 		min-height: 44px;
 	}

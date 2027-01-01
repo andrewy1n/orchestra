@@ -574,6 +574,7 @@ _WALKTHROUGH_WEBM = base64.b64decode(
 
 
 RunJobSeed = tuple[str, str, float, int | None, ErrorKind]
+RUNNER_MODELS = {"sonnet": "claude-sonnet-5-5", "sol": "gpt-5.5", "grok": "grok-4.7"}
 REVIEW_JOB: RunJobSeed = ("review", "sonnet", 6, 310_000, "none")
 FIX_JOB: RunJobSeed = ("fix", "sol", 9, 1_900_000, "none")
 REPAIR_JOB: RunJobSeed = ("repair", "sol", 21, 4_200_000, "none")
@@ -674,6 +675,7 @@ def seed_runs(store_root: Path, now: datetime) -> None:
                     job_id=f"run-{index:02}-{number}",
                     at=(started + timedelta(minutes=length * (number + 1))).isoformat(),
                     tokens_total=tokens,
+                    model=RUNNER_MODELS[runner],
                 ),
             )
         if merged_tasks:

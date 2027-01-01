@@ -11,7 +11,9 @@ import {
 	stagesAt,
 	taskRow,
 } from "../../testing/phaseFixture";
+import { story } from "../../testing/storyFixture";
 import type { Snapshot } from "../../types";
+import { build } from "../state/build.svelte";
 
 let mounted: ReturnType<typeof mount> | undefined;
 let token = "tok-1";
@@ -89,6 +91,8 @@ async function start(hash: string) {
 			if (phaseDelay) await new Promise((r) => setTimeout(r, phaseDelay));
 			return json(phaseBody());
 		}
+		if (url.includes("/api/live")) return json({ runs: [] });
+		if (url.includes("/api/deliver/story")) return json(story());
 		if (url.includes("/api/deliver")) {
 			if (deliverDelay) await new Promise((r) => setTimeout(r, deliverDelay));
 			if (deliverBody instanceof Error)
@@ -119,9 +123,8 @@ async function tick() {
 const count = (needle: string) =>
 	calls.filter((c) => c.includes(needle)).length;
 const BUILD = "#/phase/dashboard/phase-overview/tab/build";
-const bar = () => document.querySelector("main [data-build-status]");
-const metric = (name: string) =>
-	document.querySelector(`main [data-metric="${name}"] b`)?.textContent;
+const status = () => build.data?.run?.status;
+const cost = () => build.data?.totals.cost_usd;
 
 beforeEach(() => {
 	document.body.innerHTML = "";
@@ -273,33 +276,20 @@ describe("build refresh", () => {
 		const meta = Array.from(
 			node?.querySelectorAll(".bn-meta > span") ?? [],
 		).map((el) => el.textContent);
-		expect(meta[0]).toBe("Sonnet 5.5");
+		expect(meta[0]).toBe("Claude Sonnet 5.5");
 		expect(meta).toContain("$0.88");
 		const build = document.querySelector("main [data-tab-build]");
 		expect(build?.textContent).not.toMatch(/[·•●]/);
 		expect(build?.querySelector(".graph-signal")).toBeNull();
 	});
 
-	it("R1 shows run status and totals from the deliver response", async () => {
+	it("R1 reads run status and totals from the deliver response", async () => {
 		await start(BUILD);
-		expect(bar()?.getAttribute("data-run-state")).toBe("running");
-		expect(
-			document.querySelector("main [data-run-meta]")?.textContent,
-		).toContain("PID 48219");
-		expect(metric("cost")).toBe("$1.84");
-		expect(metric("tokens")).toBe("2.1M");
+		expect(status()).toBe("running");
+		expect(cost()).toBe(1.84);
 	});
 
-	it("R1 advances elapsed time locally without a request", async () => {
-		await start(BUILD);
-		const before = count("/api/deliver");
-		await vi.advanceTimersByTimeAsync(1000);
-		flushSync();
-		expect(metric("elapsed")).toBe("14m 23s");
-		expect(count("/api/deliver")).toBe(before);
-	});
-
-	it("R1 refetches on a token change and keeps the bar visible", async () => {
+	it("R1 refetches on a token change and keeps the last status", async () => {
 		await start(BUILD);
 		deliverBody = deliver(
 			{ status: "waiting", waiting_reason: "quota" },
@@ -308,29 +298,29 @@ describe("build refresh", () => {
 		token = "tok-2";
 		FakeEventSource.emit("tok-2");
 		deliverDelay = 500;
-		await vi.advanceTimersByTimeAsync(2000);
+		await vi.advanceTimersByTimeAsync(300);
 		flushSync();
-		expect(bar()).not.toBeNull();
-		await vi.advanceTimersByTimeAsync(1000);
+		expect(status()).toBe("running");
+		await vi.advanceTimersByTimeAsync(2700);
 		flushSync();
-		expect(bar()?.getAttribute("data-run-state")).toBe("waiting");
-		expect(metric("cost")).toBe("$2.50");
+		expect(status()).toBe("waiting");
+		expect(cost()).toBe(2.5);
 	});
 
 	it("R1 revalidates a live run on unchanged ticks within a bound", async () => {
 		await start(BUILD);
-		const before = count("/api/deliver");
+		const before = count("/api/deliver?");
 		await tick();
 		await tick();
-		expect(count("/api/deliver")).toBe(before);
+		expect(count("/api/deliver?")).toBe(before);
 		deliverBody = deliver({ status: "stopped" });
 		await tick();
-		expect(count("/api/deliver")).toBe(before + 1);
-		expect(bar()?.getAttribute("data-run-state")).toBe("stopped");
+		expect(count("/api/deliver?")).toBe(before + 1);
+		expect(status()).toBe("stopped");
 		await tick();
 		await tick();
 		await tick();
-		expect(count("/api/deliver")).toBe(before + 1);
+		expect(count("/api/deliver?")).toBe(before + 1);
 	});
 
 	it("R1 shows an error and keeps the last status when a refresh fails", async () => {
@@ -340,13 +330,13 @@ describe("build refresh", () => {
 		FakeEventSource.emit("tok-2");
 		await tick();
 		expect(document.querySelector("main [data-build-error]")).not.toBeNull();
-		expect(bar()).not.toBeNull();
+		expect(status()).toBe("running");
 	});
 
-	it("R1 shows no run for an empty historical phase", async () => {
+	it("R1 renders an empty historical phase", async () => {
 		deliverBody = deliver(null, { cost_usd: 0, elapsed_s: 0, tokens_total: 0 });
 		await start(BUILD);
-		expect(bar()?.getAttribute("data-run-state")).toBe("no run");
+		expect(status()).toBeUndefined();
 		expect(document.querySelector("main [data-tab-build]")).not.toBeNull();
 	});
 
@@ -354,21 +344,21 @@ describe("build refresh", () => {
 		await start("#/phase/dashboard/phase-overview/tab/plan");
 		await tick();
 		await tick();
-		expect(count("/api/deliver")).toBe(0);
+		expect(count("/api/deliver?")).toBe(0);
 		await visit(BUILD);
-		expect(count("/api/deliver")).toBe(1);
+		expect(count("/api/deliver?")).toBe(1);
 		await visit("#/phase/dashboard/phase-overview/tab/plan");
-		const after = count("/api/deliver");
+		const after = count("/api/deliver?");
 		token = "tok-9";
 		FakeEventSource.emit("tok-9");
 		await tick();
 		await tick();
-		expect(count("/api/deliver")).toBe(after);
+		expect(count("/api/deliver?")).toBe(after);
 	});
 
 	it("R1 publishes a live refresh that outlasts the revalidation interval", async () => {
 		await start(BUILD);
-		const before = count("/api/deliver");
+		const before = count("/api/deliver?");
 		deliverBody = deliver(
 			{ status: "waiting", waiting_reason: "quota" },
 			{ cost_usd: 3 },
@@ -377,13 +367,13 @@ describe("build refresh", () => {
 		await tick();
 		await tick();
 		await tick();
-		expect(count("/api/deliver")).toBe(before + 1);
-		expect(bar()?.getAttribute("data-run-state")).toBe("running");
+		expect(count("/api/deliver?")).toBe(before + 1);
+		expect(status()).toBe("running");
 		await vi.advanceTimersByTimeAsync(7000);
 		flushSync();
-		expect(count("/api/deliver")).toBe(before + 1);
-		expect(bar()?.getAttribute("data-run-state")).toBe("waiting");
-		expect(metric("cost")).toBe("$3.00");
+		expect(count("/api/deliver?")).toBe(before + 1);
+		expect(status()).toBe("waiting");
+		expect(cost()).toBe(3);
 	});
 
 	it("R1 publishes deliver telemetry while the phase read is still in flight", async () => {
@@ -395,23 +385,23 @@ describe("build refresh", () => {
 		await tick();
 		await vi.advanceTimersByTimeAsync(0);
 		flushSync();
-		expect(bar()?.getAttribute("data-run-state")).toBe("stopped");
-		expect(metric("cost")).toBe("$4.00");
+		expect(status()).toBe("stopped");
+		expect(cost()).toBe(4);
 		await vi.advanceTimersByTimeAsync(7000);
 		flushSync();
-		expect(bar()?.getAttribute("data-run-state")).toBe("stopped");
+		expect(status()).toBe("stopped");
 	});
 
 	it("R1 retries a failed first read while the token stays unchanged", async () => {
 		deliverBody = new Error("boom");
 		await start(BUILD);
 		expect(document.querySelector("main [data-build-error]")).not.toBeNull();
-		expect(bar()).toBeNull();
-		const failed = count("/api/deliver");
+		expect(build.data).toBeNull();
+		const failed = count("/api/deliver?");
 		deliverBody = deliver({});
 		await tick();
-		expect(count("/api/deliver")).toBe(failed + 1);
-		expect(bar()?.getAttribute("data-run-state")).toBe("running");
+		expect(count("/api/deliver?")).toBe(failed + 1);
+		expect(status()).toBe("running");
 		expect(document.querySelector("main [data-build-error]")).toBeNull();
 	});
 
@@ -424,8 +414,6 @@ describe("build refresh", () => {
 		await settle();
 		await vi.advanceTimersByTimeAsync(4000);
 		flushSync();
-		expect(
-			document.querySelector("main [data-run-meta]")?.textContent,
-		).toContain("PID 777");
+		expect(build.data?.run?.pid).toBe(777);
 	});
 });

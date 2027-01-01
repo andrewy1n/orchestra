@@ -1,6 +1,7 @@
 <script lang="ts">
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
   import Status from "$lib/parts/Status.svelte";
+  import { live } from "$lib/state/live.svelte";
   import { phase } from "$lib/state/phase.svelte";
   import { md } from "$lib/state/refs";
   import { review } from "$lib/state/review.svelte";
@@ -17,6 +18,8 @@
   import ReviewTab from "./review/ReviewTab.svelte";
   import { cardModel } from "./review/reviewModel";
   import SiblingMenu from "./SiblingMenu.svelte";
+
+  const running = $derived(!!live.run(phase.page?.phase ?? ""));
 </script>
 
 <div class="page phase-page" data-phase-page data-detail="phase">
@@ -42,8 +45,8 @@
         error={review.actionError}
         onact={(control) => review.act(control)}
       />
-      <PhaseStepper chrome={phase.chrome} />
-      {#if phase.chrome.blockers}
+      <PhaseStepper chrome={phase.chrome} {running} />
+      {#if phase.chrome.blockers && !running}
         <PhaseBlockers blockers={phase.chrome.blockers} />
       {/if}
       <PhaseTabBar active={phase.activeTab} onselect={(tab) => phase.selectPhaseTab(tab)}>
@@ -57,7 +60,7 @@
         {:else if phase.activeTab === "plan"}
           <PlanTab blueprint={detail.blueprint} linkCtx={phase.linkCtx} />
         {:else if phase.activeTab === "build"}
-          <BuildTab blueprint={detail.blueprint} tasks={detail.tasks} done={phase.chrome.done} />
+          <BuildTab blueprint={detail.blueprint} tasks={detail.tasks} phase={detail.subject} />
           {#if phase.chrome.done}
             <PhaseNotes outcome={phase.chrome.outcome} linkCtx={phase.linkCtx} />
           {/if}

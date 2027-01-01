@@ -100,7 +100,6 @@ def test_deliver_returns_the_run_events_and_attempts(project: Project, client: T
     assert body["event_groups"][0]["counts"] == [{"kind": "WAVE", "count": 1}]
     assert body["task_attempts"][0]["task"] == "t1"
     assert body["totals"]["cost_usd"] == 0.5
-    assert body["runners"]["runners"][0]["state"] == "idle"
 
 
 def test_deliver_rejects_a_phase_that_is_not_one_directory(client: TestClient) -> None:
@@ -160,55 +159,6 @@ def test_deliver_falls_back_to_canon_execution_reports(
 
     assert [attempt["task"] for attempt in body["task_attempts"]] == ["t9"]
     assert body["task_attempts"][0]["running"] is False
-
-
-def test_transcript_returns_the_file_text(project: Project, client: TestClient) -> None:
-    directory = phase_deliver_dir(_root(project), PHASE)
-    directory.mkdir(parents=True)
-    (directory / "j1.transcript").write_text("hello\nworld\n", encoding="utf-8")
-
-    response = client.get("/api/deliver/transcript", params=_query(file="j1.transcript"))
-
-    assert response.status_code == 200
-    assert response.json() == {"text": "hello\nworld\n", "truncated": False}
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["../run.json", "a/b.transcript", "..", "run.json", "/etc/passwd", "x.txt"],
-)
-def test_transcript_rejects_unsafe_names(project: Project, client: TestClient, name: str) -> None:
-    directory = phase_deliver_dir(_root(project), PHASE)
-    directory.mkdir(parents=True)
-    (directory / "run.json").write_text("{}", encoding="utf-8")
-
-    response = client.get("/api/deliver/transcript", params=_query(file=name))
-
-    assert response.status_code == 400
-    assert "error" in response.json()
-
-
-def test_transcript_rejects_a_symlink_that_leaves_the_directory(
-    project: Project, client: TestClient, tmp_path: Path
-) -> None:
-    directory = phase_deliver_dir(_root(project), PHASE)
-    directory.mkdir(parents=True)
-    outside = tmp_path / "secret.md"
-    outside.write_text("secret", encoding="utf-8")
-    (directory / "link.md").symlink_to(outside)
-
-    response = client.get("/api/deliver/transcript", params=_query(file="link.md"))
-
-    assert response.status_code == 400
-    assert "secret" not in response.text
-
-
-def test_transcript_for_a_missing_file_is_not_found(project: Project, client: TestClient) -> None:
-    phase_deliver_dir(_root(project), PHASE).mkdir(parents=True)
-
-    response = client.get("/api/deliver/transcript", params=_query(file="gone.transcript"))
-
-    assert response.status_code == 404
 
 
 def test_runners_lists_the_configured_pools(client: TestClient) -> None:

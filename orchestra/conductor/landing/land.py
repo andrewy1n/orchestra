@@ -108,7 +108,8 @@ class GitHubPRAdapter:
         if request.client is None:
             raise GitHubPRError("the github-pr adapter needs a gh client")
         try:
-            require_clean_tree(request.root)
+            if not request.draft:
+                require_clean_tree(request.root)
         except DirtyTreeError as error:
             print(error, file=sys.stderr)
             return LandingResult(

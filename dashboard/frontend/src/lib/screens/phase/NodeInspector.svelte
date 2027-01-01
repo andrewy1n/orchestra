@@ -2,16 +2,15 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import X from "@lucide/svelte/icons/x";
-  import Label from "$lib/parts/Label.svelte";
-  import Status from "$lib/parts/Status.svelte";
+  import ModelName from "$lib/parts/ModelName.svelte";
+  import { build } from "$lib/state/build.svelte";
   import { INSPECTOR_TABS, type InspectorTab, inspector } from "$lib/state/inspector.svelte";
   import { md } from "$lib/state/refs";
   import TaskEnvironment from "../environment/TaskEnvironment.svelte";
-  import { nodeTone } from "./buildStatus";
+  import JobConversation from "../story/JobConversation.svelte";
+  import { isLive, nodeTone } from "./buildStatus";
   import { type AttemptRow, type Fact, NOT_RECORDED, type TouchesSummary, type TranscriptSource } from "./inspectorModel";
-  import MarkdownBlock from "./MarkdownBlock.svelte";
   import { sentenceCase } from "./nodeLabels";
-  import { parseTranscript } from "./transcriptModel";
 
   let {
     placement,
@@ -21,14 +20,6 @@
   }: { placement: "drawer" | "dialog"; wide?: boolean; back?: boolean; onclose: () => void } = $props();
 
   const view = $derived(inspector.view);
-  let showRawTranscript = $state(false);
-  const parsedTranscript = $derived(parseTranscript(inspector.transcriptText));
-
-  $effect(() => {
-    inspector.selectedId;
-    inspector.transcriptFile;
-    showRawTranscript = false;
-  });
 
   function focusTab(id: InspectorTab) {
     inspector.tab = id;
@@ -80,7 +71,7 @@
       <li class="attempt-row" data-attempt-status={attempt.status}>
         <span class="attempt-role">{sentenceCase(attempt.role)}</span>
         <span class="attempt-runner">
-          {attempt.runner}
+          <ModelName model={attempt.model} />
           {#if attempt.status !== "ok"}<span class="build-status-text" data-build-tone={attempt.running ? "run" : "bad"}>{sentenceCase(attempt.status)}</span>{/if}
         </span>
         <span class="attempt-figures">
@@ -94,129 +85,11 @@
 {/snippet}
 
 {#snippet transcript(source: TranscriptSource)}
-  <div data-inspector-transcript={inspector.transcriptStatus}>
-    {#if !source.file}
-      <p class="build-node-meta" data-inspector-unavailable>{source.reason}</p>
-    {:else if inspector.transcriptStatus === "loading" || inspector.transcriptStatus === "idle"}
-      <p class="build-node-meta">Loading transcript…</p>
-    {:else if inspector.transcriptStatus === "absent"}
-      <p class="build-node-meta" data-inspector-unavailable>The transcript file is no longer available.</p>
-    {:else if inspector.transcriptStatus === "error"}
-      <p class="error-note" role="alert">{inspector.transcriptError}</p>
+  <div data-inspector-transcript>
+    {#if source.file}
+      <JobConversation phase={inspector.phaseName} file={source.file} running={source.running && isLive(build.data)} start={source.startedAt} />
     {:else}
-      {#if inspector.transcriptTruncated}
-        <p class="build-node-meta" data-transcript-truncated>Showing the end of a longer transcript.</p>
-      {/if}
-      {#if parsedTranscript.structured}
-        <div class="tx-toolbar">
-          <span class="build-node-meta">
-            {#if parsedTranscript.blocks.length === 1 && parsedTranscript.blocks[0].kind === "result"}
-              {@const res = parsedTranscript.blocks[0]}
-              <Status tone={res.isError ? "bad" : "ok"}>{res.isError ? "Error" : "Success"}</Status>
-              {#if res.durationLabel}<span>{res.durationLabel}</span>{/if}
-            {:else}
-              {[
-                parsedTranscript.messageCount ? `${parsedTranscript.messageCount} ${parsedTranscript.messageCount === 1 ? "message" : "messages"}` : "",
-                parsedTranscript.stepCount ? `${parsedTranscript.stepCount} ${parsedTranscript.stepCount === 1 ? "step" : "steps"}` : "",
-                parsedTranscript.failureCount ? `${parsedTranscript.failureCount} ${parsedTranscript.failureCount === 1 ? "failure" : "failures"}` : "",
-              ].filter(Boolean).join(", ") || "Structured transcript"}
-            {/if}
-          </span>
-          <button
-            type="button"
-            data-transcript-raw-toggle
-            onclick={() => (showRawTranscript = !showRawTranscript)}
-          >
-            {showRawTranscript ? "Show formatted" : "Show raw"}
-          </button>
-        </div>
-      {/if}
-      {#if parsedTranscript.structured && !showRawTranscript}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable transcript must be keyboard reachable -->
-        <section class="node-inspector-transcript tx-timeline" tabindex="0" aria-label="Transcript" data-transcript-timeline>
-          {#if !parsedTranscript.blocks.length}
-            <p class="build-node-meta m-0">No readable entries yet.</p>
-          {:else}
-            {#each parsedTranscript.blocks as block (block.key)}
-              {#if block.kind === "message"}
-                <div class="tx-prose" data-tx-entry="message">
-                  <MarkdownBlock body={block.text} linkCtx={null} />
-                </div>
-              {:else if block.kind === "result"}
-                <div class="tx-prose" data-tx-entry="result">
-                  <MarkdownBlock body={block.text} linkCtx={null} />
-                </div>
-              {:else if block.kind === "error"}
-                <div class="tx-error" data-tx-entry="error">{block.text}</div>
-              {:else}
-                <div class="tx-step-group" data-tx-entry="steps">
-                  {#each block.items as step (step.key)}
-                    {#if step.kind === "command"}
-                      {@const failed = step.exitCode !== null && step.exitCode !== 0}
-                      <details class="tx-step" open={failed} data-tx-step="command">
-                        <summary>
-                          <span class="tx-step-kind">Run</span>
-                          <span class="tx-step-label" title={step.command}>{step.command || "(command)"}</span>
-                          {#if step.running}
-                            <Status tone="now">running</Status>
-                          {:else if step.exitCode !== null}
-                            <Status tone={failed ? "bad" : "ok"}>exit {step.exitCode}</Status>
-                          {/if}
-                        </summary>
-                        {#if step.output}
-                          <pre class="tx-step-output">{step.output}</pre>
-                        {/if}
-                      </details>
-                    {:else if step.kind === "files"}
-                      <details class="tx-step" data-tx-step="files">
-                        <summary>
-                          <span class="tx-step-kind">Edit</span>
-                          <span class="tx-step-label">
-                            {step.files.length === 1 ? step.files[0] : `${step.files.length} files modified`}
-                          </span>
-                          <Label>files</Label>
-                        </summary>
-                        <ul class="tx-file-list">
-                          {#each step.files as path (path)}
-                            <li>{path}</li>
-                          {/each}
-                        </ul>
-                      </details>
-                    {:else if step.kind === "tool"}
-                      <details class="tx-step" open={step.isError} data-tx-step="tool">
-                        <summary>
-                          <span class="tx-step-kind">Tool</span>
-                          <span class="tx-step-label">{step.title}</span>
-                          {#if step.isError}
-                            <Status tone="bad">error</Status>
-                          {/if}
-                        </summary>
-                        {#if step.detail}
-                          <pre class="tx-step-output">{step.detail}</pre>
-                        {/if}
-                      </details>
-                    {:else}
-                      <details class="tx-step" data-tx-step="reasoning">
-                        <summary>
-                          <span class="tx-step-kind">Note</span>
-                          <span class="tx-step-label">Reasoning</span>
-                        </summary>
-                        <p class="tx-reasoning">{step.text}</p>
-                      </details>
-                    {/if}
-                  {/each}
-                </div>
-              {/if}
-            {/each}
-          {/if}
-        </section>
-      {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable transcript must be keyboard reachable -->
-        <!-- biome-ignore lint/a11y/useSemanticElements: pre keeps transcript whitespace -->
-        <pre class="node-inspector-transcript" role="region" tabindex="0" aria-label="Transcript">{inspector.transcriptText || "The transcript is empty."}</pre>
-      {/if}
+      <p class="build-node-meta" data-inspector-unavailable>{source.reason}</p>
     {/if}
   </div>
 {/snippet}
@@ -545,14 +418,6 @@
     color: var(--muted-foreground);
   }
 
-  .node-inspector [data-inspector-panel="transcript"],
-  .node-inspector [data-inspector-transcript] {
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-    min-height: 0;
-  }
-
   .node-inspector-transcript {
     flex: 1 0 auto;
     margin: 0;
@@ -595,136 +460,5 @@
     white-space: nowrap;
     color: var(--muted-foreground);
     font-size: var(--text-xs);
-  }
-
-  .tx-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
-  }
-
-  .tx-toolbar > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .tx-timeline {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 10px;
-    background: var(--card);
-    font-family: inherit;
-    white-space: normal;
-  }
-
-  .tx-prose :global(.md) {
-    font-size: var(--text-xs);
-    line-height: 1.5;
-  }
-
-  .tx-prose :global(.md > :first-child) {
-    margin-top: 0;
-  }
-
-  .tx-prose :global(.md > :last-child) {
-    margin-bottom: 0;
-  }
-
-  .tx-step-group {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding-left: 9px;
-    border-left: 2px solid var(--line);
-  }
-
-  .tx-step {
-    padding: 4px 8px;
-    border: 1px solid var(--line);
-    border-radius: var(--corner-small);
-    background: var(--secondary);
-  }
-
-  .tx-step summary {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .tx-step summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .tx-step-kind {
-    flex-shrink: 0;
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
-
-  .tx-step-label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-family: var(--mono);
-    font-size: var(--text-xs);
-    color: var(--foreground);
-  }
-
-  .tx-step-output {
-    margin: 6px 0 2px;
-    padding: 6px 8px;
-    max-height: 360px;
-    overflow: auto;
-    border: 1px solid var(--line);
-    border-radius: var(--corner-small);
-    background: var(--background);
-    font-family: var(--mono);
-    font-size: var(--text-xs);
-    color: var(--muted-foreground);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  .tx-file-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    margin: 6px 0 2px;
-    padding: 0;
-    list-style: none;
-  }
-
-  .tx-file-list li {
-    padding: 1px 6px;
-    border: 1px solid var(--line);
-    border-radius: var(--corner-small);
-    background: var(--card);
-    font-family: var(--mono);
-    font-size: var(--text-xs);
-  }
-
-  .tx-reasoning {
-    margin: 6px 0 2px;
-    color: var(--muted-foreground);
-    white-space: pre-wrap;
-  }
-
-  .tx-error {
-    padding: 6px 9px;
-    border: 1px solid color-mix(in srgb, var(--build-failure) 40%, var(--line));
-    border-radius: var(--corner-small);
-    background: var(--fail-bg);
-    color: var(--build-failure);
   }
 </style>

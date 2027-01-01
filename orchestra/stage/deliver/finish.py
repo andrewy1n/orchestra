@@ -219,6 +219,9 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
     if blocker and blocker != incoming:
         run.progress.record_blocked("finish", run.phase, blocker, reason=reason)
     _commit_for_a_pull_request(run)
+    tree = run.ready.place.worktree
+    if Git(tree).status_porcelain():
+        run.progress.event(f"uncommitted work stays in {tree}; the Draft does not include it")
     result = _land(run, workspace, client_for, blocker)
     if result.result == "fail":
         raise LandFailed(f"the Draft pull request failed: {_failed_checks(result)}")

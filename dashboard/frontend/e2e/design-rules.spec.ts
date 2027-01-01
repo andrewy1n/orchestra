@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
 import {
+	LIVE_SCREENS,
 	openPhase,
 	openTab,
 	REVIEW_PHASE,
 	REVIEW_STATES,
+	setLive,
 	setReviewState,
 } from "./blueprint-support.ts";
 
@@ -115,6 +117,22 @@ for (const state of REVIEW_STATES) {
 			await expectSeparateSurfaces(page);
 		} finally {
 			await setReviewState(request, "default");
+		}
+	});
+}
+
+for (const [name, mode, route, ready] of LIVE_SCREENS) {
+	test(`the ${name} screen puts no surface inside a surface`, async ({
+		page,
+		request,
+	}) => {
+		try {
+			await setLive(request, mode);
+			await page.goto(route);
+			await expect(page.locator(ready).first()).toBeVisible();
+			await expectSeparateSurfaces(page);
+		} finally {
+			await setLive(request);
 		}
 	});
 }
