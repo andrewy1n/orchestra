@@ -68,7 +68,9 @@ def text_fault(record: Record, fields: tuple[str, ...]) -> RecordShapeError | No
 def corrected_targets(record: Record) -> list[str]:
     """Return the ids the record corrects, or none when its relationships are malformed."""
     relationships = record.get("relationships")
-    if not relationships or "corrects" not in relationships or not _is_relationships(relationships):
+    if not _is_object(relationships) or "corrects" not in relationships:
+        return []
+    if not _is_relationships(relationships):
         return []
     return relationships["corrects"]
 

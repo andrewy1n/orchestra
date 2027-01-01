@@ -428,6 +428,7 @@ class Reader:
 
     def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
         with self.cache.request():
+            self._require_effort(effort)
             self.require_phase(effort, phase)
             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
@@ -496,6 +497,10 @@ class Reader:
             return runners_response(runner_pools(self.target.project_root))
         except TelemetryError as exc:
             raise WriteError(str(exc), 500) from exc
+
+    def _require_effort(self, effort: str) -> None:
+        if effort not in records_by_effort(store.catalog_records(self.read_target)):
+            raise store.ModelNotFoundError(f"effort {effort} not found")
 
     def require_phase(self, effort: str, phase: str) -> Phase:
         try:

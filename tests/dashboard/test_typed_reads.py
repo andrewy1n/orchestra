@@ -175,7 +175,7 @@ def test_damaged_row_raises_plain_model_error(project: Project, stored: str, cau
 
 def test_dashboard_lookups_classify_missing_items(project: Project) -> None:
     reader = Reader(project)
-    with pytest.raises(store.ModelNotFoundError, match="phase p not found in missing"):
+    with pytest.raises(store.ModelNotFoundError, match="effort missing not found"):
         reader.deliver("missing", "p")
     with pytest.raises(store.ModelNotFoundError, match="phase missing not found in e"):
         reader.phase("e", "missing")
