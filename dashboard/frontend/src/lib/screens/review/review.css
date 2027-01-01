@@ -37,7 +37,9 @@
 	display: grid;
 	gap: 4px;
 	margin: 0;
+	min-width: 0;
 	font-size: var(--text-base);
+	overflow-wrap: anywhere;
 }
 
 .verdict-line {
@@ -72,6 +74,7 @@
 	color: var(--text-muted);
 	font-size: var(--text-sm);
 	font-weight: 400;
+	overflow-wrap: anywhere;
 }
 
 .ledger {
@@ -145,10 +148,13 @@
 	gap: 2px 10px;
 	align-items: baseline;
 	min-width: 0;
+	overflow-wrap: anywhere;
 }
 
 .ledger-row .outcome b {
+	min-width: 0;
 	font-weight: 600;
+	overflow-wrap: anywhere;
 }
 
 .ledger-row .review-launch-copy {
@@ -158,8 +164,10 @@
 }
 
 .ledger-row .outcome span {
+	min-width: 0;
 	color: var(--text-muted);
 	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
 }
 
 .ledger-row .chev {

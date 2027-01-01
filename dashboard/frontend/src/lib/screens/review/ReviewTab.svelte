@@ -52,7 +52,8 @@
   const findings = $derived(data ? findingsView(data) : null);
   const change = $derived(data ? changeView(data) : null);
   const totals = $derived(data ? diffTotals(data.diff ?? []) : null);
-  const landing = $derived(data ? landingRow(data) : null);
+  const verdict = $derived(data ? verdictView(data, review.actionError) : null);
+  const landing = $derived(data ? landingRow(data, review.actionError) : null);
 </script>
 
 {#snippet reviewRow(view: FindingsView, tone: RowTone)}
@@ -97,8 +98,8 @@
       <ReviewLaunch {effort} {phase} />
     </div>
   {:else}
-    {#if data.github_state === "available" && findings && change && totals && landing}
-      <ReviewVerdict view={verdictView(data)} />
+    {#if data.github_state === "available" && findings && change && totals && landing && verdict}
+      <ReviewVerdict view={verdict} />
       <div class="surface ledger" data-review-ledger>
         <ChecksRow detail={checksDetail(data.checks ?? [])} />
         {@render reviewRow(findings, reviewTone(data))}

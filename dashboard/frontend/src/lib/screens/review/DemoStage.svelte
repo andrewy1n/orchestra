@@ -131,11 +131,10 @@
   }
 
   .delta {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
     font-size: var(--text-xs);
+    line-height: 1.35;
     color: var(--text-muted);
+    overflow-wrap: anywhere;
   }
 
   .stage {

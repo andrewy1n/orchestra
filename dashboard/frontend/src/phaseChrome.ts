@@ -59,7 +59,7 @@ export interface PhaseChromeModel {
 	title: string;
 	lead: string;
 	state: string;
-	stateTone: "ok" | "now" | "";
+	stateTone: "ok" | "now" | "merged" | "";
 	steps: StepView[];
 	current: string;
 	next: string;
@@ -197,12 +197,19 @@ export function buildPhaseChrome(payload: PhaseResponse): PhaseChromeModel {
 		draft || (blocked && items.length > 0)
 			? { title: draft ? "Draft PR blockers" : "Blockers", items }
 			: null;
+	const readyToClose = !phaseDone && progress?.reason === "ready-to-close";
 	return {
 		title: detail.title || detail.subject,
 		lead: splitSentence(firstParagraph(markdownSection(detail.body, "Problem")))
 			.head,
-		state: detail.state.replace(/_/g, " "),
-		stateTone: phaseDone ? "ok" : detail.state === "in_progress" ? "now" : "",
+		state: readyToClose ? "ready to close" : detail.state.replace(/_/g, " "),
+		stateTone: phaseDone
+			? "ok"
+			: readyToClose
+				? "merged"
+				: detail.state === "in_progress"
+					? "now"
+					: "",
 		steps,
 		current: progress?.current ?? "",
 		next: nextLine(progress, phaseDone, blocked, draft),

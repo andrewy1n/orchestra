@@ -288,6 +288,44 @@ describe("card", () => {
 		expect(merged.tone).toBe("done");
 		expect(merged.facts[0]?.text).toBe("Merged into main");
 	});
+
+	it("keeps the card title in step with the GitHub loading and unavailable messages", () => {
+		const missing: PrBadge = {
+			label: "No pull request yet",
+			tone: "dim",
+			url: "",
+		};
+		expect(
+			cardModel(
+				review({
+					github_state: "loading",
+					pull_request: null,
+					merge_decision: null,
+				}),
+				"",
+				missing,
+			),
+		).toMatchObject({ kind: "pending", title: "Loading GitHub data" });
+		expect(
+			cardModel(
+				review({
+					github_state: "unavailable",
+					github_error: "gh timed out",
+					pull_request: null,
+					merge_decision: null,
+				}),
+				"",
+				missing,
+			),
+		).toMatchObject({
+			kind: "unavailable",
+			title: "GitHub data is unavailable",
+		});
+		expect(cardModel(null, "boom", missing)).toMatchObject({
+			kind: "unavailable",
+			title: "Review data unavailable",
+		});
+	});
 });
 
 describe("merged view", () => {
@@ -474,6 +512,35 @@ describe("change view", () => {
 		});
 		expect(changeView(review({ merge_decision: null }))).toMatchObject({
 			note: "Merge status unavailable",
+			noteTone: "dim",
+		});
+	});
+
+	it("does not claim mergeability when the backend never checked it", () => {
+		const merged = withPull({
+			state: "MERGED",
+			merged_at: "2026-01-05T11:28:00Z",
+			merge_commit: "d0a90cd1234",
+		});
+		expect(changeView(merged)).toMatchObject({
+			note: "Mergeability not checked",
+			noteTone: "dim",
+		});
+		const missingBase = review({
+			merge_decision: {
+				head: HEAD,
+				decision: "blocked",
+				reasons: [
+					{
+						kind: "phase-gate",
+						detail: "base commit bbbb is not in the local repository",
+					},
+				],
+				pending_ci: false,
+			},
+		});
+		expect(changeView(missingBase)).toMatchObject({
+			note: "Mergeability not checked",
 			noteTone: "dim",
 		});
 	});
@@ -750,6 +817,10 @@ describe("verdict heading", () => {
 			tone: "bad",
 			note: "Phase worktree .worktrees/x is missing.",
 		});
+		expect(changeView(data)).toMatchObject({
+			note: "Mergeability not checked",
+			noteTone: "dim",
+		});
 	});
 
 	it("does not claim mergeability when mergeability is unknown", () => {
@@ -826,6 +897,40 @@ describe("verdict heading", () => {
 			}),
 		);
 		expect(merged).toMatchObject({ label: "Merged into main", tone: "done" });
+	});
+	it("does not call a phase ready when checks have not started and reflects a refused merge", () => {
+		const data = review({
+			checks: [check("a", "missing", null), check("b", "missing", null)],
+			merge_decision: {
+				head: HEAD,
+				decision: "wait-for-human",
+				reasons: [{ kind: "human-policy", detail: "land.merge is human" }],
+				pending_ci: false,
+			},
+			merge_action: "merge",
+		});
+		expect(verdictView(data)).toEqual({
+			label: "Checks have not started",
+			tone: "run",
+			why: "No check has reported on this head; 0 of 2 passed.",
+		});
+		expect(verdictView(data).why).not.toContain("no conflicts");
+		expect(landingRow(data)).toMatchObject({
+			label: "Checks have not started",
+			tone: "run",
+		});
+		const refused =
+			"Merge refused: the head changed on GitHub. Reload the page.";
+		expect(verdictView(data, refused)).toEqual({
+			label: "Merge refused",
+			tone: "bad",
+			why: refused,
+		});
+		expect(landingRow(data, refused)).toMatchObject({
+			label: "Merge refused",
+			tone: "bad",
+			note: refused,
+		});
 	});
 });
 

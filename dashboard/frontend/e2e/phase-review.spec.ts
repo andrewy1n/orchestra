@@ -232,8 +232,14 @@ test("@r9 a refused merge request shows its message on the card", async ({
 }) => {
 	await setReviewState(request, "refused");
 	await openReview(page);
+	await expect(page.locator("[data-review-verdict]")).toHaveText(
+		"Checks have not started",
+	);
 	await control(page).click();
 	await expect(card(page).locator("[data-merge-error]")).toContainText(
+		"Merge refused",
+	);
+	await expect(page.locator("[data-review-verdict]")).toHaveText(
 		"Merge refused",
 	);
 	await expect(control(page)).toHaveText("Merge");
