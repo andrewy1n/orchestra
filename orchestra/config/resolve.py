@@ -93,16 +93,16 @@ def resolve_revision(primary: Path, revision: str) -> ResolvedSettings:
         commit = git.resolve(revision)
         if commit is None:
             raise ProjectConfigError(f"cannot resolve commit {revision}")
-        config_result = git.run("show", f"{commit}:{CONFIG_PATH}")
-        if config_result.returncode != 0:
+        blob = git.show_bytes(commit, CONFIG_PATH)
+        if blob is None:
             raise ProjectConfigError(f"cannot load {CONFIG_PATH} at commit {revision}")
+        text = blob.decode("utf-8")
     except ToolNotFoundError as exc:
         raise ProjectConfigError("git executable not found while loading project config") from exc
     except ToolError as exc:
         raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
     except UnicodeDecodeError as exc:
         raise ProjectConfigError(f"cannot decode {CONFIG_PATH} at {revision}: {exc}") from exc
-    text = config_result.stdout
     project = parse_project_config(text, source=f"{CONFIG_PATH} at {commit}")
     tracked = parse_toml(text, f"{CONFIG_PATH} at {commit}")
     local = read_local_config(primary)

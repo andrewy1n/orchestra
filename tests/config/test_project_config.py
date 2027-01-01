@@ -21,7 +21,6 @@ from orchestra.config.project_config import (
     load_project_config,
     load_project_config_at_revision,
 )
-from orchestra.tools.git import Git, GitResult
 
 
 def _config_text(
@@ -153,18 +152,13 @@ def test_runner_argv_is_loaded_from_requested_commit(tmp_path: Path) -> None:
     )
 
 
-def test_an_undecodable_git_read_raises_project_config_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_undecodable_git_read_raises_project_config_error(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     _init_repo(root)
-    (root / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+    (root / "orchestra.toml").write_bytes(_config_text().encode("utf-8") + b"\n# \xff\n")
     commit = _commit(root, "config")
-
-    def undecodable(self: Git, *args: str, input: str | None = None) -> GitResult:
-        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-
-    monkeypatch.setattr(Git, "run", undecodable)
+    (root / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+    _commit(root, "valid")
 
     with pytest.raises(ProjectConfigError, match="cannot decode"):
         load_project_config_at_revision(root, commit)

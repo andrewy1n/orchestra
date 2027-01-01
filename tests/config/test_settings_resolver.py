@@ -274,6 +274,26 @@ def test_undecodable_sources_raise_project_config_error(tmp_path: Path) -> None:
         resolve_worktree(root, root)
     with pytest.raises(ProjectConfigError, match="cannot decode"):
         resolve_revision(root, "HEAD")
+    root = _repo(tmp_path / "revision")
+    (root / "orchestra.toml").write_bytes(BASE.encode("utf-8") + b"\n# \xff\n")
+    Git(root).text("add", "orchestra.toml")
+    Git(root).text("commit", "-qm", "invalid comment")
+    bad_comment = Git(root).text("rev-parse", "HEAD")
+    (root / "orchestra.toml").write_bytes(BASE.encode("utf-8") + b'\n[deliver]\nmodel = "ok\xff"\n')
+    Git(root).text("add", "orchestra.toml")
+    Git(root).text("commit", "-qm", "invalid string")
+    bad_string = Git(root).text("rev-parse", "HEAD")
+    (root / "orchestra.toml").write_text(BASE, encoding="utf-8")
+    Git(root).text("add", "orchestra.toml")
+    Git(root).text("commit", "-qm", "valid")
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        resolve_revision(root, bad_comment)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        resolve_revision(root, bad_string)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        load_agent_settings_at_revision(root, bad_comment)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        load_project_config_at_revision(root, bad_string)
 
 
 def test_absent_local_file_adds_no_layer(tmp_path: Path) -> None:

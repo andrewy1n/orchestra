@@ -446,16 +446,17 @@ def load_project_config_at_revision(root: Path | str, revision: str) -> ProjectC
         commit = git.resolve(revision)
         if commit is None:
             raise ProjectConfigError(f"cannot resolve commit {revision}")
-        config_result = git.run("show", f"{commit}:{CONFIG_PATH}")
-        if config_result.returncode != 0:
+        blob = git.show_bytes(commit, CONFIG_PATH)
+        if blob is None:
             raise ProjectConfigError(f"cannot load {CONFIG_PATH} at commit {revision}")
+        text = blob.decode("utf-8")
     except ToolNotFoundError as exc:
         raise ProjectConfigError("git executable not found while loading project config") from exc
     except ToolError as exc:
         raise ProjectConfigError(exc.stderr.strip() or str(exc)) from exc
     except UnicodeDecodeError as exc:
         raise ProjectConfigError(f"cannot decode {CONFIG_PATH} at {revision}: {exc}") from exc
-    return parse_project_config(config_result.stdout, source=f"{CONFIG_PATH} at {commit}")
+    return parse_project_config(text, source=f"{CONFIG_PATH} at {commit}")
 
 
 def parse_project_config(text: str, *, source: str) -> ProjectConfig:
