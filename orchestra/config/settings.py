@@ -656,12 +656,21 @@ def _document(raw: bytes | None) -> TOMLDocument:
         raise ProjectConfigError("invalid TOML in settings file") from exc
 
 
+def _table_child(container: TOMLDocument | Table, key: str) -> Table | None:
+    if key not in container:
+        return None
+    value: object = container[key]
+    if isinstance(value, Table):
+        return value
+    return None
+
+
 def _set_key(document: TOMLDocument, key: str, value: object) -> None:
     parts = key.split(".")
     current: TOMLDocument | Table = document
     for part in parts[:-1]:
-        existing = current.get(part, None)
-        if not isinstance(existing, Table):
+        existing = _table_child(current, part)
+        if existing is None:
             table = tomlkit.table()
             current[part] = table
             current = table
@@ -675,16 +684,16 @@ def _delete_key(document: TOMLDocument, key: str) -> None:
     stack: list[tuple[TOMLDocument | Table, str]] = []
     current: TOMLDocument | Table = document
     for part in parts[:-1]:
-        nxt = current.get(part, None)
-        if not isinstance(nxt, Table):
+        nxt = _table_child(current, part)
+        if nxt is None:
             return
         stack.append((current, part))
         current = nxt
     if parts[-1] in current:
         del current[parts[-1]]
     for parent, name in reversed(stack):
-        child = parent.get(name, None)
-        if isinstance(child, Table) and len(child) == 0:
+        child = _table_child(parent, name)
+        if child is not None and len(child) == 0:
             del parent[name]
         else:
             break
