@@ -51,6 +51,7 @@ packages = [
     "orchestra.conductor.verification",
     "orchestra.conductor.verification.levels",
     "orchestra.conductor.verification.review",
+    "orchestra.conductor.verification.runners",
     "orchestra.conductor.briefs",
     "orchestra.conductor.cli",
     "orchestra.conductor.dev",
