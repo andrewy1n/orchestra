@@ -3,6 +3,22 @@ const GPT = /^gpt-(\d+(?:\.\d+)*)((?:-[a-z][a-z0-9]*)*)$/;
 const GEMINI = /^gemini-(\d+(?:\.\d+)*)((?:-[a-z][a-z0-9]*)*)$/;
 const GROK = /^grok-(\d+(?:\.\d+)*)((?:-[a-z][a-z0-9]*)*)$/;
 
+const GATEWAY = /^(opencode(?:-[a-z]+)*)\/(?:.*\/)?([^/]+)$/;
+const BRANDS: Record<string, string> = {
+	deepseek: "DeepSeek",
+	glm: "GLM",
+	gpt: "GPT",
+	minimax: "MiniMax",
+	subq: "SubQ",
+};
+
+function gatewayName(id: string): string {
+	return id
+		.split("-")
+		.map((word) => BRANDS[word] ?? word.charAt(0).toUpperCase() + word.slice(1))
+		.join(" ");
+}
+
 function words(suffix: string): string {
 	return suffix
 		.split("-")
@@ -12,16 +28,26 @@ function words(suffix: string): string {
 }
 
 export function modelProvider(id: string): string {
+	const gateway = GATEWAY.exec(id);
+	if (gateway) return modelProvider(gateway[2] ?? "") || "opencode";
 	if (id.startsWith("claude-")) return "claude";
 	if (id.startsWith("gpt-") || id.startsWith("codex-")) return "openai";
 	if (id.startsWith("grok-")) return "grok";
 	if (id.startsWith("gemini-")) return "gemini";
+	if (id.startsWith("deepseek-")) return "deepseek";
+	if (id.startsWith("kimi-")) return "kimi";
+	if (id.startsWith("muse-")) return "muse";
 	return id === "auto" ? "cursor" : "";
 }
 
 export function formatModelName(id: string | undefined): string {
 	if (!id) return "";
 	if (id === "auto") return "Cursor Auto";
+	const routed = GATEWAY.exec(id)?.[2];
+	if (routed) {
+		const name = formatModelName(routed);
+		return name === routed ? gatewayName(routed) : name;
+	}
 	const claude = CLAUDE.exec(id);
 	if (claude) {
 		const family = claude[1] ?? "";

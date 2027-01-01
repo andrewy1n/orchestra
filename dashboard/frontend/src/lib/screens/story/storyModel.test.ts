@@ -139,5 +139,11 @@ describe("story", () => {
 			"Waiting for CI",
 		);
 		expect(idleText({ stage: "ci", waiting_reason: "quota" })).toBe("quota");
+		expect(
+			idleText({
+				stage: "ci",
+				waiting_reason: "web (15368): required CI check is pending",
+			}),
+		).toBe("Waiting for 1 CI check: web");
 	});
 });

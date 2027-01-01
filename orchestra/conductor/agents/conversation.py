@@ -1,6 +1,6 @@
 """Read the JSON-lines transcript of an agent job as one conversation.
 
-Claude, Cursor and Codex each write their own event shapes. A transcript grows while the job
+Claude, Cursor, Codex and OpenCode each write their own event shapes. A transcript grows while the job
 runs, so a reader continues from the byte offset of its last answer.
 """
 
@@ -38,6 +38,15 @@ _CLAUDE_VERBS: dict[str, Verb] = {
     "Edit": "Edit",
     "MultiEdit": "Edit",
     "Write": "Edit",
+}
+_OPENCODE_VERBS: dict[str, Verb] = {
+    "shell": "Run",
+    "read": "Read",
+    "grep": "Search",
+    "glob": "Search",
+    "edit": "Edit",
+    "write": "Edit",
+    "patch": "Edit",
 }
 _LABEL_KEYS = (
     "command",
@@ -188,6 +197,10 @@ def _read_line(reading: _Reading, line: str, key: str) -> None:
         _tool_results(reading, event)
     elif kind == "tool_call":
         _cursor_call(reading, event, key)
+    elif kind == "text":
+        _opencode_text(reading, event, key)
+    elif kind == "tool_use":
+        _opencode_call(reading, event, key)
     elif kind in ("item.started", "item.completed"):
         _codex_item(reading, event, key, done=kind == "item.completed")
     elif kind in ("error", "turn.failed"):
@@ -336,6 +349,64 @@ def _cursor_call(reading: _Reading, event: JsonObject, key: str) -> None:
     )
 
 
+def _opencode_text(reading: _Reading, event: JsonObject, key: str) -> None:
+    text = _text(_child(event, "part"), "text").strip()
+    if text:
+        reading.entries.append(
+            ConversationEntry(id=key, kind="say", at=_milliseconds(event, "timestamp"), text=text)
+        )
+
+
+def _opencode_call(reading: _Reading, event: JsonObject, key: str) -> None:
+    part = _child(event, "part")
+    state = _child(part, "state")
+    given = _child(state, "input")
+    details = _child(_child(state, "metadata"), "metadata")
+    time = _child(state, "time")
+    name = _text(part, "tool")
+    verb = _OPENCODE_VERBS.get(name, "Use")
+    failed = _text(state, "status") == "error"
+    exit_code = _whole(details, "exit")
+    output = ""
+    added = removed = 0
+    if failed:
+        output = _text(state, "error") or _text(_child(state, "error"), "message")
+        output = output or _text(state, "output")
+    elif verb == "Edit":
+        output, added, removed = _opencode_diff(details)
+    elif verb in ("Run", "Use"):
+        output = _text(state, "output")
+    reading.entries.append(
+        ConversationEntry(
+            id=_text(part, "id") or key,
+            kind="tool",
+            at=_milliseconds(time, "start") or _milliseconds(event, "timestamp"),
+            verb=verb,
+            text=_label(given, name),
+            ended_at=_milliseconds(time, "end"),
+            output=_short_paths(
+                output[:OUTPUT_LIMIT] if verb == "Edit" else output[-OUTPUT_LIMIT:]
+            ),
+            failed=failed or bool(exit_code),
+            exit_code=exit_code,
+            added=added,
+            removed=removed,
+        )
+    )
+
+
+def _opencode_diff(details: JsonObject) -> tuple[str, int, int]:
+    found = details.get("files")
+    files = [item for item in found if isinstance(item, dict)] if _is_list(found) else []
+    patches = [_text(item, "patch") for item in files]
+    hunks = [patch[max(patch.find("@@"), 0) :] for patch in patches]
+    return (
+        "\n".join(hunks),
+        sum(_whole(item, "additions") or 0 for item in files),
+        sum(_whole(item, "deletions") or 0 for item in files),
+    )
+
+
 def _codex_item(reading: _Reading, event: JsonObject, key: str, *, done: bool) -> None:
     item = _child(event, "item")
     kind = _text(item, "type")
@@ -420,9 +491,16 @@ def _whole(value: JsonObject, key: str) -> int | None:
     return found if isinstance(found, int) and not isinstance(found, bool) else None
 
 
+def _milliseconds(value: JsonObject, key: str) -> float | None:
+    found = value.get(key)
+    if isinstance(found, int | float) and not isinstance(found, bool):
+        return found / 1000
+    return None
+
+
 def _moment(event: JsonObject) -> float | None:
-    stamp = event.get("timestamp_ms")
-    if isinstance(stamp, int | float) and not isinstance(stamp, bool):
-        return stamp / 1000
+    stamp = _milliseconds(event, "timestamp_ms") or _milliseconds(event, "timestamp")
+    if stamp is not None:
+        return stamp
     text = _text(event, "timestamp")
     return event_time(text).timestamp() if text else None

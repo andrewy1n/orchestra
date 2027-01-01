@@ -221,7 +221,7 @@
       {#each ["dashboard", "design"] as label (label)}<Label>{label}</Label>{/each}
     </div>
     <div class="flex flex-wrap gap-5">
-      {#each ["claude-opus-5-5", "gpt-5.5"] as model (model)}<ModelName {model} />{/each}
+      {#each ["claude-opus-5-5", "gpt-5.5", "opencode-go/deepseek-v4.1-flash", "opencode-go/subq-savant-1.5"] as model (model)}<ModelName {model} />{/each}
     </div>
   </Sample>
 

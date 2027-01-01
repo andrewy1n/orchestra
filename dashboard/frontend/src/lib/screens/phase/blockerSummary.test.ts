@@ -1,6 +1,34 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { humanizeBlocker, summarizeBlockers } from "./blockerSummary";
+import { ciNote, humanizeBlocker, summarizeBlockers } from "./blockerSummary";
+
+describe("ciNote", () => {
+	it("names the checks that a merge waits for", () => {
+		expect(
+			ciNote(
+				"web (15368): required CI check is pending; e2e (15368): required CI result is missing",
+			),
+		).toBe("Waiting for 2 CI checks: web, e2e");
+		expect(ciNote("e2e: required CI check is pending")).toBe(
+			"Waiting for 1 CI check: e2e",
+		);
+	});
+
+	it("keeps a timeout, a failure and other reasons apart", () => {
+		expect(
+			humanizeBlocker(
+				"CI timed out: web (15368): required CI check is pending; waiting for rerun results",
+			),
+		).toBe("Timed out on 1 CI check: web. Waiting for rerun results");
+		expect(humanizeBlocker("web (15368): required CI check failed")).toBe(
+			"Failed 1 CI check: web",
+		);
+	});
+
+	it("leaves other text alone", () => {
+		expect(ciNote("quota")).toBeNull();
+	});
+});
 
 describe("summarizeBlockers", () => {
 	it("groups multiple check-at-head failures into one summary and a check list", () => {

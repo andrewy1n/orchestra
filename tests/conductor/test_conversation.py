@@ -108,6 +108,81 @@ def test_codex_items() -> None:
     assert say.text == "Done."
 
 
+def _opencode_tool(call: str, tool: str, state: JsonObject) -> JsonObject:
+    return {
+        "type": "tool_use",
+        "timestamp": 9_000,
+        "part": {"type": "tool", "id": call, "tool": tool, "state": state},
+    }
+
+
+def test_opencode_messages_and_tools() -> None:
+    raw = _lines(
+        {"type": "step_start", "timestamp": 1_000, "part": {"type": "step-start"}},
+        {"type": "text", "timestamp": 2_000, "part": {"type": "text", "text": "I run the tests."}},
+        _opencode_tool(
+            "c1",
+            "shell",
+            {
+                "status": "completed",
+                "input": {"command": "cd /home/me/shop/.worktrees/p1 && pytest"},
+                "output": "1 failed",
+                "metadata": {"metadata": {"exit": 1}},
+                "time": {"start": 3_000, "end": 5_000},
+            },
+        ),
+        _opencode_tool(
+            "c2",
+            "edit",
+            {
+                "status": "completed",
+                "input": {"path": "/home/me/shop/.worktrees/p1/a.py"},
+                "output": "Edited a.py (1 replacement)",
+                "metadata": {
+                    "metadata": {
+                        "files": [
+                            {
+                                "patch": "Index: a.py\n--- a.py\n+++ a.py\n@@ -1 +1,2 @@\n-x\n+y\n+z",
+                                "additions": 2,
+                                "deletions": 1,
+                            }
+                        ]
+                    }
+                },
+            },
+        ),
+        _opencode_tool(
+            "c3",
+            "read",
+            {"status": "completed", "input": {"path": "b.py"}, "output": "1: secret"},
+        ),
+        _opencode_tool(
+            "c4",
+            "read",
+            {"status": "error", "input": {"path": "c.py"}, "error": {"message": "File not found"}},
+        ),
+    )
+
+    say, run, edit, read, missing = read_conversation(raw).entries
+
+    assert (say.kind, say.text, say.at) == ("say", "I run the tests.", 2.0)
+    assert (run.verb, run.text, run.output) == ("Run", "pytest", "1 failed")
+    assert (run.at, run.ended_at, run.failed, run.exit_code) == (3.0, 5.0, True, 1)
+    assert not run.running
+    assert (edit.verb, edit.text, edit.added, edit.removed) == ("Edit", "a.py", 2, 1)
+    assert edit.output == "@@ -1 +1,2 @@\n-x\n+y\n+z"
+    assert (read.verb, read.text, read.output, read.failed) == ("Read", "b.py", "", False)
+    assert (missing.failed, missing.output) == (True, "File not found")
+
+
+def test_an_opencode_error_keeps_its_time() -> None:
+    raw = _lines({"type": "error", "timestamp": 4_000, "error": {"message": "usage limit"}})
+
+    (entry,) = read_conversation(raw).entries
+
+    assert (entry.kind, entry.text, entry.at) == ("error", "usage limit", 4.0)
+
+
 def test_a_reader_continues_from_its_offset() -> None:
     start = _lines(
         _claude({"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}})
