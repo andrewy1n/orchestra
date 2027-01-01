@@ -293,6 +293,13 @@ earlier rounds. When a review reply has an invalid format, the driver runs one m
 When a repair job changes no code, the driver runs the failed checks once more at
 the same head. A second failure stops the repair.
 
+Only the failure of a blocking check enters a repair round. A `surface` or `advise`
+failure is reported.
+
+When a repair job reports a blocker, its edits stay uncommitted in the phase worktree.
+Delivery opens the Draft pull request from the commits, and the run log names the
+worktree. Commit or remove the edits before you start the delivery again.
+
 A review after a passing review reads only the later changes. A finding outside
 them becomes a follow-up idea. The review reads the whole phase again after a merge
 into the branch or a newer blueprint. A newer blueprint also needs a new review at the
