@@ -356,6 +356,36 @@ def test_timeout_stops_the_local_test_process_and_frees_the_slot(
     assert _slot_free(lane)
 
 
+@pytest.mark.parametrize("worker_signal", [signal.SIGSTOP, signal.SIGKILL])
+def test_cancel_stops_pytest_when_the_worker_cannot_stop_it(
+    tmp_path: Path, worker_signal: signal.Signals
+) -> None:
+    source = (
+        "import os, time\nfrom pathlib import Path\n\n"
+        "def test_slow():\n"
+        "    Path('child.tmp').write_text(f'{os.getpid()} {os.getppid()}')\n"
+        "    os.replace('child.tmp', 'child.pid')\n"
+        "    time.sleep(60)\n"
+    )
+    runner = LocalRunner()
+    handle = runner.start(
+        context_for(tmp_path, make_work(tmp_path, {"test_slow.py": source})), lambda: None
+    )
+    child = tmp_path / "child.pid"
+    try:
+        _wait_until(child.is_file, timeout=20.0)
+        pid, worker = (int(part) for part in child.read_text(encoding="utf-8").split())
+        os.kill(worker, worker_signal)
+        runner.cancel(handle)
+        _wait_until(lambda: not _pid_alive(pid))
+        assert not _pid_alive(worker)
+    finally:
+        if child.is_file():
+            pid = int(child.read_text(encoding="utf-8").split()[0])
+            if _pid_alive(pid):
+                os.kill(pid, signal.SIGKILL)
+
+
 def test_cancel_stops_the_local_test_process_and_frees_the_slot(tmp_path: Path, lane: Path) -> None:
     source = (
         "import os, time\nfrom pathlib import Path\n\n"

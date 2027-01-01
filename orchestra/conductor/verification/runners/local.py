@@ -7,6 +7,7 @@ import math
 import shutil
 import tempfile
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,6 +71,7 @@ class LocalRunner:
                     cwd=context.root,
                     env=dict(context.env),
                     stdout=log,
+                    mark_tree=True,
                 )
         except Exception:
             shutil.rmtree(directory, ignore_errors=True)
@@ -128,13 +130,14 @@ class LocalRunner:
         try:
             if handle.process.returncode is None:
                 handle.process.terminate_group()
-                try:
-                    handle.process.wait(timeout=_CANCEL_GRACE_S)
-                except ToolTimeoutError:
-                    handle.process.kill_group()
+                with suppress(ToolTimeoutError):
                     handle.process.wait(timeout=_CANCEL_GRACE_S)
         finally:
-            shutil.rmtree(handle.directory, ignore_errors=True)
+            try:
+                handle.process.kill_tree()
+                handle.process.wait(timeout=_CANCEL_GRACE_S)
+            finally:
+                shutil.rmtree(handle.directory, ignore_errors=True)
 
     def _record(self, handle: _LocalHandle, report: RunnerReport) -> None:
         if report.timed_out or report.cancelled:
