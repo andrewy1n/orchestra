@@ -123,13 +123,13 @@ def test_real_ci_workflow_agrees_with_the_catalog() -> None:
     assert ci_parity.problems(ROOT) == []
 
 
-def test_scheduled_level_builds_the_coverage_map() -> None:
+def test_scheduled_levels_run_the_suites_and_the_coverage_map_apart() -> None:
     config = load_project_config(ROOT)
     assert set(config.levels["scheduled"].checks) == {
         *SPLIT_SUITES,
         "semgrep-assertion-baseline",
-        "coverage-map",
     }
+    assert config.levels["scheduled-coverage"].checks == ("coverage-map",)
 
 
 def test_frontend_e2e_runs_after_build_at_phase_verify() -> None:

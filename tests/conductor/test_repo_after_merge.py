@@ -36,11 +36,12 @@ LEVELS = [
             "test-integration",
             "test-packaging",
             "semgrep-assertion-baseline",
-            "coverage-map",
         },
     ),
+    ("scheduled-coverage", "schedule", {"coverage-map"}),
 ]
 NAMES = [name for name, _, _ in LEVELS]
+SCHEDULED = ["scheduled", "scheduled-coverage"]
 PINNED = re.compile(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}")
 
 
@@ -58,7 +59,8 @@ def _mapping(value: object) -> Mapping[object, object]:
 
 
 def _path(name: str) -> str:
-    return f".github/workflows/{name}.yml"
+    workflow = "scheduled" if name in SCHEDULED else name
+    return f".github/workflows/{workflow}.yml"
 
 
 def _workflow(name: str) -> Mapping[object, object]:
@@ -77,12 +79,23 @@ def _jobs(name: str) -> list[Mapping[object, object]]:
     return [_mapping(job) for job in _mapping(_workflow(name).get("jobs")).values()]
 
 
-def _steps(name: str) -> list[Mapping[object, object]]:
-    jobs = _jobs(name)
-    assert len(jobs) == 1, jobs
-    steps = jobs[0].get("steps")
+def _job_steps(job: Mapping[object, object]) -> list[Mapping[object, object]]:
+    steps = job.get("steps")
     assert _is_list(steps), steps
     return [_mapping(step) for step in steps]
+
+
+def _job(name: str) -> Mapping[object, object]:
+    prefix = f"uv run orchestra levels run --level {name} "
+    found = [
+        job for job in _jobs(name) if any(_run(step).startswith(prefix) for step in _job_steps(job))
+    ]
+    assert len(found) == 1, found
+    return found[0]
+
+
+def _steps(name: str) -> list[Mapping[object, object]]:
+    return _job_steps(_job(name))
 
 
 def _run(step: Mapping[object, object]) -> str:
@@ -158,7 +171,7 @@ def test_scheduled_runs_daily_and_on_request() -> None:
 @pytest.mark.parametrize("name", NAMES)
 def test_workflow_grants_read_access_to_contents_only(name: str) -> None:
     assert _workflow(name).get("permissions") == {}
-    assert [job.get("permissions") for job in _jobs(name)] == [{"contents": "read"}]
+    assert all(job.get("permissions") == {"contents": "read"} for job in _jobs(name))
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -197,13 +210,6 @@ def test_editable_install_metadata_is_ignored() -> None:
 
 @pytest.mark.parametrize("name", NAMES)
 def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
-    coverage = [
-        step
-        for step in _steps("scheduled")
-        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
-        and _mapping(step.get("with")).get("name") == "coverage-map"
-    ]
-    assert len(coverage) == 1
     after = _steps(name)[_level_step(name) + 1 :]
     uploads = [s for s in after if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
     bundles = [
@@ -215,10 +221,17 @@ def test_bundle_is_uploaded_even_when_a_check_fails(name: str) -> None:
     assert options.get("path") == f"${{{{ runner.temp }}}}/{_flag(name, '--bundle')}"
 
 
-def test_scheduled_job_uploads_the_coverage_map() -> None:
+def test_scheduled_levels_run_in_parallel_jobs() -> None:
+    jobs = [_job(name) for name in SCHEDULED]
+    assert jobs[0] != jobs[1]
+    assert len(_jobs("scheduled")) == len(jobs)
+    assert all("needs" not in job for job in jobs)
+
+
+def test_scheduled_coverage_job_uploads_the_coverage_map() -> None:
     uploads = [
         step
-        for step in _steps("scheduled")
+        for step in _steps("scheduled-coverage")
         if str(step.get("uses", "")).startswith("actions/upload-artifact@")
         and _mapping(step.get("with")).get("name") == "coverage-map"
     ]
@@ -228,8 +241,9 @@ def test_scheduled_job_uploads_the_coverage_map() -> None:
     assert options.get("if-no-files-found") == "error"
 
 
-def test_scheduled_prepares_the_split_suites_before_the_level_run() -> None:
-    before = _steps("scheduled")[: _level_step("scheduled")]
+@pytest.mark.parametrize("name", SCHEDULED)
+def test_scheduled_prepares_the_split_suites_before_the_level_run(name: str) -> None:
+    before = _steps(name)[: _level_step(name)]
     node = [
         i
         for i, step in enumerate(before)
