@@ -1732,13 +1732,6 @@ reason = "returns an unavailable estimate reason when the times file or queue la
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/local.py"
-function = "LocalRunner.cancel"
-catches = ["ToolTimeoutError"]
-index = 0
-reason = "kills the local worker after the cancel grace period"
-
-[[handler]]
-path = "orchestra/conductor/verification/runners/local.py"
 function = "LocalRunner._record"
 catches = ["OSError", "ValueError"]
 index = 0
@@ -1795,3 +1788,10 @@ catches = ["Exception"]
 index = 1
 reason = "reports a discover exception as an unavailable provider so the other providers still list"
 contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/local.py"
+function = "LocalRunner.cancel"
+catches = ["ToolTimeoutError"]
+index = 0
+reason = "continues to kill the whole process tree after the cancel grace period"
