@@ -53,6 +53,7 @@ def test_phase_review_and_merge_routes_are_described() -> None:
         ]["$ref"]
     )
     assert "video/webm" in paths["/api/phase/review/media"]["get"]["responses"]["206"]["content"]
+    assert "image/png" in paths["/api/phase/review/media"]["get"]["responses"]["206"]["content"]
     merge = paths["/api/phase/merge"]["post"]
     body = merge["requestBody"]["content"]["application/json"]["schema"]
     assert set(body["required"]) == {"effort", "phase", "head", "action"}

@@ -110,6 +110,7 @@ class TourManifest:
     digest: str
     script: str
     scenarios: tuple[TourScenario, ...]
+    root: Path | None = None
 
     @property
     def head(self) -> str:
@@ -246,6 +247,7 @@ def _manifest(data: JsonValue, revision: str, head: Path) -> TourManifest:
         digest=digest,
         script=script,
         scenarios=tuple(parsed),
+        root=head,
     )
 
 

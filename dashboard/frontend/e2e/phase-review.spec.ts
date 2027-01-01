@@ -19,6 +19,8 @@ interface ReviewCase {
 	facts: string[];
 	result: string;
 	ui: boolean;
+	walkthrough?: boolean;
+	tour?: boolean;
 }
 
 const CASES: ReviewCase[] = [
@@ -78,6 +80,16 @@ const CASES: ReviewCase[] = [
 		result: "Review passed",
 		ui: false,
 	},
+	{
+		state: "tour",
+		tone: "ok",
+		control: "Merge",
+		facts: ["21 checks passed", "Review passed"],
+		result: "Passed with a note",
+		ui: true,
+		walkthrough: false,
+		tour: true,
+	},
 ];
 
 async function openReview(page: Page, tab = "review"): Promise<void> {
@@ -132,11 +144,14 @@ for (const width of [1280, 390]) {
 				await expect(page.locator("[data-review-ci]")).toBeVisible();
 				await expect(page.locator("[data-review-change]")).toBeVisible();
 				await expect(page.locator("[data-review-walkthrough]")).toHaveCount(
-					item.ui ? 1 : 0,
+					(item.walkthrough ?? item.ui) ? 1 : 0,
 				);
 				await expect(page.locator("[data-review-screens]")).toHaveCount(
 					item.ui ? 1 : 0,
 				);
+				await expect(
+					page.locator("[data-review-tour], [data-tour-rail]"),
+				).toHaveCount(item.tour ? 2 : 0);
 				await expect(page.locator("[data-pr-merged]")).toHaveCount(
 					item.state === "merged" ? 1 : 0,
 				);
@@ -339,6 +354,65 @@ test("@r9 the findings show the tag, the text and the place", async ({
 	await expect(minor).toContainText("Minor");
 	await minor.locator("summary").click();
 	await expect(minor.getByText(/shared.css:14/)).toBeVisible();
+});
+
+test("@r9 the tour leads the Review tab with its scenarios, clip and images", async ({
+	page,
+	request,
+}) => {
+	await setReviewState(request, "tour");
+	await openReview(page);
+	const tour = page.locator("[data-review-tour]");
+	const other = page.locator("[data-review-other-screens]");
+	await expect(tour.locator("[data-tour-rail] button")).toHaveText([
+		"The Review tab leads with the scenario tour.",
+		"The Review tab refuses a stale merge.",
+	]);
+	await expect(tour.locator("[data-tour-clip]")).toHaveAttribute(
+		"src",
+		/show-review\.webm/,
+	);
+	await expect(tour.locator("[data-tour-image]")).toHaveCount(1);
+	await expect(tour.locator("video")).toHaveAttribute(
+		"src",
+		/show-review\.webm/,
+	);
+	await other
+		.getByRole("heading", {
+			name: "Other screens that changed",
+		})
+		.waitFor();
+	await expect(page.locator("[data-review-walkthrough]")).toHaveCount(0);
+	await expectAbove(tour, other);
+	await tour
+		.locator("[data-tour-rail]")
+		.getByRole("button", { name: /refuses a stale merge/ })
+		.click();
+	await expect(tour.locator("[data-tour-scenario] > header h3")).toHaveText(
+		"The Review tab refuses a stale merge.",
+	);
+	await expect(tour.locator("[data-tour-clip]")).toHaveAttribute(
+		"src",
+		/refuse-stale-merge\.webm/,
+	);
+	await expect(tour.locator('[data-tour-image="refusal"]')).toBeVisible();
+	await expect(other.locator("[data-screen]")).toHaveCount(4);
+	await expectNoHorizontalScroll(page);
+});
+
+test("@r9 a corrupt tour leaves the rest of the Review tab in place", async ({
+	page,
+	request,
+}) => {
+	await setReviewState(request, "tour-unavailable");
+	await openReview(page);
+	await expect(page.locator("[data-review-tour-unavailable]")).toContainText(
+		"The tour is unavailable for this revision.",
+	);
+	await expect(page.locator("[data-review-tour]")).toHaveCount(0);
+	await expect(page.locator("[data-review-ci]")).toBeVisible();
+	await expect(page.locator("[data-review-screens]")).toBeVisible();
+	await expect(page.locator("[data-review-walkthrough]")).toHaveCount(1);
 });
 
 test("@r9 the video chapters list the changed and new screens and seek", async ({

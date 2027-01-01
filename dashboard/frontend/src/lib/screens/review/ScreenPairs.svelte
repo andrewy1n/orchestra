@@ -1,16 +1,34 @@
 <script lang="ts">
   import "./review.css";
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { openScreen } from "$lib/state/openScreen.svelte";
   import type { ReviewMedia } from "../../../api-types";
   import { mediaUrl, screensView, WIDTHS, type WidthId } from "./reviewModel";
 
-  let { media, effort, phase }: { media: ReviewMedia; effort: string; phase: string } = $props();
+  let {
+    media,
+    effort,
+    phase,
+    initialWidth = "1280",
+    heading = "Screens",
+    showHeading = true,
+    allowUnchanged = true,
+    marker = "review",
+  }: {
+    media: ReviewMedia;
+    effort: string;
+    phase: string;
+    initialWidth?: WidthId;
+    heading?: string;
+    showHeading?: boolean;
+    allowUnchanged?: boolean;
+    marker?: "review" | "tour";
+  } = $props();
 
-  let width = $state<WidthId>("1280");
+  let width = $state<WidthId>(untrack(() => initialWidth));
   let showUnchanged = $state(false);
 
-  const view = $derived(screensView(media, width, showUnchanged));
+  const view = $derived(screensView(media, width, allowUnchanged && showUnchanged));
   const url = (file: string): string => mediaUrl(effort, phase, media.revision, file);
   const phone = $derived(width === "390");
 
@@ -29,9 +47,17 @@
 
 <svelte:window onkeydown={onKey} />
 
-<section class="screens" data-review-screens>
-  <div class="bar">
-    <h2>Screens</h2>
+<section
+  class="screens"
+  data-review-screens={marker === "review" ? "" : undefined}
+  data-tour-screens={marker === "tour" ? "" : undefined}
+>
+  <div class="bar" class:no-title={!showHeading}>
+    {#if showHeading}
+      <h2>{heading}</h2>
+    {:else}
+      <span></span>
+    {/if}
     <fieldset class="seg">
       <legend class="sr-only">Width</legend>
       {#each WIDTHS as option (option.id)}
@@ -46,7 +72,13 @@
   </div>
   <div class="grid" class:phone data-screens-grid>
     {#each view.rows as row (row.name)}
-      <article class="row" class:full={openScreen.name === row.name} data-screen={row.name} data-screen-state={row.state}>
+      <article
+        class="row"
+        class:full={openScreen.name === row.name}
+        data-screen={row.name}
+        data-tour-image={marker === "tour" ? row.name : undefined}
+        data-screen-state={row.state}
+      >
         <h3>{row.label}</h3>
         <div class="pair">
           <div>
@@ -78,7 +110,7 @@
         </div>
       </article>
     {/each}
-    {#if view.unchanged > 0}
+    {#if allowUnchanged && view.unchanged > 0}
       <button type="button" class="more" data-show-unchanged onclick={() => (showUnchanged = !showUnchanged)}>
         {showUnchanged ? "Hide" : "Show"} {view.unchanged} unchanged
       </button>
@@ -98,6 +130,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 12px;
+  }
+
+  .bar.no-title {
+    justify-content: flex-end;
   }
 
   h2 {

@@ -160,6 +160,20 @@ It names no removed screens.
 The review brief and the visual report state that cause.
 A missing, partial or stale capture of the phase revision still raises an error.
 
+## A capture without a video is valid
+
+A capture manifest with images and neither `video` nor `chapters` is valid.
+`read_visual_evidence` returns no video and no chapters, and keeps the changed, unchanged and removed screens.
+The visual report and the retained media leave out the video.
+A manifest with only one of `video` and `chapters` at HEAD raises `VisualEvidenceError`.
+
+## A corrupt tour manifest is unavailable
+
+When the retained tour manifest for a head is corrupt or unreadable, `GET /api/phase/review` sets `tour_state` to `unavailable` and returns the rest of the reply.
+The media route serves no tour file when the tour manifest cannot be read.
+The visual report leaves out that tour and still publishes the fixed capture.
+A missing tour manifest sets `tour_state` to `no-tour`.
+
 ## Deliver hands a merge request to the phase driver
 
 A driver can acquire the phase lock after the request command checks it.

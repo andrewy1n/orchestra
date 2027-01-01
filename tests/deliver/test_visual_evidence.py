@@ -39,7 +39,14 @@ dashboard_url = "http://localhost:8765"
 """
 
 
-def _repo(tmp_path: Path, *, fail: bool = False) -> tuple[Path, str, Path]:
+def _repo(
+    tmp_path: Path,
+    *,
+    fail: bool = False,
+    base_screens: dict[str, str] | None = None,
+    head_screens: dict[str, str] | None = None,
+    video: bool = True,
+) -> tuple[Path, str, Path]:
     root = tmp_path / "repo"
     root.mkdir()
     git = Git(root)
@@ -59,7 +66,7 @@ def _repo(tmp_path: Path, *, fail: bool = False) -> tuple[Path, str, Path]:
         'echo "capture unavailable" >&2; exit 3\n' if fail else capture, encoding="utf-8"
     )
     templates = root / "templates"
-    _write_capture(templates, {"equal": "red", "changed": "blue"})
+    _write_capture(templates, base_screens or {"equal": "red", "changed": "blue"}, video=video)
     (templates / "manifest.json").rename(root / "template.json")
     (root / "orchestra.toml").write_text(CONFIG, encoding="utf-8")
     git.text("add", ".")
@@ -67,11 +74,18 @@ def _repo(tmp_path: Path, *, fail: bool = False) -> tuple[Path, str, Path]:
     base = git.head()
     git.text("commit", "--allow-empty", "-qm", "head")
     output = root / ".suite/capture"
-    _write_capture(output, {"equal": "red", "changed": "red", "new": "red"}, git.head())
+    _write_capture(
+        output,
+        head_screens or {"equal": "red", "changed": "red", "new": "red"},
+        git.head(),
+        video=video,
+    )
     return root, base, calls
 
 
-def _write_capture(path: Path, screens: dict[str, str], revision: str = "BASE") -> None:
+def _write_capture(
+    path: Path, screens: dict[str, str], revision: str = "BASE", *, video: bool = True
+) -> None:
     path.mkdir(parents=True)
     images: list[str] = []
     for screen, color in screens.items():
@@ -80,16 +94,17 @@ def _write_capture(path: Path, screens: dict[str, str], revision: str = "BASE") 
             with Image.new("RGB", (width, 1), color) as image:
                 image.save(path / name, compress_level=0 if revision == "BASE" else 9)
             images.append(name)
-    (path / "walkthrough.webm").write_bytes(b"video")
     manifest: dict[str, object] = {
         "revision": revision,
         "images": images,
-        "video": "walkthrough.webm",
     }
-    if revision != "BASE":
-        manifest["chapters"] = [
-            {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
-        ]
+    if video:
+        (path / "walkthrough.webm").write_bytes(b"video")
+        manifest["video"] = "walkthrough.webm"
+        if revision != "BASE":
+            manifest["chapters"] = [
+                {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
+            ]
     (path / "manifest.json").write_text(
         json.dumps(manifest),
         encoding="utf-8",
@@ -193,6 +208,46 @@ def test_failed_base_capture_keeps_head_and_reports_reason(tmp_path: Path) -> No
     assert evidence.before_reason and "capture unavailable" in evidence.before_reason
     assert len(evidence.pairs) == 6
     assert all(pair.before is None for pair in evidence.pairs)
+
+
+def test_a_capture_without_video_keeps_screen_results_and_omits_the_report_video(
+    tmp_path: Path,
+) -> None:
+    root, base, _ = _repo(
+        tmp_path,
+        base_screens={"equal": "red", "changed": "blue", "gone": "green"},
+        head_screens={"equal": "red", "changed": "red", "new": "red"},
+        video=False,
+    )
+    evidence = read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
+    assert evidence.video is None
+    assert evidence.chapters == ()
+    assert [pair.after.name for pair in evidence.pairs] == [
+        "changed-1280.png",
+        "changed-390.png",
+        "new-1280.png",
+        "new-390.png",
+    ]
+    assert [pair.after.name for pair in evidence.unchanged] == [
+        "equal-1280.png",
+        "equal-390.png",
+    ]
+    assert [path.name for path in evidence.removed] == ["gone-1280.png", "gone-390.png"]
+    report = build_visual_report("p1", Git(root).head(), evidence).decode()
+    assert "data:video/webm" not in report
+    assert 'alt="After changed-1280.png"' in report
+    assert 'alt="Before gone-1280.png"' in report
+
+
+def test_chapters_without_video_at_head_are_refused(tmp_path: Path) -> None:
+    root, base, _ = _repo(tmp_path, video=False)
+    manifest = root / ".suite/capture/manifest.json"
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["chapters"] = [{"screen": "equal", "start": 0}]
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    with pytest.raises(VisualEvidenceError, match="chapters need video"):
+        read_visual_evidence(root, load_project_config(root), base, tmp_path / "log")
 
 
 @pytest.mark.parametrize(

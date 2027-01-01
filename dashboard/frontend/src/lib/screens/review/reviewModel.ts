@@ -5,6 +5,8 @@ import type {
 	ReviewDiffGroup,
 	ReviewMedia,
 	ReviewScreen,
+	ReviewTourManifest,
+	ReviewTourScenario,
 } from "../../../api-types";
 import { NO_PR_LABEL, type PrBadge } from "../../../phaseChrome";
 
@@ -1147,6 +1149,35 @@ export function screensView(
 	};
 }
 
+export function tourMedia(
+	tour: ReviewTourManifest,
+	scenario: ReviewTourScenario,
+): ReviewMedia {
+	const screens = new Map<string, ReviewScreen>();
+	for (const image of scenario.images ?? []) {
+		const width = String(image.width);
+		const pair = { before: image.before ?? null, after: image.after };
+		const existing = screens.get(image.name);
+		if (existing) {
+			existing.images[width] = pair;
+			if (pair.before !== null) existing.state = "changed";
+		} else {
+			screens.set(image.name, {
+				name: image.name,
+				state: pair.before === null ? "new" : "changed",
+				images: { [width]: pair },
+			});
+		}
+	}
+	return {
+		revision: tour.revision,
+		video: null,
+		files: [],
+		chapters: [],
+		screens: [...screens.values()],
+	};
+}
+
 export interface PlayableChapter {
 	screen: string;
 	label: string;
@@ -1158,7 +1189,7 @@ export function playableChapters(media: ReviewMedia): PlayableChapter[] {
 	const states = new Map(
 		media.screens.map((screen) => [screen.name, screen.state]),
 	);
-	const ordered = [...media.chapters].sort((a, b) => a.start - b.start);
+	const ordered = [...(media.chapters ?? [])].sort((a, b) => a.start - b.start);
 	return ordered.flatMap((chapter, index) => {
 		const state = states.get(chapter.screen);
 		if (state !== "changed" && state !== "new") return [];

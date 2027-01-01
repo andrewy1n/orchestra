@@ -38,8 +38,8 @@ def register_phase_routes(
         response_class=FileResponse,
         responses={
             **ERRORS,
-            200: {"content": {"video/webm": {}, "image/webp": {}}},
-            206: {"content": {"video/webm": {}, "image/webp": {}}},
+            200: {"content": {"video/webm": {}, "image/webp": {}, "image/png": {}}},
+            206: {"content": {"video/webm": {}, "image/webp": {}, "image/png": {}}},
             416: {"description": "Range not satisfiable"},
         },
     )
