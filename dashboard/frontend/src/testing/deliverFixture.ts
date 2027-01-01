@@ -7,8 +7,6 @@ export function deliver(
 	return {
 		phase: "phase-overview",
 		event_groups: [],
-		role_costs: [],
-		runners: { runners: [], tiers: [] },
 		task_attempts: [],
 		totals: {
 			cost_usd: 1.84,

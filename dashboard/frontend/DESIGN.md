@@ -97,6 +97,7 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 | More detail behind a button                   | `Peek`                                                       |
 | State of an item                              | `Status`. A state is a word, and only a problem gets a shape |
 | Tag on an item                                | `Label`                                                      |
+| Model that did some work                      | `ModelName`. Always the full name, with the provider icon    |
 | List of items by state, with tabs and search  | `ItemList`. Ideas and Repairs both use it                    |
 | Page of one item with a side column           | `ItemPage`. Ideas and Repairs both use it                    |
 | Choice of an area                             | `AreaMenu`                                                   |

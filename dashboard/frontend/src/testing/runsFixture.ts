@@ -1,4 +1,10 @@
-import type { RunJob, RunPhase, RunRow, RunsResponse } from "../api-types";
+import type {
+	RunJob,
+	RunnerStatus,
+	RunPhase,
+	RunRow,
+	RunsResponse,
+} from "../api-types";
 
 export const RUNS_NOW = new Date(2026, 0, 7, 20, 0).getTime();
 
@@ -12,6 +18,7 @@ export function runJob(partial: Partial<RunJob> = {}): RunJob {
 		role: "build",
 		name: "save-filters-build",
 		runner: "sol",
+		model: "gpt-5.5",
 		started_at: localTime(6, 9),
 		duration_s: 1200,
 		tokens_total: 1_000_000,
@@ -61,4 +68,23 @@ export function runsResponse(
 	older = 0,
 ): RunsResponse {
 	return { since: localTime(1, 0), older, phases, runs };
+}
+
+export function runnerStatus(
+	partial: Partial<RunnerStatus> = {},
+): RunnerStatus {
+	return {
+		name: "sol",
+		model: "gpt-5.5",
+		state: "idle",
+		phase: null,
+		role: null,
+		task: null,
+		fault_streak: 0,
+		cooldown_end: null,
+		quota_used: 0,
+		quota_max: null,
+		quota_reset: null,
+		...partial,
+	};
 }

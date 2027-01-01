@@ -1,12 +1,18 @@
 <script lang="ts">
+  import ModelName from "$lib/parts/ModelName.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
-  import type { RunPhase } from "../../../api-types";
-  import { plural, type RunEntry, runFacts, runnerRows, stopCauses } from "./runsModel";
+  import type { RunnerStatus, RunPhase } from "../../../api-types";
+  import { modelRows, plural, type RunEntry, runFacts, stopCauses } from "./runsModel";
 
-  let { entries, phases }: { entries: RunEntry[]; phases: RunPhase[] } = $props();
+  let {
+    entries,
+    phases,
+    runners,
+    runnersError,
+  }: { entries: RunEntry[]; phases: RunPhase[]; runners: RunnerStatus[]; runnersError: string } = $props();
 
   const causes = $derived(stopCauses(entries));
-  const runners = $derived(runnerRows(entries));
+  const models = $derived(modelRows(entries, runners));
 </script>
 
 <div class="summary">
@@ -31,14 +37,16 @@
       </dl>
     </section>
   {/if}
-  {#if runners.length}
-    <section data-run-runners>
-      <div class="heading"><SectionHeading title="Runners" /></div>
+  {#if models.length || runnersError}
+    <section data-run-models>
+      <div class="heading"><SectionHeading title="Models" /></div>
+      {#if runnersError}<p class="error-note" role="alert">Model limits unavailable. {runnersError}</p>{/if}
       <dl>
-        {#each runners as runner (runner.name)}
+        {#each models as row (row.model)}
           <div>
-            <dt>{runner.name}</dt><dd>{plural(runner.jobs, "job")}</dd>
-            <dd class="wide">{runner.detail}</dd>
+            <dt><ModelName model={row.model} /></dt><dd>{plural(row.jobs, "job")}</dd>
+            {#if row.detail}<dd class="wide">{row.detail}</dd>{/if}
+            {#if row.limit}<dd class="wide" data-model-limit>{row.limit}</dd>{/if}
           </div>
         {/each}
       </dl>

@@ -908,14 +908,6 @@ class TaskAttempt(Model):
     members: list[str]
 
 
-class RoleCost(Model):
-    role: str
-    jobs: int
-    tokens_total: int
-    cost_usd: float
-    share: float
-
-
 class DeliverTotals(Model):
     cost_usd: float
     tokens_total: int
@@ -932,6 +924,7 @@ class TierPool(Model):
 
 class RunnerStatus(Model):
     name: str
+    model: str
     state: str
     phase: str | None
     role: str | None
@@ -952,6 +945,7 @@ class RunJob(Model):
     role: str
     name: str
     runner: str
+    model: str
     started_at: Timestamp
     duration_s: float | None
     tokens_total: int | None
@@ -1025,12 +1019,142 @@ class DeliverResponse(Model):
     run: RunState | None
     event_groups: list[EventGroup]
     task_attempts: list[TaskAttempt]
-    role_costs: list[RoleCost]
     totals: DeliverTotals
-    runners: RunnersResponse
 
 
-class TranscriptResponse(Model):
+class StepCheck(Model):
+    name: str
+    status: str
+    started_at: float | None
+    seconds: float | None
+    queued_s: float
+    usual_s: float | None
+    reason: str
+    output: str
+
+
+class StoryStep(Model):
+    id: str
+    role: str
+    title: str
+    started_at: float
+    seconds: float | None
+    result: Literal["running", "finished", "passed", "needs_work", "failed", "interrupted"]
+    model: str
+    summary: str
+    transcript_file: str | None
+    tokens_total: int | None
+    cost_usd: float | None
+    policy: str
+    pool: list[str]
+    check_run: str | None
+    checks: list[StepCheck]
+
+
+class StoryMark(Model):
+    at: float
+    kind: Literal["merge", "blocked", "fault", "refused", "wait"]
+    text: str
+    detail: str
+
+
+class StoryResponse(Model):
+    phase: str
+    running: bool
+    stage: str
+    waiting_reason: str | None
+    waiting_until: str | None
+    cost_usd: float | None
+    steps: list[StoryStep]
+    marks: list[StoryMark]
+
+
+ConversationVerb = Literal["Run", "Read", "Search", "Edit", "Delete", "Use"]
+
+
+class Doing(Model):
+    verb: ConversationVerb | None
+    text: str
+    since: float | None
+
+
+class LiveStep(Model):
+    id: str
+    title: str
+    model: str
+    started_at: float
+    checks_done: int
+    checks_total: int
+    doing: Doing | None
+
+
+class LiveRun(Model):
+    phase: str
+    stage: str
+    started_at: float
+    waiting_reason: str | None
+    waiting_until: str | None
+    steps: list[LiveStep]
+
+
+class LiveResponse(Model):
+    runs: list[LiveRun]
+
+
+class VerdictFinding(Model):
+    kind: str
+    severity: str
+    blocking: bool
+    observed: str
+    expected: str
+    consequence: str
+    locations: list[str]
+
+
+class VerdictNote(Model):
+    label: str
+    text: str
+
+
+class Verdict(Model):
+    passed: bool
+    findings: list[VerdictFinding]
+    notes: list[VerdictNote]
+
+
+class ConversationEntry(Model):
+    id: str
+    kind: Literal["say", "tool", "error", "raw"]
+    at: float | None
+    text: str
+    verb: ConversationVerb | None
+    running: bool
+    ended_at: float | None
+    output: str
+    failed: bool
+    exit_code: int | None
+    added: int
+    removed: int
+    verdict: Verdict | None
+
+
+class ToolEnd(Model):
+    id: str
+    ended_at: float | None
+    output: str
+    failed: bool
+    exit_code: int | None
+    added: int
+    removed: int
+
+
+class ConversationResponse(Model):
+    entries: list[ConversationEntry]
+    ends: list[ToolEnd]
+    offset: int
+
+
+class CheckOutputResponse(Model):
     text: str
     truncated: bool
 

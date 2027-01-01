@@ -1,7 +1,10 @@
 <script lang="ts">
   import { tick } from "svelte";
   import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import { live } from "$lib/state/live.svelte";
+  import { polling } from "$lib/state/polling.svelte";
   import { runs } from "$lib/state/runs.svelte";
+  import LiveLine from "../story/LiveLine.svelte";
   import RunCard from "./RunCard.svelte";
   import RunFigure from "./RunFigure.svelte";
   import RunLog from "./RunLog.svelte";
@@ -12,6 +15,8 @@
 
   const entries = $derived(runs.data ? runEntries(runs.data, runs.now) : []);
   const active = $derived((runs.data?.phases ?? []).filter(({ state }) => state === "running" || state === "stopped"));
+  const titles = $derived(new Map((polling.snapshot?.efforts ?? []).flatMap((effort) => effort.phases.map((phase) => [phase.subject, phase.title]))));
+  const unlisted = $derived(live.runs.filter((run) => !active.some(({ subject }) => subject === run.phase)));
   const older = $derived(runs.data?.older ?? 0);
 
   async function openRun(id: string): Promise<void> {
@@ -37,18 +42,25 @@
     {/if}
     <div class="board">
       <div class="active" data-runs-active>
+        {#each unlisted as run (run.phase)}
+          <article class="surface unlisted" data-run-card={run.phase} data-run-state="running">
+            <b>{titles.get(run.phase) ?? run.phase}</b>
+            <LiveLine {run} />
+          </article>
+        {/each}
         {#each active as phase (phase.subject)}
           <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
-        {:else}
-          <p class="quiet">{quietText(entries[0], runs.now)}</p>
         {/each}
+        {#if !active.length && !unlisted.length}
+          <p class="quiet">{quietText(entries[0], runs.now)}</p>
+        {/if}
       </div>
       {#if entries.length}
         <div class="log">
           <RunLog bind:this={log} {entries} now={runs.now} />
         </div>
         <div class="aside">
-          <RunSummary {entries} phases={runs.data.phases} />
+          <RunSummary {entries} phases={runs.data.phases} runners={runs.runners} runnersError={runs.runnersError} />
         </div>
       {/if}
     </div>
@@ -95,6 +107,12 @@
   .aside {
     grid-area: aside;
     min-width: 0;
+  }
+
+  .unlisted {
+    display: grid;
+    gap: 12px;
+    padding: 16px 18px;
   }
 
   .quiet {

@@ -4,6 +4,7 @@ import { type Component, flushSync, type mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import pins from "./testing/fixtures/http_pins.json";
 import { mountApp } from "./testing/mountApp";
+import { story } from "./testing/storyFixture";
 
 interface Recorded {
 	status: number;
@@ -24,6 +25,10 @@ function recordedFor(url: URL): Recorded | undefined {
 			return RECORDED.snapshot;
 		case "/api/projects":
 			return { status: 200, body: [] };
+		case "/api/live":
+			return { status: 200, body: { runs: [] } };
+		case "/api/deliver/story":
+			return { status: 200, body: story({ phase: "p-one" }) };
 		case "/api/artifacts":
 			return { status: 200, body: [] };
 		case "/api/areas":

@@ -82,11 +82,27 @@ def register_phase_routes(
     def deliver(effort: str = Query(...), phase: str = Query(...)) -> schemas.DeliverResponse:
         return reader.deliver(effort, phase)
 
-    @app.get("/api/deliver/transcript", response_model=schemas.TranscriptResponse, responses=ERRORS)
-    def deliver_transcript(
-        effort: str = Query(...), phase: str = Query(...), file: str = Query(...)
-    ) -> schemas.TranscriptResponse:
-        return reader.deliver_transcript(effort, phase, file)
+    @app.get("/api/live", response_model=schemas.LiveResponse, responses=ERRORS)
+    def live() -> schemas.LiveResponse:
+        return reader.live()
+
+    @app.get("/api/deliver/story", response_model=schemas.StoryResponse, responses=ERRORS)
+    def story(phase: str = Query(...)) -> schemas.StoryResponse:
+        return reader.story(phase)
+
+    @app.get(
+        "/api/deliver/conversation", response_model=schemas.ConversationResponse, responses=ERRORS
+    )
+    def conversation(
+        phase: str = Query(...), file: str = Query(...), offset: int = Query(0, ge=0)
+    ) -> schemas.ConversationResponse:
+        return reader.conversation(phase, file, offset)
+
+    @app.get("/api/deliver/check", response_model=schemas.CheckOutputResponse, responses=ERRORS)
+    def check(
+        phase: str = Query(...), run: str = Query(...), name: str = Query(...)
+    ) -> schemas.CheckOutputResponse:
+        return reader.check_output(phase, run, name)
 
     @app.get("/api/runs", response_model=schemas.RunsResponse, responses={**ERRORS, **SERVER_ERROR})
     def runs() -> schemas.RunsResponse:

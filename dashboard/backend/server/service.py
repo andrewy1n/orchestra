@@ -40,19 +40,24 @@ from orchestra.conductor.agents.telemetry import (
 )
 from orchestra.conductor.tasks.task_detail import EXECUTION_REPORT_TYPE
 from orchestra.conductor.verification.requirements import is_verified
-from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE
 from orchestra.tools.errors import OrchestraError, ToolError
+from orchestra.tuner.evidence.evidence_facts import CHECK_RUN_TYPE
 from orchestra.views.read import artifacts
 from orchestra.views.read.deliver import (
     EventGroup,
     RunnerPoolsView,
     deliver_fingerprint,
     phase_deliver_view,
-    read_deliver_transcript,
     runner_pools,
+)
+from orchestra.views.read.live import (
+    check_output,
+    live_runs,
+    phase_conversation,
+    phase_story,
 )
 from orchestra.views.read.phase import PhaseRow
 from orchestra.views.read.pull_requests import PullRequestListing, listing_version
@@ -392,6 +397,18 @@ class Cache:
         return value
 
 
+@contextlib.contextmanager
+def _telemetry_errors() -> Generator[None, None, None]:
+    try:
+        yield
+    except TranscriptNotFound as exc:
+        raise WriteError(str(exc), 404) from exc
+    except TelemetryInputError as exc:
+        raise WriteError(str(exc), 400) from exc
+    except TelemetryError as exc:
+        raise WriteError(str(exc), 500) from exc
+
+
 class Reader:
     """Read accessors and writes behind the FastAPI routes."""
 
@@ -411,7 +428,8 @@ class Reader:
 
     def deliver(self, effort: str, phase: str) -> schemas.DeliverResponse:
         with self.cache.request():
-            self._require_deliver_phase(effort, phase)
+            self._require_effort(effort)
+            self.require_phase(effort, phase)
             tasks = records_by_effort(list_records(self.read_target, WORK_ITEM_TYPE))
             reports = list_records(self.read_target, EXECUTION_REPORT_TYPE)
         try:
@@ -427,23 +445,32 @@ class Reader:
             run=None if view.run is None else schemas.RunState.model_validate(view.run),
             event_groups=[event_group(group) for group in view.event_groups],
             task_attempts=[schemas.TaskAttempt.model_validate(item) for item in view.task_attempts],
-            role_costs=[schemas.RoleCost.model_validate(item) for item in view.role_costs],
             totals=schemas.DeliverTotals.model_validate(view.totals),
-            runners=runners_response(view.runners),
         )
 
-    def deliver_transcript(self, effort: str, phase: str, file: str) -> schemas.TranscriptResponse:
-        with self.cache.request():
-            self._require_deliver_phase(effort, phase)
-        try:
-            tail = read_deliver_transcript(self.target.project_root, phase, file)
-        except TranscriptNotFound as exc:
-            raise WriteError(str(exc), 404) from exc
-        except TelemetryInputError as exc:
-            raise WriteError(str(exc), 400) from exc
-        except TelemetryError as exc:
-            raise WriteError(str(exc), 500) from exc
-        return schemas.TranscriptResponse.model_validate(tail)
+    def live(self) -> schemas.LiveResponse:
+        with _telemetry_errors():
+            runs = live_runs(self.target.project_root)
+        return schemas.LiveResponse(runs=[schemas.LiveRun.model_validate(run) for run in runs])
+
+    def story(self, phase: str) -> schemas.StoryResponse:
+        with _telemetry_errors():
+            story = phase_story(
+                self.target.project_root,
+                phase,
+                lambda: list_records(self.read_target, CHECK_RUN_TYPE),
+            )
+        return schemas.StoryResponse.model_validate(story)
+
+    def conversation(self, phase: str, file: str, offset: int) -> schemas.ConversationResponse:
+        with _telemetry_errors():
+            part = phase_conversation(self.target.project_root, phase, file, offset)
+        return schemas.ConversationResponse.model_validate(part)
+
+    def check_output(self, phase: str, run: str, name: str) -> schemas.CheckOutputResponse:
+        with _telemetry_errors():
+            output = check_output(self.target.project_root, phase, run, name)
+        return schemas.CheckOutputResponse.model_validate(output)
 
     def runs(self) -> schemas.RunsResponse:
         with self.cache.request():
@@ -471,15 +498,9 @@ class Reader:
         except TelemetryError as exc:
             raise WriteError(str(exc), 500) from exc
 
-    def _require_deliver_phase(self, effort: str, phase: str) -> None:
-        try:
-            phase_deliver_dir(self.target.project_root, phase)
-        except TelemetryInputError as exc:
-            raise WriteError(str(exc), 400) from exc
-        self.cache.effort(effort)
-        phases = records_by_effort(list_records(self.read_target, PHASE_TYPE)).get(effort, [])
-        if current_phase_model(phase, phases) is None:
-            raise store.ModelNotFoundError(f"phase {phase} not found in {effort}")
+    def _require_effort(self, effort: str) -> None:
+        if effort not in records_by_effort(store.catalog_records(self.read_target)):
+            raise store.ModelNotFoundError(f"effort {effort} not found")
 
     def require_phase(self, effort: str, phase: str) -> Phase:
         try:

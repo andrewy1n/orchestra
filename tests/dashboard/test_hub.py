@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -224,6 +225,19 @@ def test_r6_running_phase_ranks_first() -> None:
     assert [item.running for item in hub.active_phases][:1] == [True]
     assert all(not item.running for item in hub.active_phases[1:])
     assert _ids(hub.work_next) == ["n1"]
+
+
+def test_a_live_delivery_runs_and_its_old_draft_blockers_do_not_need_you() -> None:
+    draft = NeedsYouItem(
+        "draft-pr-blockers", "n1", "alpha", "t", "x", "p", "#/phase/alpha/p1", phase="p1"
+    )
+    snap = _snapshot(_effort("alpha", phases=[_phase("p1")], needs=[draft]))
+
+    quiet = build_hub(snap, NOW)
+    live = build_hub(replace(snap, live_phases=frozenset({"p1"})), NOW)
+
+    assert (quiet.active_phases[0].running, _ids(quiet.needs_you)) == (False, ["n1"])
+    assert (live.active_phases[0].running, _ids(live.needs_you)) == (True, [])
 
 
 def test_r7_non_running_items_rank_newest_first() -> None:

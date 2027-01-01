@@ -1,5 +1,6 @@
 <script lang="ts">
   import CircleAlert from "@lucide/svelte/icons/circle-alert";
+  import ModelName from "$lib/parts/ModelName.svelte";
   import Peek from "$lib/parts/Peek.svelte";
   import Status from "$lib/parts/Status.svelte";
   import type { HubItem, PreviewTask } from "../../../api-types";
@@ -59,7 +60,7 @@
         {#each active as task (task.subject)}
           <p>{task.title}</p>
           <span class="peek-label peek-where">
-            {#if task.model}<span>{task.model}</span>{/if}
+            <ModelName model={task.model} />
             {#if task.running_since}<span>Started {relativeTime(task.running_since)}</span>{/if}
           </span>
         {:else}

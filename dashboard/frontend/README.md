@@ -43,7 +43,7 @@ counts describe progress. Explicit gates appear as blockers, with draft check de
 Ideas groups results by type within an area. Each group starts with two ideas and expands on its
 own. Search includes the full group.
 
-A phase page opens on Overview: the task graph, the timeline, a collapsible phase environment, and
+A phase page opens on Overview: the task graph, the run story, a collapsible phase environment, and
 for a done phase the deviations and deferred work. Contract, Plan and Proof hold the full text.
 Work cards identify the phase branch. Review can start or open the phase app.
 

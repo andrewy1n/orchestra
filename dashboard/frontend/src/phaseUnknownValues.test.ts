@@ -7,6 +7,7 @@ import { deliver } from "./testing/deliverFixture";
 import pins from "./testing/fixtures/http_pins.json";
 import { mountApp } from "./testing/mountApp";
 import { blueprint, phaseResponse, pullRequest } from "./testing/phaseFixture";
+import { story } from "./testing/storyFixture";
 
 const RECORDED: Record<string, { status: number; body: unknown }> = pins;
 
@@ -16,6 +17,8 @@ function respond(url: URL, phase: PhaseResponse): unknown {
 			return RECORDED.snapshot?.body;
 		case "/api/deliver":
 			return deliver({});
+		case "/api/deliver/story":
+			return story({ phase: "p-one" });
 		case "/api/phase":
 			return phase;
 		case "/api/environments":

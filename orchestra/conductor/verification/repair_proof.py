@@ -177,16 +177,18 @@ def read_proof(run: CheckRun) -> ProofRun:
 
 
 def _live_runs(records: Sequence[Record], phase: str, slug: str | None) -> list[CheckRun]:
-    corrected = corrected_ids(records, snapshot=False)
-    return [
+    runs = [
         run
         for run in read_check_runs(records)
-        if run.id not in corrected
-        and run.repair is not None
+        if run.repair is not None
         and (slug is None or run.repair == slug)
         and run.phase == phase
         and run.trigger == PROOF_TRIGGER
     ]
+    if not runs:
+        return []
+    corrected = corrected_ids(records, snapshot=False)
+    return [run for run in runs if run.id not in corrected]
 
 
 def proof_runs(records: Sequence[Record], phase: str, slug: str | None = None) -> list[ProofRun]:

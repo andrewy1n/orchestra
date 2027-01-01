@@ -31,7 +31,7 @@ export interface TouchesSummary {
 export interface AttemptRow {
 	key: string;
 	role: string;
-	runner: string;
+	model: string;
 	status: string;
 	detail: string;
 	duration: string;
@@ -48,6 +48,7 @@ export interface RoutingEvent {
 
 export interface TranscriptSource {
 	file: string | null;
+	startedAt: number | null;
 	running: boolean;
 	reason: string;
 }
@@ -140,13 +141,13 @@ function attemptRow(attempt: TaskAttempt, index: number): AttemptRow {
 	return {
 		key: `${attempt.job_id ?? "none"}:${attempt.role}:${attempt.at ?? index}:${index}`,
 		role: attempt.role || "job",
-		runner: attempt.runner || NOT_RECORDED,
+		model: attempt.model || attempt.runner || NOT_RECORDED,
 		status: attempt.running
 			? "running"
 			: attempt.error_kind && attempt.error_kind !== "none"
 				? attempt.error_kind
 				: attempt.status,
-		detail: [attempt.model, attempt.policy].filter(Boolean).join(", "),
+		detail: attempt.policy,
 		duration:
 			attempt.duration_s != null
 				? formatDuration(attempt.duration_s)
@@ -177,6 +178,11 @@ function routingEvent(event: DeliverEvent, index: number): RoutingEvent {
 	};
 }
 
+function startOf(attempt: TaskAttempt): number | null {
+	if (!attempt.at) return null;
+	return Date.parse(attempt.at) / 1000 - (attempt.duration_s ?? 0);
+}
+
 function transcriptSource(
 	attempts: TaskAttempt[],
 	hasChecks: boolean,
@@ -188,17 +194,20 @@ function transcriptSource(
 	if (withFile?.transcript_file)
 		return {
 			file: withFile.transcript_file,
+			startedAt: startOf(withFile),
 			running: withFile.running,
 			reason: "",
 		};
 	if (attempts.length)
 		return {
 			file: null,
+			startedAt: null,
 			running: false,
 			reason: "No transcript was recorded for this node's attempts.",
 		};
 	return {
 		file: null,
+		startedAt: null,
 		running: false,
 		reason: hasChecks
 			? "No agent transcript. Verification results are under Summary."
@@ -238,12 +247,7 @@ function inspectLane(node: GraphNode): LaneInspector {
 			{ label: "Duration", value: details?.duration || NOT_RECORDED },
 			{ label: "Cost", value: details?.cost || NOT_RECORDED },
 		],
-		attempts: ordered.map((attempt, index) => ({
-			...attemptRow(attempt, index),
-			detail: [formatModelName(attempt.model), attempt.policy]
-				.filter(Boolean)
-				.join(", "),
-		})),
+		attempts: ordered.map(attemptRow),
 		unavailable: ordered.length ? [] : ["No attempts recorded for this lane."],
 		transcript: transcriptSource(ordered, false),
 	};
@@ -271,7 +275,6 @@ function inspectTask(
 	const unavailable: string[] = [];
 
 	const routeEvents = events.filter((event) => event.kind === "ROUTING");
-	const pool = latest?.pool.length ? latest.pool : (task?.pool ?? []);
 	const policy = latest?.policy || task?.policy || "";
 	const dropped = [
 		...new Set([
@@ -285,12 +288,10 @@ function inspectTask(
 			...ordered.flatMap((a) => a.tier_moves),
 		]),
 	];
-	const runner = latest?.runner || task?.runner || "";
+	const model =
+		latest?.model || task?.model || latest?.runner || task?.runner || "";
 	const pick: Fact[] = [];
-	if (runner) pick.push({ label: "Runner pick", value: runner });
-	if (latest?.model || task?.model)
-		pick.push({ label: "Model", value: latest?.model || task?.model || "" });
-	if (pool.length) pick.push({ label: "Pool", value: pool.join(", ") });
+	if (model) pick.push({ label: "Model", value: formatModelName(model) });
 	if (policy) pick.push({ label: "Policy", value: policy });
 	if (!pick.length && !routeEvents.length && !moves.length && !dropped.length)
 		unavailable.push("No routing data recorded for this node.");

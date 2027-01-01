@@ -3,6 +3,7 @@
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EnvironmentRow, HubItem } from "../../../api-types";
+import { environmentRow as row } from "../../../testing/environmentFixture";
 import { preview } from "../../../testing/preview";
 import { environments } from "../../state/environments.svelte";
 import { navigation } from "../../state/route.svelte";
@@ -19,40 +20,6 @@ function json(body: unknown): Response {
 		status: 200,
 		headers: { "content-type": "application/json" },
 	});
-}
-
-function row(over: Partial<EnvironmentRow> = {}): EnvironmentRow {
-	return {
-		actions: ["stop", "restart"],
-		availability: "available",
-		branch: "phase/bp-build",
-		current: true,
-		database_isolated: true,
-		effort: "e2e-bp",
-		generation: "healthy:1:2",
-		health: "healthy",
-		id: "env-1",
-		identity: { device: 1, inode: 2 },
-		kind: "phase",
-		owner_class: "human",
-		phase: "bp-build",
-		preview_url: "http://127.0.0.1:5214/",
-		reason: "",
-		sandbox: true,
-		seed: "demo",
-		services: [
-			{
-				health: "healthy",
-				name: "web",
-				url: "http://127.0.0.1:5214/",
-			},
-		],
-		state: "healthy",
-		task: "",
-		worktree: "/tmp/worktrees/bp-build",
-		cleanup: [],
-		...over,
-	};
 }
 
 function item(): HubItem {

@@ -3,11 +3,12 @@
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+	ConversationEntry,
+	ConversationResponse,
 	DeliverResponse,
 	PhaseBlueprint,
 	PhaseResponse,
 	TaskRow,
-	TranscriptResponse,
 } from "../../api-types";
 import { deliver, taskAttempt } from "../../testing/deliverFixture";
 import { FakeEventSource } from "../../testing/fakeEventSource";
@@ -18,6 +19,7 @@ import {
 	taskRow,
 } from "../../testing/phaseFixture";
 import { headCheck, repairRound } from "../../testing/stabilizeFixture";
+import { conversationEntry, story } from "../../testing/storyFixture";
 import type { Snapshot } from "../../types";
 
 let mounted: ReturnType<typeof mount> | undefined;
@@ -26,7 +28,7 @@ let deliverBody: DeliverResponse = deliver({});
 let phaseBlueprint: PhaseBlueprint = blueprint();
 let tasks: TaskRow[] = [];
 let calls: string[] = [];
-let transcript: (file: string) => Promise<Response> | Response;
+let transcript: (file: string, offset: number) => Promise<Response> | Response;
 
 const snapshot = (): Snapshot =>
 	({
@@ -63,8 +65,20 @@ function json(body: unknown, status = 200): Response {
 	});
 }
 
-const ok = (text: string, truncated = false): Response =>
-	json({ text, truncated } satisfies TranscriptResponse);
+const part = (...entries: Partial<ConversationEntry>[]): Response =>
+	json({
+		entries: entries.map((entry) =>
+			conversationEntry({ id: entry.text, ...entry }),
+		),
+		ends: [],
+		offset: 100,
+	} satisfies ConversationResponse);
+
+const ok = (text: string): Response => part({ text });
+const once =
+	(text: string) =>
+	(_file: string, offset: number): Response =>
+		offset ? part() : ok(text);
 
 const phaseBody = (): PhaseResponse =>
 	phaseResponse(
@@ -89,10 +103,12 @@ async function start(hash: string) {
 			if (url.includes("/api/token")) return json({ token });
 			if (url.includes("/api/areas")) return json([]);
 			if (url.includes("/api/phase")) return json(phaseBody());
-			if (url.includes("/api/deliver/transcript"))
-				return transcript(
-					new URL(url, "http://x").searchParams.get("file") ?? "",
-				);
+			if (url.includes("/api/live")) return json({ runs: [] });
+			if (url.includes("/api/deliver/story")) return json(story());
+			if (url.includes("/api/deliver/conversation")) {
+				const query = new URL(url, "http://x").searchParams;
+				return transcript(query.get("file") ?? "", Number(query.get("offset")));
+			}
 			if (url.includes("/api/deliver")) return json(deliverBody);
 			return json(snapshot());
 		}),
@@ -111,7 +127,10 @@ async function visit(hash: string) {
 
 const BUILD = "#/phase/dashboard/phase-overview/tab/build";
 const PLAN = "#/phase/dashboard/phase-overview/tab/plan";
-const transcriptCalls = () => calls.filter((c) => c.includes("/transcript"));
+const transcriptCalls = () =>
+	calls.filter((c) => c.includes("/deliver/conversation"));
+const talk = () =>
+	q("[data-inspector-transcript] [data-conversation]")?.textContent ?? "";
 const q = (selector: string) => document.querySelector<HTMLElement>(selector);
 const drawer = () => q("[data-build-drawer]");
 const dialog = () => q('[data-detail="node-inspector"]');
@@ -160,7 +179,7 @@ beforeEach(() => {
 	deliverBody = deliver({});
 	phaseBlueprint = blueprint();
 	tasks = [];
-	transcript = () => ok("line one\nline two");
+	transcript = once("line one");
 	vi.useFakeTimers();
 	globalThis.ResizeObserver ??= class {
 		observe() {}
@@ -215,7 +234,7 @@ describe("node inspector", () => {
 		).toEqual(["Expand", "Close"]);
 	});
 
-	it("R3 shows runner pick, dropped candidates, tier moves, and attempts", async () => {
+	it("R3 shows the picked model, dropped candidates, tier moves, and attempts", async () => {
 		tasks = [
 			taskRow("a", { wave: 1 }),
 			taskRow("b", { wave: 2 }),
@@ -228,9 +247,8 @@ describe("node inspector", () => {
 					task: "a",
 					job_id: "job-1",
 					runner: "codex-std",
-					model: "gpt-x",
+					model: "gpt-5",
 					policy: "preference",
-					pool: ["codex-std", "claude-sonnet"],
 					dropped: ["claude-sonnet: paused"],
 					tier_moves: ["standard → heavy"],
 					duration_s: 62,
@@ -249,7 +267,8 @@ describe("node inspector", () => {
 		await pick("a");
 		await openTab("attempts");
 		const text = drawer()?.textContent ?? "";
-		expect(text).toContain("codex-std");
+		expect(text).toContain("GPT-5");
+		expect(text).not.toContain("codex-std");
 		expect(text).toContain("claude-sonnet: paused");
 		expect(text).toContain("standard → heavy");
 		expect(text).toContain("1m 02s");
@@ -311,21 +330,20 @@ describe("node inspector", () => {
 		expect(transcriptCalls()).toHaveLength(0);
 	});
 
-	it("R3 fetches a bounded tail on demand and notes truncation", async () => {
+	it("R3 reads the conversation on demand and shows its text as text", async () => {
 		runningFixture();
-		transcript = () => ok("tail text <b>x</b>", true);
+		transcript = once("hello <b>x</b>");
 		await start(BUILD);
 		await pick("a");
 		expect(transcriptCalls()).toHaveLength(0);
 		await openTab("transcript");
 		expect(transcriptCalls()).toHaveLength(1);
 		expect(transcriptCalls()[0]).toContain("file=job-1.transcript");
-		expect(transcriptCalls()[0]).toContain("effort=dashboard");
-		expect(q(".node-inspector-transcript")?.textContent).toBe(
-			"tail text <b>x</b>",
-		);
-		expect(q(".node-inspector-transcript b")).toBeNull();
-		expect(q("[data-transcript-truncated]")).not.toBeNull();
+		expect(transcriptCalls()[0]).toContain("phase=phase-overview");
+		expect(transcriptCalls()[0]).toContain("offset=0");
+		expect(talk()).toContain("hello <b>x</b>");
+		await advance(1500);
+		expect(transcriptCalls()[1]).toContain("offset=100");
 	});
 
 	it("R3 distinguishes a missing file from a read error", async () => {
@@ -335,15 +353,16 @@ describe("node inspector", () => {
 		await start(BUILD);
 		await pick("a");
 		await openTab("transcript");
-		expect(q('[data-inspector-transcript="absent"]')).not.toBeNull();
+		expect(q("[data-conversation-absent]")).not.toBeNull();
 		await openTab("attempts");
 		transcript = () => json({ error: "boom" }, 500);
 		await openTab("transcript");
-		expect(q('[data-inspector-transcript="error"]')).not.toBeNull();
-		expect(q("[role=alert]")?.textContent).toContain("500");
+		expect(
+			q("[data-inspector-transcript] [role=alert]")?.textContent,
+		).toContain("500");
 	});
 
-	it("R3 polls every 2 seconds only while the transcript is visible for a running job", async () => {
+	it("R3 polls only while the transcript is visible for a running job", async () => {
 		runningFixture();
 		await start(BUILD);
 		await pick("a");
@@ -351,9 +370,9 @@ describe("node inspector", () => {
 		expect(transcriptCalls()).toHaveLength(0);
 		await openTab("transcript");
 		expect(transcriptCalls()).toHaveLength(1);
-		await advance(2000);
+		await advance(1500);
 		expect(transcriptCalls()).toHaveLength(2);
-		await advance(4000);
+		await advance(3000);
 		expect(transcriptCalls()).toHaveLength(4);
 	});
 
@@ -371,7 +390,7 @@ describe("node inspector", () => {
 		expect(transcriptCalls()).toHaveLength(1);
 		release();
 		await settle();
-		expect(q(".node-inspector-transcript")?.textContent).toBe("slow");
+		expect(talk()).toContain("slow");
 	});
 
 	it("R3 stops polling when the subtab changes", async () => {
@@ -427,7 +446,7 @@ describe("node inspector", () => {
 		expect(transcriptCalls()).toHaveLength(before);
 	});
 
-	it("R3 stops polling and fetches the final tail when the job completes", async () => {
+	it("R3 stops polling and reads the last part when the job completes", async () => {
 		runningFixture();
 		await start(BUILD);
 		await pick("a");
@@ -438,12 +457,12 @@ describe("node inspector", () => {
 				{ ...deliverBody.task_attempts[0], running: false, status: "ok" },
 			],
 		};
-		transcript = () => ok("final tail");
+		transcript = (_file, offset) => (offset ? ok("last words") : part());
 		token = "tok-2";
 		FakeEventSource.emit("tok-2");
 		await advance(2000);
 		await settle();
-		expect(q(".node-inspector-transcript")?.textContent).toBe("final tail");
+		expect(talk()).toContain("last words");
 		const before = transcriptCalls().length;
 		await advance(10000);
 		expect(transcriptCalls()).toHaveLength(before);
@@ -503,12 +522,10 @@ describe("node inspector", () => {
 		expect(pending.has("b.transcript")).toBe(true);
 		pending.get("a.transcript")?.();
 		await settle();
-		expect(q(".node-inspector-transcript")).toBeNull();
+		expect(talk()).toBe("");
 		pending.get("b.transcript")?.();
 		await settle();
-		expect(q(".node-inspector-transcript")?.textContent).toBe(
-			"text of b.transcript",
-		);
+		expect(talk()).toContain("text of b.transcript");
 	});
 
 	it("R3 moves between subtabs with the arrow keys", async () => {
@@ -551,8 +568,7 @@ describe("node inspector", () => {
 		expect(dialog()?.textContent).toContain("codex-std");
 		await openTab("transcript", "dialog");
 		expect(
-			q('[data-detail="node-inspector"] .node-inspector-transcript')
-				?.textContent,
+			q('[data-detail="node-inspector"] [data-conversation]')?.textContent,
 		).toContain("line one");
 		q('[data-detail="node-inspector"] [data-inspector-close]')?.click();
 		await settle();
@@ -740,7 +756,7 @@ describe("node inspector", () => {
 				}),
 			],
 		};
-		transcript = () => ok("lane tail <b>x</b>");
+		transcript = once("lane words");
 		await start(BUILD);
 		q('[data-graph-node="stabilize"]')?.click();
 		await settle();
@@ -758,25 +774,22 @@ describe("node inspector", () => {
 			"1m 30s",
 		);
 		expect(q('[data-inspector-field="Cost"]')?.textContent).toContain("$0.50");
-		expect(q("[data-inspector-attempts]")?.textContent).toContain("codex-std");
-		expect(q("[data-inspector-attempts]")?.textContent).toContain("Haiku 5.5");
+		expect(q("[data-inspector-attempts]")?.textContent).toContain(
+			"Claude Haiku 5.5",
+		);
 		expect(
 			document.querySelectorAll("[data-inspector-attempts] li"),
 		).toHaveLength(2);
 		expect(transcriptCalls()).toHaveLength(1);
 		expect(transcriptCalls()[0]).toContain("file=lane.transcript");
-		expect(q(".node-inspector-transcript")?.textContent).toBe(
-			"lane tail <b>x</b>",
-		);
-		expect(q(".node-inspector-transcript b")).toBeNull();
+		expect(talk()).toContain("lane words");
 		const expand = q("[data-inspector-expand]");
 		expand?.focus();
 		expand?.click();
 		await settle();
 		expect(
-			q('[data-detail="node-inspector"] .node-inspector-transcript')
-				?.textContent,
-		).toBe("lane tail <b>x</b>");
+			q('[data-detail="node-inspector"] [data-conversation]')?.textContent,
+		).toContain("lane words");
 		q('[data-detail="node-inspector"] [data-inspector-close]')?.click();
 		await settle();
 		await advance(0);
@@ -793,33 +806,6 @@ describe("node inspector", () => {
 		);
 		await settle();
 		expect(drawer()).toBeNull();
-	});
-
-	it("renders structured NDJSON transcripts as a readable timeline with a raw toggle", async () => {
-		runningFixture();
-		const ndjson = [
-			'{"type":"thread.started","thread_id":"t1"}',
-			'{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"Checking **tests**."}}',
-			'{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"/usr/bin/zsh -lc \\"uv run pytest\\"","aggregated_output":"FAILED test_x","exit_code":1}}',
-		].join("\n");
-		transcript = () => ok(ndjson);
-		await start(BUILD);
-		await pick("a");
-		await openTab("transcript");
-		expect(q("[data-transcript-timeline]")).not.toBeNull();
-		expect(q('[data-tx-entry="message"]')?.textContent).toContain(
-			"Checking tests.",
-		);
-		const cmd = q('[data-tx-step="command"]');
-		expect(cmd?.hasAttribute("open")).toBe(true);
-		expect(cmd?.textContent).toContain("uv run pytest");
-		expect(cmd?.textContent).toContain("exit 1");
-		q("[data-transcript-raw-toggle]")?.click();
-		await settle();
-		expect(q("[data-transcript-timeline]")).toBeNull();
-		expect(q("pre.node-inspector-transcript")?.textContent).toContain(
-			'"thread.started"',
-		);
 	});
 
 	it("opens on what the task delivers and the files in scope", async () => {

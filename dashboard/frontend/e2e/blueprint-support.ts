@@ -7,6 +7,7 @@ export const CSP =
 export type Theme = "light" | "dark";
 
 export const REVIEW_PHASE = "bp-build";
+export const LIVE_PHASE = "bp-build";
 export const REVIEW_STATES = [
 	"ready",
 	"running",
@@ -89,3 +90,38 @@ export async function expectNoHorizontalScroll(page: Page): Promise<void> {
 	}));
 	expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
 }
+
+export type LiveMode = "agent" | "checks";
+
+export async function setLive(
+	request: APIRequestContext,
+	mode?: LiveMode,
+): Promise<void> {
+	const response = await request.post(`/__e2e__/live/${LIVE_PHASE}`, {
+		params: mode ? { mode } : {},
+	});
+	await expect(response).toBeOK();
+}
+
+/** The live screens, with the run that each one needs and the part that shows it. */
+export const LIVE_SCREENS: readonly (readonly [
+	string,
+	LiveMode,
+	string,
+	string,
+])[] = [
+	["home-live", "agent", "/#/", "[data-live-line]"],
+	["runs-live", "agent", "/#/runs", "[data-live-line]"],
+	[
+		"phase-live-agent",
+		"agent",
+		`${phaseUrl(LIVE_PHASE)}/tab/build`,
+		"[data-live-step]",
+	],
+	[
+		"phase-live-checks",
+		"checks",
+		`${phaseUrl(LIVE_PHASE)}/tab/build`,
+		'[data-check-output="test-shop"]',
+	],
+];
