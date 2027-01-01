@@ -57,6 +57,7 @@ READ_ONLY: frozenset[str] = frozenset(
         "sessions report",
         "settings apply",
         "settings describe",
+        "settings providers",
         "settings preview",
         "settings reset",
         "settings validate",

@@ -290,7 +290,11 @@ set `[deliver] adapter`. See [runner pools](deliver.md#runner-pools).
 An adapter may also implement optional discovery. `discover(cwd)` returns a
 `ProviderDiscovery` from `orchestra.config.providers`, which reports installed
 state, sign-in state, a login instruction, and a `ModelCatalog`. Adapters that
-implement only `AgentAdapter.run` continue to load and run.
+implement only `AgentAdapter.run` continue to load and run. Discovery does not
+enable a provider, create a runner, or store credentials. Enable a provider
+with `[agents] enabled_providers` or an explicit runner, then select models
+as described in [runner pools](deliver.md#runner-pools). List discovery results
+with `orchestra settings providers`.
 
 ```python
 from pathlib import Path

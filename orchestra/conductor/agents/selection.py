@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import random
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Literal
 
 from orchestra.conductor.agents.ledger import Clock, JobEnd, JobStart, LedgerLine
@@ -25,6 +26,7 @@ class Route:
     min_context: int | None = None
     prefer: tuple[str, ...] = ()
     exclude: frozenset[str] = frozenset()
+    weights: Mapping[str, int] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -59,6 +61,7 @@ def route_for(
         policy=policy,
         needs=frozenset(needs),
         min_context=None if chosen is None else chosen.min_context,
+        weights=spec.weights,
     )
 
 
@@ -186,7 +189,7 @@ def _apply_policy(
     if route.policy == "round-robin":
         return _after_last_pick(route.pool, available, history)
     if route.policy == "weighted":
-        weights = [settings.runners[name].weight for name in available]
+        weights = [route.weights.get(name, settings.runners[name].weight) for name in available]
         return rng.choices(available, weights=weights)[0]
     return available[0]
 

@@ -638,6 +638,7 @@ STATICALLY_READ_ONLY_WITHOUT_A_CASE = frozenset(
         "settings apply",
         "settings describe",
         "settings preview",
+        "settings providers",
         "settings reset",
         "settings validate",
         "task resume",

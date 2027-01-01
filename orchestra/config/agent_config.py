@@ -6,6 +6,7 @@ import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Literal
 
 from orchestra.canon.config import SettingField
@@ -37,6 +38,22 @@ _AGENT_SOURCES = (CONFIG_PATH, "~/.canon/config.toml", LOCAL_CONFIG_PATH)
 AGENT_FIELDS: tuple[SettingField, ...] = (
     SettingField(
         "runners", "table", None, None, _AGENT_SOURCES, "Named runners that can take a job."
+    ),
+    SettingField(
+        "enabled_providers",
+        "list",
+        (),
+        None,
+        _AGENT_SOURCES,
+        "Providers enabled for discovered model selection.",
+    ),
+    SettingField(
+        "models",
+        "list",
+        (),
+        None,
+        _AGENT_SOURCES,
+        "Metadata for models selected by a tier.",
     ),
     SettingField("tier_order", "list", None, None, _AGENT_SOURCES, "Tiers from first try to last."),
     SettingField("tiers", "table", None, None, _AGENT_SOURCES, "Runner pools and pick policies."),
@@ -93,9 +110,37 @@ AGENT_QUOTA_FIELDS: tuple[SettingField, ...] = (
         "max_jobs", "int", None, None, _AGENT_SOURCES, "Jobs allowed in one quota window."
     ),
 )
+AGENT_MODEL_FIELDS: tuple[SettingField, ...] = (
+    SettingField("provider", "str", None, None, _AGENT_SOURCES, "Provider of the selected model."),
+    SettingField("model", "str", None, None, _AGENT_SOURCES, "Model id passed to the provider."),
+    SettingField("tags", "list", (), None, _AGENT_SOURCES, "Tags that a job route can require."),
+    SettingField("context", "int", None, None, _AGENT_SOURCES, "Context window of the model."),
+    SettingField(
+        "weight",
+        "int",
+        1,
+        None,
+        _AGENT_SOURCES,
+        "Weight of the generated runner in a weighted pool.",
+    ),
+    SettingField(
+        "quota", "table", None, None, _AGENT_SOURCES, "Job quota of the generated runner."
+    ),
+)
 AGENT_TIER_FIELDS: tuple[SettingField, ...] = (
     SettingField("pool", "list", None, None, _AGENT_SOURCES, "Runners of the tier."),
+    SettingField(
+        "models", "list", (), None, _AGENT_SOURCES, "Model references selected by the tier."
+    ),
     SettingField("policy", "str", None, None, _AGENT_SOURCES, "Pick policy of the tier."),
+    SettingField(
+        "weights",
+        "table",
+        None,
+        None,
+        _AGENT_SOURCES,
+        "Per-runner weights for the weighted policy.",
+    ),
 )
 AGENT_PROFILE_FIELDS: tuple[SettingField, ...] = (
     SettingField("pool", "list", None, None, _AGENT_SOURCES, "Runners allowed by the profile."),
@@ -117,6 +162,20 @@ class Quota:
 
 
 @dataclass(frozen=True)
+class ModelSpec:
+    provider: str
+    model: str
+    tags: frozenset[str] = frozenset()
+    context: int | None = None
+    weight: int = 1
+    quota: Quota | None = None
+
+    @property
+    def reference(self) -> str:
+        return f"{self.provider}:{self.model}"
+
+
+@dataclass(frozen=True)
 class RunnerSpec:
     name: str
     adapter: str
@@ -125,12 +184,15 @@ class RunnerSpec:
     context: int | None = None
     weight: int = 1
     quota: Quota | None = None
+    generated: bool = False
 
 
 @dataclass(frozen=True)
 class TierSpec:
     pool: tuple[str, ...]
     policy: Policy
+    weights: Mapping[str, int] = MappingProxyType({})
+    models: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,6 +212,14 @@ class AgentSettings:
     quota_wait_max_s: int = DEFAULT_QUOTA_WAIT_MAX_SECONDS
     pause_after_faults: int = DEFAULT_PAUSE_AFTER_FAULTS
     cooldown_s: int = DEFAULT_COOLDOWN_SECONDS
+    enabled_providers: tuple[str, ...] = ()
+    models: tuple[ModelSpec, ...] = ()
+
+
+def enabled_provider_names(settings: AgentSettings) -> frozenset[str]:
+    return frozenset(settings.enabled_providers) | {
+        runner.adapter for runner in settings.runners.values()
+    }
 
 
 def load_agent_settings(worktree: Path, primary: Path) -> AgentSettings:
@@ -239,13 +309,35 @@ def _known_keys(raw: Mapping[str, object], keys: Collection[str], label: str) ->
 
 def _parse_agents(raw: Mapping[str, object]) -> AgentSettings:
     _known_keys(raw, tuple(field.name for field in AGENT_FIELDS), "agents")
-    runners = {
-        name: _parse_runner(name, value)
-        for name, value in toml_table(raw.get("runners"), "agents.runners").items()
-    }
+    runners_raw = raw.get("runners")
+    runners = (
+        {}
+        if runners_raw is None
+        else {
+            name: _parse_runner(name, value)
+            for name, value in toml_table(runners_raw, "agents.runners").items()
+        }
+    )
+    enabled_providers = _parse_enabled_providers(raw.get("enabled_providers"))
+    models = _parse_models(raw.get("models"))
+    enabled = frozenset(enabled_providers) | {runner.adapter for runner in runners.values()}
+    metadata = {spec.reference: spec for spec in models}
+    explicit = frozenset(runners)
+    generated: dict[str, RunnerSpec] = {}
+    raw_tiers = toml_table(raw.get("tiers"), "agents.tiers")
+    for name, value in raw_tiers.items():
+        _prepare_tier(
+            value,
+            enabled,
+            metadata,
+            explicit,
+            generated,
+            f"agents.tiers.{name}",
+        )
+    runners.update(generated)
     tiers = {
         name: _parse_tier(value, runners, f"agents.tiers.{name}")
-        for name, value in toml_table(raw.get("tiers"), "agents.tiers").items()
+        for name, value in raw_tiers.items()
     }
     profiles = {
         name: _parse_profile(value, runners, f"agents.profiles.{name}")
@@ -267,6 +359,8 @@ def _parse_agents(raw: Mapping[str, object]) -> AgentSettings:
         cooldown_s=_non_negative_int(
             raw.get("cooldown_s", DEFAULT_COOLDOWN_SECONDS), "agents.cooldown_s"
         ),
+        enabled_providers=enabled_providers,
+        models=models,
     )
 
 
@@ -319,12 +413,190 @@ def _parse_pool(value: object, runners: Collection[str], label: str) -> tuple[st
     return pool
 
 
-def _parse_tier(value: object, runners: Collection[str], label: str) -> TierSpec:
+def _parse_enabled_providers(value: object) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    names = string_list(value, "agents.enabled_providers")
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            raise ProjectConfigError(f"agents.enabled_providers lists a provider twice: {name}")
+        seen.add(name)
+        try:
+            resolve_plugin("conductor.agent", name, key="agents.enabled_providers")
+        except PluginCatalogError as exc:
+            raise ProjectConfigError(str(exc)) from exc
+    return names
+
+
+def _parse_models(value: object) -> tuple[ModelSpec, ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ProjectConfigError("agents.models must be a list of tables")
+    models: list[ModelSpec] = []
+    seen: set[tuple[str, str]] = set()
+    for index, item in enumerate(value):  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # TOML parser values are dynamic until validated.
+        spec = _parse_model(item, f"agents.models.{index}")  # pyright: ignore[reportUnknownArgumentType]  # TOML parser values are dynamic until validated.
+        key = (spec.provider, spec.model)
+        if key in seen:
+            raise ProjectConfigError(
+                f"agents.models lists a model twice: {spec.provider}:{spec.model}"
+            )
+        seen.add(key)
+        models.append(spec)
+    return tuple(models)
+
+
+def _parse_model(value: object, label: str) -> ModelSpec:
+    raw = toml_table(value, label)
+    _known_keys(raw, tuple(field.name for field in AGENT_MODEL_FIELDS), label)
+    provider = optional_string(raw, "provider", label)
+    model = optional_string(raw, "model", label)
+    if provider is None:
+        raise ProjectConfigError(f"{label}.provider is required")
+    if model is None:
+        raise ProjectConfigError(f"{label}.model is required")
+    try:
+        resolve_plugin("conductor.agent", provider, key=f"{label}.provider")
+    except PluginCatalogError as exc:
+        raise ProjectConfigError(str(exc)) from exc
+    context = raw.get("context")
+    quota = raw.get("quota")
+    return ModelSpec(
+        provider=provider,
+        model=model,
+        tags=frozenset(string_list(raw.get("tags", []), f"{label}.tags")),
+        context=None if context is None else positive_int(context, f"{label}.context"),
+        weight=positive_int(raw.get("weight", 1), f"{label}.weight"),
+        quota=None if quota is None else _parse_quota(quota, f"{label}.quota"),
+    )
+
+
+def _parse_model_reference(value: str, label: str) -> tuple[str, str]:
+    provider, separator, model = value.partition(":")
+    if not separator or not provider or not model:
+        raise ProjectConfigError(f"{label} entries must be <provider>:<model>, got {value!r}")
+    return provider, model
+
+
+def _generate_runner(
+    reference: str,
+    *,
+    enabled: Collection[str],
+    metadata: Mapping[str, ModelSpec],
+    explicit: Collection[str],
+    generated: dict[str, RunnerSpec],
+    label: str,
+) -> None:
+    if reference in generated:
+        return
+    if reference in explicit:
+        raise ProjectConfigError(f"{label} generates a runner that already exists: {reference}")
+    provider, model = _parse_model_reference(reference, label)
+    try:
+        resolve_plugin("conductor.agent", provider, key=label)
+    except PluginCatalogError as exc:
+        raise ProjectConfigError(str(exc)) from exc
+    if provider not in enabled:
+        raise ProjectConfigError(
+            f"{label}: provider {provider} is not enabled; "
+            "add it to agents.enabled_providers or an explicit runner"
+        )
+    spec = metadata.get(reference)
+    generated[reference] = RunnerSpec(
+        name=reference,
+        adapter=provider,
+        model=model,
+        tags=frozenset() if spec is None else spec.tags,
+        context=None if spec is None else spec.context,
+        weight=1 if spec is None else spec.weight,
+        quota=None if spec is None else spec.quota,
+        generated=True,
+    )
+
+
+def _parse_tier_models(
+    value: object,
+    *,
+    enabled: Collection[str],
+    metadata: Mapping[str, ModelSpec],
+    explicit: Collection[str],
+    generated: dict[str, RunnerSpec],
+    label: str,
+) -> tuple[str, ...]:
+    models = string_list(value, f"{label}.models")
+    if not models:
+        raise ProjectConfigError(f"{label}.models must name at least one model")
+    seen: set[str] = set()
+    for reference in models:
+        if reference in seen:
+            raise ProjectConfigError(f"{label}.models lists a model twice: {reference}")
+        seen.add(reference)
+        _generate_runner(
+            reference,
+            enabled=enabled,
+            metadata=metadata,
+            explicit=explicit,
+            generated=generated,
+            label=f"{label}.models",
+        )
+    return models
+
+
+def _parse_weights(value: object, pool: Collection[str], label: str) -> Mapping[str, int]:
+    if value is None:
+        return MappingProxyType({})
+    raw = toml_table(value, label)
+    weights: dict[str, int] = {}
+    for name, weight in raw.items():
+        if name not in pool:
+            raise ProjectConfigError(f"{label} names a runner outside the pool: {name}")
+        weights[name] = positive_int(weight, f"{label}.{name}")
+    return MappingProxyType(weights)
+
+
+def _tier_table(value: object, label: str) -> Mapping[str, object]:
     raw = toml_table(value, label)
     _known_keys(raw, tuple(field.name for field in AGENT_TIER_FIELDS), label)
+    if ("pool" in raw) == ("models" in raw):
+        raise ProjectConfigError(f"{label} must set exactly one of pool or models")
+    return raw
+
+
+def _prepare_tier(
+    value: object,
+    enabled: Collection[str],
+    metadata: Mapping[str, ModelSpec],
+    explicit: Collection[str],
+    generated: dict[str, RunnerSpec],
+    label: str,
+) -> None:
+    raw = _tier_table(value, label)
+    if "models" in raw:
+        _parse_tier_models(
+            raw.get("models"),
+            enabled=enabled,
+            metadata=metadata,
+            explicit=explicit,
+            generated=generated,
+            label=label,
+        )
+
+
+def _parse_tier(value: object, runners: Collection[str], label: str) -> TierSpec:
+    raw = _tier_table(value, label)
+    models: tuple[str, ...] = ()
+    if "models" in raw:
+        models = string_list(raw.get("models"), f"{label}.models")
+        pool = models
+    else:
+        pool = _parse_pool(raw.get("pool"), runners, f"{label}.pool")
     return TierSpec(
-        pool=_parse_pool(raw.get("pool"), runners, f"{label}.pool"),
+        pool=pool,
         policy=_parse_policy(raw.get("policy"), f"{label}.policy"),
+        weights=_parse_weights(raw.get("weights"), pool, f"{label}.weights"),
+        models=models,
     )
 
 

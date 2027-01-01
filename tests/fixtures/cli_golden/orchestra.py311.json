@@ -869,6 +869,16 @@
   "stderr": "",
   "stdout": "usage: orchestra settings preview [-h] [--cwd CWD] [--revision REVISION]\n                                  [--scope {project,global,local}]\n                                  [--changes-file CHANGES_FILE]\n                                  [changes ...]\n\npositional arguments:\n  changes               KEY=VALUE changes\n\noptions:\n  -h, --help            show this help message and exit\n  --cwd CWD             Directory inside the repo (default: cwd)\n  --revision REVISION   Git revision for the project layer\n  --scope {project,global,local}\n                        Settings file to inspect or edit\n  --changes-file CHANGES_FILE\n                        JSON object of dotted setting paths\n"
  },
+ "help settings providers": {
+  "argv": [
+   "settings",
+   "providers",
+   "--help"
+  ],
+  "exit_code": 0,
+  "stderr": "",
+  "stdout": "usage: orchestra settings providers [-h] [--cwd CWD] [--revision REVISION]\n\noptions:\n  -h, --help           show this help message and exit\n  --cwd CWD            Directory inside the repo (default: cwd)\n  --revision REVISION  Git revision for the project layer\n"
+ },
  "help settings reset": {
   "argv": [
    "settings",
