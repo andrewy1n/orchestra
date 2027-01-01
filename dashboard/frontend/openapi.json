@@ -3699,6 +3699,26 @@
             ],
             "title": "Review State",
             "type": "string"
+          },
+          "tour": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewTourManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tour_state": {
+            "default": "no-tour",
+            "enum": [
+              "no-tour",
+              "available",
+              "unavailable"
+            ],
+            "title": "Tour State",
+            "type": "string"
           }
         },
         "required": [
@@ -5224,15 +5244,20 @@
             "type": "array"
           },
           "video": {
-            "title": "Video",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video"
           }
         },
         "required": [
           "revision",
-          "video",
           "files",
-          "chapters",
           "screens"
         ],
         "title": "ReviewMedia",
@@ -5446,6 +5471,152 @@
           "images"
         ],
         "title": "ReviewScreen",
+        "type": "object"
+      },
+      "ReviewTourImage": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "width",
+          "after"
+        ],
+        "title": "ReviewTourImage",
+        "type": "object"
+      },
+      "ReviewTourManifest": {
+        "properties": {
+          "base": {
+            "title": "Base",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewTourScenario"
+            },
+            "title": "Scenarios",
+            "type": "array"
+          },
+          "script": {
+            "title": "Script",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "base",
+          "digest",
+          "script"
+        ],
+        "title": "ReviewTourManifest",
+        "type": "object"
+      },
+      "ReviewTourScenario": {
+        "properties": {
+          "before_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Error"
+          },
+          "clip": {
+            "title": "Clip",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewTourImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "new": {
+            "title": "New",
+            "type": "boolean"
+          },
+          "result": {
+            "enum": [
+              "passed",
+              "failed"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "screenshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenshot"
+          },
+          "sentence": {
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sentence",
+          "new",
+          "result",
+          "clip"
+        ],
+        "title": "ReviewTourScenario",
         "type": "object"
       },
       "ReviewVerdict": {
@@ -9635,6 +9806,7 @@
         "responses": {
           "200": {
             "content": {
+              "image/png": {},
               "image/webp": {},
               "video/webm": {}
             },
@@ -9642,6 +9814,7 @@
           },
           "206": {
             "content": {
+              "image/png": {},
               "image/webp": {},
               "video/webm": {}
             },

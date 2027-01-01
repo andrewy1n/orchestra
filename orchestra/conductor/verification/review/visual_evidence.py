@@ -50,7 +50,7 @@ class Chapter:
 @dataclass(frozen=True)
 class VisualEvidence:
     pairs: tuple[ImagePair, ...]
-    video: Path
+    video: Path | None
     before_reason: str | None
     unchanged: tuple[ImagePair, ...] = ()
     chapters: tuple[Chapter, ...] = ()
@@ -60,7 +60,7 @@ class VisualEvidence:
 @dataclass(frozen=True)
 class _Capture:
     images: dict[str, tuple[tuple[int, int], bytes]]
-    video: Path
+    video: Path | None
     chapters: tuple[Chapter, ...]
 
 
@@ -168,14 +168,22 @@ def _read_capture(directory: Path, revision: str, *, comparison: bool = False) -
         names = string_list(data.get("images"), "manifest.images")
         if not names:
             raise VisualEvidenceError("manifest has no images")
-        if data.get("video") != "walkthrough.webm":
-            raise VisualEvidenceError("manifest must name walkthrough.webm")
-        video = _capture_path(directory, "walkthrough.webm")
-        video_stat = video.stat()
-        if not S_ISREG(video_stat.st_mode):
-            raise VisualEvidenceError(f"video is not a regular file: {video.name}")
-        if video_stat.st_size == 0:
-            raise VisualEvidenceError(f"empty video: {video.name}")
+        has_video = "video" in data
+        has_chapters = "chapters" in data
+        video: Path | None = None
+        if has_video:
+            if data.get("video") != "walkthrough.webm":
+                raise VisualEvidenceError("manifest must name walkthrough.webm")
+            video = _capture_path(directory, "walkthrough.webm")
+            video_stat = video.stat()
+            if not S_ISREG(video_stat.st_mode):
+                raise VisualEvidenceError(f"video is not a regular file: {video.name}")
+            if video_stat.st_size == 0:
+                raise VisualEvidenceError(f"empty video: {video.name}")
+        if has_video and not has_chapters and not comparison:
+            raise VisualEvidenceError("manifest video needs chapters")
+        if has_chapters and not has_video:
+            raise VisualEvidenceError("manifest chapters need video")
         images: dict[str, tuple[tuple[int, int], bytes]] = {}
         widths: dict[str, set[int]] = {}
         for name in names:
@@ -194,9 +202,7 @@ def _read_capture(directory: Path, revision: str, *, comparison: bool = False) -
             raise VisualEvidenceError("incomplete manifest: PNG files differ from the image list")
         # The merge base can predate chapters. Only its images are used for comparison.
         chapters = (
-            ()
-            if comparison and "chapters" not in data
-            else _read_chapters(data.get("chapters"), set(widths))
+            _read_chapters(data.get("chapters"), set(widths)) if has_video and has_chapters else ()
         )
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise VisualEvidenceError(f"{manifest}: {error}") from error
@@ -273,7 +279,11 @@ def _base_capture(
                 if (tree / ".git").is_file():
                     git.text("worktree", "remove", "--force", str(tree))
             staged.rename(cache)
-            return _Capture(captured.images, cache / captured.video.name, captured.chapters)
+            return _Capture(
+                captured.images,
+                cache / captured.video.name if captured.video is not None else None,
+                captured.chapters,
+            )
 
 
 def read_visual_evidence(

@@ -300,6 +300,7 @@ def seed(
     if blueprints:
         seed_blueprints(store_root, env, create, transition)
         seed_review_media(store_root)
+        seed_review_tour(store_root)
 
     if work_walkthrough:
         transition("score:phase", PHASE, "in_progress")
@@ -835,6 +836,8 @@ REVIEW_STATES = (
     "merged",
     "noui",
     "single-demo",
+    "tour",
+    "tour-unavailable",
     "refused",
     "unchecked",
 )
@@ -889,6 +892,12 @@ PLAIN_DIFF = (("tests", 3, 140, 2), ("code", 2, 19, 5), ("docs", 1, 24, 26))
 DRAFT_DIFF = (("code", 2, 12, 3),)
 
 
+REVIEW_TOUR_SCENARIOS = (
+    ("show-review", "The Review tab leads with the scenario tour.", "review"),
+    ("refuse-stale-merge", "The Review tab refuses a stale merge.", "refusal"),
+)
+
+
 def seed_review_media(store_root: Path) -> None:
     directory = phase_deliver_dir(store_root, REVIEW_PHASE) / "visual" / REVIEW_HEAD
     directory.mkdir(parents=True)
@@ -915,6 +924,51 @@ def seed_review_media(store_root: Path) -> None:
         "chapters": [{"screen": name, "start": start} for name, start, _state in REVIEW_SCREENS],
         "screens": screens,
         "files": sorted(files),
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def seed_review_tour(store_root: Path) -> None:
+    directory = phase_deliver_dir(store_root, REVIEW_PHASE) / "tour" / REVIEW_HEAD
+    directory.mkdir(parents=True)
+    (directory / "tour.ts").write_text("// Fixture tour script.\n", encoding="utf-8")
+    scenarios: list[JsonValue] = []
+    for identifier, sentence, image_name in REVIEW_TOUR_SCENARIOS:
+        clip = f"{identifier}.webm"
+        (directory / clip).write_bytes(_WALKTHROUGH_WEBM)
+        images: list[JsonValue] = []
+        for width, size in REVIEW_WIDTHS.items():
+            before = f"{identifier}-{image_name}-{width}-before.png"
+            after = f"{identifier}-{image_name}-{width}.png"
+            Image.new("RGB", size, "navy").save(directory / before)
+            Image.new("RGB", size, "teal").save(directory / after)
+            images.append(
+                {
+                    "name": image_name,
+                    "width": int(width),
+                    "before": before,
+                    "after": after,
+                }
+            )
+        scenarios.append(
+            {
+                "id": identifier,
+                "sentence": sentence,
+                "new": False,
+                "result": "passed",
+                "error": None,
+                "screenshot": None,
+                "clip": clip,
+                "before_error": None,
+                "images": images,
+            }
+        )
+    manifest: JsonObject = {
+        "revision": REVIEW_HEAD,
+        "base": "b" * 40,
+        "digest": "e2e-tour",
+        "script": "tour.ts",
+        "scenarios": scenarios,
     }
     (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 

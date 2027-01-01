@@ -5,7 +5,11 @@ import type {
 	ReviewMedia,
 } from "../../../api-types";
 import type { PrBadge } from "../../../phaseChrome";
-import { reviewFinding } from "../../../testing/reviewFixture";
+import {
+	REVIEW_HEAD,
+	reviewFinding,
+	reviewTour,
+} from "../../../testing/reviewFixture";
 import {
 	cardModel,
 	changeView,
@@ -22,6 +26,7 @@ import {
 	playableChapters,
 	screensView,
 	skipTarget,
+	tourMedia,
 	verdictView,
 } from "./reviewModel";
 
@@ -51,6 +56,7 @@ function review(
 ): PhaseReviewResponse {
 	return {
 		demo_state: "no-demo",
+		tour_state: "no-tour",
 		github_state: "available",
 		pull_request: {
 			number: 242,
@@ -758,6 +764,47 @@ describe("screens and chapters", () => {
 		expect(url).toContain("/api/phase/review/media?");
 		expect(url).toContain(`revision=${HEAD}`);
 		expect(url).toContain("file=a+b.webp");
+	});
+
+	it("turns a tour scenario into the image pairs of ScreenPairs", () => {
+		const tour = reviewTour();
+		const first = tour.scenarios?.[0];
+		if (!first) throw new Error("tour fixture has no scenario");
+		const view = tourMedia(tour, first);
+		expect(view.revision).toBe(REVIEW_HEAD);
+		expect(view.video).toBeNull();
+		expect(view.screens).toEqual([
+			{
+				name: "review",
+				state: "changed",
+				images: {
+					"1280": {
+						before: "review-tab-review-1280-before.png",
+						after: "review-tab-review-1280.png",
+					},
+					"390": {
+						before: "review-tab-review-390-before.png",
+						after: "review-tab-review-390.png",
+					},
+				},
+			},
+		]);
+	});
+
+	it("accepts a capture without a video or chapters", () => {
+		const withoutVideo: ReviewMedia = {
+			revision: HEAD,
+			files: ["home.webp"],
+			screens: [
+				{
+					name: "home",
+					state: "changed",
+					images: { "1280": { before: null, after: "home.webp" } },
+				},
+			],
+		};
+		expect(playableChapters(withoutVideo)).toEqual([]);
+		expect(screensView(withoutVideo, "1280", false).rows).toHaveLength(1);
 	});
 });
 

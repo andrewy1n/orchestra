@@ -1407,6 +1407,22 @@ contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidenc
 
 [[handler]]
 path = "dashboard/backend/review.py"
+function = "_tour_fields"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "marks tour_state unavailable when the retained tour manifest is corrupt or unreadable"
+contract = "docs/guides/failure-contracts.md#A corrupt tour manifest is unavailable"
+
+[[handler]]
+path = "orchestra/conductor/landing/visual_report.py"
+function = "_tour_for_report"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "leaves out a corrupt or unreadable tour manifest and still publishes the fixed capture"
+contract = "docs/guides/failure-contracts.md#A corrupt tour manifest is unavailable"
+
+[[handler]]
+path = "dashboard/backend/review.py"
 function = "_place_worktree"
 catches = ["OSError", "ToolError", "ValueError"]
 index = 0
