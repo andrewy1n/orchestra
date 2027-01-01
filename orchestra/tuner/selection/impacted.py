@@ -30,6 +30,7 @@ from orchestra.tuner.selection.coverage_map import (
     can_load_tests,
     read_coverage_map,
 )
+from orchestra.tuner.selection.python_imports import importable_names, importers_by_name
 from orchestra.tuner.selection.settings import (
     PLUGIN_ID,
     always_patterns,
@@ -274,8 +275,9 @@ def choose_tests(
 ) -> Selection:
     """Return the sorted test files to run and the changed paths with a reduced selection.
 
-    With `since_earlier`, `changes` starts at an earlier result. The map cannot tell which
-    phase tests load a changed file, so all of them run when a change can affect a test.
+    With `since_earlier`, `changes` starts at an earlier result. The map is older than the
+    phase, so the phase files that load a changed file select their tests again, and all
+    phase tests run when a change can affect a test.
     """
     present = frozenset(tracked)
     phase_tests = frozenset(
@@ -299,11 +301,15 @@ def choose_tests(
         ),
         named_only=phase_tests if since_earlier else frozenset(),
     )
-    affects_phase_tests = not since_earlier or any(
-        not is_test_module(change.path, roots)
-        and (can_load_tests(change.path, source_roots) or _under_test_root(change.path, roots))
+    loaded = tuple(
+        change.path
         for change in changes
+        if not is_test_module(change.path, roots)
+        and (can_load_tests(change.path, source_roots) or _under_test_root(change.path, roots))
     )
+    affects_phase_tests = not since_earlier or bool(loaded)
+    if since_earlier:
+        changes = (*changes, *chooser.dependent_changes(loaded, changes, phase_changes))
     selected: set[str] = set(phase_tests) if affects_phase_tests else set()
     reduced: list[ReducedCase] = []
     for change in changes:
@@ -344,6 +350,52 @@ class _Chooser:
         if self.named_only:
             found |= self.named_only.intersection(self._covering(change.path))
         return found, reason
+
+    def dependent_changes(
+        self,
+        paths: Sequence[str],
+        changes: Sequence[ChangedFile],
+        phase_changes: Sequence[ChangedFile],
+    ) -> tuple[ChangedFile, ...]:
+        """Phase changes that load one of `paths`, directly or through other files."""
+        dependents = self._dependents(paths)
+        seen = {change.path for change in changes}
+        found = {
+            change.path: change
+            for change in phase_changes
+            if change.path in dependents and change.path not in seen
+        }
+        return tuple(found.values())
+
+    def _dependents(self, paths: Sequence[str]) -> set[str]:
+        if self.root is None or not self.head or not paths:
+            return set()
+        importers = importers_by_name(Git(self.root), self.head)
+        seen = set(paths)
+        frontier = list(paths)
+        while frontier:
+            readers: set[str] = set()
+            needles: set[str] = set()
+            for path in frontier:
+                if path.endswith(".py"):
+                    for name in importable_names(path):
+                        readers.update(importers.get(name, ()))
+                    module = path[:-3].replace("/", ".")
+                    needles.update(item for item in (path, module) if "." in item)
+                else:
+                    needles.update((path, PurePosixPath(path).name))
+            readers.update(_readers(self.root, self.head, sorted(needles)))
+            frontier = [
+                reader
+                for reader in readers - seen
+                if not is_test_module(reader, self.roots)
+                and (
+                    can_load_tests(reader, self.source_roots)
+                    or _under_test_root(reader, self.roots)
+                )
+            ]
+            seen.update(frontier)
+        return seen.difference(paths)
 
     def _by_rule(self, change: ChangedFile) -> tuple[set[str], str | None]:
         path = change.path
@@ -457,20 +509,23 @@ def _names(path: str) -> list[str]:
     return needles
 
 
-def _readers(root: Path, head: str, needles: Sequence[str], path: str) -> tuple[str, ...]:
+def _readers(root: Path, head: str, needles: Sequence[str], path: str = "") -> tuple[str, ...]:
+    if not needles:
+        return ()
+    patterns = [argument for needle in needles for argument in ("-e", needle)]
+    args = ("grep", "-l", "-z", "-F", *patterns, head)
     git = Git(root)
+    result = git.run(*args)
+    if result.returncode == 1:
+        return ()
+    if result.returncode != 0:
+        git.text(*args)
+    prefix = f"{head}:"
     found: set[str] = set()
-    for needle in needles:
-        result = git.run("grep", "-l", "-z", "-F", "--", needle, head)
-        if result.returncode == 1:
-            continue
-        if result.returncode != 0:
-            git.text("grep", "-l", "-z", "-F", "--", needle, head)
-        prefix = f"{head}:"
-        for line in result.stdout.split("\0"):
-            name = line[len(prefix) :] if line.startswith(prefix) else line
-            if name and name != path:
-                found.add(name)
+    for line in result.stdout.split("\0"):
+        name = line[len(prefix) :] if line.startswith(prefix) else line
+        if name and name != path:
+            found.add(name)
     return tuple(sorted(found))
 
 

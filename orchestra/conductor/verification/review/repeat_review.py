@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 from collections.abc import Iterator, Sequence
 from pathlib import Path, PurePosixPath
 
@@ -12,6 +11,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import Record
 from orchestra.conductor.verification.evidence.head_evidence import latest, phase_review_runs
 from orchestra.tools import Git
+from orchestra.tuner.selection.python_imports import imported_names
 
 SKIPPED_DIRS = frozenset({".git", ".worktrees", ".venv", "venv", "node_modules", "__pycache__"})
 
@@ -61,28 +61,6 @@ def _module_names(path: str) -> list[str]:
     return [".".join(parts)] if parts else []
 
 
-def _imports(source: str, path: str = "") -> set[str]:
-    found: set[str] = set()
-    package = list(PurePosixPath(path).parent.parts) if path else []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level == 0:
-                prefix = node.module.split(".") if node.module else []
-            elif node.level - 1 > len(package):
-                continue
-            else:
-                prefix = package[: len(package) - (node.level - 1)]
-                prefix += node.module.split(".") if node.module else []
-            if not prefix:
-                continue
-            dotted = ".".join(prefix)
-            found.add(dotted)
-            found.update(f"{dotted}.{alias.name}" for alias in node.names)
-    return found
-
-
 def _python_files(repo: Path) -> Iterator[Path]:
     for path in sorted(repo.rglob("*.py")):
         relative = path.relative_to(repo)
@@ -96,7 +74,7 @@ def _scan(repo: Path) -> tuple[dict[str, set[str]], list[str]]:
     for path in _python_files(repo):
         relative = path.relative_to(repo).as_posix()
         try:
-            imports[relative] = _imports(path.read_text(encoding="utf-8"), relative)
+            imports[relative] = imported_names(path.read_text(encoding="utf-8"), relative)
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
             unscanned.append(relative)
     return imports, unscanned
