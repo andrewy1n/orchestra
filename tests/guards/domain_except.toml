@@ -1680,13 +1680,6 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
 function = "_CheckExecution._split_plugin_attempt"
-catches = ["RunnerFault"]
-index = 0
-reason = "records a runner that could not load as a failed check naming the runner"
-
-[[handler]]
-path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
 catches = ["Exception"]
 index = 3
 reason = "records a child environment failure as a failed verification admission"
@@ -1694,31 +1687,40 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
-catches = ["Exception"]
-index = 4
-reason = "records a failed runner estimate as a failed check naming the runner and cause"
+function = "_CheckExecution._routed_attempt"
+catches = ["RunnerFault"]
+index = 0
+reason = "drops a runner that could not load and records its fault before trying the next one"
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
+catches = ["Exception"]
+index = 0
+reason = "drops a runner whose estimate raised and records its fault before trying the next one"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._routed_attempt"
 catches = ["RunnerAdmissionError"]
 index = 0
-reason = "records a failed host admission as a failed check before it runs"
+reason = "records a failed host admission as a failed check before the next runner"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
 catches = ["RunnerFault"]
 index = 1
-reason = "records a runner fault as a failed check with the runner name and cause"
+reason = "drops a runner fault, records its cause and tries the next runner"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
 catches = ["Exception"]
-index = 5
+index = 1
 reason = "records a failed conclusion as a failed plugin check with the cause"
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 

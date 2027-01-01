@@ -286,17 +286,19 @@ Register a class in `orchestra.conductor.check_runner` that implements `CheckRun
 `start`, `poll`, `collect`, and `cancel`.
 
 `estimate` receives a `RunnerContext` and returns a `RunnerEstimate` with the predicted
-queue and run seconds, or an unavailable reason. `start` receives the context and an
-`admit` callback, calls it before the host slot can be used, and returns an adapter handle.
-`poll` returns whether the handle finished. `collect` returns a `RunnerReport` with one
-`GroupReport` for each group that ran: its files, exit code, output, and JUnit report.
+queue and run seconds, or an unavailable reason. It sets `remote = true` for a remote
+runner; the default is false. `start` receives the context and an `admit` callback,
+calls it before the host slot can be used, and returns an adapter handle. A remote runner
+does not take the host slot. `poll` returns whether the handle finished. `collect`
+returns a `RunnerReport` with one `GroupReport` for each group that ran: its files, exit
+code, output, and JUnit report. Its optional `address` is the address of the remote run.
 `cancel` stops the handle. The check owns the slot and cancels a handle that did not
 finish.
 
 The adapter id is the `adapter` of an `[verification.runners.<name>]` table. Set the
 route in `[verification.routing]`. The built-in `local` adapter runs the test groups in
 one worker process. See [Check runners](verification.md#check-runners) for the config keys
-and the recorded timing fields.
+and the recorded timing and routing fields.
 
 ## Agent adapter plugins
 

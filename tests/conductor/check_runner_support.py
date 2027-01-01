@@ -7,12 +7,14 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from orchestra.canon import extensions
 from orchestra.canon.types import JsonObject
 from orchestra.conductor.verification.runners import (
     CheckRunner,
@@ -197,6 +199,7 @@ class _Handle:
     root: Path
     work: TestWork
     directory: Path
+    config: JsonObject
     current: int = 0
     process: ProcessHandle | None = None
     output_path: Path | None = None
@@ -207,17 +210,75 @@ class _Handle:
     finished: bool = False
 
 
+def _config_number(config: JsonObject, key: str, default: float = 0.0) -> float:
+    value = config.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"test runner config {key} must be a number")
+    return float(value)
+
+
+def _config_text(config: JsonObject, key: str) -> str | None:
+    value = config.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"test runner config {key} must be text")
+    return value
+
+
+def _config_bool(config: JsonObject, key: str) -> bool:
+    value = config.get(key, False)
+    if not isinstance(value, bool):
+        raise ValueError(f"test runner config {key} must be a boolean")
+    return value
+
+
+def _fault_message(config: JsonObject, operation: str) -> str:
+    message = _config_text(config, "fault_message")
+    return message if message is not None else f"test runner fault in {operation}"
+
+
+def _trace(config: JsonObject, line: str) -> None:
+    path = _config_text(config, "trace")
+    if path is not None:
+        with Path(path).open("a", encoding="utf-8") as stream:
+            stream.write(f"{line}\n")
+
+
 class ContractRunner:
     """A small test-only adapter that runs groups directly in the check process."""
 
     def estimate(self, context: RunnerContext) -> RunnerEstimate:
-        del context
-        return RunnerEstimate(queue_s=0.0, run_s=0.0)
+        config = context.config
+        _trace(config, "estimate")
+        delay = _config_number(config, "estimate_delay_s")
+        if delay > 0:
+            time.sleep(delay)
+        if _config_text(config, "fault") == "estimate":
+            raise RuntimeError(_fault_message(config, "estimate"))
+        remote = _config_bool(config, "remote")
+        reason = _config_text(config, "reason")
+        if reason is not None:
+            return RunnerEstimate(reason=reason, remote=remote)
+        return RunnerEstimate(
+            queue_s=_config_number(config, "queue_s"),
+            run_s=_config_number(config, "run_s"),
+            remote=remote,
+        )
 
     def start(self, context: RunnerContext, admit: Callable[[], None]) -> object:
-        admit()
+        config = context.config
+        _trace(config, "start")
+        remote = _config_bool(config, "remote")
+        if not remote:
+            admit()
+        delay = _config_number(config, "delay_s")
+        if delay > 0:
+            time.sleep(delay)
+        if _config_text(config, "fault") == "start":
+            raise RuntimeError(_fault_message(config, "start"))
         directory = Path(tempfile.mkdtemp(prefix="contract-runner-"))
-        handle = _Handle(context.root, context.work, directory, started=time.monotonic())
+        handle = _Handle(context.root, context.work, directory, config, started=time.monotonic())
         self._launch(handle)
         return handle
 
@@ -245,6 +306,8 @@ class ContractRunner:
     def poll(self, handle: object) -> bool:
         if not isinstance(handle, _Handle):
             raise TypeError("contract runner received an unknown handle")
+        if _config_text(handle.config, "fault") == "poll":
+            raise RuntimeError(_fault_message(handle.config, "poll"))
         if handle.finished:
             return True
         assert handle.process is not None
@@ -274,6 +337,8 @@ class ContractRunner:
     def collect(self, handle: object) -> RunnerReport:
         if not isinstance(handle, _Handle):
             raise TypeError("contract runner received an unknown handle")
+        if _config_text(handle.config, "fault") == "collect":
+            raise RuntimeError(_fault_message(handle.config, "collect"))
         from orchestra.tuner.plugins.work import GroupReport
 
         report = RunnerReport(
@@ -282,6 +347,7 @@ class ContractRunner:
                 for files, code, output, junit in handle.reports
             ),
             run_s=handle.run_s,
+            address=_config_text(handle.config, "address"),
         )
         self._cleanup(handle)
         return report
@@ -303,3 +369,35 @@ class ContractRunner:
         import shutil
 
         shutil.rmtree(handle.directory, ignore_errors=True)
+
+
+def register_test_runner(monkeypatch: pytest.MonkeyPatch, adapter_id: str = "test") -> None:
+    """Register ContractRunner as a `conductor.check_runner` adapter for one test."""
+    original = extensions.metadata.entry_points
+    metadata_entries = (
+        SimpleNamespace(name="v2", value="module:obj", group=extensions.PLUGIN_API_GROUP),
+        SimpleNamespace(
+            name=adapter_id,
+            value='{"type":"object"}',
+            group=extensions.PLUGIN_CONFIG_GROUP,
+        ),
+    )
+    entry = SimpleNamespace(
+        name=adapter_id,
+        value="tests.conductor.check_runner_support:ContractRunner",
+        group="orchestra.conductor.check_runner",
+        dist=SimpleNamespace(
+            read_text=lambda _name: "Name: test-runner\nVersion: 1.0\n",
+            entry_points=metadata_entries,
+        ),
+        load=lambda: ContractRunner,
+    )
+
+    def discover(*, group: str | None = None) -> tuple[object, ...]:
+        existing: object = original() if group is None else original(group=group)
+        entries = tuple(existing) if isinstance(existing, Iterable) else (existing,)
+        if group != "orchestra.conductor.check_runner":
+            return entries
+        return (*entries, entry)
+
+    monkeypatch.setattr(extensions.metadata, "entry_points", discover)

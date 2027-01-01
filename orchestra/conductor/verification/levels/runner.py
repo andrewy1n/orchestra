@@ -7,7 +7,7 @@ import os
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -38,7 +38,9 @@ from orchestra.conductor.verification.runners import (
     CheckRunner,
     RunnerAdmissionError,
     RunnerContext,
+    RunnerEstimate,
     RunnerFault,
+    choose_runner,
     run_runner,
 )
 from orchestra.config.project_config import (
@@ -63,7 +65,7 @@ from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
 from orchestra.tuner.plugins.api import EarlierResult
 from orchestra.tuner.plugins.technique import TechniqueResult
-from orchestra.tuner.plugins.work import RunnerReport
+from orchestra.tuner.plugins.work import RunnerReport, TestWork
 
 PASS = "pass"
 FAIL = "fail"
@@ -182,6 +184,29 @@ def _shell(
 
 
 @dataclass
+class _RouteEntry:
+    runner: str
+    predicted_queue_s: float | None = None
+    predicted_run_s: float | None = None
+    reason: str = ""
+    fault: str = ""
+    address: str | None = None
+
+    def to_json(self) -> JsonObject:
+        value: JsonObject = {"runner": self.runner}
+        if self.predicted_queue_s is not None and self.predicted_run_s is not None:
+            value["predicted_queue_s"] = self.predicted_queue_s
+            value["predicted_run_s"] = self.predicted_run_s
+        if self.reason:
+            value["reason"] = self.reason
+        if self.fault:
+            value["fault"] = self.fault
+        if self.address:
+            value["address"] = self.address
+        return value
+
+
+@dataclass
 class _AttemptState:
     pytest_root: Path
     exits: list[int]
@@ -193,6 +218,7 @@ class _AttemptState:
     predicted_queue_s: float | None = None
     predicted_run_s: float | None = None
     run_s: float | None = None
+    routing: list[_RouteEntry] = field(default_factory=list)
 
     @classmethod
     def fresh(cls, root: Path) -> _AttemptState:
@@ -208,6 +234,17 @@ class _AttemptState:
 
 def _valid_seconds(value: float) -> bool:
     return math.isfinite(value) and value >= 0
+
+
+def _estimate_times(estimate: RunnerEstimate) -> tuple[float, float] | None:
+    if estimate.reason:
+        return None
+    queue, run = estimate.queue_s, estimate.run_s
+    if queue is None or run is None:
+        return None
+    if not _valid_seconds(queue) or not _valid_seconds(run):
+        return None
+    return float(queue), float(run)
 
 
 def _load_runner(spec: CheckRunnerSpec) -> CheckRunner:
@@ -274,6 +311,7 @@ class _CheckExecution:
         self._admitted = False
         self._runner_steps: bool | None = None
         self._attempt_predicted_run_s: float | None = None
+        self._pinned_runner: str | None = None
 
     def _ensure_admission(self, predicted_s: float | None = None) -> None:
         if self._admitted:
@@ -410,15 +448,14 @@ class _CheckExecution:
     def _split_plugin_attempt(self) -> CheckOutcome:
         if self.check.plugin is None or self.plugins is None:
             return self._outcome(FAIL, None)
+        plugins = self.plugins
         plugin_id = self.check.plugin
         try:
             routing = self._routing()
         except Exception as error:
             cause = f"{type(error).__name__}: {error}"
             return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
-        spec = routing.runner
-        runner_name = spec.name
-        self._attempt.runner = runner_name
+        self._attempt.runner = routing.pool[0]
         self._attempt_predicted_run_s = None
         selection_started = time.monotonic()
         try:
@@ -427,7 +464,7 @@ class _CheckExecution:
                 self.check,
                 plugin_id,
                 self.revision,
-                self.plugins,
+                plugins,
                 self.check.timeout,
             )
         except PluginTimeout:
@@ -453,7 +490,7 @@ class _CheckExecution:
                     self.check,
                     plugin_id,
                     self.revision,
-                    self.plugins,
+                    plugins,
                     work,
                     RunnerReport(),
                 )
@@ -461,10 +498,6 @@ class _CheckExecution:
                 cause = f"{type(error).__name__}: {error}"
                 return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
             return self._technique_outcome(technique)
-        try:
-            adapter = _load_runner(spec)
-        except RunnerFault as fault:
-            return self._outcome(FAIL, None, reason=str(fault))
         try:
             settings = budget.child_environment(self.env)
         except Exception as error:
@@ -476,90 +509,230 @@ class _CheckExecution:
         child_env = {**self.env, **settings}
         workers = int(settings[budget.WORKERS])
         times_path = Path(work.times_path) if work.times_path is not None else None
-        context = RunnerContext(
-            root=self.root,
-            work=work,
-            config=dict(spec.config),
-            env=child_env,
+        return self._routed_attempt(
+            routing,
+            plugin_id,
+            work,
+            remaining,
+            plugins=plugins,
+            child_env=child_env,
             workers=workers,
-            live_output=self.plugins.live_output,
             times_path=times_path,
-            timeout_s=remaining,
         )
-        estimate_reason = ""
-        try:
-            estimate = adapter.estimate(context)
-        except Exception as error:
-            return self._outcome(FAIL, None, reason=str(RunnerFault(runner_name, error)))
-        if estimate.reason:
-            estimate_reason = estimate.reason
-        elif (
-            estimate.queue_s is None
-            or estimate.run_s is None
-            or not _valid_seconds(estimate.queue_s)
-            or not _valid_seconds(estimate.run_s)
-        ):
-            return self._outcome(
-                FAIL,
-                None,
-                reason=str(RunnerFault(runner_name, "estimate is incomplete")),
-            )
-        else:
-            self._attempt.predicted_queue_s = float(estimate.queue_s)
-            self._attempt.predicted_run_s = float(estimate.run_s)
-            self._attempt_predicted_run_s = float(estimate.run_s)
 
-        def admit() -> None:
+    def _routed_attempt(
+        self,
+        routing: CheckRouting,
+        plugin_id: str,
+        work: TestWork,
+        remaining: float,
+        *,
+        plugins: PluginRun,
+        child_env: Mapping[str, str],
+        workers: int,
+        times_path: Path | None,
+    ) -> CheckOutcome:
+        pool = (self._pinned_runner,) if self._pinned_runner is not None else routing.pool
+        excluded: set[str] = set()
+        faults: dict[str, RunnerFault] = {}
+        attempt_started = time.monotonic()
+        queue_at_start = self.queue_s
+        budget_s = remaining
+        while True:
+            candidates = [name for name in pool if name not in excluded]
+            if not candidates:
+                break
+            queued = max(0.0, self.queue_s - queue_at_start)
+            active = max(0.0, time.monotonic() - attempt_started - queued)
+            budget_s = max(0.0, remaining - active)
+            if budget_s <= 0:
+                return self._outcome(
+                    TIMEOUT,
+                    TIMEOUT_EXIT_CODE,
+                    timed_out=True,
+                    reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
+                    output=self._routing_output(),
+                )
+            estimates: dict[str, RunnerEstimate] = {}
+            adapters: dict[str, CheckRunner] = {}
+            contexts: dict[str, RunnerContext] = {}
+            estimate_faulted = False
+            for name in candidates:
+                spec = routing.runners[name]
+                entry = self._route_entry(name)
+                try:
+                    adapter = _load_runner(spec)
+                except RunnerFault as fault:
+                    self._record_fault(entry, fault)
+                    excluded.add(name)
+                    faults[name] = fault
+                    estimate_faulted = True
+                    break
+                context = RunnerContext(
+                    root=self.root,
+                    work=work,
+                    config=dict(spec.config),
+                    env=child_env,
+                    workers=workers,
+                    live_output=plugins.live_output,
+                    times_path=times_path,
+                    timeout_s=budget_s,
+                )
+                try:
+                    estimate = adapter.estimate(context)
+                except Exception as error:
+                    fault = RunnerFault(name, error)
+                    self._record_fault(entry, fault)
+                    excluded.add(name)
+                    faults[name] = fault
+                    estimate_faulted = True
+                    break
+                if not estimate.reason and _estimate_times(estimate) is None:
+                    fault = RunnerFault(name, "estimate is incomplete")
+                    self._record_fault(entry, fault)
+                    excluded.add(name)
+                    faults[name] = fault
+                    estimate_faulted = True
+                    break
+                self._record_estimate(entry, estimate)
+                estimates[name] = estimate
+                adapters[name] = adapter
+                contexts[name] = context
+            if estimate_faulted:
+                continue
+            chosen = choose_runner(
+                candidates,
+                estimates,
+                policy=routing.policy,
+                prefer_remote_within_s=routing.prefer_remote_within_s,
+            )
+            entry = self._route_entry(chosen)
+            estimate = estimates[chosen]
+            times = _estimate_times(estimate)
+            estimate_reason = "" if times is not None else estimate.reason
+            self._attempt.runner = chosen
+            if times is not None:
+                self._attempt.predicted_queue_s = times[0]
+                self._attempt.predicted_run_s = times[1]
+                self._attempt_predicted_run_s = times[1]
+            else:
+                self._attempt.predicted_queue_s = None
+                self._attempt.predicted_run_s = None
+                self._attempt_predicted_run_s = None
+            queued = max(0.0, self.queue_s - queue_at_start)
+            active = max(0.0, time.monotonic() - attempt_started - queued)
+            budget_s = max(0.0, remaining - active)
+            if budget_s <= 0:
+                return self._outcome(
+                    TIMEOUT,
+                    TIMEOUT_EXIT_CODE,
+                    timed_out=True,
+                    reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
+                    output=self._routing_output(estimate_reason=estimate_reason),
+                )
+            context = replace(contexts[chosen], timeout_s=budget_s)
+
+            def admit() -> None:
+                try:
+                    self._ensure_admission(predicted_s=self._attempt_predicted_run_s)
+                except RunnerAdmissionError:
+                    raise
+                except Exception as error:
+                    raise RunnerAdmissionError(str(error)) from error
+
             try:
-                self._ensure_admission(predicted_s=self._attempt_predicted_run_s)
-            except RunnerAdmissionError:
-                raise
+                driven = run_runner(
+                    adapters[chosen],
+                    context,
+                    admit,
+                    runner_name=chosen,
+                    timeout_s=budget_s,
+                    queue_s=lambda: self.queue_s,
+                )
+            except RunnerAdmissionError as error:
+                return self._outcome(
+                    FAIL,
+                    None,
+                    reason=f"verification admission failed: {error}",
+                    output=self._routing_output(estimate_reason=estimate_reason),
+                )
+            except RunnerFault as fault:
+                self._record_fault(entry, fault)
+                excluded.add(chosen)
+                faults[chosen] = fault
+                continue
+            self._attempt.run_s = driven.run_s
+            if driven.report is not None and driven.report.address:
+                entry.address = driven.report.address
+            if driven.timed_out or driven.report is None:
+                return self._outcome(
+                    TIMEOUT,
+                    TIMEOUT_EXIT_CODE,
+                    timed_out=True,
+                    reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
+                    output=self._routing_output(estimate_reason=estimate_reason),
+                )
+            self._pinned_runner = chosen
+            try:
+                technique = invoke_conclude(
+                    self.root,
+                    self.check,
+                    plugin_id,
+                    self.revision,
+                    plugins,
+                    work,
+                    driven.report,
+                )
             except Exception as error:
-                raise RunnerAdmissionError(str(error)) from error
-
-        try:
-            driven = run_runner(
-                adapter,
-                context,
-                admit,
-                runner_name=runner_name,
-                timeout_s=remaining,
-                queue_s=lambda: self.queue_s,
-            )
-        except RunnerAdmissionError as error:
-            return self._outcome(
-                FAIL,
-                None,
-                reason=f"verification admission failed: {error}",
-            )
-        except RunnerFault as fault:
-            return self._outcome(FAIL, None, reason=str(fault))
-        self._attempt.run_s = driven.run_s
-        if driven.timed_out or driven.report is None:
-            return self._outcome(
-                TIMEOUT,
-                TIMEOUT_EXIT_CODE,
-                timed_out=True,
-                reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
-            )
-        try:
-            technique = invoke_conclude(
-                self.root,
-                self.check,
-                plugin_id,
-                self.revision,
-                self.plugins,
-                work,
-                driven.report,
-            )
-        except Exception as error:
-            cause = f"{type(error).__name__}: {error}"
-            return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
-        if estimate_reason:
+                cause = f"{type(error).__name__}: {error}"
+                return self._outcome(
+                    FAIL,
+                    None,
+                    reason=f"plugin {plugin_id} failed: {cause}",
+                    output=self._routing_output(estimate_reason=estimate_reason),
+                )
             output = dict(technique.output)
-            output["estimate_error"] = estimate_reason
+            if self._attempt.routing:
+                output["routing"] = [item.to_json() for item in self._attempt.routing]
+            if estimate_reason:
+                output["estimate_error"] = estimate_reason
             technique = TechniqueResult(technique.verdict, output)
-        return self._technique_outcome(technique)
+            return self._technique_outcome(technique)
+        reason = "; ".join(str(faults[name]) for name in pool if name in faults)
+        return self._outcome(FAIL, None, reason=reason, output=self._routing_output())
+
+    def _route_entry(self, runner: str) -> _RouteEntry:
+        for entry in self._attempt.routing:
+            if entry.runner == runner:
+                return entry
+        entry = _RouteEntry(runner)
+        self._attempt.routing.append(entry)
+        return entry
+
+    def _record_fault(self, entry: _RouteEntry, fault: RunnerFault) -> None:
+        entry.fault = fault.cause_text
+
+    def _record_estimate(self, entry: _RouteEntry, estimate: RunnerEstimate) -> None:
+        entry.fault = ""
+        times = _estimate_times(estimate)
+        if times is None:
+            entry.predicted_queue_s = None
+            entry.predicted_run_s = None
+            entry.reason = estimate.reason
+            return
+        entry.predicted_queue_s = times[0]
+        entry.predicted_run_s = times[1]
+        entry.reason = ""
+
+    def _routing_output(
+        self, *, estimate_reason: str = "", output: JsonObject | None = None
+    ) -> str:
+        document: JsonObject = {} if output is None else dict(output)
+        if self._attempt.routing:
+            document["routing"] = [item.to_json() for item in self._attempt.routing]
+        if estimate_reason:
+            document["estimate_error"] = estimate_reason
+        return dump_json(document) if document else ""
 
     def _record_impacted_failures(self, technique_output: JsonObject) -> None:
         reported_root = technique_output.get("pytest_rootdir")

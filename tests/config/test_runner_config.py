@@ -54,6 +54,26 @@ prefer_remote_within = "5m"
     assert routing.prefer_remote_within_s == 300
 
 
+def test_a_pool_names_several_defined_runners_in_order(tmp_path: Path) -> None:
+    routing = _load(
+        tmp_path,
+        """
+[verification.runners.first]
+adapter = "local"
+
+[verification.runners.second]
+adapter = "local"
+
+[verification.routing]
+pool = ["second", "local", "first"]
+policy = "fastest"
+""",
+    )
+
+    assert routing.pool == ("second", "local", "first")
+    assert routing.runners["second"].name == "second"
+
+
 def test_local_values_win_and_the_merged_tables_are_checked_once(tmp_path: Path) -> None:
     routing = _load(
         tmp_path,
@@ -117,7 +137,11 @@ prefer_remote_within = "2m"
         ),
         (
             '[verification.routing]\npool = ["local", "local"]\n',
-            r"verification\.routing\.pool names more than one runner",
+            r"verification\.routing\.pool names a runner more than once: local",
+        ),
+        (
+            '[verification.routing]\npolicy = "preference"\nprefer_remote_within = "5m"\n',
+            r"verification\.routing\.prefer_remote_within is valid only with the policy fastest",
         ),
         (
             '[verification.routing]\npolicy = "random"\n',

@@ -142,41 +142,60 @@ stopped also appends its JUnit seconds and one speed sample.
 `test-impacted` selects its tests before it takes the host slot. It then runs the selected
 groups through a check runner plugin in the `conductor.check_runner` scope. A runner
 implements `estimate`, `start`, `poll`, `collect`, and `cancel`. A failed test is a runner
-report. A runner fault fails the check and its reason names the runner and the cause.
+report. A runner fault in estimate, start, poll or collect drops that runner for the
+attempt; the router estimates the other runners again and starts the next one. When every
+runner in the pool faults, the check fails and its reason names each runner and its
+cause. A timeout of the check is final. After a runner returns a test report, later
+attempts of that check use only that runner. All runners of one attempt share the check
+time limit.
 
 Configure runners and the route in `[verification.runners]` and `[verification.routing]`.
 Both tables merge from `orchestra.toml` and `orchestra.local.toml`, and the machine values
 win. Without either table the pool is the built-in `local` runner.
 
 ```toml
-[verification.runners.mine]
+[verification.runners.local]
+adapter = "local"
+
+[verification.runners.remote]
 adapter = "local"
 config = {}
 
 [verification.routing]
-pool = ["mine"]
+pool = ["local", "remote"]
 policy = "fastest"
 prefer_remote_within = "5m"
 ```
 
 Each runner table has the required text `adapter` and an optional `config` table that the
 adapter's plugin config shape checks. The name `local` always selects the built-in
-`local` adapter. `[verification.routing]` takes `pool`, a list of runner names with
-default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
+`local` adapter. `[verification.routing]` takes `pool`, an ordered list of runner names
+with default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
 `"preference"`; and `prefer_remote_within`, a positive integer with `s`, `m`, `h` or `d`
-and no default. Until a router exists, a pool with more than one runner is refused. An
-unknown adapter, an invalid adapter config, an unknown key, an undefined pool name, an
-invalid policy or an invalid duration raises `ProjectConfigError` with the full key name.
-`deliver start` refuses it. Each run that selects `test-impacted`, at task close, at phase
-verification, or from `orchestra levels run`, refuses it before a test runs.
+and no default. `prefer_remote_within` is valid only with the policy `fastest`.
+
+`fastest` chooses the smallest sum of predicted queue and run time. With
+`prefer_remote_within`, a remote runner also wins when its predicted finish is at most
+that much later than the best finish; when several remote runners are inside that limit,
+the one with the earliest predicted finish wins. `preference` chooses the first runner in
+pool order that has an estimate. A tie keeps pool order. A runner without an estimate
+comes after each runner that has one, in pool order. An unknown adapter, an invalid
+adapter config, an unknown key, an undefined pool name, a runner named twice in the pool,
+an invalid policy, an invalid duration, or `prefer_remote_within` with `preference`
+raises `ProjectConfigError` with the full key name. `deliver start` refuses it. Each run
+that selects `test-impacted`, at task close, at phase verification, or from
+`orchestra levels run`, refuses it before a test runs.
 
 A routed `test-impacted` check-run stores `runner`, `predicted_queue_s`,
-`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`. The estimate uses the
-local seconds first, then CI seconds, then one second, divided by the worker count and
-multiplied by machine speed. Its queue wait is the queue forecast and zero while a parent
-process holds the slot. If the estimate is unavailable, both predicted fields are omitted
-and the check output names the reason. Any other check that waited for the slot stores
-`queue_s`.
+`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`; these describe the runner
+that gave the report. The estimate uses the local seconds first, then CI seconds, then
+one second, divided by the worker count and multiplied by machine speed. Its queue wait
+is the queue forecast and zero while a parent process holds the slot. The check output
+holds a `routing` list with one entry for each runner that was considered: `runner`, its
+`predicted_queue_s` and `predicted_run_s` or `reason` for no estimate, and `fault` when
+it faulted. The entry that ran also holds `address` for a remote run. If the chosen
+runner has no estimate, both predicted fields are omitted and `estimate_error` names the
+reason. Any other check that waited for the slot stores `queue_s`.
 
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass
