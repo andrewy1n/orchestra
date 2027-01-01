@@ -55,8 +55,12 @@ a touch screen.
 
 ## Cursor Cloud
 
-From the repo root, run `UV_PYTHON=3.11 uv sync --locked --group dev`.
-Run `npm ci` here with Node 22 to match CI. The cloud boot starts
-`dashboard/bin/web --port 8765` and Vite on port 5173. Both listen on
-`127.0.0.1`. The API always uses loopback and ignores `--host`.
+Cloud agents run [`scripts/cloud-agent-setup.sh`](../../scripts/cloud-agent-setup.sh)
+from [`.cursor/environment.json`](../../.cursor/environment.json). That script
+installs `uv` and Node 22 when needed, then runs
+`UV_PYTHON=3.11 uv sync --locked --group dev` from the repo root, `npm ci`
+and `npm run build` here, and installs Playwright Chromium. If a checkout is
+missing those dependencies, run the same commands.
+The cloud boot starts `dashboard/bin/web --port 8765` and Vite on port 5173.
+Both listen on `127.0.0.1`. The API always uses loopback and ignores `--host`.
 Use `uv run canon` and `uv run orchestra` for commands from the checkout.
