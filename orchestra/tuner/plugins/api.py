@@ -24,6 +24,13 @@ from orchestra.tuner.plugins.technique import (
 
 
 @dataclass(frozen=True)
+class EarlierResult:
+    record_id: str
+    revision: str
+    output: JsonObject
+
+
+@dataclass(frozen=True)
 class PluginContext:
     root: Path
     stage: StageName
@@ -37,6 +44,7 @@ class PluginContext:
     phase_head: str = "HEAD"
     reviewer_output: str | None = None
     phase: str = ""
+    earlier_result: EarlierResult | None = None
 
 
 @dataclass(frozen=True)

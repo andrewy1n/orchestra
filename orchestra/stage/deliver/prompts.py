@@ -77,9 +77,11 @@ def _finish_checks(checks: Sequence[CheckSpec]) -> tuple[str, ...]:
         f"\n  - `{check.command}`{f' in `{check.cwd}`' if check.cwd else ''}" for check in checks
     )
     return (
-        "Before you finish a task, run each of these commands in its write_root, one at a time. "
-        "They are the only full test suites that you run. Fix each failure that your change "
-        "causes, then run that command again. Name each other failure in your report." + commands,
+        "While you work, run only the test files that you name. The driver runs the affected "
+        "tests after your job. Before you finish a task, run each of these commands in its "
+        "write_root, one at a time. They are the only full test suites that you run. Fix each "
+        "failure that your change causes, then run that command again. Name each other failure "
+        "in your report." + commands,
     )
 
 

@@ -22,8 +22,9 @@ from orchestra.conductor.agents.telemetry import JobEndEntry, JobStartEntry
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.work_commit import has_work, stage_work, staged_store_paths
 from orchestra.conductor.phases.progress.close import task_worktrees
+from orchestra.conductor.verification.levels import budget
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.config.project_config import DeliverSettings
+from orchestra.config.project_config import DeliverSettings, load_project_config
 from orchestra.score.lookups import live_work_items, record_order
 from orchestra.score.planning.work_item import WorkItem, read_work_item
 from orchestra.stage.deliver.dev_session import JobDevSession, SessionError
@@ -261,7 +262,7 @@ class JobLoop:
                 *tuple(Path(path).expanduser() for path in self.settings.sandbox_writable_paths),
                 *session.writable_paths(),
             ),
-            extra_env=session.environment(),
+            extra_env={**session.environment(), **self._pytest_limit(role, cwd)},
             launch=session.peers,
         )
         try:
@@ -322,6 +323,18 @@ class JobLoop:
         if cleanup:
             raise JobFailed("preview cleanup failed: " + "; ".join(cleanup))
         return result
+
+    def _pytest_limit(self, role: JobRole, cwd: Path) -> dict[str, str]:
+        if role not in ("build", "batch", "fix"):
+            return {}
+        commands: list[tuple[str, str | None]] = []
+        if self.settings.builder_checks:
+            checks = load_project_config(cwd).checks
+            for check_id in self.settings.builder_checks:
+                check = checks[check_id]
+                if check.command is not None:
+                    commands.append((check.command, check.cwd))
+        return {budget.JOB_PYTEST_PATHS: budget.job_pytest_paths(cwd, commands)}
 
     def _attempt(
         self,

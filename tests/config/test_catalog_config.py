@@ -8,6 +8,7 @@ from orchestra.config.project_config import (
     effective_gate,
     load_project_config,
 )
+from orchestra.tuner.catalog.select import select_checks
 
 BASE = """
 [verify.unit]
@@ -345,3 +346,73 @@ def test_sarif_ok_exit_codes_must_be_integers(tmp_path: Path, value: str) -> Non
         SARIF_CHECK + f"sarif = true\nok_exit_codes = {value}\n",
         r"checks\.c\.ok_exit_codes must be an array of integers",
     )
+
+
+_SUITE_MODE = """
+[verify.test-impacted]
+full_suite = ["suite"]
+[checks.suite]
+kind = "dynamic"
+command = "true"
+[checks.lint]
+kind = "static"
+command = "true"
+"""
+_IMPACTED = '[checks.test-impacted]\nkind = "dynamic"\nplugin = "test-impacted"\n'
+_EVIDENCE = '[merge_evidence]\nadapter = "github-actions"\n'
+_CI = '[ci]\nchecks = ["suite"]\n'
+_PHASE = '[levels.phase]\ntrigger = "phase-verify"\nbudget = 60\nchecks = ["lint", "suite"]\n'
+
+
+def _mode(value: str) -> str:
+    return f'[verification]\nfull_suite = "{value}"\n'
+
+
+def _phase_selection(config: project_config.ProjectConfig) -> list[tuple[str, str]]:
+    return [(item.check.id, item.gate) for item in select_checks(config, "phase-verify")]
+
+
+def test_ci_mode_puts_a_blocking_test_impacted_in_place_of_the_suites(tmp_path: Path) -> None:
+    config = load(tmp_path, _SUITE_MODE + _IMPACTED + _EVIDENCE + _CI + _PHASE + _mode("ci"))
+
+    assert _phase_selection(config) == [("lint", "block"), ("test-impacted", "block")]
+    assert select_checks(config, "phase-verify")[1].levels == ("phase",)
+
+
+@pytest.mark.parametrize("mode", [_mode("local"), ""], ids=["local", "unset"])
+def test_local_and_unset_modes_keep_the_checks_of_the_levels(tmp_path: Path, mode: str) -> None:
+    config = load(tmp_path, _SUITE_MODE + _IMPACTED + _PHASE + mode)
+
+    assert _phase_selection(config) == [("lint", "block"), ("suite", "block")]
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        pytest.param(
+            _IMPACTED + _CI + _mode("ci"),
+            r'verification.full_suite = "ci" needs \[merge_evidence\].*suite',
+            id="no-evidence",
+        ),
+        pytest.param(
+            _EVIDENCE + _CI + _mode("ci"),
+            "needs a check named test-impacted",
+            id="no-test-impacted",
+        ),
+        pytest.param(
+            _IMPACTED + _EVIDENCE + _mode("ci"),
+            "ci.checks does not list suite",
+            id="suite-not-in-ci",
+        ),
+        pytest.param(
+            _mode("local"),
+            'verification.full_suite = "local": no phase-verify level lists suite',
+            id="suite-not-verified",
+        ),
+        pytest.param(_mode("both"), 'must be "ci" or "local"', id="other-value"),
+    ],
+)
+def test_an_unsafe_full_suite_mode_is_a_config_error(
+    tmp_path: Path, extra: str, message: str
+) -> None:
+    fails(tmp_path, _SUITE_MODE + extra, message)

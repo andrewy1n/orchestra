@@ -14,9 +14,9 @@ import pytest
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git, pinned_code
-from orchestra.tuner.plugins.api import PluginContext
+from orchestra.tuner.plugins.api import EarlierResult, PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
-from orchestra.tuner.selection.coverage_map import CoverageMapError, unmapped_needs_full_suite
+from orchestra.tuner.selection.coverage_map import CoverageMapError, can_load_tests
 from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin, RunResult, run_argv
 from orchestra.tuner.selection.settings import source_roots
 
@@ -31,6 +31,7 @@ full_suite = ["test-canon", "test-tuner", "test-orchestra"]
 max_map_age_days = 14
 batches = [["tests"]]
 always = ["tests/test_*_guard.py"]
+suite_wide = ["tests/config/**"]
 
 [checks.test-canon]
 kind = "dynamic"
@@ -44,12 +45,6 @@ command = "echo tuner"
 kind = "dynamic"
 command = "echo orchestra"
 """
-
-_FULL_SUITE = [
-    ["sh", "-c", "echo canon"],
-    ["sh", "-c", "echo tuner"],
-    ["sh", "-c", "echo orchestra"],
-]
 
 _MAPPED = (
     "tests/test_app.py",
@@ -139,7 +134,7 @@ def _touch(root: Path, path: str) -> None:
     if target.is_file():
         target.write_text(target.read_text(encoding="utf-8") + "\n# touched\n", encoding="utf-8")
         return
-    _write(target, "touched\n")
+    _write(target, "# touched\n")
 
 
 def _run(
@@ -149,14 +144,12 @@ def _run(
     *,
     map_path: Path | None = None,
     code: int = 0,
-    command_results: dict[str, RunResult] | None = None,
+    earlier: EarlierResult | None = None,
 ) -> tuple[TechniqueResult, list[list[str]]]:
     calls: list[list[str]] = []
 
     def fake(_root: Path, argv: Sequence[str]) -> RunResult:
         calls.append(list(argv))
-        if command_results is not None and list(argv[:2]) == ["sh", "-c"]:
-            return command_results.get(argv[2], RunResult(0))
         if code == 0:
             return RunResult(0)
         return RunResult(code, f"FAILED tests/test_app.py::test_app\nexit {code}\n", "stderr tail")
@@ -172,9 +165,22 @@ def _run(
             domain="general",
             base_revision=base,
             phase_head=head,
+            earlier_result=earlier,
         ),
     )
     return result, calls
+
+
+def _reduced(result: TechniqueResult) -> list[tuple[str, str, int]]:
+    cases = result.output["reduced"]
+    assert isinstance(cases, list)
+    found: list[tuple[str, str, int]] = []
+    for case in cases:
+        assert isinstance(case, dict)
+        path, reason, count = case["path"], case["reason"], case["tests"]
+        assert isinstance(path, str) and isinstance(reason, str) and isinstance(count, int)
+        found.append((path, reason, count))
+    return found
 
 
 def _pytest_files(calls: list[list[str]]) -> tuple[str, ...]:
@@ -198,13 +204,14 @@ def test_mapped_source_selects_covering_tests_phase_tests_and_always_globs(
     result, calls = _run(repo, "phase/ph", head)
 
     assert result.verdict == "pass"
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(_MAPPED)
+    assert result.output["reduced"] == []
+    assert "reduced" not in str(result.output["summary"])
     assert _pytest_files(calls) == _MAPPED
     assert calls[0][:5] == ["python", "-m", "pytest", "-n", "auto"]
 
 
-def test_retired_coverage_target_runs_full_suite(tmp_path: Path) -> None:
+def test_a_retired_coverage_target_is_skipped(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _git(repo.root, "mv", "tests/test_app.py", "tests/test_relocated_app.py")
     _git(repo.root, "commit", "-qm", "relocate test")
@@ -214,10 +221,10 @@ def test_retired_coverage_target_runs_full_suite(tmp_path: Path) -> None:
 
     result, calls = _run(repo, "phase/ph", head)
 
-    assert result.verdict == "pass"
-    assert result.output["mode"] == "full"
-    assert result.output["reason"] == "retired-test-path"
-    assert calls == _FULL_SUITE
+    assert "tests/test_app.py" not in _pytest_files(calls)
+    assert "tests/test_relocated_app.py" in _pytest_files(calls)
+    assert _reduced(result) == [("app.py", "retired-test-path", 1)]
+    assert "reduced selection" in str(result.output["summary"])
 
 
 def test_changed_test_file_always_runs(tmp_path: Path) -> None:
@@ -236,7 +243,6 @@ def test_changed_test_file_always_runs(tmp_path: Path) -> None:
         "tests/test_store_guard.py",
     )
     assert result.verdict == "pass"
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
 
@@ -245,10 +251,9 @@ def test_a_changed_test_with_a_non_ascii_name_runs(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-test", lambda root: _touch(root, "tests/test_café.py"))
 
-    result, calls = _run(repo, "phase/ph", head)
+    _result, calls = _run(repo, "phase/ph", head)
 
     assert "tests/test_café.py" in _pytest_files(calls)
-    assert result.output["mode"] == "selected"
 
 
 def test_a_new_source_file_selects_its_test_with_a_non_ascii_name(tmp_path: Path) -> None:
@@ -292,24 +297,21 @@ def test_a_source_file_deleted_with_its_test_runs_neither(tmp_path: Path) -> Non
     repo = _repo(tmp_path)
     head = _commit(repo.root, "delete-both", _delete("app.py", "tests/test_app.py"))
 
-    result, calls = _run(repo, "phase/ph", head)
+    _result, calls = _run(repo, "phase/ph", head)
 
-    assert result.output["mode"] == "selected"
     assert _pytest_files(calls) == ("tests/test_phase.py", "tests/test_store_guard.py")
 
 
-def test_a_deleted_conftest_runs_the_full_suite(tmp_path: Path) -> None:
+def test_a_deleted_conftest_selects_the_tests_below_its_directory(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
-    _add_to_phase(repo, "nested/conftest.py", "x = 1\n")
-    head = _commit(repo.root, "delete-conftest", _delete("nested/conftest.py"))
+    _add_to_phase(repo, "tests/unit/conftest.py", "x = 1\n")
+    _add_to_phase(repo, "tests/unit/test_unit.py", "def test_unit():\n    pass\n")
+    head = _commit(repo.root, "delete-conftest", _delete("tests/unit/conftest.py"))
 
     result, calls = _run(repo, "phase/ph", head)
 
-    assert (result.output["reason"], result.output["detail"]) == (
-        "suite-wide-change",
-        "nested/conftest.py",
-    )
-    assert calls == _FULL_SUITE
+    assert "tests/unit/test_unit.py" in _pytest_files(calls)
+    assert _reduced(result) == [("tests/unit/conftest.py", "conftest-change", 1)]
 
 
 def test_a_deleted_unmapped_source_file_selects_a_test_that_names_it(tmp_path: Path) -> None:
@@ -323,17 +325,17 @@ def test_a_deleted_unmapped_source_file_selects_a_test_that_names_it(tmp_path: P
     assert "tests/test_fresh.py" in _pytest_files(calls)
 
 
-def test_a_deleted_unmapped_source_file_that_no_test_names_runs_the_full_suite(
-    tmp_path: Path,
-) -> None:
+def test_a_deleted_file_that_no_test_names_is_not_covered(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _add_to_phase(repo, "pkg/fresh.py", "x = 1\n")
     head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py"))
 
-    result, calls = _run(repo, "phase/ph", head)
+    result, _calls = _run(repo, "phase/ph", head)
 
-    assert result.output["reason"] == "unmapped-path"
-    assert calls == _FULL_SUITE
+    assert result.verdict == "pass"
+    assert _reduced(result) == [("pkg/fresh.py", "unmapped-path", 0)]
+    assert "not covered: pkg/fresh.py" in str(result.output["summary"])
+    assert "full suite in phase verification" in str(result.output["summary"])
 
 
 def _reader_of_fresh(repo: Repo) -> None:
@@ -341,27 +343,7 @@ def _reader_of_fresh(repo: Repo) -> None:
     _add_to_phase(repo, "app.py", "import pkg.fresh\n")
 
 
-def test_a_deleted_source_file_with_a_retired_test_behind_its_reader_runs_the_full_suite(
-    tmp_path: Path,
-) -> None:
-    repo = _repo(tmp_path)
-    _reader_of_fresh(repo)
-    _git(repo.root, "rm", "-q", "tests/test_app.py")
-    _git(repo.root, "commit", "-qm", "retire test")
-    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py"))
-
-    result, calls = _run(repo, "phase/ph", head)
-
-    assert (result.output["reason"], result.output["detail"]) == (
-        "retired-test-path",
-        "pkg/fresh.py",
-    )
-    assert calls == _FULL_SUITE
-
-
-def test_an_unmapped_source_with_a_retired_test_behind_its_reader_runs_the_full_suite(
-    tmp_path: Path,
-) -> None:
+def test_a_retired_test_behind_a_reader_is_skipped(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     _reader_of_fresh(repo)
     _git(repo.root, "rm", "-q", "tests/test_app.py")
@@ -370,24 +352,8 @@ def test_an_unmapped_source_with_a_retired_test_behind_its_reader_runs_the_full_
 
     result, calls = _run(repo, "phase/ph", head)
 
-    assert (result.output["reason"], result.output["detail"]) == (
-        "retired-test-path",
-        "pkg/fresh.py",
-    )
-    assert calls == _FULL_SUITE
-
-
-def test_a_deleted_source_file_whose_only_covering_test_is_deleted_runs_the_full_suite(
-    tmp_path: Path,
-) -> None:
-    repo = _repo(tmp_path)
-    _reader_of_fresh(repo)
-    head = _commit(repo.root, "delete-fresh", _delete("pkg/fresh.py", "tests/test_app.py"))
-
-    result, calls = _run(repo, "phase/ph", head)
-
-    assert (result.output["reason"], result.output["detail"]) == ("unmapped-path", "pkg/fresh.py")
-    assert calls == _FULL_SUITE
+    assert "tests/test_app.py" not in _pytest_files(calls)
+    assert _reduced(result) == [("pkg/fresh.py", "unmapped-path", 0)]
 
 
 def test_a_deleted_mapped_file_outside_the_source_roots_selects_its_tests(tmp_path: Path) -> None:
@@ -410,36 +376,123 @@ def test_mapped_non_python_file_selects_its_tests(tmp_path: Path) -> None:
         "tests/test_phase.py",
         "tests/test_store_guard.py",
     )
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
 
 
 @pytest.mark.parametrize(
-    ("path", "reason"),
-    [
-        ("unseen.py", "unmapped-path"),
-        ("orchestra.toml", "suite-wide-change"),
-        ("pyproject.toml", "suite-wide-change"),
-        ("uv.lock", "suite-wide-change"),
-        ("nested/conftest.py", "suite-wide-change"),
-        ("café/conftest.py", "suite-wide-change"),
-    ],
+    "path", ["orchestra.toml", "pyproject.toml", "uv.lock", "conftest.py", "tests/conftest.py"]
 )
-def test_unmapped_python_and_policy_changes_run_the_full_suite(
-    tmp_path: Path, path: str, reason: str
-) -> None:
+def test_a_suite_wide_change_selects_the_suite_wide_patterns(tmp_path: Path, path: str) -> None:
     repo = _repo(tmp_path)
+    _add_to_phase(repo, "tests/config/test_settings.py", "def test_settings():\n    pass\n")
+    _git(repo.root, "branch", "settled")
     branch = "change-" + path.replace("/", "-").replace(".", "-")
     head = _commit(repo.root, branch, lambda root: _touch(root, path))
 
-    result, calls = _run(repo, "phase/ph", head)
+    result, calls = _run(repo, "settled", head)
+
+    assert "tests/config/test_settings.py" in _pytest_files(calls)
+    assert "tests/test_notes.py" not in _pytest_files(calls)
+    assert _reduced(result) == [(path, "suite-wide-change", 1)]
+    assert "reduced selection" in str(result.output["summary"])
+
+
+@pytest.mark.parametrize("path", ["nested/conftest.py", "café/conftest.py"])
+def test_another_conftest_without_tests_below_it_is_not_covered(tmp_path: Path, path: str) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, path))
+
+    result, _calls = _run(repo, "phase/ph", head)
 
     assert result.verdict == "pass"
-    assert result.output["mode"] == "full"
-    assert result.output["reason"] == reason
-    assert result.output["detail"] == path
-    assert calls == _FULL_SUITE
+    assert _reduced(result) == [(path, "conftest-change", 0)]
+
+
+@pytest.mark.parametrize("path", ["unseen.py", "pkgextra.py"])
+def test_a_file_outside_each_source_root_has_no_parent_step(tmp_path: Path, path: str) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "add-outside", lambda root: _write(root / path, "x = 1\n"))
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_app.py" not in _pytest_files(calls)
+    assert _reduced(result) == [(path, "unmapped-path", 0)]
+
+
+def _map_sources(repo: Repo, entries: dict[str, list[str]]) -> None:
+    repo.map_path.write_text(
+        json.dumps({"schema_version": 1, "commit": repo.main, "entries": entries}),
+        encoding="utf-8",
+    )
+
+
+def test_a_new_package_selects_the_tests_of_the_nearest_parent_with_mapped_files(
+    tmp_path: Path,
+) -> None:
+    repo = _repo(tmp_path)
+    _map_sources(
+        repo,
+        {
+            "pkg/__init__.py": ["tests/test_notes.py"],
+            "pkg/core.py": ["tests/test_app.py"],
+            "pkg/other/deep.py": ["tests/test_notes.py"],
+        },
+    )
+
+    def write(root: Path) -> None:
+        _write(root / "pkg/newpkg/__init__.py", "")
+        _write(root / "pkg/newpkg/leaf.py", "x = 1\n")
+
+    head = _commit(repo.root, "add-package", write)
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_app.py" in _pytest_files(calls)
+    assert "tests/test_notes.py" not in _pytest_files(calls)
+    assert ("pkg/newpkg/leaf.py", "unmapped-path", 1) in _reduced(result)
+
+
+def test_the_parent_step_stops_at_the_source_root(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "add-leaf", lambda root: _write(root / "pkg/leaf.py", "x = 1\n"))
+
+    result, _calls = _run(repo, "phase/ph", head)
+
+    assert _reduced(result) == [("pkg/leaf.py", "unmapped-path", 0)]
+
+
+def test_a_name_is_followed_through_the_files_that_the_change_adds(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    def write(root: Path) -> None:
+        _write(root / "pkg/inner.py", "x = 1\n")
+        _write(root / "pkg/outer.py", "import pkg.inner\n")
+        _write(root / "app.py", "import pkg.outer\n")
+
+    head = _commit(repo.root, "add-chain", write)
+
+    result, calls = _run(repo, "phase/ph", head)
+
+    assert "tests/test_app.py" in _pytest_files(calls)
+    assert ("pkg/inner.py", "unmapped-path", 1) in _reduced(result)
+
+
+def test_data_in_no_batch_selects_the_tests_that_name_it(tmp_path: Path) -> None:
+    repo = _without_tests_as_source(_repo(tmp_path))
+    table = {**repo.config.verify_config[PLUGIN_ID], "batches": [["tests/unit"]]}
+    repo = replace(repo, config=replace(repo.config, verify_config={PLUGIN_ID: table}))
+    _add_to_phase(repo, "tests/unit/test_pins.py", 'PINS = "layout_pins.txt"\n')
+    _git(repo.root, "branch", "settled")
+    head = _commit(
+        repo.root, "change-pins", lambda root: _touch(root, "tests/layout/layout_pins.txt")
+    )
+
+    result, _calls = _run(repo, "settled", head)
+
+    assert _reduced(result) == [("tests/layout/layout_pins.txt", "unmapped-fixture", 1)]
+    files = result.output["files"]
+    assert isinstance(files, list) and "tests/unit/test_pins.py" in files
 
 
 @pytest.mark.parametrize("path", ["README.md", "AGENTS.md", "conf/settings.toml", "web/app.svelte"])
@@ -451,9 +504,9 @@ def test_unmapped_non_python_file_selects_no_extra_tests(tmp_path: Path, path: s
     result, calls = _run(repo, "phase/ph", head)
 
     selected = ("tests/test_phase.py", "tests/test_store_guard.py")
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
+    assert _reduced(result) == [(path, "no-test", 0)]
 
 
 def test_new_python_file_named_by_a_test_selects_that_test(tmp_path: Path) -> None:
@@ -468,13 +521,11 @@ def test_new_python_file_named_by_a_test_selects_that_test(tmp_path: Path) -> No
 
     head = _commit(repo.root, "add-telemetry", write)
 
-    result, calls = _run(repo, "phase/ph", head)
+    result, _calls = _run(repo, "phase/ph", head)
 
     files = result.output["files"]
-    assert result.output["mode"] == "selected"
     assert isinstance(files, list)
     assert "tests/test_telemetry.py" in files
-    assert calls != _FULL_SUITE
 
 
 def test_unmapped_data_named_by_a_test_selects_that_test(tmp_path: Path) -> None:
@@ -489,13 +540,11 @@ def test_unmapped_data_named_by_a_test_selects_that_test(tmp_path: Path) -> None
 
     head = _commit(repo.root, "add-brief", write)
 
-    result, calls = _run(repo, "phase/ph", head)
+    result, _calls = _run(repo, "phase/ph", head)
 
     files = result.output["files"]
-    assert result.output["mode"] == "selected"
     assert isinstance(files, list)
     assert "tests/test_brief.py" in files
-    assert calls != _FULL_SUITE
 
 
 def test_missing_map_fails_and_names_fetch(tmp_path: Path) -> None:
@@ -541,18 +590,14 @@ def test_map_at_the_limit_behind_the_base_is_accepted(tmp_path: Path) -> None:
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
     _advance_base(repo, 14)
 
-    result, _ = _run(repo, "phase/ph", head)
-
-    assert result.output["mode"] == "selected"
+    _result, _ = _run(repo, "phase/ph", head)
 
 
 def test_a_quiet_base_does_not_age_the_map(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
 
-    result, _ = _run(repo, "phase/ph", head)
-
-    assert result.output["mode"] == "selected"
+    _result, _ = _run(repo, "phase/ph", head)
 
 
 def test_a_map_commit_missing_from_the_clone_names_the_base(tmp_path: Path) -> None:
@@ -570,27 +615,20 @@ def test_a_map_commit_missing_from_the_clone_names_the_base(tmp_path: Path) -> N
 
 @pytest.mark.parametrize(
     "path",
-    [
-        "pkg/schemas/thing.json",
-        "pkg/conductor/briefs/sections/intro.md",
-        "pkg/data.toml",
-        "tests/fixtures/gate_terms.json",
-        "tests/layout_pins.txt",
-    ],
+    ["pkg/schemas/thing.json", "pkg/conductor/briefs/sections/intro.md", "pkg/data.toml"],
 )
-def test_unmapped_data_file_inside_a_source_root_runs_the_full_suite(
+def test_unmapped_data_inside_a_source_root_selects_the_nearest_mapped_tests(
     tmp_path: Path, path: str
 ) -> None:
     repo = _repo(tmp_path)
+    _map_sources(repo, {"pkg/core.py": ["tests/test_app.py"]})
     branch = "change-" + path.replace("/", "-").replace(".", "-")
     head = _commit(repo.root, branch, lambda root: _touch(root, path))
 
     result, calls = _run(repo, "phase/ph", head)
 
-    assert result.output["mode"] == "full"
-    assert result.output["reason"] == "unmapped-path"
-    assert result.output["detail"] == path
-    assert calls == _FULL_SUITE
+    assert "tests/test_app.py" in _pytest_files(calls)
+    assert _reduced(result) == [(path, "unmapped-path", 1)]
 
 
 def test_unresolvable_base_fails(tmp_path: Path) -> None:
@@ -693,9 +731,9 @@ def test_the_repository_config_does_not_treat_test_fixtures_as_source() -> None:
     config = load_project_config(Path(__file__).resolve().parents[2])
     roots = source_roots(config)
     for path in ("tests/fixtures/gate_terms_main.json", "tests/component_layout_pins.txt"):
-        assert not unmapped_needs_full_suite(path, roots)
-    assert unmapped_needs_full_suite("orchestra/data/schema.json", roots)
-    assert not unmapped_needs_full_suite("README.md", roots)
+        assert not can_load_tests(path, roots)
+    assert can_load_tests("orchestra/data/schema.json", roots)
+    assert not can_load_tests("README.md", roots)
     assert config.checks["test-impacted"].timeout >= 3600
 
 
@@ -718,66 +756,98 @@ def test_a_failing_selected_run_keeps_ids_and_output(tmp_path: Path) -> None:
     result, _ = _run(repo, "phase/ph", head, code=1)
 
     assert result.verdict == "fail"
-    assert result.output["mode"] == "selected"
     assert result.output["failed_tests"] == ["tests/test_app.py::test_app"]
     assert "stderr tail" in str(result.output["output_tail"])
     assert "selected: impacted tests exited 1" in str(result.output["summary"])
     assert "tests/test_app.py::test_app" in str(result.output["summary"])
 
 
-def test_a_failing_full_suite_names_the_forcing_path(tmp_path: Path) -> None:
+def _two_groups(tmp_path: Path) -> tuple[Repo, str]:
     repo = _repo(tmp_path)
-    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
-
-    result, calls = _run(
-        repo,
-        "phase/ph",
-        head,
-        command_results={
-            "echo canon": RunResult(1, "FAILED tests/test_app.py::test_app", ""),
-        },
-    )
-
-    assert result.verdict == "fail"
-    assert result.output["mode"] == "full"
-    assert result.output["reason"] == "suite-wide-change"
-    assert result.output["detail"] == "tests/conftest.py"
-    assert calls == _FULL_SUITE
-    summary = str(result.output["summary"])
-    assert "full suite forced by suite-wide-change tests/conftest.py" in summary
-    assert "command exited 1 (echo canon)" in summary
-    assert "tests/test_app.py::test_app" in summary
-    assert result.output["failed_tests"] == ["tests/test_app.py::test_app"]
+    _write(repo.root / "tests/canon/conftest.py", "")
+    _write(repo.root / "tests/canon/test_c.py", "def test_c():\n    pass\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-qm", "canon tests")
+    _map_sources(repo, {"app.py": ["tests/test_app.py", "tests/canon/test_c.py"]})
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    return repo, head
 
 
-def test_full_suite_reports_each_failure(tmp_path: Path) -> None:
+def test_a_failed_group_keeps_its_failed_files_and_the_files_that_did_not_run(
+    tmp_path: Path,
+) -> None:
+    repo, head = _two_groups(tmp_path)
+
+    result, calls = _run(repo, "phase/ph", head, code=1)
+
+    assert len(calls) == 1
+    files, not_run = result.output["files"], result.output["not_run_files"]
+    assert isinstance(files, list) and isinstance(not_run, list)
+    assert result.output["failed_files"] == ["tests/test_app.py"]
+    assert not_run == ["tests/canon/test_c.py"]
+
+
+@pytest.mark.parametrize("code", [2, 3])
+def test_a_broken_group_keeps_all_its_files_as_failed(tmp_path: Path, code: int) -> None:
     repo = _repo(tmp_path)
-    head = _commit(repo.root, "change-conftest", lambda root: _touch(root, "tests/conftest.py"))
-    first = "tests/test_app.py::test_app"
-    second = "tests/test_notes.py::test_notes"
-    result, calls = _run(
-        repo,
-        "phase/ph",
-        head,
-        command_results={
-            "echo canon": RunResult(1, f"FAILED {first}", ""),
-            "echo tuner": RunResult(2, f"FAILED {first}\nFAILED {second}", ""),
-            "echo orchestra": RunResult(3, "", "startup error"),
-        },
-    )
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
 
-    assert calls == _FULL_SUITE
-    assert result.verdict == "fail"
-    assert result.output["exit_codes"] == [1, 2, 3]
-    assert result.output["failed_tests"] == [first, second]
-    summary = str(result.output["summary"])
-    assert "full suite forced by suite-wide-change tests/conftest.py" in summary
-    assert f"command exited 1 (echo canon); failed: {first}" in summary
-    assert f"command exited 2 (echo tuner); failed: {first}, {second}" in summary
-    assert "command exited 3 (echo orchestra); startup error" in summary
-    assert result.output["output_tail"] == (
-        f"FAILED {first}\nFAILED {first}\nFAILED {second}\nstartup error"
-    )
+    result, _calls = _run(repo, "phase/ph", head, code=code)
+
+    assert result.output["failed_files"] == result.output["files"]
+
+
+def _earlier(result: TechniqueResult, revision: str) -> EarlierResult:
+    return EarlierResult("run-1", revision, result.output)
+
+
+def test_a_run_after_a_repair_selects_only_what_the_repair_affects(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    first = _commit(repo.root, "work", lambda root: _write(root / "app.py", "x = 2\n"))
+    before, _calls = _run(repo, "phase/ph", first)
+    _write(repo.root / "notes.md", "repair\n")
+    _git(repo.root, "commit", "-qam", "repair")
+    head = _git(repo.root, "rev-parse", "HEAD")
+
+    result, calls = _run(repo, "phase/ph", head, earlier=_earlier(before, first))
+
+    assert _pytest_files(calls) == ("tests/test_notes.py", "tests/test_store_guard.py")
+    assert result.output["earlier"] == {"revision": first, "check_run": "run-1"}
+
+
+def test_a_run_after_a_failure_runs_the_failed_and_unrun_files_again(tmp_path: Path) -> None:
+    repo, first = _two_groups(tmp_path)
+    before, _calls = _run(repo, "phase/ph", first, code=1)
+    _write(repo.root / "notes.md", "repair\n")
+    _git(repo.root, "commit", "-qam", "repair")
+    head = _git(repo.root, "rev-parse", "HEAD")
+
+    result, _calls = _run(repo, "phase/ph", head, earlier=_earlier(before, first))
+
+    files = result.output["files"]
+    assert isinstance(files, list)
+    assert {"tests/test_app.py", "tests/canon/test_c.py"} <= set(files)
+
+
+@pytest.mark.parametrize("broken", ["incomplete", "definition", "merge-base"])
+def test_an_unusable_earlier_result_selects_the_whole_phase_diff(
+    tmp_path: Path, broken: str
+) -> None:
+    repo = _repo(tmp_path)
+    first = _commit(repo.root, "work", lambda root: _write(root / "app.py", "x = 2\n"))
+    before, _calls = _run(repo, "phase/ph", first)
+    output = dict(before.output)
+    if broken == "incomplete":
+        del output["not_run_files"]
+    elif broken == "definition":
+        output["definition_digest"] = "other"
+    else:
+        output["merge_base"] = repo.main
+
+    result, calls = _run(repo, "phase/ph", first, earlier=EarlierResult("run-1", first, output))
+
+    assert _pytest_files(calls) == _MAPPED
+    assert "earlier" not in result.output
 
 
 def _without_tests_as_source(repo: Repo) -> Repo:
@@ -806,7 +876,6 @@ def test_unmapped_fixture_runs_the_tests_in_its_batch_tree(tmp_path: Path) -> No
         "tests/test_phase.py",
         "tests/test_store_guard.py",
     )
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
 
@@ -849,7 +918,6 @@ def test_unmapped_fixture_runs_the_test_files_in_its_own_directory(tmp_path: Pat
         "tests/test_phase.py",
         "tests/test_store_guard.py",
     )
-    assert result.output["mode"] == "selected"
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
 
@@ -864,7 +932,6 @@ def test_fixture_selection_skips_pytest_excluded_directories(tmp_path: Path) -> 
     result, calls = _run(repo, "phase/ph", head)
 
     selected = tuple(sorted((*_MAPPED, "tests/test_notes.py")))
-    assert result.output["mode"] == "selected", result.output.get("summary")
     assert result.output["files"] == list(selected)
     assert _pytest_files(calls) == selected
 
@@ -875,9 +942,8 @@ def test_explicit_coverage_survives_pytest_directory_exclusions(tmp_path: Path) 
     _git(repo.root, "add", "pytest.ini")
     _git(repo.root, "commit", "-qm", "exclude implicit test discovery")
     head = _commit(repo.root, "source", lambda root: _touch(root, "app.py"))
-    result, calls = _run(repo, "phase/ph", head)
+    _result, calls = _run(repo, "phase/ph", head)
 
-    assert result.output["mode"] == "selected"
     assert _pytest_files(calls) == _MAPPED
 
 

@@ -132,6 +132,8 @@ def test_a_builder_gets_each_configured_check_command_and_a_repair_job_does_not(
 
     for prompt in (prompts.build_prompt(A, checks), prompts.batch_prompt((A, B), checks)):
         assert "  - `pytest tests/guards`\n  - `npm test` in `web`\n" in prompt
+        assert "While you work, run only the test files that you name." in prompt
+        assert "The driver runs the affected tests after your job." in prompt
     assert [prompt for prompt in EDIT_PROMPTS if "Before you finish a task" in prompt] == []
 
 

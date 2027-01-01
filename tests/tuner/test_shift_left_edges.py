@@ -13,7 +13,7 @@ import pytest
 
 import orchestra.canon.workspace as workspace
 from orchestra.canon.errors import StoreError
-from orchestra.canon.types import JsonValue, Record
+from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.cli import coverage_map_commands
 from orchestra.conductor.verification.levels.cache_lookup import (
@@ -40,7 +40,6 @@ from orchestra.tuner.selection.coverage_map import (
     CoverageMap,
     CoverageMapBuildError,
     CoverageMapError,
-    FullSuite,
     _coverage_entries,
     _relative_path,
     build_coverage_map,
@@ -53,7 +52,7 @@ from orchestra.tuner.selection.coverage_map_fetch import (
 )
 from orchestra.tuner.selection.impacted import (
     ImpactedPlugin,
-    _full_commands,
+    Selection,
     _phase_changes,
     _with_auto,
     choose_tests,
@@ -370,17 +369,14 @@ def test_execution_definition_names_the_runner_and_full_suite(tmp_path: Path) ->
     assert "{tests}" in json.dumps(definition["runner_argv"])
 
 
-def test_validate_result_accepts_only_selected_or_full_output() -> None:
+def test_validate_result_needs_lists_of_test_files() -> None:
     plugin = ImpactedPlugin()
     plugin.validate_result(TechniqueResult("error", {}))
-    plugin.validate_result(TechniqueResult("pass", {"mode": "selected", "files": ["tests/t.py"]}))
-    plugin.validate_result(TechniqueResult("pass", {"mode": "full", "commands": ["echo"]}))
-    with pytest.raises(ValueError, match="test files"):
-        plugin.validate_result(TechniqueResult("pass", {"mode": "selected", "files": [1]}))
-    with pytest.raises(ValueError, match="commands"):
-        plugin.validate_result(TechniqueResult("pass", {"mode": "full", "commands": [1]}))
-    with pytest.raises(ValueError, match="selected or full"):
-        plugin.validate_result(TechniqueResult("pass", {"mode": "other"}))
+    plugin.validate_result(TechniqueResult("pass", {"files": ["tests/t.py"]}))
+    broken: tuple[JsonObject, ...] = ({}, {"files": [1]}, {"files": [], "failed_files": [1]})
+    for output in broken:
+        with pytest.raises(ValueError, match="test files"):
+            plugin.validate_result(TechniqueResult("pass", output))
 
 
 def test_full_suite_check_without_a_command_is_rejected(tmp_path: Path) -> None:
@@ -388,7 +384,7 @@ def test_full_suite_check_without_a_command_is_rejected(tmp_path: Path) -> None:
     checks = dict(config.checks)
     checks["test-canon"] = replace(checks["test-canon"], command=None)
     with pytest.raises(ValueError, match="not a command check"):
-        _full_commands(replace(config, checks=checks))
+        ImpactedPlugin().validate_config(replace(config, checks=checks))
 
 
 def test_runner_with_a_worker_count_is_kept_as_given() -> None:
@@ -426,61 +422,37 @@ def test_runner_must_include_the_tests_placeholder() -> None:
         _with_auto(["python", "-m", "pytest"])
 
 
-def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
-    coverage = CoverageMap(_COMMIT, {"src/a.py": ("tests/test_a.py",)})
-    tracked = ("orchestra.toml", "src/a.py", "tests/test_a.py")
-    suite = choose_tests(
-        coverage,
-        (ChangedFile("orchestra.toml", "M"),),
-        (),
+def _chosen(
+    changes: Sequence[ChangedFile],
+    phase_changes: Sequence[ChangedFile] = (),
+    tracked: Sequence[str] = (),
+) -> Selection:
+    return choose_tests(
+        CoverageMap(_COMMIT, {"src/a.py": ("tests/test_a.py",)}),
+        changes,
+        phase_changes,
         ("tests",),
         (),
         tracked,
         source_roots=("src",),
     )
-    assert isinstance(suite, FullSuite)
-    assert suite.reason == "suite-wide-change"
-    assert (
-        choose_tests(
-            coverage,
-            (ChangedFile("missing.py", "M"),),
-            (),
-            ("tests",),
-            (),
-            tracked,
-            source_roots=("src",),
-        )
-        == ()
-    )
-    assert (
-        choose_tests(
-            coverage,
-            (),
-            (ChangedFile("src/a.py", "M"),),
-            ("tests",),
-            (),
-            tracked,
-            source_roots=("src",),
-        )
-        == ()
-    )
+
+
+def test_choose_tests_covers_suite_wide_skipped_and_phase_files() -> None:
+    tracked = ("orchestra.toml", "src/a.py", "tests/test_a.py")
+    wide = _chosen((ChangedFile("orchestra.toml", "M"),), tracked=tracked)
+    assert [(case.reason, case.tests) for case in wide.reduced] == [("suite-wide-change", 0)]
+    assert _chosen((ChangedFile("missing.py", "M"),), tracked=tracked).files == ()
+    assert _chosen((), (ChangedFile("src/a.py", "M"),), tracked).files == ()
     docs = (*tracked, "README.md", "web/app.svelte")
-    assert (
-        choose_tests(
-            coverage,
-            (ChangedFile("README.md", "M"), ChangedFile("web/app.svelte", "M")),
-            (),
-            ("tests",),
-            (),
-            docs,
-            source_roots=("src",),
-        )
-        == ()
+    found = _chosen(
+        (ChangedFile("README.md", "M"), ChangedFile("web/app.svelte", "M")), tracked=docs
     )
+    assert found.files == ()
+    assert [case.reason for case in found.reduced] == ["no-test", "no-test"]
 
 
-def test_choose_tests_runs_the_full_suite_for_unmapped_data_inside_a_source_root() -> None:
-    coverage = CoverageMap(_COMMIT, {"src/a.py": ("tests/test_a.py",)})
+def test_choose_tests_uses_the_parent_step_for_unmapped_data_inside_a_source_root() -> None:
     tracked = (
         "src/a.py",
         "src/schemas/thing.json",
@@ -488,18 +460,9 @@ def test_choose_tests_runs_the_full_suite_for_unmapped_data_inside_a_source_root
         "tests/test_a.py",
     )
     for path in ("src/schemas/thing.json", "src/briefs/sections/intro.md"):
-        found = choose_tests(
-            coverage,
-            (ChangedFile(path, "M"),),
-            (),
-            ("tests",),
-            (),
-            tracked,
-            source_roots=("src",),
-        )
-        assert isinstance(found, FullSuite)
-        assert found.reason == "unmapped-path"
-        assert found.detail == path
+        found = _chosen((ChangedFile(path, "M"),), tracked=tracked)
+        assert found.files == ("tests/test_a.py",)
+        assert [(case.path, case.reason) for case in found.reduced] == [(path, "unmapped-path")]
 
 
 def test_missing_base_branch_fails(tmp_path: Path) -> None:
