@@ -69,6 +69,8 @@ def resolve_worktree(worktree: Path, primary: Path) -> ResolvedSettings:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise ProjectConfigError(f"required project config is missing: {path}") from exc
+    except UnicodeDecodeError as exc:
+        raise ProjectConfigError(f"cannot decode project config: {path}") from exc
     except OSError as exc:
         raise ProjectConfigError(f"cannot read project config: {path}") from exc
     tracked = parse_toml(text, str(path))
@@ -175,7 +177,7 @@ def _origins(
     local_table: Mapping[str, object] = (
         toml_table(local_agents, "agents") if local_agents is not None else {}
     )
-    for leaf in _leaves(table, "agents"):
+    for leaf in _agent_setting_leaves(agents):
         origins[leaf] = _leaf_origin(
             leaf,
             tracked_table,
@@ -184,13 +186,6 @@ def _origins(
             commit=commit,
             local_file=local_file,
         )
-    for key in (
-        "agents.quota_wait_max_s",
-        "agents.pause_after_faults",
-        "agents.cooldown_s",
-    ):
-        if key not in origins:
-            origins[key] = SettingOrigin("default", None, None, key)
     return origins
 
 
@@ -240,23 +235,49 @@ def _single_runner_origins(
             found[f"agents.runners.{name}.model"] = SettingOrigin(
                 model.layer, model.file, model.commit, "deliver.model"
             )
-    for key in (
-        "agents.tier_order",
-        "agents.quota_wait_max_s",
-        "agents.pause_after_faults",
-        "agents.cooldown_s",
-    ):
-        found[key] = SettingOrigin("default", None, None, key)
+    for leaf in _agent_setting_leaves(agents):
+        if leaf not in found:
+            found[leaf] = SettingOrigin("default", None, None, leaf)
     return found
 
 
-def _leaves(value: object, prefix: str) -> tuple[str, ...]:
-    if is_string_mapping(value):
-        found: list[str] = []
-        for key, item in value.items():
-            found.extend(_leaves(item, f"{prefix}.{key}"))
-        return tuple(found)
-    return (prefix,)
+def _agent_setting_leaves(agents: AgentSettings) -> tuple[str, ...]:
+    leaves: list[str] = []
+    for name, runner in agents.runners.items():
+        prefix = f"agents.runners.{name}"
+        leaves.extend(
+            (
+                f"{prefix}.adapter",
+                f"{prefix}.model",
+                f"{prefix}.tags",
+                f"{prefix}.context",
+                f"{prefix}.weight",
+            )
+        )
+        if runner.quota is None:
+            leaves.append(f"{prefix}.quota")
+        else:
+            leaves.append(f"{prefix}.quota.window")
+            leaves.append(f"{prefix}.quota.max_jobs")
+    leaves.append("agents.tier_order")
+    for name in agents.tiers:
+        leaves.append(f"agents.tiers.{name}.pool")
+        leaves.append(f"agents.tiers.{name}.policy")
+    for size in agents.sizes:
+        leaves.append(f"agents.sizes.{size}")
+    for role in agents.roles:
+        leaves.append(f"agents.roles.{role}")
+    for name in agents.profiles:
+        leaves.append(f"agents.profiles.{name}.pool")
+        leaves.append(f"agents.profiles.{name}.min_context")
+    leaves.extend(
+        (
+            "agents.quota_wait_max_s",
+            "agents.pause_after_faults",
+            "agents.cooldown_s",
+        )
+    )
+    return tuple(leaves)
 
 
 def _has_path(table: Mapping[str, object], path: list[str]) -> bool:

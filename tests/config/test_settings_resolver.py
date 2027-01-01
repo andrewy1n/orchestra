@@ -259,6 +259,23 @@ def test_missing_and_invalid_sources_raise_and_return_nothing(tmp_path: Path) ->
         resolve_worktree(root, root)
 
 
+def test_undecodable_sources_raise_project_config_error(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    (root / "orchestra.toml").write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        resolve_worktree(root, root)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        load_agent_settings(root, root)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        load_project_config(root)
+    root = _repo(tmp_path / "local")
+    (root / "orchestra.local.toml").write_bytes(b"\xff\xfe")
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        resolve_worktree(root, root)
+    with pytest.raises(ProjectConfigError, match="cannot decode"):
+        resolve_revision(root, "HEAD")
+
+
 def test_absent_local_file_adds_no_layer(tmp_path: Path) -> None:
     root = _repo(tmp_path, BASE + AGENTS)
     resolved = resolve_worktree(root, root)
@@ -307,6 +324,48 @@ def test_single_runner_origins_come_from_deliver_keys(tmp_path: Path) -> None:
     assert adapter.layer == "project"
     assert model.key == "deliver.model"
     assert model.layer == "project"
+    for key in (
+        "agents.runners.codex.tags",
+        "agents.runners.codex.context",
+        "agents.runners.codex.weight",
+        "agents.runners.codex.quota",
+        "agents.tier_order",
+        "agents.tiers.default.pool",
+        "agents.tiers.default.policy",
+        "agents.sizes.XS",
+        "agents.roles.repair",
+        "agents.roles.review",
+        "agents.quota_wait_max_s",
+        "agents.pause_after_faults",
+        "agents.cooldown_s",
+    ):
+        origin = resolved.origins[key]
+        assert origin.layer == "default"
+        assert origin.file is None
+        assert origin.commit is None
+        assert origin.key == key
+
+
+def test_omitted_agent_leaves_have_default_origins(tmp_path: Path) -> None:
+    root = _repo(tmp_path, BASE + AGENTS)
+    resolved = resolve_worktree(root, root)
+    for key in (
+        "agents.runners.small.context",
+        "agents.runners.small.weight",
+        "agents.runners.small.quota",
+        "agents.quota_wait_max_s",
+        "agents.pause_after_faults",
+        "agents.cooldown_s",
+    ):
+        origin = resolved.origins[key]
+        assert origin.layer == "default"
+        assert origin.file is None
+        assert origin.commit is None
+        assert origin.key == key
+    assert resolved.origins["agents.runners.small.adapter"].layer == "project"
+    assert resolved.origins["agents.runners.small.tags"].layer == "project"
+    assert resolved.origins["agents.sizes.M"].layer == "project"
+    assert resolved.origins["agents.tiers.light.policy"].layer == "project"
 
 
 def test_real_project_resolves_from_this_checkout() -> None:

@@ -432,6 +432,8 @@ def load_project_config(root: Path | str) -> ProjectConfig:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError as exc:
         raise ProjectConfigError(f"required project config is missing: {path}") from exc
+    except UnicodeDecodeError as exc:
+        raise ProjectConfigError(f"cannot decode project config: {path}") from exc
     except OSError as exc:
         raise ProjectConfigError(f"cannot read project config: {path}") from exc
     return parse_project_config(text, source=str(path))

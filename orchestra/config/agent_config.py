@@ -207,6 +207,8 @@ def _single_runner(deliver: DeliverSettings) -> AgentSettings:
 def _read_toml(path: Path) -> Mapping[str, object]:
     try:
         text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise ProjectConfigError(f"cannot decode project config: {path}") from exc
     except OSError as exc:
         raise ProjectConfigError(f"cannot read project config: {path}") from exc
     return parse_toml(text, str(path))
