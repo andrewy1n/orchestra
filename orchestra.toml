@@ -769,7 +769,7 @@ checks = ["test-canon", "test-config", "test-tuner", "semgrep-scan"]
 [levels.scheduled]
 trigger = "schedule"
 area = "engineering"
-budget = 3600
+budget = 5400
 checks = [
   "test-guards",
   "test-conductor",

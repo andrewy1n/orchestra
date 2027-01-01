@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   level:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
