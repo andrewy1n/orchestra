@@ -20,7 +20,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.config.project_config import CheckSpec, ProjectConfig
 from orchestra.tools import CliTool, pinned_code
 from orchestra.tools.errors import OrchestraError
-from orchestra.tuner.plugins.api import BuiltinPlugin, PluginContext
+from orchestra.tuner.plugins.api import BuiltinPlugin, EarlierResult, PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
 
 _WORKER = "orchestra.conductor.verification.levels.plugin_worker"
@@ -42,6 +42,7 @@ class PluginRun:
     domain: str | None = None
     base: str | None = None
     phase: str = ""
+    earlier: EarlierResult | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class PluginRequest:
     domain: str | None
     base: str | None
     phase: str
+    earlier: EarlierResult | None = None
 
     def to_json(self) -> JsonObject:
         return {
@@ -65,6 +67,13 @@ class PluginRequest:
             "domain": self.domain,
             "base": self.base,
             "phase": self.phase,
+            "earlier": None
+            if self.earlier is None
+            else {
+                "record_id": self.earlier.record_id,
+                "revision": self.earlier.revision,
+                "output": self.earlier.output,
+            },
         }
 
 
@@ -86,6 +95,21 @@ def request_from_json(text: str) -> PluginRequest:
             raise PluginProcessError(f"plugin request has no {key}")
         return value
 
+    def earlier_result() -> EarlierResult | None:
+        value = fields.get("earlier")
+        if value is None:
+            return None
+        if isinstance(value, dict):
+            record_id, revision = value.get("record_id"), value.get("revision")
+            output = value.get("output")
+            if (
+                isinstance(record_id, str)
+                and isinstance(revision, str)
+                and isinstance(output, dict)
+            ):
+                return EarlierResult(record_id, revision, output)
+        raise PluginProcessError("plugin request has an invalid earlier")
+
     return PluginRequest(
         Path(required("root")),
         required("check_id"),
@@ -95,6 +119,7 @@ def request_from_json(text: str) -> PluginRequest:
         optional("domain"),
         optional("base"),
         required("phase"),
+        earlier_result(),
     )
 
 
@@ -120,6 +145,7 @@ def _context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
         kind=invocation.kind,
         domain=invocation.domain,
         phase=invocation.phase,
+        earlier_result=invocation.earlier,
     )
     if invocation.base:
         context = replace(context, base_revision=invocation.base)
@@ -166,6 +192,7 @@ def _invoke_in_process(
         invocation.domain,
         invocation.base,
         invocation.phase,
+        invocation.earlier,
     )
     with TemporaryDirectory(prefix="orchestra-plugin-") as scratch:
         directory = Path(scratch)

@@ -267,3 +267,114 @@ def test_a_larger_direct_run_waits_for_the_host_lane(pool: Path, shape: str) -> 
             assert process.returncode is None and time.monotonic() < deadline, log.read_text()
             time.sleep(0.02)
     process.wait(timeout=20)
+
+
+def _job_repo(pool: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = pool.parent / "job"
+    (root / "guards").mkdir(parents=True)
+    (root / "other").mkdir()
+    (root / "pytest.ini").write_text("[pytest]\n")
+    (root / "guards" / "test_guard.py").write_text("def test_pass():\n    pass\n")
+    (root / "other" / "test_other.py").write_text("def test_pass():\n    pass\n")
+    builder = budget.job_pytest_paths(root, [("uv run pytest -q -p no:x -n auto guards", None)])
+    monkeypatch.setenv(budget.JOB_PYTEST_PATHS, builder)
+    return root
+
+
+def _job_run(root: Path, targets: list[str], auto: bool) -> tuple[int, str]:
+    workers = ["-n", "auto"] if auto else []
+    command = [sys.executable, "-m", "pytest", "-p", "tests.worker_budget", *workers]
+    log = root / "pytest.log"
+    with log.open("wb") as output:
+        process = CliTool(root).start_process(
+            [*command, "--basetemp=.scratch", *targets], stdout=output, stderr=output
+        )
+        code = process.wait(timeout=30)
+    return code, log.read_text()
+
+
+@pytest.mark.parametrize("auto", [False, True], ids=["serial", "auto"])
+@pytest.mark.parametrize(
+    "shape", ["one file", "one node", "builder check", "builder check with slash"]
+)
+def test_a_job_run_that_is_narrow_or_a_builder_check_starts(
+    pool: Path, monkeypatch: pytest.MonkeyPatch, shape: str, auto: bool
+) -> None:
+    root = _job_repo(pool, monkeypatch)
+    targets = {
+        "one file": ["other/test_other.py"],
+        "one node": ["other/test_other.py::test_pass"],
+        "builder check": ["guards"],
+        "builder check with slash": ["guards/"],
+    }[shape]
+
+    code, log = _job_run(root, targets, auto)
+
+    assert code == 0, log
+
+
+@pytest.mark.parametrize("auto", [False, True], ids=["serial", "auto"])
+@pytest.mark.parametrize("shape", ["no path", "folder", "eleven files", "builder and more"])
+def test_a_wide_job_run_stops_before_it_collects_or_waits(
+    pool: Path, monkeypatch: pytest.MonkeyPatch, shape: str, auto: bool
+) -> None:
+    root = _job_repo(pool, monkeypatch)
+    files = _passing_files(root, 11)
+    targets = {
+        "no path": [],
+        "folder": ["other"],
+        "eleven files": files,
+        "builder and more": ["guards", "other"],
+    }[shape]
+
+    with budget.verification_slot("delivery"):
+        code, log = _job_run(root, targets, auto)
+
+    assert code == pytest.ExitCode.USAGE_ERROR, log
+    assert "1 to 10 named test files" in log
+    assert "builder check (guards)" in log
+    assert "queued for host verification" not in log
+    assert "collected" not in log
+
+
+def test_the_runs_that_an_accepted_job_run_starts_are_not_limited(
+    pool: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _job_repo(pool, monkeypatch)
+    (root / "other" / "test_other.py").write_text(
+        "import subprocess, sys\n"
+        "def test_child():\n"
+        '    command = [sys.executable, "-m", "pytest", "-p", "tests.worker_budget", "guards"]\n'
+        "    assert subprocess.run(command).returncode == 0\n"
+    )
+
+    code, log = _job_run(root, ["other/test_other.py"], True)
+
+    assert code == 0, log
+
+
+@pytest.mark.parametrize("owned", [True, False], ids=["below a check", "direct"])
+def test_the_small_worker_limit_applies_only_to_a_run_that_takes_the_small_lane(
+    pool: Path, monkeypatch: pytest.MonkeyPatch, owned: bool
+) -> None:
+    root = pool.parent / "direct"
+    root.mkdir()
+    (root / "test_child.py").write_text(
+        "import os\nfrom pathlib import Path\n"
+        'def test_pass():\n    Path("workers").write_text(os.environ["PYTEST_XDIST_WORKER_COUNT"])\n'
+    )
+    monkeypatch.setenv(budget.WORKERS, "3")
+    if owned:
+        monkeypatch.setenv(budget.OWNER, str(os.getpid()))
+    log = root / "pytest.log"
+    with log.open("wb") as output:
+        process = CliTool(root).start_process([*_xdist_command(), "test_child.py"], stdout=output)
+        assert process.wait(timeout=30) == 0, log.read_text()
+
+    workers = int((root / "workers").read_text())
+    assert workers == (min(3, _host_limit()) if owned else min(2, _host_limit()))
+
+
+def _host_limit() -> int:
+    cpus = len(os.sched_getaffinity(0))
+    return max(1, cpus // 2)

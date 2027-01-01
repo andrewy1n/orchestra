@@ -87,6 +87,13 @@ nodes and no directory. A small run uses the small lane, `small/` inside the loc
 directory. It does not wait for the host lane. It gets at most 2 workers. One
 small run uses the small lane at a time. A run with no path, with a directory,
 with a path that is not a file, or with more than 10 paths uses the host lane.
+A run that a check starts uses the host slot of that check and its worker count.
+
+A build, batch or fix job of a delivery can start pytest on 1 to 10 test files
+or test nodes, or on the paths of a `[deliver].builder_checks` command. Pytest
+refuses any other run with a usage error before it collects tests. The driver
+passes the builder paths in `ORCHESTRA_JOB_PYTEST_PATHS`. Repair, resolve and
+review jobs, check levels and your shell have no such limit.
 
 A process of an agent job that waits for either lane moves the job deadline. See
 [`job_timeout_s`](deliver.md#delivery-previews). Processes in separate

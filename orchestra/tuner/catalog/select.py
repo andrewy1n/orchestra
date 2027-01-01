@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from orchestra.config.project_config import (
     CheckSpec,
@@ -55,7 +55,34 @@ def select_checks(
             elif gate == "block":
                 gates[check_id] = "block"
             levels[check_id].append(level.name)
-    return tuple(SelectedCheck(config.checks[i], gates[i], tuple(levels[i])) for i in order)
+    selected = tuple(SelectedCheck(config.checks[i], gates[i], tuple(levels[i])) for i in order)
+    if trigger != "phase-verify" or config.verification.full_suite != "ci":
+        return selected
+    return _affected_for_suites(config, selected, quarantined)
+
+
+def _affected_for_suites(
+    config: ProjectConfig, selected: tuple[SelectedCheck, ...], quarantined: frozenset[str]
+) -> tuple[SelectedCheck, ...]:
+    """Put a blocking test-impacted in place of the suites that only CI runs."""
+    suites = frozenset(config.verification.suites) - {"test-impacted"}
+    moved = tuple(item for item in selected if item.check.id in suites)
+    kept = [item for item in selected if item.check.id not in suites]
+    present = next((item for item in kept if item.check.id == "test-impacted"), None)
+    names = [name for item in (*moved, *((present,) if present else ())) for name in item.levels]
+    if not names:
+        names = [lv.name for lv in config.levels.values() if lv.trigger == "phase-verify"][:1]
+    affected = SelectedCheck(
+        replace(config.checks["test-impacted"], disposition="block"),
+        "advise" if "test-impacted" in quarantined else "block",
+        tuple(dict.fromkeys(names)),
+    )
+    if present is not None:
+        kept[kept.index(present)] = affected
+    else:
+        before = selected.index(moved[0]) if moved else len(kept)
+        kept.insert(min(before, len(kept)), affected)
+    return tuple(kept)
 
 
 def validate_catalog(config: ProjectConfig) -> tuple[str, ...]:
