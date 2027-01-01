@@ -8,7 +8,13 @@ import {
 } from "@playwright/test";
 
 import { assertWalkthroughWithinLimit } from "../src/testing/walkthroughLimit.ts";
-import { phaseUrl, REVIEW_PHASE, REVIEW_STATES } from "./blueprint-support.ts";
+import {
+	LIVE_SCREENS,
+	phaseUrl,
+	REVIEW_PHASE,
+	REVIEW_STATES,
+	setLive,
+} from "./blueprint-support.ts";
 
 export const walkthroughViewport = { width: 1280, height: 900 };
 
@@ -161,6 +167,19 @@ export async function recordWalkthrough(
 			await page.request.post(`/__e2e__/review/${REVIEW_PHASE}`, {
 				params: { state: "default" },
 			});
+		}
+		try {
+			for (const [screen, mode, route, ready] of LIVE_SCREENS) {
+				await setLive(page.request, mode);
+				await page.goto(route, { timeout: 4_000 });
+				await page.reload({ timeout: 4_000 });
+				await chapter(screen, ready);
+			}
+			await click('[data-step="review"]');
+			await chapter("phase-live-step", "[data-step-dialog]");
+			await page.keyboard.press("Escape");
+		} finally {
+			await setLive(page.request);
 		}
 		await click('[data-breadcrumb] a[href="#/effort/e2e-bp"]');
 		await click('[data-milestone-link="bp-m1"]');

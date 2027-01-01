@@ -285,7 +285,7 @@ def collect_store_failures(
 
 
 def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
-    """Advisory and outside-the-diff failures report and do not enter a repair round."""
+    """Only a blocking failure that the phase owns enters a repair round."""
     if run.owner == "outside-the-diff":
         return False
     if not run.check:
@@ -293,7 +293,7 @@ def _repairable_check(run: CheckRun, config: ProjectConfig) -> bool:
     check = config.checks.get(run.check)
     if check is None:
         raise ValueError(f"check-run names unknown check {run.check!r}")
-    return effective_disposition(check) != "advise"
+    return effective_disposition(check) == "block"
 
 
 def _check_failures(run: CheckRun) -> list[RepairFailure]:

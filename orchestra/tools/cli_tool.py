@@ -8,6 +8,7 @@ import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from collections.abc import Callable, Generator, Mapping, Sequence
@@ -530,6 +531,16 @@ def _decoded(output: object) -> str:
     return output if isinstance(output, str) else ""
 
 
+def _pump(pipe: IO[bytes], chunks: list[bytes], sink: io.FileIO) -> None:
+    while chunk := os.read(pipe.fileno(), 65536):
+        chunks.append(chunk)
+        sink.write(chunk)
+
+
+def _text_of(raw: bytes) -> str:
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
 def read_json(text: str) -> JsonValue:
     """Return None for text that is not JSON."""
     try:
@@ -805,8 +816,15 @@ class CliTool:
             raise _exit_error(argv, result.returncode, stderr)
         return result
 
-    def capture_group(self, argv: Sequence[str]) -> subprocess.CompletedProcess[str]:
-        """Capture a command, stopping its process group on timeout or cancellation."""
+    def capture_group(
+        self, argv: Sequence[str], *, mirror: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Capture a command, stopping its process group on timeout or cancellation.
+
+        `mirror` names a file that receives the output while the command runs.
+        """
+        if mirror is not None:
+            return self._capture_mirrored(argv, mirror)
         process = None
         try:
             process = subprocess.Popen(
@@ -831,6 +849,48 @@ class CliTool:
                 # Popen's context exit waits for the process to finish.
                 with process:
                     pass
+
+    def _capture_mirrored(
+        self, argv: Sequence[str], mirror: Path
+    ) -> subprocess.CompletedProcess[str]:
+        deadline = None if self._timeout is None else time.monotonic() + self._timeout
+
+        def left() -> float | None:
+            return None if deadline is None else max(0.0, deadline - time.monotonic())
+
+        outputs: tuple[list[bytes], list[bytes]] = ([], [])
+        with (
+            mirror.open("ab", buffering=0) as sink,
+            subprocess.Popen(
+                list(argv),
+                cwd=self._cwd,
+                env=self._env,
+                start_new_session=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as process,
+        ):
+            pumps = [
+                threading.Thread(target=_pump, args=(pipe, chunks, sink), daemon=True)
+                for pipe, chunks in zip((process.stdout, process.stderr), outputs, strict=True)
+            ]
+            try:
+                for pump in pumps:
+                    pump.start()
+                for pump in pumps:
+                    pump.join(left())
+                    if pump.is_alive():
+                        raise subprocess.TimeoutExpired(list(argv), self._timeout or 0.0)
+                process.wait(left())
+            except BaseException:
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGKILL)
+                for pump in pumps:
+                    if pump.ident is not None:
+                        pump.join(1.0)
+                raise
+        stdout, stderr = (_text_of(b"".join(chunks)) for chunks in outputs)
+        return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
 
     def start_process(
         self,

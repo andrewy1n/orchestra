@@ -170,7 +170,9 @@
       "profile": "",
       "needs": [],
       "touches": [],
-      "requirements": ["R1"],
+      "requirements": [
+       "R1"
+      ],
       "runner": "",
       "model": "",
       "tokens_total": null,
@@ -364,7 +366,9 @@
        "profile": "",
        "needs": [],
        "touches": [],
-       "requirements": ["R1"],
+       "requirements": [
+        "R1"
+       ],
        "runner": "",
        "model": "",
        "tokens_total": null,
@@ -415,7 +419,9 @@
     "timeline": [],
     "related": [],
     "running_since": null,
-    "requirements": ["R1"],
+    "requirements": [
+     "R1"
+    ],
     "decisions": [],
     "size": "",
     "estimate_minutes": null,
@@ -472,43 +478,13 @@
    "run": null,
    "event_groups": [],
    "task_attempts": [],
-   "role_costs": [],
    "totals": {
     "cost_usd": 0.0,
     "tokens_total": 0,
     "verify_rounds": 0,
     "elapsed_s": 0.0,
     "wait_s": 0.0
-   },
-   "runners": {
-    "tiers": [
-     {
-      "tier": "default",
-      "policy": "preference",
-      "runners": ["claude-cli"]
-     }
-    ],
-    "runners": [
-     {
-      "name": "claude-cli",
-      "state": "idle",
-      "phase": null,
-      "role": null,
-      "task": null,
-      "fault_streak": 0,
-      "cooldown_end": null,
-      "quota_used": 0,
-      "quota_max": null,
-      "quota_reset": null
-     }
-    ]
    }
-  }
- },
- "deliver-transcript-invalid": {
-  "status": 400,
-  "body": {
-   "error": "transcript '../run.json' is not a bare filename"
   }
  },
  "runners": {
@@ -518,12 +494,15 @@
     {
      "tier": "default",
      "policy": "preference",
-     "runners": ["claude-cli"]
+     "runners": [
+      "claude-cli"
+     ]
     }
    ],
    "runners": [
     {
      "name": "claude-cli",
+     "model": "",
      "state": "idle",
      "phase": null,
      "role": null,
@@ -535,6 +514,37 @@
      "quota_reset": null
     }
    ]
+  }
+ },
+ "deliver-conversation-invalid": {
+  "status": 400,
+  "body": {
+   "error": "transcript '../run.json' is not a bare filename"
+  }
+ },
+ "deliver-story": {
+  "status": 200,
+  "body": {
+   "phase": "p-one",
+   "running": false,
+   "stage": "",
+   "waiting_reason": null,
+   "waiting_until": null,
+   "cost_usd": null,
+   "steps": [],
+   "marks": []
+  }
+ },
+ "live": {
+  "status": 200,
+  "body": {
+   "runs": []
+  }
+ },
+ "deliver-check-invalid": {
+  "status": 400,
+  "body": {
+   "error": "invalid name '../run'"
   }
  }
 }

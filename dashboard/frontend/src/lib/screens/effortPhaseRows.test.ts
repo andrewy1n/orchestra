@@ -300,6 +300,7 @@ describe("effort page phase rows", () => {
 				if (url.includes("/api/projects")) return json([]);
 				if (url.includes("/api/artifacts")) return json([]);
 				if (url.includes("/api/hub")) return json({});
+				if (url.includes("/api/live")) return json({ runs: [] });
 				snapshotFetches += 1;
 				return json({
 					token: currentToken,

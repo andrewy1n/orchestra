@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 from orchestra.conductor.landing import ci_parity
@@ -207,10 +208,20 @@ def test_split_python_suites_cover_the_catalog_and_coverage_map() -> None:
         assert paths_in_scope(check.scope, suite_paths) == suite_paths
 
 
+def test_phase_verify_leaves_the_full_suite_to_ci() -> None:
+    config = load_project_config(ROOT)
+    gates = {item.check.id: item.gate for item in select_checks(config, "phase-verify")}
+    assert config.verification.full_suite == "ci"
+    assert gates.keys() & PYTHON_SUITES == {"test-guards"}
+    assert gates["test-impacted"] == "block"
+
+
 def _scoped_checks(trigger: str, path: str) -> set[str]:
+    config = load_project_config(ROOT)
+    every_suite = replace(config, verification=replace(config.verification, full_suite="local"))
     return {
         selected.check.id
-        for selected in select_checks(load_project_config(ROOT), trigger)
+        for selected in select_checks(every_suite, trigger)
         if selected.check.scope and paths_in_scope(selected.check.scope, [path])
     }
 

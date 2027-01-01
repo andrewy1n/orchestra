@@ -18,7 +18,9 @@ from fastapi import HTTPException
 from dashboard.dev.app import create_fixture_app, install_fakes
 from dashboard.dev.clock import FixedDatetime, seed_clock
 from dashboard.dev.fakes import write_fake_gh
+from dashboard.dev.live import LiveMode, end_live_run, seed_live_run
 from dashboard.dev.seeds import (
+    BP_BUILD,
     CHAIN_PHASE,
     LIVE_SUBJECTS,
     PHASE,
@@ -90,6 +92,16 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
             raise HTTPException(status_code=404)
         return {"state": state}
 
+    @app.post("/__e2e__/live/{phase}")
+    def set_live_run(phase: str, mode: LiveMode | None = None) -> dict[str, str]:
+        if phase != BP_BUILD:
+            raise HTTPException(status_code=404)
+        if mode is None:
+            end_live_run(Path.cwd(), phase)
+        else:
+            seed_live_run(Path.cwd(), phase, SERVED_AT if fixed_clock else datetime.now(UTC), mode)
+        return {"mode": mode or "off"}
+
     @app.post("/__e2e__/environment-setup/{phase}")
     def set_environment_setup(phase: str, fail: str = "0") -> dict[str, str]:
         if not phase.replace("-", "").isalnum():
@@ -124,7 +136,7 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         return {"revision": created["id"]}
 
     # create_app mounts the UI at /, which would otherwise match this route first.
-    for _ in range(3):
+    for _ in range(4):
         app.router.routes.insert(0, app.router.routes.pop())
     bind_strict(port)
     uvicorn.run(app, host="127.0.0.1", port=port)

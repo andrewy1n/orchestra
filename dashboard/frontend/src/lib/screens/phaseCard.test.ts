@@ -3,7 +3,12 @@
 import { type Component, flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HubItem, PreviewTask } from "../../api-types";
+import { environmentRow } from "../../testing/environmentFixture";
 import { preview } from "../../testing/preview";
+import { liveRun } from "../../testing/storyFixture";
+import { environments } from "../state/environments.svelte";
+import { live } from "../state/live.svelte";
+import { EMPTY_ENVIRONMENTS } from "./environment/environmentModel";
 import PhaseCard from "./PhaseCard.svelte";
 
 type Progress = NonNullable<HubItem["progress"]>;
@@ -16,6 +21,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	live.reset();
+	environments.reset();
 	vi.useRealTimers();
 	if (mounted) unmount(mounted);
 	mounted = undefined;
@@ -359,6 +366,51 @@ describe("phase card blockers", () => {
 			"The code review has not passed yet",
 			"1 requirement is not verified yet",
 		]);
+	});
+
+	it("replaces stale blockers with the live step while a delivery runs", () => {
+		live.runs = [
+			liveRun({
+				phase: "phase-progress-cards",
+				steps: [
+					{
+						id: "job-1",
+						title: "Build task-a",
+						model: "gpt-5.5",
+						started_at: 0,
+						checks_done: 0,
+						checks_total: 0,
+						doing: null,
+					},
+				],
+			}),
+		];
+		const card = render({ item: item({}, blocked(items)) });
+		expect(card.querySelector("[data-blocked]")).toBeNull();
+		expect(card.querySelector("[data-gate]")).toBeNull();
+		expect(text(card.querySelector("[data-live-line]"))).toContain(
+			"Build task-a",
+		);
+	});
+
+	it("keeps a failed environment setup visible while a delivery runs", () => {
+		live.runs = [liveRun({ phase: "phase-progress-cards" })];
+		environments.data = {
+			...EMPTY_ENVIRONMENTS,
+			environments: [
+				environmentRow({
+					effort: "dashboard",
+					phase: "phase-progress-cards",
+					state: "failed",
+					reason: "The setup command failed",
+				}),
+			],
+		};
+		const card = render({ item: item({}, blocked(items)) });
+		expect(card.querySelector("[data-blocked]")).not.toBeNull();
+		expect(text(card.querySelector("[data-gate]"))).toContain(
+			"The setup command failed",
+		);
 	});
 
 	it("keeps a blocker visible when Needs you does not list it", () => {

@@ -1055,6 +1055,24 @@
         "title": "BlueprintRequirement",
         "type": "object"
       },
+      "CheckOutputResponse": {
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "truncated"
+        ],
+        "title": "CheckOutputResponse",
+        "type": "object"
+      },
       "CheckRun": {
         "properties": {
           "evidence_kind": {
@@ -1096,6 +1114,156 @@
           "evidence_kind"
         ],
         "title": "CheckRun",
+        "type": "object"
+      },
+      "ConversationEntry": {
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "say",
+              "tool",
+              "error",
+              "raw"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "verb": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Run",
+                  "Read",
+                  "Search",
+                  "Edit",
+                  "Delete",
+                  "Use"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verb"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Verdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "text",
+          "verb",
+          "running",
+          "ended_at",
+          "output",
+          "failed",
+          "exit_code",
+          "added",
+          "removed",
+          "verdict"
+        ],
+        "title": "ConversationEntry",
+        "type": "object"
+      },
+      "ConversationResponse": {
+        "properties": {
+          "ends": {
+            "items": {
+              "$ref": "#/components/schemas/ToolEnd"
+            },
+            "title": "Ends",
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "ends",
+          "offset"
+        ],
+        "title": "ConversationResponse",
         "type": "object"
       },
       "Criterion": {
@@ -1216,13 +1384,6 @@
             "title": "Phase",
             "type": "string"
           },
-          "role_costs": {
-            "items": {
-              "$ref": "#/components/schemas/RoleCost"
-            },
-            "title": "Role Costs",
-            "type": "array"
-          },
           "run": {
             "anyOf": [
               {
@@ -1232,9 +1393,6 @@
                 "type": "null"
               }
             ]
-          },
-          "runners": {
-            "$ref": "#/components/schemas/RunnersResponse"
           },
           "task_attempts": {
             "items": {
@@ -1252,9 +1410,7 @@
           "run",
           "event_groups",
           "task_attempts",
-          "role_costs",
-          "totals",
-          "runners"
+          "totals"
         ],
         "title": "DeliverResponse",
         "type": "object"
@@ -1290,6 +1446,51 @@
           "wait_s"
         ],
         "title": "DeliverTotals",
+        "type": "object"
+      },
+      "Doing": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "verb": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Run",
+                  "Read",
+                  "Search",
+                  "Edit",
+                  "Delete",
+                  "Use"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verb"
+          }
+        },
+        "required": [
+          "verb",
+          "text",
+          "since"
+        ],
+        "title": "Doing",
         "type": "object"
       },
       "EffortSummary": {
@@ -2559,6 +2760,126 @@
           "status"
         ],
         "title": "LinkedTask",
+        "type": "object"
+      },
+      "LiveResponse": {
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/LiveRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "LiveResponse",
+        "type": "object"
+      },
+      "LiveRun": {
+        "properties": {
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/LiveStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "waiting_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Reason"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
+          }
+        },
+        "required": [
+          "phase",
+          "stage",
+          "started_at",
+          "waiting_reason",
+          "waiting_until",
+          "steps"
+        ],
+        "title": "LiveRun",
+        "type": "object"
+      },
+      "LiveStep": {
+        "properties": {
+          "checks_done": {
+            "title": "Checks Done",
+            "type": "integer"
+          },
+          "checks_total": {
+            "title": "Checks Total",
+            "type": "integer"
+          },
+          "doing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Doing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "model",
+          "started_at",
+          "checks_done",
+          "checks_total",
+          "doing"
+        ],
+        "title": "LiveStep",
         "type": "object"
       },
       "MilestonePhase": {
@@ -5152,39 +5473,6 @@
         "title": "ReviewVerdict",
         "type": "object"
       },
-      "RoleCost": {
-        "properties": {
-          "cost_usd": {
-            "title": "Cost Usd",
-            "type": "number"
-          },
-          "jobs": {
-            "title": "Jobs",
-            "type": "integer"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
-          },
-          "share": {
-            "title": "Share",
-            "type": "number"
-          },
-          "tokens_total": {
-            "title": "Tokens Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "role",
-          "jobs",
-          "tokens_total",
-          "cost_usd",
-          "share"
-        ],
-        "title": "RoleCost",
-        "type": "object"
-      },
       "RunFlags": {
         "properties": {
           "exclude": {
@@ -5245,6 +5533,10 @@
             "title": "Error Kind",
             "type": "string"
           },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5277,6 +5569,7 @@
           "role",
           "name",
           "runner",
+          "model",
           "started_at",
           "duration_s",
           "tokens_total",
@@ -5550,6 +5843,10 @@
             "title": "Fault Streak",
             "type": "integer"
           },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -5620,6 +5917,7 @@
         },
         "required": [
           "name",
+          "model",
           "state",
           "phase",
           "role",
@@ -5876,6 +6174,75 @@
         "title": "Stage",
         "type": "object"
       },
+      "StepCheck": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "queued_s": {
+            "title": "Queued S",
+            "type": "number"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "usual_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual S"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "started_at",
+          "seconds",
+          "queued_s",
+          "usual_s",
+          "reason",
+          "output"
+        ],
+        "title": "StepCheck",
+        "type": "object"
+      },
       "StoredRecord": {
         "additionalProperties": true,
         "properties": {
@@ -5930,6 +6297,248 @@
           "relationships"
         ],
         "title": "StoredRecord",
+        "type": "object"
+      },
+      "StoryMark": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "number"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "merge",
+              "blocked",
+              "fault",
+              "refused",
+              "wait"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "kind",
+          "text",
+          "detail"
+        ],
+        "title": "StoryMark",
+        "type": "object"
+      },
+      "StoryResponse": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/StoryMark"
+            },
+            "title": "Marks",
+            "type": "array"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StoryStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "waiting_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Reason"
+          },
+          "waiting_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting Until"
+          }
+        },
+        "required": [
+          "phase",
+          "running",
+          "stage",
+          "waiting_reason",
+          "waiting_until",
+          "cost_usd",
+          "steps",
+          "marks"
+        ],
+        "title": "StoryResponse",
+        "type": "object"
+      },
+      "StoryStep": {
+        "properties": {
+          "check_run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Check Run"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/StepCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "policy": {
+            "title": "Policy",
+            "type": "string"
+          },
+          "pool": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pool",
+            "type": "array"
+          },
+          "result": {
+            "enum": [
+              "running",
+              "finished",
+              "passed",
+              "needs_work",
+              "failed",
+              "interrupted"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tokens_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Total"
+          },
+          "transcript_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript File"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "title",
+          "started_at",
+          "seconds",
+          "result",
+          "model",
+          "summary",
+          "transcript_file",
+          "tokens_total",
+          "cost_usd",
+          "policy",
+          "pool",
+          "check_run",
+          "checks"
+        ],
+        "title": "StoryStep",
         "type": "object"
       },
       "TaskAttempt": {
@@ -6720,22 +7329,61 @@
         "title": "TokenResponse",
         "type": "object"
       },
-      "TranscriptResponse": {
+      "ToolEnd": {
         "properties": {
-          "text": {
-            "title": "Text",
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
             "type": "string"
           },
-          "truncated": {
-            "title": "Truncated",
-            "type": "boolean"
+          "output": {
+            "title": "Output",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
           }
         },
         "required": [
-          "text",
-          "truncated"
+          "id",
+          "ended_at",
+          "output",
+          "failed",
+          "exit_code",
+          "added",
+          "removed"
         ],
-        "title": "TranscriptResponse",
+        "title": "ToolEnd",
         "type": "object"
       },
       "ValidationError": {
@@ -6776,6 +7424,99 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Verdict": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictNote"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "passed",
+          "findings",
+          "notes"
+        ],
+        "title": "Verdict",
+        "type": "object"
+      },
+      "VerdictFinding": {
+        "properties": {
+          "blocking": {
+            "title": "Blocking",
+            "type": "boolean"
+          },
+          "consequence": {
+            "title": "Consequence",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "locations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Locations",
+            "type": "array"
+          },
+          "observed": {
+            "title": "Observed",
+            "type": "string"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "severity",
+          "blocking",
+          "observed",
+          "expected",
+          "consequence",
+          "locations"
+        ],
+        "title": "VerdictFinding",
+        "type": "object"
+      },
+      "VerdictNote": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "VerdictNote",
         "type": "object"
       },
       "Wave": {
@@ -7366,19 +8107,10 @@
         "summary": "Deliver"
       }
     },
-    "/api/deliver/transcript": {
+    "/api/deliver/check": {
       "get": {
-        "operationId": "deliver_transcript_api_deliver_transcript_get",
+        "operationId": "check_api_deliver_check_get",
         "parameters": [
-          {
-            "in": "query",
-            "name": "effort",
-            "required": true,
-            "schema": {
-              "title": "Effort",
-              "type": "string"
-            }
-          },
           {
             "in": "query",
             "name": "phase",
@@ -7390,10 +8122,19 @@
           },
           {
             "in": "query",
-            "name": "file",
+            "name": "run",
             "required": true,
             "schema": {
-              "title": "File",
+              "title": "Run",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
               "type": "string"
             }
           }
@@ -7403,7 +8144,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TranscriptResponse"
+                  "$ref": "#/components/schemas/CheckOutputResponse"
                 }
               }
             },
@@ -7450,7 +8191,165 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Deliver Transcript"
+        "summary": "Check"
+      }
+    },
+    "/api/deliver/conversation": {
+      "get": {
+        "operationId": "conversation_api_deliver_conversation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "title": "File",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Conversation"
+      }
+    },
+    "/api/deliver/story": {
+      "get": {
+        "operationId": "story_api_deliver_story_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "phase",
+            "required": true,
+            "schema": {
+              "title": "Phase",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Story"
       }
     },
     "/api/environments": {
@@ -8351,6 +9250,54 @@
           }
         },
         "summary": "Edit Idea"
+      }
+    },
+    "/api/live": {
+      "get": {
+        "operationId": "live_api_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          }
+        },
+        "summary": "Live"
       }
     },
     "/api/phase": {

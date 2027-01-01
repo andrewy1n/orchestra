@@ -9,12 +9,13 @@ import tempfile
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path, PurePosixPath
 
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace, data_dir
 from orchestra.config.project_config import ProjectConfig
-from orchestra.tools import Git, ToolError, pinned_code, pytest_output, run_subprocess
+from orchestra.tools import CliTool, Git, ToolError, pinned_code, pytest_output, run_subprocess
 from orchestra.tuner.evidence.digests import POLICY_FILES, definition_digest
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
@@ -59,11 +60,18 @@ class RunResult:
     stderr: str = ""
 
 
-def run_argv(root: Path, argv: Sequence[str]) -> RunResult:
-    """Run one argv in ``root`` and return the exit code plus captured output."""
+def run_argv(root: Path, argv: Sequence[str], *, mirror: Path | None = None) -> RunResult:
+    """Run one argv in ``root`` and return the exit code plus captured output.
+
+    `mirror` names a file that receives the output while the command runs.
+    """
     env = pinned_code.without_pin(os.environ)
     env.pop("PYTHONPATH", None)
     env.pop("PYTEST_ADDOPTS", None)
+    if mirror is not None:
+        env["PYTHONUNBUFFERED"] = "1"
+        live = CliTool(root, timeout=None, env=env).capture_group(list(argv), mirror=mirror)
+        return RunResult(live.returncode, live.stdout, live.stderr)
     result = run_subprocess(
         list(argv),
         cwd=root,
@@ -125,7 +133,9 @@ class ImpactedPlugin:
 
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult:
         chosen = _choose(config, context, self._map_path or coverage_map_path(context.root))
-        return _run_selected(config, context, self._run or run_argv, chosen)
+        return _run_selected(
+            config, context, self._run or partial(run_argv, mirror=context.live_output), chosen
+        )
 
 
 @dataclass(frozen=True)

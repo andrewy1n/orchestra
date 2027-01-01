@@ -45,6 +45,7 @@ class PluginContext:
     reviewer_output: str | None = None
     phase: str = ""
     earlier_result: EarlierResult | None = None
+    live_output: Path | None = None
 
 
 @dataclass(frozen=True)

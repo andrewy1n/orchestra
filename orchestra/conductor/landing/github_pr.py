@@ -109,7 +109,8 @@ def open_pull_request(
         head_sha = git.head()
     except ToolError as error:
         raise GitHubPRError(git_error_message(error)) from error
-    require_clean_tree(project_root)
+    if not draft:
+        require_clean_tree(project_root)
 
     pr_title = title or f"{branch}: phase proof"
     sleep_fn = sleep if sleep is not None else time.sleep

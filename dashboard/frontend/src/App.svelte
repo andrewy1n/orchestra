@@ -24,6 +24,7 @@
   import { bindHub } from "$lib/state/hub.svelte";
   import { bindIdeas } from "$lib/state/ideas.svelte";
   import { handleKey } from "$lib/state/keys";
+  import { bindLive } from "$lib/state/live.svelte";
   import { bindOverlay, overlay } from "$lib/state/overlay.svelte";
   import { bindPhase } from "$lib/state/phase.svelte";
   import { bindPolling, bindSnapshotPolling, polling } from "$lib/state/polling.svelte";
@@ -43,6 +44,7 @@
   bindAreas();
   bindProduct();
   bindHub();
+  bindLive();
   bindIdeas();
   bindRuns();
   bindShipped();

@@ -4,11 +4,13 @@
   import Peek from "$lib/parts/Peek.svelte";
   import StageDots from "$lib/parts/StageDots.svelte";
   import { environments } from "$lib/state/environments.svelte";
+  import { live } from "$lib/state/live.svelte";
   import type { HubItem } from "../../api-types";
   import { firstSentence, relativeTime } from "../../hubText";
   import BranchPeek from "./environment/BranchPeek.svelte";
   import { setupFailure } from "./environment/environmentModel";
   import PhaseOrigins from "./PhaseOrigins.svelte";
+  import LiveLine from "./story/LiveLine.svelte";
   import { plainReasons, stageNote } from "./work/blockers";
   import PhaseStatus from "./work/PhaseStatus.svelte";
   import RequirementRing from "./work/RequirementRing.svelte";
@@ -16,18 +18,20 @@
 
   let { item, draftChecksInAttention = [] }: { item: HubItem; draftChecksInAttention?: string[] } = $props();
 
+  const run = $derived(live.run(item.subject));
+  const running = $derived(item.running || !!run);
   const progress = $derived(item.progress?.available ? item.progress : null);
   const preview = $derived(item.preview);
   const titles = $derived(new Map(preview.tasks.map((task) => [task.subject, task.title])));
-  const blockedStage = $derived(progress?.stages.some((stage) => stage.state === "blocked") ?? false);
-  const blockers = $derived(item.progress?.blockers.items ?? []);
+  const blockedStage = $derived(!run && (progress?.stages.some((stage) => stage.state === "blocked") ?? false));
+  const blockers = $derived(run ? [] : (item.progress?.blockers.items ?? []));
   const environment = $derived(environments.phaseRow(item.effort, item.subject));
   const setupBlock = $derived(setupFailure(environment));
   const blocked = $derived(blockers.length > 0 || blockedStage || !!setupBlock);
   const reasons = $derived(
     plainReasons(
       [
-        ...(blockers.length ? blockers : progress?.reason ? [progress.reason] : []),
+        ...(blockers.length ? blockers : progress?.reason && !run ? [progress.reason] : []),
         ...(setupBlock ? [setupBlock] : []),
       ],
       titles,
@@ -39,7 +43,7 @@
     ),
   );
   const visibleReason = $derived(plainReasons(unlisted, titles)[0]?.text || setupBlock);
-  const note = $derived(progress?.reason ? stageNote(progress.reason, titles) : "");
+  const note = $derived(progress?.reason && !run ? stageNote(progress.reason, titles) : "");
   const problem = $derived(firstSentence(preview.problem.replaceAll("`", "").replace(/^\s*[-*]\s+/, ""), 260));
   const heading = $derived(firstSentence(item.title));
 
@@ -106,14 +110,14 @@
             </Peek>
           {/if}
           <BranchPeek {item} />
-          <span data-reason>{item.running ? `Updated ${relativeTime(item.updated_at)}` : item.reason}</span>
+          <span data-reason>{running ? `Updated ${relativeTime(item.updated_at)}` : item.reason}</span>
           {#if progress?.repairs}<span data-repairs>{progress.repairs.label}</span>{/if}
         </div>
       </div>
       <PhaseStatus
         {blocked}
         {reasons}
-        running={item.running}
+        {running}
         tasks={preview.tasks}
         pullRequest={item.progress?.pull_request}
       />
@@ -131,6 +135,9 @@
       </div>
     {:else}
       <p class="empty-note" data-progress-unavailable>Phase progress is unavailable.</p>
+    {/if}
+    {#if run}
+      <LiveLine {run} href={item.href} />
     {/if}
     {#if visibleReason}
       <p class="pc-gate" data-gate>{visibleReason}</p>

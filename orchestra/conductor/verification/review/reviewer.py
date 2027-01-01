@@ -449,6 +449,14 @@ def _validate_location(entry: str) -> None:
         raise ValueError(f"reviewer finding location is malformed: {entry}")
 
 
+def has_readable_verdict(text: str) -> bool:
+    """Report whether `parse_reviewer_output` can read the verdict block of `text`."""
+    raw = _plain_text(text)
+    verdict = re.search(r"(?im)^\s*verdict:\s*(?:PASS|NEEDS[_-]WORK)\b", raw)
+    blocking = re.findall(r"(?im)^\s*blocking:\s*(\S+)", raw)
+    return verdict is not None and all(value.lower() in {"true", "false"} for value in blocking)
+
+
 def parse_reviewer_output(
     text: str, *, rule_names: Collection[str] | None = None
 ) -> ParsedReviewerOutput:

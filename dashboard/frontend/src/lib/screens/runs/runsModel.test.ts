@@ -5,6 +5,7 @@ import {
 	localTime,
 	RUNS_NOW,
 	runJob,
+	runnerStatus,
 	runPhase,
 	runRow,
 	runsResponse,
@@ -13,12 +14,12 @@ import {
 	countTones,
 	filterRuns,
 	formatLength,
+	modelRows,
 	quietText,
 	runDays,
 	runEntries,
 	runFacts,
 	runFigure,
-	runnerRows,
 	runWork,
 	stopCauses,
 } from "./runsModel";
@@ -180,20 +181,37 @@ describe("runs model", () => {
 		]);
 	});
 
-	it("counts the jobs and the faults of each runner", () => {
+	it("counts the jobs and the faults of each model", () => {
 		const found = entries([
 			runRow({
 				jobs: [
-					runJob({ runner: "grok", duration_s: 60, error_kind: "crash" }),
+					runJob({
+						model: "grok-4.7",
+						duration_s: 60,
+						error_kind: "crash",
+					}),
 					runJob(),
-					runJob({ error_kind: "rate_limit" }),
+					runJob({ runner: "sol-high", error_kind: "rate_limit" }),
 					runJob({ error_kind: "rate_limit" }),
 				],
 			}),
 		]);
-		expect(runnerRows(found)).toEqual([
-			{ name: "sol", jobs: 3, detail: "1 h, 2 rate limits" },
-			{ name: "grok", jobs: 1, detail: "1 min, 1 crash" },
+		expect(modelRows(found, [])).toEqual([
+			{ model: "gpt-5.5", jobs: 3, detail: "1 h, 2 rate limits", limit: "" },
+			{ model: "grok-4.7", jobs: 1, detail: "1 min, 1 crash", limit: "" },
+		]);
+	});
+
+	it("shows what limits a model, also when the model has no job", () => {
+		const until = Date.parse(localTime(7, 21, 30)) / 1000;
+		const rows = modelRows(entries([runRow({ jobs: [runJob()] })]), [
+			runnerStatus({ model: "gpt-5.5", quota_used: 3, quota_max: 10 }),
+			runnerStatus({ model: "grok-4.7", cooldown_end: until }),
+			runnerStatus({ model: "auto" }),
+		]);
+		expect(rows.map(({ model, limit }) => [model, limit])).toEqual([
+			["gpt-5.5", "3 of 10 quota jobs used"],
+			["grok-4.7", "Paused until 21:30"],
 		]);
 	});
 

@@ -9,6 +9,7 @@ from orchestra.canon.types import JsonObject
 from orchestra.conductor.landing.github_pr import DirtyTreeError, require_clean_tree
 from orchestra.conductor.verification.levels import CheckOutcome, TriggerRun, run_trigger
 from orchestra.conductor.verification.levels.calibration import known_calibration
+from orchestra.conductor.verification.levels.progress import watch_checks
 from orchestra.conductor.verification.levels.quarantine import quarantined_from
 from orchestra.conductor.verification.levels.runner import Reuse
 from orchestra.config.project_config import load_project_config
@@ -57,6 +58,7 @@ def run_land_levels(
         quarantined=quarantined,
         kind=kind,
         domain=domain,
+        watch=watch_checks(root, phase, trigger=LAND_TRIGGER, scope=phase, revision=head),
     )
     key = signing_key()
     if key is None:

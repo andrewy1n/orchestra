@@ -95,6 +95,9 @@ setup = 'ORCHESTRA_DEV_WORKTREE="$ORCHESTRA_BASE_CHECKOUT" uv run python -m dash
 [review.external]
 reviewers = ["andrewy1n"]
 
+[verification]
+full_suite = "ci"
+
 [verification.trust_surface]
 paths = [
   "orchestra.toml",
