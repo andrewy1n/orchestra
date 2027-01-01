@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from tomlkit.items import Table
     from tomlkit.toml_document import TOMLDocument
 
+from orchestra.config.agent_config import ModelSpec, Quota, enabled_provider_names
 from orchestra.config.machine_config import (
     global_config_path,
     local_config_path,
@@ -28,6 +29,7 @@ from orchestra.config.project_config import (
     ProjectConfigError,
     is_string_mapping,
 )
+from orchestra.config.providers import ProvidersResult, discover_providers
 from orchestra.config.resolve import (
     ResolvedSettings,
     SettingOrigin,
@@ -228,6 +230,16 @@ def reset(
         return _write(worktree, scope, changes, expected_revision, revision, reset=True)
     except ProjectConfigError as exc:
         raise _sanitize_error(exc) from exc
+
+
+def providers(worktree: Path, revision: str | None = None) -> ProvidersResult:
+    try:
+        resolved, _local, _local_file = _load(worktree, revision)
+        enabled = enabled_provider_names(resolved.agents)
+        found = discover_providers(worktree, enabled=enabled)
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
+    return ProvidersResult(str(worktree), resolved.commit, found)
 
 
 def file_revision(path: Path) -> str:
@@ -595,11 +607,21 @@ def _agent_from_settings(resolved: ResolvedSettings, key: str) -> object:
             if parts[4] == "window":
                 return runner.quota.window_s
             return runner.quota.max_jobs
+    if key == "agents.enabled_providers":
+        return list(agents.enabled_providers)
+    if key == "agents.models":
+        return [_model_json(model) for model in agents.models]
     if key == "agents.tier_order":
         return list(agents.tier_order)
     if parts[1] == "tiers":
         tier = agents.tiers[parts[2]]
-        return list(tier.pool) if parts[3] == "pool" else tier.policy
+        if parts[3] == "pool":
+            return list(tier.pool)
+        if parts[3] == "models":
+            return list(tier.models)
+        if parts[3] == "weights":
+            return dict(tier.weights)
+        return tier.policy
     if parts[1] == "sizes":
         return agents.sizes[parts[2]]
     if parts[1] == "roles":
@@ -616,6 +638,23 @@ def _agent_from_settings(resolved: ResolvedSettings, key: str) -> object:
     if key == "agents.cooldown_s":
         return agents.cooldown_s
     raise ProjectConfigError(f"unknown setting: {key}")
+
+
+def _model_json(model: ModelSpec) -> dict[str, object]:
+    return {
+        "provider": model.provider,
+        "model": model.model,
+        "tags": sorted(model.tags),
+        "context": model.context,
+        "weight": model.weight,
+        "quota": _quota_json(model.quota),
+    }
+
+
+def _quota_json(quota: Quota | None) -> dict[str, int] | None:
+    if quota is None:
+        return None
+    return {"window": quota.window_s, "max_jobs": quota.max_jobs}
 
 
 def _lookup(table: Mapping[str, object], path: Sequence[str]) -> object:
@@ -770,7 +809,25 @@ def _toml_value(value: object) -> object:
     if _is_object_list(value):
         array = tomlkit.array()
         for item in value:
-            array.append(_toml_value(item))  # pyright: ignore[reportUnknownMemberType]  # tomlkit Array inherits an untyped list.append.
+            array.append(_toml_inline_value(item))  # pyright: ignore[reportUnknownMemberType]  # tomlkit Array inherits an untyped list.append.
+        return array
+    return value
+
+
+def _toml_inline_value(value: object) -> object:
+    import tomlkit
+
+    if is_string_mapping(value):
+        table = tomlkit.inline_table()
+        for key, item in value.items():
+            table[key] = _toml_inline_value(item)
+        return table
+    if isinstance(value, dict):
+        raise ProjectConfigError("settings tables must use string keys")
+    if _is_object_list(value):
+        array = tomlkit.array()
+        for item in value:
+            array.append(_toml_inline_value(item))  # pyright: ignore[reportUnknownMemberType]  # tomlkit Array inherits an untyped list.append.
         return array
     return value
 

@@ -8,9 +8,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_object, json_events
+from orchestra.conductor.agents.base import (
+    CliAdapter,
+    Reply,
+    is_array,
+    is_object,
+    json_events,
+    listed_model_catalog,
+)
 from orchestra.conductor.agents.types import AgentJob
-from orchestra.tools.cli_tool import CliTool
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery, SignInState
+from orchestra.tools.cli_tool import CliTool, read_json
 
 _DENIED = (("shell", "canon *"), ("shell", "orchestra *"))
 _DENIED_WHEN_READ_ONLY = (("edit", "*"),)
@@ -35,6 +43,43 @@ class _OpenCode(CliTool):
 class OpenCodeAdapter(CliAdapter):
     name: ClassVar[str] = "opencode"
     cli: ClassVar[type[CliTool]] = _OpenCode
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        sign_in, sign_in_reason = self._sign_in(cwd)
+        return ProviderDiscovery(
+            installed=True,
+            sign_in=sign_in,
+            login_instruction="opencode auth login",
+            models=self._models(cwd),
+            sign_in_reason=sign_in_reason,
+        )
+
+    def _sign_in(self, cwd: Path) -> tuple[SignInState, str | None]:
+        args = ["auth", "list", "--format", "json", "--standalone"]
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return "unavailable", reason
+        parsed = read_json(attempt.stdout)
+        if not is_array(parsed):
+            return (
+                "unavailable",
+                "opencode auth list --format json --standalone printed unparseable output",
+            )
+        if parsed:
+            return "signed-in", None
+        return "signed-out", None
+
+    def _models(self, cwd: Path) -> ModelCatalog:
+        args = ["models", "--standalone"]
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return ModelCatalog.unavailable(reason)
+        return listed_model_catalog(attempt.stdout, "opencode models --standalone")
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         # The shared background service would run tools outside this job's env and sandbox.

@@ -551,6 +551,8 @@ def _single_runner_origins(
 def agent_setting_leaves(agents: AgentSettings) -> tuple[str, ...]:
     leaves: list[str] = []
     for name, runner in agents.runners.items():
+        if runner.generated:
+            continue
         prefix = f"agents.runners.{name}"
         leaves.extend(
             (
@@ -566,10 +568,14 @@ def agent_setting_leaves(agents: AgentSettings) -> tuple[str, ...]:
         else:
             leaves.append(f"{prefix}.quota.window")
             leaves.append(f"{prefix}.quota.max_jobs")
+    leaves.append("agents.enabled_providers")
+    leaves.append("agents.models")
     leaves.append("agents.tier_order")
     for name in agents.tiers:
         leaves.append(f"agents.tiers.{name}.pool")
+        leaves.append(f"agents.tiers.{name}.models")
         leaves.append(f"agents.tiers.{name}.policy")
+        leaves.append(f"agents.tiers.{name}.weights")
     for size in agents.sizes:
         leaves.append(f"agents.sizes.{size}")
     for role in agents.roles:

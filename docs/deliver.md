@@ -144,6 +144,36 @@ review = "heavy"
 A runner also takes `context`, `weight` and `quota = { window = "5h", max_jobs = 40 }`.
 `[agents.profiles.<name>]` takes a `pool` and a `min_context`.
 
+`[agents] enabled_providers = ["claude-cli", ...]` lists providers that a tier
+may select by model. Each name must be a registered `conductor.agent` plugin,
+and a duplicate fails config load. An adapter named by an explicit
+`[agents.runners.*]` also counts as enabled. Discovery alone creates no runner
+and never enables a provider. An explicit runner stays valid when its provider
+is not listed. Config load does not run provider commands.
+
+A tier sets exactly one of `pool` or `models`. `models` is a list of
+`<provider>:<model>` strings with non-empty parts. Each distinct reference
+generates one internal runner named exactly `<provider>:<model>`, with
+`adapter` set to the provider. The name is stable across runs and tiers, so
+quota and cooldown state stay attached to that model. A selected model needs
+no `[agents.runners.*]` table. The provider must be enabled; otherwise config
+load fails and names the provider and `agents.enabled_providers`. Optional
+`[[agents.models]]` entries supply `provider`, `model`, `tags`, `context`,
+`weight` and `quota` for generated runners. Unknown fields, duplicate
+provider/model pairs and unknown providers fail.
+
+`[agents.tiers.<tier>.weights]` maps a runner name or `<provider>:<model>` in
+that tier's pool to a positive integer. The `weighted` policy uses the tier
+weight when it is set and otherwise uses the runner `weight`, which is
+`[[agents.models]].weight` for a generated runner. The same model can have
+different weights in two tiers. A tier without `weights` uses the runner
+weight.
+
+`orchestra settings providers` lists discovered providers and their model
+catalogs. See [Settings](cli.md#settings). An unavailable catalog has a reason.
+An available catalog with no models is empty. Discovery does not store,
+refresh, or write provider credentials, and it does not run a login flow.
+
 A work item picks its route with three fields:
 
 | Field | Effect |
@@ -172,7 +202,7 @@ Each job picks its runner in these steps:
 | `preference` | The first runner in pool order |
 | `least-used` | The runner with the fewest jobs in the last 24 hours |
 | `round-robin` | The next runner after the last pick from the pool |
-| `weighted` | A random runner, by `weight` |
+| `weighted` | A random runner, by the tier `weights` entry when set, else the runner `weight` |
 
 The run refuses a task with an undefined profile. It also refuses a task that no
 runner of its route, or of a higher tier, can serve.

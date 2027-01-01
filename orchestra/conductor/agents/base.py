@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -17,11 +18,26 @@ from typing import ClassVar, TypeGuard
 from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.errors import classify
 from orchestra.conductor.agents.types import AgentJob, AgentResult, ErrorKind, Status
+from orchestra.config.providers import DISCOVERY_TIMEOUT_S, ModelCatalog, ProviderDiscovery
 from orchestra.tools.cli_tool import Attempt, CliTool, read_json
 from orchestra.tools.queue_wait import WAIT_DIR, anyone_waits, create_lanes
 from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 
 _DETAIL_LIMIT = 2000
+_MODEL_ID = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._/@:+-]*[A-Za-z0-9])?$")
+_DIAGNOSTIC_PREFIXES = (
+    "error",
+    "fatal",
+    "failed",
+    "failure",
+    "usage",
+    "warning",
+    "no models",
+    "not logged in",
+    "unable",
+    "cannot",
+)
+_ZERO_WIDTH = str.maketrans("", "", "\u200b\u200c\u200d\u2060\ufeff")
 
 
 def is_object(value: object) -> TypeGuard[dict[str, object]]:
@@ -81,9 +97,55 @@ class Reply:
     opened_paths: tuple[str, ...] = ()
 
 
+def listed_model_catalog(
+    stdout: str,
+    command: str,
+    *,
+    cursor: bool = False,
+    strip_zero_width: bool = False,
+) -> ModelCatalog:
+    """Parse one model id from each non-empty stdout line."""
+    models: list[str] = []
+    seen: set[str] = set()
+    for raw in stdout.splitlines():
+        line = raw.translate(_ZERO_WIDTH) if strip_zero_width else raw
+        stripped = line.strip()
+        if not stripped:
+            continue
+        model_id = _listed_model_id(line, cursor=cursor)
+        lowered = stripped.lower()
+        if (
+            model_id is None
+            or not _MODEL_ID.fullmatch(model_id)
+            or any(lowered.startswith(prefix) for prefix in _DIAGNOSTIC_PREFIXES)
+        ):
+            return ModelCatalog.unavailable(f"{command} printed an unparseable line: {stripped}")
+        if model_id not in seen:
+            seen.add(model_id)
+            models.append(model_id)
+    return ModelCatalog.available(tuple(models))
+
+
+def _listed_model_id(line: str, *, cursor: bool) -> str | None:
+    stripped = line.strip()
+    if cursor and (" - " in line or stripped.endswith(" -") or stripped.startswith("- ")):
+        if " - " in line:
+            left, _, right = line.partition(" - ")
+        elif stripped.endswith(" -"):
+            left, right = stripped[: -len(" -")], ""
+        else:
+            left, right = "", stripped[len("- ") :]
+        if not left.strip() or not right.strip():
+            return None
+        return left.strip()
+    parts = stripped.split()
+    return parts[0] if parts else None
+
+
 class CliAdapter(ABC):
     name: ClassVar[str]
     cli: ClassVar[type[CliTool]]
+    discovery_timeout_s: ClassVar[float] = DISCOVERY_TIMEOUT_S
 
     @abstractmethod
     def arguments(self, job: AgentJob, prompt: str) -> list[str]: ...
@@ -91,6 +153,51 @@ class CliAdapter(ABC):
     @abstractmethod
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
         """Return None when the output holds no readable result."""
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        del cwd
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        executable = self.cli.executable
+        return ProviderDiscovery(
+            installed=True,
+            sign_in="unavailable",
+            login_instruction=None,
+            models=ModelCatalog.unavailable("model discovery is not supported"),
+            sign_in_reason=f"{executable} does not support sign-in discovery",
+        )
+
+    def missing_executable(self) -> ProviderDiscovery | None:
+        executable = self.cli.executable
+        if shutil.which(executable) is not None:
+            return None
+        reason = f"{executable} is not installed"
+        return ProviderDiscovery(
+            installed=False,
+            sign_in="unavailable",
+            login_instruction=None,
+            models=ModelCatalog.unavailable(reason),
+            sign_in_reason=reason,
+        )
+
+    def run_discovery(self, cwd: Path, args: Sequence[str]) -> Attempt:
+        return self.cli(cwd, timeout=self.discovery_timeout_s).attempt(list(args), None)
+
+    def discovery_failure_reason(self, args: Sequence[str], attempt: Attempt) -> str | None:
+        executable = self.cli.executable
+        command = " ".join((executable, *args))
+        if attempt.timed_out:
+            return f"{executable} timed out after {self.discovery_timeout_s}s"
+        if attempt.returncode is None:
+            stderr = attempt.stderr.strip()
+            return f"{command} failed: {stderr}" if stderr else f"{command} failed"
+        if attempt.returncode != 0:
+            stderr = attempt.stderr.strip()
+            if stderr:
+                return f"{executable} exited with code {attempt.returncode}: {stderr}"
+            return f"{executable} exited with code {attempt.returncode}"
+        return None
 
     def environment(self, job: AgentJob) -> Mapping[str, str]:
         del job

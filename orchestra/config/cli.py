@@ -13,6 +13,7 @@ from orchestra.config.settings import (
     load_changes_file,
     parse_change_value,
     preview,
+    providers,
     reset,
     validate,
 )
@@ -27,6 +28,10 @@ def _configure_common(parser: argparse.ArgumentParser) -> None:
 
 
 def _configure_describe(parser: argparse.ArgumentParser) -> None:
+    _configure_common(parser)
+
+
+def _configure_providers(parser: argparse.ArgumentParser) -> None:
     _configure_common(parser)
 
 
@@ -101,6 +106,15 @@ def _describe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _providers(args: argparse.Namespace) -> int:
+    try:
+        result = providers(_worktree(args), args.revision)
+    except (ProjectConfigError, ToolError) as exc:
+        raise CommandError(str(exc)) from exc
+    emit_json(result.as_json())
+    return 0
+
+
 def _validate(args: argparse.Namespace) -> int:
     try:
         result = validate(_worktree(args), args.scope, _changes(args), args.revision)
@@ -156,6 +170,12 @@ def commands() -> list[Command]:
                     "Print resolved settings and their origins",
                     configure=_configure_describe,
                     handle=_describe,
+                ),
+                Command(
+                    "providers",
+                    "Print discovered agent providers and model catalogs",
+                    configure=_configure_providers,
+                    handle=_providers,
                 ),
                 Command(
                     "validate",

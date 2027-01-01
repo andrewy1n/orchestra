@@ -11,6 +11,7 @@ from orchestra.canon.errors import StoreError
 from orchestra.canon.remote import REMOTE_FIELDS, load_remote_config
 from orchestra.config.agent_config import (
     AGENT_FIELDS,
+    AGENT_MODEL_FIELDS,
     AGENT_PROFILE_FIELDS,
     AGENT_QUOTA_FIELDS,
     AGENT_RUNNER_FIELDS,
@@ -79,6 +80,7 @@ def test_setting_fields_cover_each_declared_domain() -> None:
         QUEUE_FIELDS,
         AGENT_FIELDS,
         AGENT_RUNNER_FIELDS,
+        AGENT_MODEL_FIELDS,
         AGENT_QUOTA_FIELDS,
         AGENT_TIER_FIELDS,
         AGENT_PROFILE_FIELDS,
@@ -107,6 +109,8 @@ def test_setting_fields_cover_each_declared_domain() -> None:
     assert _names(QUEUE_FIELDS) == ("shutdown_timeout_s", "parallel")
     assert _names(AGENT_FIELDS) == (
         "runners",
+        "enabled_providers",
+        "models",
         "tier_order",
         "tiers",
         "sizes",
@@ -124,8 +128,16 @@ def test_setting_fields_cover_each_declared_domain() -> None:
         "weight",
         "quota",
     )
+    assert _names(AGENT_MODEL_FIELDS) == (
+        "provider",
+        "model",
+        "tags",
+        "context",
+        "weight",
+        "quota",
+    )
     assert _names(AGENT_QUOTA_FIELDS) == ("window", "max_jobs")
-    assert _names(AGENT_TIER_FIELDS) == ("pool", "policy")
+    assert _names(AGENT_TIER_FIELDS) == ("pool", "models", "policy", "weights")
     assert _names(AGENT_PROFILE_FIELDS) == ("pool", "min_context")
     assert _names(CONFIG_FIELDS) == ("format", "schemas", "settings", "backend")
     assert _names(REMOTE_FIELDS) == ("backend", "sync_url", "auth_token_env", "auth_token_file")
@@ -354,9 +366,13 @@ def test_single_runner_origins_come_from_deliver_keys(tmp_path: Path) -> None:
         "agents.runners.codex.context",
         "agents.runners.codex.weight",
         "agents.runners.codex.quota",
+        "agents.enabled_providers",
+        "agents.models",
         "agents.tier_order",
         "agents.tiers.default.pool",
+        "agents.tiers.default.models",
         "agents.tiers.default.policy",
+        "agents.tiers.default.weights",
         "agents.sizes.XS",
         "agents.roles.repair",
         "agents.roles.review",
@@ -378,6 +394,10 @@ def test_omitted_agent_leaves_have_default_origins(tmp_path: Path) -> None:
         "agents.runners.small.context",
         "agents.runners.small.weight",
         "agents.runners.small.quota",
+        "agents.enabled_providers",
+        "agents.models",
+        "agents.tiers.light.models",
+        "agents.tiers.light.weights",
         "agents.quota_wait_max_s",
         "agents.pause_after_faults",
         "agents.cooldown_s",
