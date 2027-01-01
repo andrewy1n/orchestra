@@ -288,8 +288,9 @@ def _write(
             for key, value in changes.items():
                 _set_key(document, key, value)
         text = tomlkit.dumps(document)
-        _candidate_from_text(worktree, parsed, text, None if parsed == "project" else revision)
-        candidate = _candidate_settings(worktree, parsed, changes, revision, reset=reset)
+        candidate = _candidate_from_text(
+            worktree, parsed, text, None if parsed == "project" else revision
+        )
         _atomic_write(target, text)
         after = file_revision(target)
         return ApplyResult(
@@ -308,19 +309,17 @@ def _candidate_settings(
     *,
     reset: bool,
 ) -> ResolvedSettings:
-    if scope == "project" and revision is not None:
-        revision_text, _ = _revision_project(Git(worktree).primary_checkout(), revision)
-        document = _document(revision_text.encode("utf-8"))
-    else:
-        target = _target(worktree, scope)
-        document = _document(_read_bytes(target))
+    target = _target(worktree, scope)
+    document = _document(_read_bytes(target))
     if reset:
         for key in changes:
             _delete_key(document, key)
     else:
         for key, value in changes.items():
             _set_key(document, key, value)
-    return _candidate_from_text(worktree, scope, tomlkit.dumps(document), revision)
+    return _candidate_from_text(
+        worktree, scope, tomlkit.dumps(document), None if scope == "project" else revision
+    )
 
 
 def _candidate_from_text(

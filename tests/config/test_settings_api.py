@@ -239,6 +239,60 @@ def test_revision_reads_commit_and_apply_keeps_working_tree_content(tmp_path: Pa
     assert "# working-tree note" in restored
 
 
+def test_revision_candidates_resolve_written_working_tree(tmp_path: Path) -> None:
+    committed = BASE + "\n[deliver]\njob_timeout_s = 11\n"
+    root = _repo(tmp_path, committed)
+    working = BASE + "\n[deliver]\njob_timeout_s = 99\n\n[land]\nmerge_timeout_s = 4\n"
+    (root / "orchestra.toml").write_text(working, encoding="utf-8")
+    previewed = preview(root, "project", {}, revision="HEAD")
+    applied = reset(
+        root,
+        "project",
+        ["land.merge_timeout_s"],
+        previewed.expected_revision,
+        revision="HEAD",
+    )
+    change = applied.changes[0]
+    assert change.before == 11
+    assert change.value == 99
+    assert "merge_timeout_s" not in (root / "orchestra.toml").read_text(encoding="utf-8")
+
+
+def test_revision_preview_validates_working_tree_candidate(tmp_path: Path) -> None:
+    committed = BASE + '\n[deliver]\njob_timeout_s = 11\nadapter = "claude-cli"\nmodel = "s"\n'
+    root = _repo(tmp_path, committed)
+    working = (
+        BASE
+        + "\n[deliver]\njob_timeout_s = 11\n"
+        + """
+[agents]
+tier_order = ["light"]
+
+[agents.runners.small]
+adapter = "claude-cli"
+model = "s"
+
+[agents.tiers.light]
+pool = ["small"]
+policy = "preference"
+
+[agents.sizes]
+XS = "light"
+S = "light"
+M = "light"
+L = "light"
+XL = "light"
+
+[agents.roles]
+repair = "light"
+review = "light"
+"""
+    )
+    (root / "orchestra.toml").write_text(working, encoding="utf-8")
+    previewed = preview(root, "project", {"agents.cooldown_s": 9}, revision="HEAD")
+    assert previewed.changes[0].value == 9
+
+
 def test_settings_errors_omit_raw_values(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     with pytest.raises(ProjectConfigError) as excinfo:
