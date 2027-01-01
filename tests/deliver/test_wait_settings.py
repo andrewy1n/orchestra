@@ -80,6 +80,8 @@ def test_job_timeout_sets_every_wait(tmp_path: Path, monkeypatch: pytest.MonkeyP
     waited = _queue_wait(tmp_path / "queue", monkeypatch, job=1, shutdown=None)
     assert 0.8 <= waited <= 2.5
 
+    assert _post_merge_wait(tmp_path / "post-merge", monkeypatch, _merge_config(8)) == 8
+
 
 def test_merge_timeout_changes_only_merge_and_sync_waits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -104,6 +106,8 @@ def test_merge_timeout_changes_only_merge_and_sync_waits(
     waited = _queue_wait(tmp_path / "queue", monkeypatch, job=2, shutdown=None, merge=1)
     assert waited >= 1.5
 
+    assert _post_merge_wait(tmp_path / "post-merge", monkeypatch, _merge_config(10, merge=3)) == 3
+
 
 def test_shutdown_timeout_changes_only_the_queue_stop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -117,6 +121,8 @@ def test_shutdown_timeout_changes_only_the_queue_stop(
     delivered = drive(repo, pull, FakeRunner(behave), clock)
     assert delivered.blocked
     assert clock.now - 1000.0 == 7
+
+    assert _post_merge_wait(tmp_path / "post-merge", monkeypatch, _merge_config(7, shutdown=1)) == 7
 
 
 def test_finish_and_agent_jobs_keep_job_timeout(
@@ -177,6 +183,34 @@ def test_finish_and_agent_jobs_keep_job_timeout(
     assert load_project_config(repo).merge_timeout_s == 2
     assert timeouts
     assert set(timeouts) == {9}
+
+
+def _ingested() -> object:
+    from orchestra.stage.ingest import Ingested
+
+    return Ingested([], [])
+
+
+def _post_merge_wait(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, config: str) -> float:
+    _, repo, pull = repository(tmp_path, config)
+    evidence_source(monkeypatch, pull, lambda head: evidence(head, "pass"))
+    monkeypatch.setattr(
+        "orchestra.stage.deliver.merge_loop.ingest_results", lambda *args: _ingested()
+    )
+    assert not drive(repo, pull, FakeRunner(behave)).blocked
+    pull.merged = True
+
+    def pending(workflow: str, commit: str) -> tuple[object, ...]:
+        from orchestra.tools.github import GitHubRun
+
+        return (GitHubRun(42, "in_progress", None),)
+
+    monkeypatch.setattr(pull, "workflow_runs", pending)
+    clock = FakeClock()
+    delivered = drive(repo, pull, FakeRunner(behave), clock)
+    assert delivered.blocked
+    assert "post-merge workflow timed out" in delivered.blocker
+    return clock.now - 1000.0
 
 
 def _set_timeouts(

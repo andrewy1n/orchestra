@@ -149,10 +149,23 @@ def test_merged_resume_without_saved_file_uses_landing_head_and_saves_nothing(
     pull.merged = True
     text = (repo / "orchestra.toml").read_text(encoding="utf-8")
     (repo / "orchestra.toml").write_text(
-        text.replace("job_timeout_s = 10", "job_timeout_s = 44"), encoding="utf-8"
+        text.replace("job_timeout_s = 10", "job_timeout_s = 44").replace(
+            'merge = "human"\n', 'merge = "human"\nmerge_timeout_s = 1\n'
+        ),
+        encoding="utf-8",
     )
-    delivered = drive(repo, pull, FakeRunner(behave))
-    assert not delivered.blocked
+
+    def pending(workflow: str, commit: str) -> tuple[object, ...]:
+        from orchestra.tools.github import GitHubRun
+
+        return (GitHubRun(42, "in_progress", None),)
+
+    monkeypatch.setattr(pull, "workflow_runs", pending)
+    clock = FakeClock()
+    delivered = drive(repo, pull, FakeRunner(behave), clock)
+    assert delivered.blocked
+    assert "post-merge workflow timed out" in delivered.blocker
+    assert clock.now - 1000.0 == 10
     assert not path.exists()
     _ = project
 
