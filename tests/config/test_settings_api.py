@@ -200,6 +200,95 @@ def test_concurrent_apply_lets_one_writer_succeed(tmp_path: Path) -> None:
     assert outcomes == {"ok", "stale"}
 
 
+def test_revision_reads_commit_and_apply_keeps_working_tree_content(tmp_path: Path) -> None:
+    committed = BASE + "\n# keep this comment\n[deliver]\njob_timeout_s = 11  # job wait\n"
+    root = _repo(tmp_path, committed)
+    working = committed.replace("job_timeout_s = 11", "job_timeout_s = 99") + (
+        "fix_retries = 4\n# working-tree note\n"
+    )
+    (root / "orchestra.toml").write_text(working, encoding="utf-8")
+    described = describe(root, revision="HEAD")
+    assert _entry(described, "deliver.job_timeout_s").value == 11
+    previewed = preview(root, "project", {"deliver.job_timeout_s": 15}, revision="HEAD")
+    change = previewed.changes[0]
+    assert change.before == 11
+    assert change.value == 15
+    applied = apply(
+        root,
+        "project",
+        {"deliver.job_timeout_s": 15},
+        previewed.expected_revision,
+        revision="HEAD",
+    )
+    text = (root / "orchestra.toml").read_text(encoding="utf-8")
+    assert "job_timeout_s = 15" in text
+    assert "fix_retries = 4" in text
+    assert "# working-tree note" in text
+    assert applied.revision == file_revision(root / "orchestra.toml")
+    reset_preview = preview(root, "project", {}, revision="HEAD")
+    reset(
+        root,
+        "project",
+        ["deliver.job_timeout_s"],
+        reset_preview.expected_revision,
+        revision="HEAD",
+    )
+    restored = (root / "orchestra.toml").read_text(encoding="utf-8")
+    assert "job_timeout_s" not in restored
+    assert "fix_retries = 4" in restored
+    assert "# working-tree note" in restored
+
+
+def test_settings_errors_omit_raw_values(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    with pytest.raises(ProjectConfigError) as excinfo:
+        preview(root, "project", {"deliver.sandbox": "secret-sandbox"})
+    message = str(excinfo.value)
+    assert "deliver.sandbox" in message
+    assert "secret-sandbox" not in message
+    with pytest.raises(ProjectConfigError) as excinfo:
+        preview(root, "project", {"deliver.sandbox_writable_paths": ["secret-path"]})
+    message = str(excinfo.value)
+    assert "deliver.sandbox_writable_paths" in message
+    assert "secret-path" not in message
+    agents = _repo(
+        tmp_path / "agents",
+        BASE
+        + """
+[agents]
+tier_order = ["light"]
+
+[agents.runners.small]
+adapter = "claude-cli"
+model = "s"
+
+[agents.tiers.light]
+pool = ["small"]
+policy = "preference"
+
+[agents.sizes]
+XS = "light"
+S = "light"
+M = "light"
+L = "light"
+XL = "light"
+
+[agents.roles]
+repair = "light"
+review = "light"
+""",
+    )
+    with pytest.raises(ProjectConfigError) as excinfo:
+        preview(
+            agents,
+            "project",
+            {"agents.runners.small.quota": {"window": "secret-window", "max_jobs": 1}},
+        )
+    message = str(excinfo.value)
+    assert "agents.runners.small.quota.window" in message
+    assert "secret-window" not in message
+
+
 def test_home_isolation_for_settings_writes(real_home: Path, tmp_path: Path) -> None:
     root = _repo(tmp_path, BASE)
     real = real_home / ".canon" / "config.toml"

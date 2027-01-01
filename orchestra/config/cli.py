@@ -88,7 +88,7 @@ def _changes(args: argparse.Namespace) -> dict[str, object]:
         key, literal = item.split("=", 1)
         if not key:
             raise CommandError("invalid change: missing key")
-        found[key] = parse_change_value(literal)
+        found[key] = parse_change_value(literal, key)
     return found
 
 

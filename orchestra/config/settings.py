@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -170,8 +171,11 @@ class ApplyResult:
 
 
 def describe(worktree: Path, revision: str | None = None) -> DescribeResult:
-    resolved, local, local_file = _load(worktree, revision)
-    entries = tuple(_entry(resolved, local, local_file, key) for key in _known_keys(resolved))
+    try:
+        resolved, local, local_file = _load(worktree, revision)
+        entries = tuple(_entry(resolved, local, local_file, key) for key in _known_keys(resolved))
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
     return DescribeResult(str(worktree), resolved.commit, entries)
 
 
@@ -181,7 +185,10 @@ def validate(
     changes: Mapping[str, object],
     revision: str | None = None,
 ) -> PreviewResult:
-    return _preview(worktree, scope, changes, revision)
+    try:
+        return _preview(worktree, scope, changes, revision)
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
 
 
 def preview(
@@ -190,7 +197,10 @@ def preview(
     changes: Mapping[str, object],
     revision: str | None = None,
 ) -> PreviewResult:
-    return _preview(worktree, scope, changes, revision)
+    try:
+        return _preview(worktree, scope, changes, revision)
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
 
 
 def apply(
@@ -200,7 +210,10 @@ def apply(
     expected_revision: str,
     revision: str | None = None,
 ) -> ApplyResult:
-    return _write(worktree, scope, changes, expected_revision, revision, reset=False)
+    try:
+        return _write(worktree, scope, changes, expected_revision, revision, reset=False)
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
 
 
 def reset(
@@ -211,7 +224,10 @@ def reset(
     revision: str | None = None,
 ) -> ApplyResult:
     changes = {key: None for key in keys}
-    return _write(worktree, scope, changes, expected_revision, revision, reset=True)
+    try:
+        return _write(worktree, scope, changes, expected_revision, revision, reset=True)
+    except ProjectConfigError as exc:
+        raise _sanitize_error(exc) from exc
 
 
 def file_revision(path: Path) -> str:
@@ -264,11 +280,7 @@ def _write(
             raise SettingsStaleError(f"stale settings revision for {target}")
         before, local, local_file = _load(worktree, revision)
         _check_changes(before, parsed, changes, reset=reset)
-        if parsed == "project" and revision is not None:
-            revision_text, _ = _revision_project(Git(worktree).primary_checkout(), revision)
-            document = _document(revision_text.encode("utf-8"))
-        else:
-            document = _document(current_bytes)
+        document = _document(current_bytes)
         if reset:
             for key in changes:
                 _delete_key(document, key)
@@ -276,7 +288,8 @@ def _write(
             for key, value in changes.items():
                 _set_key(document, key, value)
         text = tomlkit.dumps(document)
-        candidate = _candidate_from_text(worktree, parsed, text, revision)
+        _candidate_from_text(worktree, parsed, text, None if parsed == "project" else revision)
+        candidate = _candidate_settings(worktree, parsed, changes, revision, reset=reset)
         _atomic_write(target, text)
         after = file_revision(target)
         return ApplyResult(
@@ -826,14 +839,32 @@ def _origin_json(origin: SettingOrigin) -> dict[str, object]:
     }
 
 
-def parse_change_value(literal: str) -> object:
+def parse_change_value(literal: str, key: str | None = None) -> object:
     import tomllib
 
     try:
         parsed = tomllib.loads(f"value = {literal}")
     except tomllib.TOMLDecodeError as exc:
-        raise ProjectConfigError("invalid setting value") from exc
+        label = f" for {key}" if key else ""
+        raise ProjectConfigError(f"invalid setting value{label}") from exc
     return parsed["value"]
+
+
+def _sanitize_error(exc: ProjectConfigError) -> ProjectConfigError:
+    message = str(exc)
+    cleaned = re.sub(r", got .*$", "", message)
+    cleaned = re.sub(r"(entries must be absolute \(or start with ~\)): .*$", r"\1", cleaned)
+    cleaned = re.sub(r"(unknown [^:]+ plugin): .*$", r"\1", cleaned)
+    cleaned = re.sub(r"(lists an unknown check): .*$", r"\1", cleaned)
+    cleaned = re.sub(
+        r"(\bagents(?:\.[A-Za-z0-9_-]+)*(?: names an undefined (?:runner|tier)"
+        r"| lists a tier twice| is missing tiers| is missing):) .*$",
+        r"\1",
+        cleaned,
+    )
+    if cleaned == message:
+        return exc
+    return ProjectConfigError(cleaned)
 
 
 def load_changes_file(path: Path) -> dict[str, object]:

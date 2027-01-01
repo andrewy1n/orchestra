@@ -41,9 +41,24 @@ subcommands and shells to `canon` for store reads/writes:
 `--cwd` selects the worktree and `--revision` reads the project layer at that
 commit. `validate`, `preview` and `apply` take `--scope project|global|local`,
 an optional `--changes-file` and `KEY=VALUE` changes. `apply` and `reset`
-require `--expected-revision`. Global and local files accept only the machine
-allowlist documented in [Deliver](deliver.md). The settings API cannot change
-`dashboard.merge_users`.
+require `--expected-revision`; `reset` takes setting names.
+
+Machine defaults load from `~/.canon/config.toml`. Resolution applies built-in
+defaults, then project `orchestra.toml`, then `~/.canon/config.toml`, then the
+primary checkout's `orchestra.local.toml`, then run overrides. Global and local
+files accept only `deliver.job_timeout_s`, `deliver.fix_retries`,
+`deliver.poll_interval_s`, `land.merge_timeout_s`, `queue.shutdown_timeout_s`,
+`queue.parallel` and `[agents]`. The local file also accepts
+`dashboard.merge_users`. Machine files cannot set checks, levels, sandbox,
+builder checks, review or land policy. `queue.parallel` defaults to 1 and
+accepts 1 or 2; `deliver queue start` uses it when `--parallel` is omitted, and
+an explicit `--parallel` overrides it for that run.
+
+Settings activate at `phase-boundary` (`deliver.adapter`, `deliver.model`,
+`deliver.job_timeout_s`, `deliver.fix_retries`, `deliver.poll_interval_s`,
+`land.merge_timeout_s` and every `agents.*` setting), at `next-queue-run`
+(`queue.shutdown_timeout_s` and `queue.parallel`) or at `next-command` for the
+other settings. The settings API cannot change `dashboard.merge_users`.
 
 ## Development runtime
 

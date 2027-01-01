@@ -99,7 +99,11 @@ Setting either key beside it fails config load. Machine defaults load from
 `[agents]`. The local file may also set
 [dashboard merge access](guides/private-dashboard-hosting.md#allow-merge-actions-on-a-delivery-machine).
 Machine files cannot set checks, levels, sandbox, builder checks, review or land
-policy.
+policy. Use `orchestra settings describe|validate|preview|apply|reset` to inspect
+or edit these settings; see [Settings](cli.md#settings). Operational settings
+activate at the next `phase-boundary`, and `queue.shutdown_timeout_s` and
+`queue.parallel` activate at the `next-queue-run`. The settings API cannot change
+`dashboard.merge_users`.
 
 ```toml
 [agents]

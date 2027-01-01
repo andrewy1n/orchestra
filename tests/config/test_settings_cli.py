@@ -105,3 +105,58 @@ def test_invalid_settings_input_exits_2(tmp_path: Path, capsys: pytest.CaptureFi
     captured = capsys.readouterr()
     assert code == 2
     assert "stale" in captured.err
+
+
+def test_settings_revision_and_invalid_literal_name_key(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = _repo(tmp_path)
+    original = (root / "orchestra.toml").read_text(encoding="utf-8")
+    (root / "orchestra.toml").write_text(original + "# local edit\n", encoding="utf-8")
+    code = main(
+        [
+            "settings",
+            "preview",
+            "--cwd",
+            str(root),
+            "--revision",
+            "HEAD",
+            "deliver.job_timeout_s=15",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    previewed = json.loads(captured.out)
+    assert previewed["changes"][0]["before"] == 11
+    assert previewed["changes"][0]["value"] == 15
+    code = main(
+        [
+            "settings",
+            "apply",
+            "--cwd",
+            str(root),
+            "--revision",
+            "HEAD",
+            "--expected-revision",
+            previewed["expected_revision"],
+            "deliver.job_timeout_s=15",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    text = (root / "orchestra.toml").read_text(encoding="utf-8")
+    assert "# local edit" in text
+    assert "job_timeout_s = 15" in text
+    code = main(
+        [
+            "settings",
+            "preview",
+            "--cwd",
+            str(root),
+            "deliver.job_timeout_s=not-a-literal",
+        ]
+    )
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "orchestra settings preview:" in captured.err
+    assert "deliver.job_timeout_s" in captured.err
