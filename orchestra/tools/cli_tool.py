@@ -327,9 +327,16 @@ def _reap(pid: int) -> None:
 
 
 class ProcessHandle:
-    def __init__(self, process: subprocess.Popen[bytes], marker: str | None = None) -> None:
+    def __init__(
+        self,
+        process: subprocess.Popen[bytes],
+        marker: str | None = None,
+        *,
+        tree_marker: str | None = None,
+    ) -> None:
         self._process: subprocess.Popen[bytes] = process
         self._marker = marker
+        self._tree_marker = tree_marker
 
     @property
     def pid(self) -> int:
@@ -397,6 +404,13 @@ class ProcessHandle:
     def kill_group(self) -> None:
         self._signal_group(signal.SIGKILL)
 
+    def kill_tree(self) -> None:
+        """Kill every process the command started, including those in their own sessions."""
+        if self._tree_marker is None:
+            raise ToolError("process was not started with mark_tree", [], None, "")
+        root = self.pid if self.returncode is None else None
+        _stop_tree(root, self._tree_marker, Path("/"), isolated=True)
+
     def _signal_group(self, signum: int) -> None:
         if os.name != "posix":
             raise ToolError("process-group signals require a Unix host", [], None, "")
@@ -422,11 +436,13 @@ class _ProcessRow:
     marked: bool
 
 
-def _tree(rows: Mapping[int, _ProcessRow], root: int) -> set[int]:
+def _tree(rows: Mapping[int, _ProcessRow], root: int | None) -> set[int]:
     children: dict[int, list[int]] = {}
     for pid, row in rows.items():
         children.setdefault(row.parent, []).append(pid)
-    found = {root, *(pid for pid, row in rows.items() if row.marked)}
+    found = {pid for pid, row in rows.items() if row.marked}
+    if root is not None:
+        found.add(root)
     pending = list(found)
     while pending:
         for child in children.get(pending.pop(), ()):
@@ -723,7 +739,7 @@ class CliTool:
                 try:
                     stdout, stderr, waited, expired = self._communicate(process, input, paused)
                     if expired is not None:
-                        self._stop_tree(process.pid, marker, isolated=isolated)
+                        _stop_tree(process.pid, marker, self._cwd, isolated=isolated)
                         return Attempt(
                             None,
                             _decoded(expired.stdout if output is None else output.read_bytes()),
@@ -732,7 +748,7 @@ class CliTool:
                             waited=waited,
                         )
                 except BaseException:
-                    self._stop_tree(process.pid, marker, isolated=isolated)
+                    _stop_tree(process.pid, marker, self._cwd, isolated=isolated)
                     raise
                 finally:
                     if launch is not None:
@@ -768,27 +784,6 @@ class CliTool:
                 sampled = now
                 if now >= deadline:
                     return "", "", waited, error
-
-    def _stop_tree(self, root: int, marker: str, *, isolated: bool) -> None:
-        table = _ProcessTable(self._cwd, timeout=_TABLE_TIMEOUT_S)
-        frozen: set[int] = set()
-        try:
-            with suppress(ToolError):
-                for _ in range(_TREE_READS):
-                    found = _tree(table.rows(marker), root) - frozen
-                    if not found:
-                        break
-                    for pid in found:
-                        _send(pid, signal.SIGSTOP)
-                    frozen |= found
-        finally:
-            for pid in frozen:
-                _send(pid, signal.SIGKILL)
-            if isolated:
-                with suppress(ProcessLookupError, PermissionError):
-                    os.killpg(root, signal.SIGKILL)
-            else:
-                _send(root, signal.SIGKILL)
 
     def _execute_bytes(
         self, args: Sequence[str], input: bytes | None
@@ -903,6 +898,7 @@ class CliTool:
         stderr: int | IO[bytes] | None = subprocess.STDOUT,
         pass_fds: Sequence[int] = (),
         owner_marker: str | None = None,
+        mark_tree: bool = False,
     ) -> ProcessHandle:
         command = list(argv)
         if os.name != "posix":
@@ -914,6 +910,12 @@ class CliTool:
         else:
             launch_env = dict(os.environ if source is None else source)
             launch_env[OWNER_ENV] = owner_marker
+        tree_marker = uuid.uuid4().hex if mark_tree else None
+        if tree_marker is not None:
+            launch_env = {
+                **(os.environ if launch_env is None else launch_env),
+                _TREE_MARKER: tree_marker,
+            }
         try:
             process = subprocess.Popen(
                 command,
@@ -930,7 +932,7 @@ class CliTool:
             raise ToolNotFoundError(
                 f"cannot start {command[0]}: {error}", command, None, ""
             ) from error
-        return ProcessHandle(process, owner_marker)
+        return ProcessHandle(process, owner_marker, tree_marker=tree_marker)
 
     def replace_process(
         self,
@@ -972,6 +974,30 @@ class CliTool:
                 result.returncode,
                 result.stderr,
             ) from error
+
+
+def _stop_tree(root: int | None, marker: str, cwd: Path, *, isolated: bool) -> None:
+    """Kill the marked processes and the tree under `root`, which is None once it is reaped."""
+    table = _ProcessTable(cwd, timeout=_TABLE_TIMEOUT_S)
+    frozen: set[int] = set()
+    try:
+        with suppress(ToolError):
+            for _ in range(_TREE_READS):
+                found = _tree(table.rows(marker), root) - frozen
+                if not found:
+                    break
+                for pid in found:
+                    _send(pid, signal.SIGSTOP)
+                frozen |= found
+    finally:
+        for pid in frozen:
+            _send(pid, signal.SIGKILL)
+        if root is not None:
+            if isolated:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(root, signal.SIGKILL)
+            else:
+                _send(root, signal.SIGKILL)
 
 
 class _ProcessTable(CliTool):

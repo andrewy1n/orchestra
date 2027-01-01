@@ -1,6 +1,6 @@
 {
   "namespace": "tuner",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "retired_types": [
     "investigation-observation",
     "oracle-amendment"
@@ -179,6 +179,22 @@
         },
         "skip_reason": {
           "type": "string",
+          "optional": true
+        },
+        "predicted_queue_s": {
+          "type": "number",
+          "optional": true
+        },
+        "predicted_run_s": {
+          "type": "number",
+          "optional": true
+        },
+        "queue_s": {
+          "type": "number",
+          "optional": true
+        },
+        "run_s": {
+          "type": "number",
           "optional": true
         }
       }

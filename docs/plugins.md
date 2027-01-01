@@ -73,7 +73,7 @@ orchestra plugins list
 orchestra plugins list --scope tuner.verify --format json
 ```
 
-`list_plugins(scope)` filters by `composer.ideas`, `tuner.verify`, `conductor.land`, or `conductor.merge_evidence`. `resolve_plugin(scope, plugin_id)` loads only the selected entry point. Orchestra rejects duplicate ids in one scope and API versions other than `2`.
+`list_plugins(scope)` filters by the registered scopes, including `composer.ideas`, `tuner.verify`, `tuner.profiles`, `conductor.land`, `conductor.merge_evidence`, `conductor.agent`, `conductor.check_runner`, and `canon.rules`. `resolve_plugin(scope, plugin_id)` loads only the selected entry point. Orchestra rejects duplicate ids in one scope and API versions other than `2`.
 
 ## Idea-source plugins
 
@@ -278,6 +278,25 @@ region = "west"
 The example `example-land` adapter returns `skipped`. It checks the dispatch contract without opening a pull request.
 
 Orchestra passes the proof packet, base branch, remote, polling limits, and config in `LandRequest`. It also passes `title` and `description`: the phase title with its slug, and the phase Problem, Approach and Exit criteria as `problem`, `approach` and `exit_criteria`. Both default to empty. The built-in GitHub adapter uses them as the PR title and as a description that says what the PR is for, followed by the proof packet. A result uses `success`, `fail`, `blocked`, `skipped`, or `pending`. `pending` means that a Ready pull request is open and that nothing waited for its CI, which happens when `LandRequest.wait_for_ci` is false and no `[merge_evidence]` adapter judges CI. With a merge-evidence adapter configured, deliver waits for the published head and applies the merge policy.
+
+## Check runner plugins
+
+Register a class in `orchestra.conductor.check_runner` that implements `CheckRunner` from
+`orchestra.conductor.verification.runners.base`. The adapter implements `estimate`,
+`start`, `poll`, `collect`, and `cancel`.
+
+`estimate` receives a `RunnerContext` and returns a `RunnerEstimate` with the predicted
+queue and run seconds, or an unavailable reason. `start` receives the context and an
+`admit` callback, calls it before the host slot can be used, and returns an adapter handle.
+`poll` returns whether the handle finished. `collect` returns a `RunnerReport` with one
+`GroupReport` for each group that ran: its files, exit code, output, and JUnit report.
+`cancel` stops the handle. The check owns the slot and cancels a handle that did not
+finish.
+
+The adapter id is the `adapter` of an `[verification.runners.<name>]` table. Set the
+route in `[verification.routing]`. The built-in `local` adapter runs the test groups in
+one worker process. See [Check runners](verification.md#check-runners) for the config keys
+and the recorded timing fields.
 
 ## Agent adapter plugins
 

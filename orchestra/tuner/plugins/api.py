@@ -21,6 +21,7 @@ from orchestra.tuner.plugins.technique import (
     TechniqueResult,
     VerificationTechnique,
 )
+from orchestra.tuner.plugins.work import RunnerReport, TestWork
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,19 @@ class PluginResult:
 @runtime_checkable
 class BuiltinPlugin(VerificationTechnique, Protocol):
     def run(self, config: ProjectConfig, context: PluginContext) -> TechniqueResult: ...
+
+
+@runtime_checkable
+class RunnerStepsPlugin(Protocol):
+    def select(self, config: ProjectConfig, context: PluginContext) -> TestWork: ...
+
+    def conclude(
+        self,
+        config: ProjectConfig,
+        context: PluginContext,
+        work: TestWork,
+        report: RunnerReport,
+    ) -> TechniqueResult: ...
 
 
 class UnitPlugin:

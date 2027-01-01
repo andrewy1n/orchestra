@@ -1111,6 +1111,97 @@ catches = ["_Stopped"]
 index = 0
 reason = "serializes the stopped outcome and its cause for callers and the saved report"
 
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_open_existing"
+catches = ["OSError"]
+index = 0
+reason = "treats a missing or unreadable entry directory as not live so the forecast and run continue"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_is_live"
+catches = ["OSError"]
+index = 0
+reason = "treats a failed liveness probe as a dead entry so a queue entry never stops or delays a run"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_lock_entry"
+catches = ["OSError"]
+index = 0
+reason = "leaves the entry unpublished when its lock cannot be taken so the run still takes the lane lock"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_read_json"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "treats an unreadable or malformed queue entry or hold file as absent for the forecast"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_write_json"
+catches = ["OSError"]
+index = 0
+reason = "drops an entry or hold update that cannot be written so the run never stops or delays"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_close_entry"
+catches = ["OSError"]
+index = 0
+reason = "ignores a descriptor close failure while releasing a completed queue entry"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "_create_entry"
+catches = ["OSError"]
+index = 0
+reason = "publishes no entry in a read-only lane so the run still waits on the lane lock alone"
+
+[[handler]]
+path = "orchestra/tools/queue_wait.py"
+function = "predicted_wait"
+catches = ["OSError"]
+index = 0
+reason = "returns zero wait when the lane entries cannot be listed"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "read_test_times"
+catches = ["FileNotFoundError"]
+index = 0
+reason = "treats an absent test-times file as no recorded times or speed samples"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "parse_junit_durations"
+catches = ["ValueError"]
+index = 0
+reason = "skips a JUnit case whose time attribute is not a number"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "default_worker_count"
+catches = ["ValueError"]
+index = 0
+reason = "falls back to the CPU limit when the worker environment value is not an integer"
+
+[[handler]]
+path = "orchestra/tuner/selection/durations.py"
+function = "_body"
+catches = ["JSONDecodeError", "ValueError"]
+index = 0
+reason = "skips a check-run whose body is not JSON when collecting machine speed samples"
+
+[[handler]]
+path = "orchestra/tuner/selection/impacted.py"
+function = "_record_local_times"
+catches = ["OSError", "TestTimesError"]
+index = 0
+reason = "keeps the local check verdict when the times file cannot be read or written"
+
 [[suppress]]
 path = "orchestra/canon/sqlite_schema.py"
 function = "migrate_record_refs"
@@ -1549,6 +1640,126 @@ index = 0
 reason = "starts one more review job after an invalid reply; a second invalid reply raises"
 
 [[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 0
+reason = "records a failed routing load as a failed plugin check"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["PluginTimeout"]
+index = 0
+reason = "records a selection that exceeded the check timeout as a timeout outcome"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 1
+reason = "records a failed selection as a failed plugin check with the cause"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 2
+reason = "records a failed empty-selection conclusion as a failed plugin check"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["RunnerFault"]
+index = 0
+reason = "records a runner that could not load as a failed check naming the runner"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 3
+reason = "records a child environment failure as a failed verification admission"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 4
+reason = "records a failed runner estimate as a failed check naming the runner and cause"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["RunnerAdmissionError"]
+index = 0
+reason = "records a failed host admission as a failed check before it runs"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["RunnerFault"]
+index = 1
+reason = "records a runner fault as a failed check with the runner name and cause"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._split_plugin_attempt"
+catches = ["Exception"]
+index = 5
+reason = "records a failed conclusion as a failed plugin check with the cause"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._attribute_failure"
+catches = ["Exception"]
+index = 0
+reason = "records a failed admission before base replay as a failed check"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/local.py"
+function = "LocalRunner.estimate"
+catches = ["ValueError"]
+index = 0
+reason = "returns an unavailable estimate reason when the times file or queue lane is unreadable"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/local.py"
+function = "LocalRunner._record"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "skips local duration recording when the times file or junit report cannot be read or updated"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/local.py"
+function = "LocalRunner._record"
+catches = ["OSError", "ValueError"]
+index = 1
+reason = "skips the speed sample when the times file cannot be read or updated"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/local_worker.py"
+function = "run"
+catches = ["_Cancelled"]
+index = 0
+reason = "writes the cancelled worker result after stopping the test process group"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/local_worker.py"
+function = "run"
+catches = ["Exception"]
+index = 0
+reason = "writes the worker failure to the result file so the runner reports a fault"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
 path = "orchestra/config/machine_config.py"
 function = "_local_dashboard_errors"
 catches = ["ProjectConfigError"]
@@ -1577,3 +1788,10 @@ catches = ["Exception"]
 index = 1
 reason = "reports a discover exception as an unavailable provider so the other providers still list"
 contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/local.py"
+function = "LocalRunner.cancel"
+catches = ["ToolTimeoutError"]
+index = 0
+reason = "continues to kill the whole process tree after the cancel grace period"

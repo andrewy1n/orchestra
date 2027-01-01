@@ -17,7 +17,7 @@ from orchestra.config.project_config import ProjectConfig, load_project_config
 from orchestra.tools import Git, pinned_code
 from orchestra.tuner.evidence.levels import FailureOwner
 from orchestra.tuner.plugins.api import PluginContext
-from orchestra.tuner.plugins.technique import TechniqueResult
+from orchestra.tuner.plugins.work import TestWork
 from orchestra.tuner.selection.impacted import ImpactedPlugin
 
 
@@ -260,17 +260,15 @@ checks = ["impacted"]
     )
     calls: list[bool] = []
 
-    def impacted(
-        self: ImpactedPlugin, config: ProjectConfig, context: PluginContext
-    ) -> TechniqueResult:
+    def selected(self: ImpactedPlugin, config: ProjectConfig, context: PluginContext) -> TestWork:
+        del self, config
         fresh = (context.root / "fresh").is_file()
         calls.append(fresh)
-        return TechniqueResult(
-            verdict="pass" if fresh else "error",
-            output={"mode": "selected", "files": []},
-        )
+        if not fresh:
+            raise ValueError("stale map")
+        return TestWork(files=(), groups=())
 
-    monkeypatch.setattr(ImpactedPlugin, "run", impacted)
+    monkeypatch.setattr(ImpactedPlugin, "select", selected)
 
     (outcome,) = run_trigger(tmp_path, "task-close", "HEAD", base="main").outcomes
 

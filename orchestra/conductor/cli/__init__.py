@@ -13,6 +13,7 @@ from orchestra.conductor.cli import (
     merge_evidence,
     phase_commands,
     repair_commands,
+    timing_commands,
     wave_commands,
     workflow_commands,
 )
@@ -39,6 +40,7 @@ def commands(
         *merge_evidence.commands(),
         *close.commands(),
         *coverage_map_commands.commands(),
+        *timing_commands.commands(),
         *phase_commands.commands(architecture_context),
         *repair_commands.commands(architecture_context),
         *levels_commands.commands(level_extensions),

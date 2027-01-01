@@ -426,6 +426,18 @@ def test_step_failure_limit(
     assert milestone.state(milestone.directory(repo, SLUG)) == {"restarts": 0}
 
 
+def test_invalid_check_routing_stops_a_phase_as_phase_failed(tmp_path: Path) -> None:
+    _, repo, origin = world(tmp_path)
+    (repo / "orchestra.local.toml").write_text(
+        '[verification.routing]\npolicy = "random"\n', encoding="utf-8"
+    )
+    result = drive(repo, MilestonePulls(repo, origin), runner())
+    assert result.result == "stopped"
+    assert result.reason == "phase-failed"
+    assert "verification.routing.policy" in result.detail
+    assert milestone.state(milestone.directory(repo, SLUG)) == {"restarts": 0}
+
+
 @pytest.mark.parametrize(("changes", "result"), [(1, "ready"), (3, "stopped")])
 def test_changed_planning_inputs_plan_again_within_a_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: int, result: str

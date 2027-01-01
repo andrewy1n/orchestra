@@ -29,6 +29,7 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.phases.progress.close import pending_close
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.score.lookups import current_phases, latest_record, live_work_items, records_by_field
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.milestone import current_milestone
@@ -431,7 +432,7 @@ def run(
                 sleep=sleep,
                 acquire_lock=True,
             )
-        except preflight.Refused as error:
+        except (preflight.Refused, ProjectConfigError) as error:
             raise Stopped("phase-failed", subject, str(error)) from error
         if result.blocked:
             raise Stopped("phase-failed", subject, result.blocker or result.url)

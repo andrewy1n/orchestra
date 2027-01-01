@@ -52,6 +52,7 @@ packages = [
     "orchestra.conductor.verification",
     "orchestra.conductor.verification.levels",
     "orchestra.conductor.verification.review",
+    "orchestra.conductor.verification.runners",
     "orchestra.conductor.briefs",
     "orchestra.conductor.cli",
     "orchestra.conductor.dev",
@@ -149,6 +150,9 @@ antigravity = "orchestra.conductor.agents.antigravity:AntigravityAdapter"
 cursor = "orchestra.conductor.agents.cursor:CursorAdapter"
 opencode = "orchestra.conductor.agents.opencode:OpenCodeAdapter"
 
+[project.entry-points."orchestra.conductor.check_runner"]
+local = "orchestra.conductor.verification.runners.local:LocalRunner"
+
 [project.entry-points."orchestra.canon.rules"]
 "composer.rules" = "orchestra.composer.idea_rules:composer_rules"
 "conductor.rules" = "orchestra.conductor.landing.packet_rules:conductor_rules"
@@ -174,6 +178,7 @@ v2 = "orchestra.canon.extensions:PLUGIN_API_VERSION"
 "cursor__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.cursor:CursorAdapter"
 "antigravity__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.antigravity:AntigravityAdapter"
 "opencode__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.agents.opencode:OpenCodeAdapter"
+"local__eyJhZGRpdGlvbmFsUHJvcGVydGllcyI6ZmFsc2UsInR5cGUiOiJvYmplY3QifQ" = "orchestra.conductor.verification.runners.local:LocalRunner"
 "composer.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.composer.idea_rules:composer_rules"
 "tuner.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.tuner.evidence.check_run_rules:tuner_rules"
 "conductor.rules__eyJ0eXBlIjoib2JqZWN0In0" = "orchestra.conductor.landing.packet_rules:conductor_rules"

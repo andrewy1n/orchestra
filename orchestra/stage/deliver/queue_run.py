@@ -28,6 +28,7 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
 from orchestra.config.project_config import MAX_PARALLEL as MAX_PARALLEL
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.config.resolve import resolve_worktree
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.phase_touches import phase_patterns
@@ -188,7 +189,7 @@ class Runner:
                 auto_merge=False,
                 update_ready=True,
             )
-        except preflight.Refused as error:
+        except (preflight.Refused, ProjectConfigError) as error:
             raise milestone.Stopped("phase-failed", slug, str(error)) from error
         if result.blocked or not result.url:
             raise milestone.Stopped("phase-failed", slug, result.blocker or result.url)

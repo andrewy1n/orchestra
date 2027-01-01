@@ -10,6 +10,7 @@ PluginScope = Literal[
     "conductor.land",
     "conductor.merge_evidence",
     "conductor.agent",
+    "conductor.check_runner",
     "canon.rules",
 ]
 PLUGIN_GROUPS: Mapping[PluginScope, str] = {
@@ -19,5 +20,6 @@ PLUGIN_GROUPS: Mapping[PluginScope, str] = {
     "conductor.land": "orchestra.conductor.land",
     "conductor.merge_evidence": "orchestra.conductor.merge_evidence",
     "conductor.agent": "orchestra.conductor.agent",
+    "conductor.check_runner": "orchestra.conductor.check_runner",
     "canon.rules": "orchestra.canon.rules",
 }

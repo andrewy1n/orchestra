@@ -11,6 +11,7 @@ from orchestra.conductor.verification.levels.plugin_run import (
     PluginRun,
     PluginTimeout,
     invoke,
+    invoke_select,
     request_from_json,
 )
 from orchestra.config.project_config import load_project_config
@@ -30,14 +31,26 @@ def run(directory: Path) -> int:
     )
     answer: JsonObject
     try:
-        result = invoke(
-            request.root,
-            config.checks[request.check_id],
-            request.plugin_id,
-            request.revision,
-            invocation,
-        )
-        answer = {"verdict": result.verdict, "output": result.output}
+        check = config.checks[request.check_id]
+        if request.step == "select":
+            work = invoke_select(
+                request.root,
+                check,
+                request.plugin_id,
+                request.revision,
+                invocation,
+                check.timeout,
+            )
+            answer = {"work": work.to_json()}
+        else:
+            result = invoke(
+                request.root,
+                check,
+                request.plugin_id,
+                request.revision,
+                invocation,
+            )
+            answer = {"verdict": result.verdict, "output": result.output}
     except PluginTimeout:
         answer = {"timed_out": True}
     except Exception as error:
