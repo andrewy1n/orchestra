@@ -129,7 +129,7 @@ def test_failed_refresh_keeps_the_previous_saved_file(tmp_path: Path) -> None:
     _prepare(repo)
     before = settings_path(repo, PHASE).read_text(encoding="utf-8")
     (_worktree(repo) / "orchestra.toml").write_text("[deliver\n", encoding="utf-8")
-    with pytest.raises((preflight.Refused, ProjectConfigError)):
+    with pytest.raises(ProjectConfigError, match="invalid TOML"):
         _prepare(repo, refresh=True)
     assert settings_path(repo, PHASE).read_text(encoding="utf-8") == before
 
