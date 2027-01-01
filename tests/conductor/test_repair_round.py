@@ -1116,7 +1116,7 @@ def test_an_outside_the_diff_check_failure_does_not_enter_repair(tmp_path: Path)
     assert failures == ()
 
 
-def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None:
+def test_only_a_blocking_check_failure_enters_repair(tmp_path: Path) -> None:
     from orchestra.config.project_config import load_project_config
 
     project, root, _tree, head = _seed_phase_repo(tmp_path)
@@ -1150,10 +1150,7 @@ def test_an_advisory_check_failure_does_not_enter_repair(tmp_path: Path) -> None
         project.records(), PHASE, head=head, config=load_project_config(root)
     )
 
-    assert sorted(item.fingerprint for item in failures) == [
-        "check:meta-test-churn",
-        "check:types",
-    ]
+    assert [item.fingerprint for item in failures] == ["check:types"]
 
 
 def test_a_failed_review_with_no_blocking_finding_is_one_failure(tmp_path: Path) -> None:
