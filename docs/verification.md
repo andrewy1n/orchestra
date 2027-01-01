@@ -57,6 +57,10 @@ a Python file other than a test, a file in a `source_roots` directory, or a
 data file below a test root. After another change, such a test runs when it names
 the changed file. `earlier` names that revision and its check-run.
 
+This selection does not follow a dependency that the phase added and the map does not
+know. For example, existing tests of a caller do not run again when the phase added the
+import of the repaired module. The full suite, in CI or local, finds such a failure.
+
 The check selects the tests for the whole phase diff when no such result exists,
 when the result lacks these lists, or when the merge base, the check definition
 or a policy file differs.
