@@ -9,11 +9,11 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypeGuard
+from typing import TYPE_CHECKING, Literal, TypeGuard
 
-import tomlkit
-from tomlkit.items import Table
-from tomlkit.toml_document import TOMLDocument
+if TYPE_CHECKING:
+    from tomlkit.items import Table
+    from tomlkit.toml_document import TOMLDocument
 
 from orchestra.config.machine_config import (
     global_config_path,
@@ -287,6 +287,8 @@ def _write(
         else:
             for key, value in changes.items():
                 _set_key(document, key, value)
+        import tomlkit
+
         text = tomlkit.dumps(document)
         candidate = _candidate_from_text(
             worktree, parsed, text, None if parsed == "project" else revision
@@ -317,6 +319,8 @@ def _candidate_settings(
     else:
         for key, value in changes.items():
             _set_key(document, key, value)
+    import tomlkit
+
     return _candidate_from_text(
         worktree, scope, tomlkit.dumps(document), None if scope == "project" else revision
     )
@@ -692,6 +696,8 @@ def _target(worktree: Path, scope: Scope) -> Path:
 
 
 def _document(raw: bytes | None) -> TOMLDocument:
+    import tomlkit
+
     if raw is None:
         return tomlkit.document()
     try:
@@ -705,6 +711,8 @@ def _document(raw: bytes | None) -> TOMLDocument:
 
 
 def _table_child(container: TOMLDocument | Table, key: str) -> Table | None:
+    from tomlkit.items import Table
+
     if key not in container:
         return None
     value: object = container[key]
@@ -714,6 +722,8 @@ def _table_child(container: TOMLDocument | Table, key: str) -> Table | None:
 
 
 def _set_key(document: TOMLDocument, key: str, value: object) -> None:
+    import tomlkit
+
     parts = key.split(".")
     current: TOMLDocument | Table = document
     for part in parts[:-1]:
@@ -748,6 +758,8 @@ def _delete_key(document: TOMLDocument, key: str) -> None:
 
 
 def _toml_value(value: object) -> object:
+    import tomlkit
+
     if is_string_mapping(value):
         table = tomlkit.table()
         for key, item in value.items():
