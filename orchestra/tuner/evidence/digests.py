@@ -73,6 +73,34 @@ def reset_tool_versions() -> None:
         _versions.clear()
 
 
+def check_definition(check: CheckSpec) -> dict[str, object]:
+    return {
+        "command": check.command,
+        "cwd": check.cwd,
+        "plugin": check.plugin,
+        "timeout": check.timeout,
+        "scope": list(check.scope),
+        "inputs": sorted(check.inputs),
+        "tools": sorted(check.tools),
+    }
+
+
+def _policy_blobs(git: Git, revision: str) -> dict[str, str | None]:
+    entries = [entry for entry in git.ls_tree(revision).split("\0") if entry]
+    blobs = {entry.split("\t", 1)[1]: entry.split("\t", 1)[0] for entry in entries}
+    return {name: blobs.get(name) for name in POLICY_FILES}
+
+
+def definition_digest(root: Path, check: CheckSpec | None, revision: str) -> str:
+    """Identify a check definition and the policy files at `revision`, without the tree."""
+    identity: dict[str, object] = {
+        "definition": None if check is None else check_definition(check),
+        "policy": _policy_blobs(Git(root), revision),
+    }
+    canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def cache_key(
     root: Path,
     check: CheckSpec,
@@ -88,26 +116,18 @@ def cache_key(
             return None
         versions[tool] = found
     git = Git(root)
-    listing = git.ls_tree(revision)
-    entries = [entry for entry in listing.split("\0") if entry]
-    blobs = {entry.split("\t", 1)[1]: entry.split("\t", 1)[0] for entry in entries}
     identity: dict[str, object] = {
         "check": check.id,
-        "definition": {
-            "command": check.command,
-            "cwd": check.cwd,
-            "plugin": check.plugin,
-            "timeout": check.timeout,
-            "scope": list(check.scope),
-            "inputs": sorted(check.inputs),
-            "tools": sorted(check.tools),
-        },
+        "definition": check_definition(check),
         "versions": versions,
-        "policy": {name: blobs.get(name) for name in POLICY_FILES},
+        "policy": _policy_blobs(git, revision),
         "inputs": _tree_scope_digest(git, check.inputs, revision),
     }
     if check.plugin is not None:
-        identity["base"] = git.resolve(base) if base else None
+        resolved = git.resolve(base) if base else None
+        if resolved is not None and check.plugin == "test-impacted":
+            resolved = git.merge_base(resolved, revision)
+        identity["base"] = resolved
         identity["head_tree"] = git.tree_of(revision)
     canonical = json.dumps(identity, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

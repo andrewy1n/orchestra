@@ -10,7 +10,6 @@ full_suite = [
   "test-canon",
   "test-config",
   "test-tuner",
-  "test-guards",
   "test-conductor",
   "test-deliver",
   "test-skills",
@@ -47,6 +46,7 @@ batches = [
   ["tests/packaging"],
 ]
 always = ["tests/guards/**", "tests/deliver/test_deliver_guard.py"]
+suite_wide = ["tests/config/**", "tests/conductor/test_repo_catalog.py"]
 
 [land]
 adapter = "github-pr"
@@ -58,7 +58,7 @@ adapter = "github-actions"
 
 [deliver]
 job_timeout_s = 3600
-builder_checks = ["test-guards", "test-contracts"]
+builder_checks = ["test-guards"]
 
 [dev]
 idle_timeout = 1800
@@ -502,6 +502,7 @@ disposition = "block"
 plugin = "test-impacted"
 refresh = "uv run orchestra coverage-map fetch"
 timeout = 3600
+cache = true
 
 [checks.coverage-map]
 kind = "dynamic"

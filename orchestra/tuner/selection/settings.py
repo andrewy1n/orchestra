@@ -30,6 +30,12 @@ def always_patterns(config: ProjectConfig) -> tuple[str, ...]:
     return _strings(table["always"], "always") if "always" in table else ()
 
 
+def suite_wide_patterns(config: ProjectConfig) -> tuple[str, ...]:
+    """Return `suite_wide`, or no patterns when the key is absent."""
+    table = config.verify_config.get(PLUGIN_ID, {})
+    return _strings(table["suite_wide"], "suite_wide") if "suite_wide" in table else ()
+
+
 def base_branch(config: ProjectConfig) -> str:
     value = _value(config, "base")
     if not isinstance(value, str) or not value.strip():
@@ -85,6 +91,7 @@ def schedule_workflow(config: ProjectConfig) -> str:
 
 def validate(config: ProjectConfig) -> None:
     always_patterns(config)
+    suite_wide_patterns(config)
     base_branch(config)
     full_suite_checks(config)
     source_roots(config)

@@ -182,6 +182,14 @@ After a merge API error, deliver reads the pull request again. A changed head
 returns to the merge decision and a merged pull request proceeds to close.
 When GitHub still reports the same open head, the original error propagates.
 
+## Earlier affected-tests lookup fails the run
+
+When phase verification cannot read the earlier `test-impacted` result, the level run stops with `ReuseLookupError`. A stored output that is not JSON is not an error. The check then selects the tests for the whole phase diff.
+
+## A CI repair without a change blocks the delivery
+
+In `ci` mode, a repair of a failed CI check that changes no code records a `ci-failed` merge decision. The decision names the failed checks.
+
 ## A failed rollback keeps the first error
 
 The first error is raised again, and the failed rollback is not reported.

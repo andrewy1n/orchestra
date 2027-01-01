@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from deliver_run_support import PHASE_CHECKS, REVIEW_PASS, Call, FakeClock, Fake
 from deliver_support import PHASE, git, make_world
 
 from orchestra.canon.project import Project
-from orchestra.canon.workspace import Workspace
+from orchestra.canon.workspace import Workspace, data_dir
 from orchestra.conductor.landing.merge_evidence import (
     CheckEvidence,
     CheckState,
@@ -19,6 +20,7 @@ from orchestra.conductor.landing.merge_evidence import (
 from orchestra.config.project_config import ProjectConfig
 from orchestra.stage.deliver import Delivered, deliver
 from orchestra.tools.github import GitHubCheck, GitHubPullRequestDetails, GitHubRun
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME
 from orchestra.views.cli import architecture_context, render_brief
 
 URL = "https://github.com/o/r/pull/7"
@@ -288,3 +290,88 @@ def test_ready_delivery_follows_required_ci(
     if mode == "repair":
         assert pull.head != original
         assert "repaired" in git(repo, "show", f"{pull.head}:a.txt")
+
+
+CI_MODE_CONFIG = (
+    CONFIG.replace("[ci.workflows]\n", '[ci.workflows]\nschedule = "scheduled.yml"\n')
+    + """
+[verification]
+full_suite = "ci"
+
+[verify.test-impacted]
+base = "main"
+max_map_age_days = 14
+full_suite = ["clean"]
+
+[checks.test-impacted]
+kind = "static"
+command = "true"
+
+[ci]
+checks = ["clean"]
+"""
+)
+
+
+class LoggedPull(Pull):
+    def failed_check_log(self, job_number: int) -> str:
+        prefix = "suite\tRun tests\t2026-01-01T00:00:00.000Z "
+        return (
+            f"{prefix}CI failure detail\n"
+            f"{prefix}\x1b[31mFAILED\x1b[0m tests/test_a.py::test_one - assert 0\n"
+            f"{prefix}FAILED tests/test_b.py::test_two - assert 0\n"
+        )
+
+
+@pytest.mark.parametrize("mode", ["fails once", "fails twice", "repair changes nothing"])
+def test_a_suite_failure_in_ci_mode_gets_one_rerun_and_then_one_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    project, repo, _unused = repository(tmp_path, CI_MODE_CONFIG)
+    fresh_map = {
+        "schema_version": 1,
+        "commit": git(repo, "rev-parse", "main"),
+        "entries": {"a.py": ["test_a.py"]},
+    }
+    (data_dir(project) / MAP_FILENAME).write_text(json.dumps(fresh_map))
+    pull = LoggedPull(repo)
+    original = ""
+    briefs: list[str] = []
+
+    def read(head: str) -> EvidenceSnapshot:
+        nonlocal original
+        original = original or head
+        if head != original or (mode == "fails once" and pull.reruns):
+            return evidence(head, "pass", 4)
+        return evidence(head, "fail", 3 if pull.reruns else 2)
+
+    def fix(call: Call) -> str | None:
+        if call.role != "repair":
+            return behave(call)
+        briefs.append(call.prompt)
+        if mode == "fails twice":
+            (call.cwd / "a.txt").write_text("repaired\n")
+        return None
+
+    evidence_source(monkeypatch, pull, read)
+    runner = FakeRunner(fix)
+
+    delivered = drive(repo, pull, runner)
+
+    assert pull.reruns == [1]
+    assert runner.roles().count("repair") == (0 if mode == "fails once" else 1)
+    for brief in briefs:
+        assert "- tests/test_a.py::test_one\n- tests/test_b.py::test_two" in brief
+        assert "Run these tests first. Change no code when they pass." in brief
+    if mode != "repair changes nothing":
+        assert not delivered.blocked, delivered.blocker
+        return
+    assert "the repair made no changes: clean" in delivered.blocker
+    assert pull.head == original
+
+    again = drive(repo, pull, runner)
+
+    assert "the repair made no changes: clean" in again.blocker
+    assert pull.reruns == [1]
+    assert runner.roles().count("repair") == 1
+    assert pull.head == original

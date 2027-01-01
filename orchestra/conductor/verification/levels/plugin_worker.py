@@ -19,7 +19,9 @@ from orchestra.config.project_config import load_project_config
 def run(directory: Path) -> int:
     request = request_from_json((directory / "request.json").read_text(encoding="utf-8"))
     config = load_project_config(request.root)
-    invocation = PluginRun(config, request.kind, request.domain, request.base, request.phase)
+    invocation = PluginRun(
+        config, request.kind, request.domain, request.base, request.phase, request.earlier
+    )
     answer: JsonObject
     try:
         result = invoke(
