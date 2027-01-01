@@ -449,6 +449,11 @@ requires fresh approval. A blocked decision prevents merge.
 This repository sets `[land] merge = "human"` and `[land] milestone = "auto"`.
 Deliver closes a merged phase and reads the `post-merge` workflow for the merge commit.
 
+When a person merges on GitHub, the dashboard server closes the phase. It checks
+each registered project every 60 seconds. It leaves a phase with an active deliver
+run to that run. A refused close appears once in the server log. Without a running
+dashboard, the next agent session closes the phase.
+
 ### Milestone branches
 
 `[land] milestone` sets the merge policy for a pull request whose base branch

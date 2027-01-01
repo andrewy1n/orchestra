@@ -76,6 +76,12 @@ With `--records`, any other store failure is listed in the failures, printed to 
 The command continues with the next landed phase.
 It does not hide the failure.
 
+## Dashboard close sweep reports a failed project
+
+The dashboard server closes merged phases for each project on a timer.
+When a project fails, the server prints the project path and the error.
+It continues with the next project and tries again on the next sweep.
+
 ## Review brief names every unreadable record type
 
 The review brief reads each review record type.

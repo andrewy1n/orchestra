@@ -19,6 +19,7 @@ from fastapi import FastAPI
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from dashboard.backend.server.app import create_app
+from dashboard.backend.server.closer import MergedPhaseCloser
 from dashboard.backend.server.projects import ProjectApps, list_projects
 from dashboard.backend.server.pull_requests import PullRequestCache
 from orchestra.canon.project import Project, StoreBindingError
@@ -75,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     app = ProjectApps(target, build(target), build)
+    MergedPhaseCloser(target).start()
     uvicorn.run(app, host=HOST, port=args.port, proxy_headers=False)
     return 0
 
