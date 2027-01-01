@@ -276,7 +276,10 @@ describe("build refresh", () => {
 		const meta = Array.from(
 			node?.querySelectorAll(".bn-meta > span") ?? [],
 		).map((el) => el.textContent);
-		expect(meta[0]).toBe("Claude Sonnet 5.5");
+		expect(meta[0]).toMatch(/Claude Sonnet 5\.5$/);
+		expect(
+			node?.querySelector('[data-model="claude-sonnet-5-5"] svg'),
+		).not.toBeNull();
 		expect(meta).toContain("$0.88");
 		const build = document.querySelector("main [data-tab-build]");
 		expect(build?.textContent).not.toMatch(/[·•●]/);

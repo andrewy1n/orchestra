@@ -7,6 +7,7 @@ import type {
 	StoryResponse,
 	StoryStep,
 } from "../../../api-types";
+import { ciNote } from "../phase/blockerSummary";
 import { stageText } from "../runs/runsModel";
 
 export type Block =
@@ -206,5 +207,6 @@ export function costText(story: StoryResponse): string {
 export function idleText(
 	run: Pick<LiveRun, "stage" | "waiting_reason">,
 ): string {
-	return run.waiting_reason || stageText(run.stage);
+	const reason = run.waiting_reason;
+	return reason ? (ciNote(reason) ?? reason) : stageText(run.stage);
 }

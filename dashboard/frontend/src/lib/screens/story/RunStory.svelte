@@ -74,7 +74,7 @@
       {#if story.running && !current.length}
         <li class="now">
           <time></time>
-          <article class="surface" data-live-idle><Status tone="now">{idleText(story)}</Status></article>
+          <article class="surface" data-live-idle><Status tone="now" style="white-space: normal">{idleText(story)}</Status></article>
         </li>
       {/if}
       {#each past as item, index (item.key)}

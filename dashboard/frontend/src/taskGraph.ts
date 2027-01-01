@@ -35,7 +35,7 @@ export interface RoundMark {
 export interface GraphDetails {
 	evidence?: NodeEvidence;
 	subject?: string;
-	runner?: string;
+	model?: string;
 	duration?: string;
 	sizeTier?: string;
 	cost?: string;
