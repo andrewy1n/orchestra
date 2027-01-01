@@ -159,6 +159,8 @@
 					}
 				}
 			],
+			"milestone_deliveries": [],
+			"planned_milestones": [],
 			"generated_at": "<timestamp>",
 			"sync_error": "",
 			"needs_you": [
