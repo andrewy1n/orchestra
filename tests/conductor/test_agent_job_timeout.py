@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from orchestra.conductor.agents import AgentJob, AgentResult, load_adapter
+from orchestra.conductor.verification.levels import budget
 from orchestra.tools.sandbox import probe_sandbox
 
 _CHILD = """\
@@ -239,3 +243,128 @@ def test_an_unreadable_process_list_still_returns_the_timeout(scene: Scene) -> N
     assert (result.status, result.error_kind) == ("timeout", "crash")
     assert result.transcript is not None
     assert result.transcript.read_text() == "partial"
+
+
+_DONE = json.dumps({"type": "result", "is_error": False, "result": "done"})
+
+_WAITER = """\
+from orchestra.conductor.verification.levels import budget
+
+with budget.verification_slot("job"):
+    pass
+"""
+
+
+@pytest.fixture
+def lane(scene: Scene, monkeypatch: pytest.MonkeyPatch) -> Path:
+    directory = scene.root / "lane"
+    monkeypatch.setenv(budget.LOCK_DIR, str(directory))
+    monkeypatch.delenv(budget.OWNER, raising=False)
+    return directory
+
+
+def _agent(scene: Scene, body: str) -> None:
+    agent = scene.root / "bin" / "claude"
+    agent.write_text(
+        f"#!{sys.executable}\nimport os, subprocess, sys, time\nfrom pathlib import Path\n"
+        f"WAITER = {_WAITER!r}\nDONE = {_DONE!r}\n{body}"
+    )
+    agent.chmod(0o755)
+
+
+def _run_in_thread(
+    scene: Scene, *, sandbox: bool, timeout_s: int, name: str = "job"
+) -> tuple[threading.Thread, list[AgentResult]]:
+    job = replace(
+        scene.job(sandbox=sandbox),
+        timeout_s=timeout_s,
+        transcript_file=scene.root / f"{name}.transcript",
+    )
+    results: list[AgentResult] = []
+    thread = threading.Thread(target=lambda: results.append(load_adapter("claude-cli").run(job)))
+    thread.start()
+    return thread, results
+
+
+def test_a_running_job_shows_its_output_in_the_transcript(scene: Scene) -> None:
+    release = scene.root / "release"
+    _agent(
+        scene,
+        "print('working', flush=True)\n"
+        f"while not Path({str(release)!r}).exists(): time.sleep(0.02)\n"
+        "print(DONE)\n",
+    )
+    thread, results = _run_in_thread(scene, sandbox=False, timeout_s=20)
+    transcript = scene.root / "job.transcript"
+    try:
+        deadline = time.monotonic() + 10
+        while not (transcript.is_file() and transcript.read_text()):
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        assert transcript.read_text() == "working\n"
+        assert not results
+    finally:
+        release.touch()
+        thread.join()
+    assert results[0].status == "ok"
+    assert transcript.read_text() == f"working\n{_DONE}\n"
+
+
+@pytest.mark.parametrize("sandbox", [False, True], ids=["plain", "sandboxed"])
+def test_the_queue_wait_does_not_use_the_job_limit(scene: Scene, lane: Path, sandbox: bool) -> None:
+    if sandbox:
+        _require_sandbox()
+    _agent(scene, "subprocess.run([sys.executable, '-c', WAITER], check=True)\nprint(DONE)\n")
+
+    with budget.verification_slot("delivery"):
+        thread, results = _run_in_thread(scene, sandbox=sandbox, timeout_s=4)
+        time.sleep(5)
+        assert not results
+    thread.join()
+
+    assert results[0].status == "ok", results[0].final_text
+
+
+def test_a_wait_past_one_extra_limit_times_out_and_only_moves_its_own_job(
+    scene: Scene, lane: Path
+) -> None:
+    _agent(
+        scene,
+        "if 'wait' in sys.stdin.read():\n"
+        "    subprocess.run([sys.executable, '-c', WAITER])\n"
+        "time.sleep(60)\n",
+    )
+    prompt = scene.root / "prompt.md"
+    with budget.verification_slot("delivery"):
+        prompt.write_text("wait\n")
+        waiting, waited = _run_in_thread(scene, sandbox=False, timeout_s=3, name="waiting")
+        time.sleep(1)
+        prompt.write_text("sleep\n")
+        sleeping, slept = _run_in_thread(scene, sandbox=False, timeout_s=3, name="sleeping")
+        sleeping.join()
+        assert waiting.is_alive()
+        waiting.join()
+
+    assert slept[0].final_text == "claude timed out after 3s"
+    assert waited[0].status == "timeout"
+    assert waited[0].final_text == "claude timed out after 3s plus 3.0s of credited queue wait"
+    assert waited[0].duration_s >= 6
+
+
+def test_a_waiter_that_dies_stops_the_credit(scene: Scene, lane: Path) -> None:
+    _agent(
+        scene,
+        "waiter = subprocess.Popen([sys.executable, '-c', WAITER])\n"
+        "time.sleep(2)\n"
+        "waiter.kill()\n"
+        "waiter.wait()\n"
+        "time.sleep(60)\n",
+    )
+
+    with budget.verification_slot("delivery"):
+        thread, results = _run_in_thread(scene, sandbox=False, timeout_s=4)
+        thread.join()
+
+    assert results[0].status == "timeout"
+    assert "of credited queue wait" in results[0].final_text
+    assert results[0].duration_s < 7

@@ -19,6 +19,7 @@ from orchestra.conductor.verification.evidence.revision import revision_matches 
 from orchestra.score.planning.acceptance import ACCEPTANCE_TYPE, acceptance_phase
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, work_item_phase
 from orchestra.tools import Git
+from orchestra.tools.errors import OrchestraError
 
 ReviewerRecord: TypeAlias = Record | Mapping[str, JsonValue]
 
@@ -50,6 +51,10 @@ def finding_fingerprint(finding: ReviewerFinding) -> str:
     basis = requirement or "\0".join(sorted(paths))
     identity = "\0".join((finding["task"], finding["kind"], basis))
     return hashlib.sha256(identity.encode()).hexdigest()[:12]
+
+
+class ReviewFormatError(OrchestraError, ValueError):
+    """A new reviewer reply does not follow the output schema or its evidence rules."""
 
 
 class _IntegrationBasis(TypedDict):
@@ -140,6 +145,12 @@ _FINDINGS_BLOCK = re.compile(
     r"(?is)^\s*findings:\s*(.*?)^\s*integration:\s*",
     re.MULTILINE,
 )
+
+
+_VERDICT = re.compile(r"(?i)verdict:")
+_FINDINGS_LINE = re.compile(r"(?im)^[ \t]*findings:")
+_INTEGRATION_LINE = re.compile(r"(?im)^[ \t]*integration:")
+_FENCE_LINE = re.compile(r"(?m)^[ \t]*```")
 
 
 _FIELD_LINE = re.compile(
@@ -323,8 +334,19 @@ def _fold_fields(text: str) -> str:
     return "\n".join(_unquote_field(line) for line in folded)
 
 
+def _last_block(text: str) -> str:
+    """Cut the text to its last complete verdict block, or keep it all when it has none."""
+    for verdict in reversed(list(_VERDICT.finditer(text))):
+        findings = _FINDINGS_LINE.search(text, verdict.end())
+        integration = findings and _INTEGRATION_LINE.search(text, findings.end())
+        if integration:
+            fence = _FENCE_LINE.search(text, integration.end())
+            return text[verdict.start() : fence.start() if fence else len(text)].rstrip()
+    return text
+
+
 def _plain_text(text: str) -> str:
-    return _fold_fields(_strip_fence(text))
+    return _last_block(_fold_fields(_strip_fence(text)))
 
 
 def _is_blocking(finding: ReviewerFinding) -> bool:
@@ -572,10 +594,22 @@ def validate_reviewer_output(
 ) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response.
 
-    A visual review passes `screens`, possibly empty. It requires an `integration.visual`
+    Raise `ReviewFormatError` when the response is not one. A visual review passes `screens`, possibly empty. It requires an `integration.visual`
     line that names each of them. A demonstration review passes `demos` and requires an
     `integration.demo` line that names each scenario ID.
     """
+    try:
+        return _validated(text, rule_names, screens, demos)
+    except ValueError as error:
+        raise ReviewFormatError(str(error)) from error
+
+
+def _validated(
+    text: str,
+    rule_names: Collection[str] | None,
+    screens: Collection[str] | None,
+    demos: Collection[str] | None,
+) -> ParsedReviewerOutput:
     raw = _plain_text(text)
     for section in ("verdict", "findings", "integration"):
         if len(re.findall(rf"(?im)^\s*{section}:\s*", raw)) != 1:

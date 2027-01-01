@@ -9,7 +9,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
+from orchestra.conductor.agents.base import (
+    CliAdapter,
+    Reply,
+    is_array,
+    is_object,
+    json_events,
+    without_events,
+)
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool
 
@@ -56,14 +63,7 @@ class ClaudeCliAdapter(CliAdapter):
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         read_only = job.tools == "read-only"
-        stream = job.role == "review"
-        args = [
-            "-p",
-            "--output-format",
-            "stream-json" if stream else "json",
-            *(["--verbose"] if stream else []),
-            "--strict-mcp-config",
-        ]
+        args = ["-p", "--output-format", "stream-json", "--verbose", "--strict-mcp-config"]
         if job.model:
             args += ["--model", job.model]
         if job.extra_dirs:
@@ -78,6 +78,9 @@ class ClaudeCliAdapter(CliAdapter):
         return {
             key: value for key, value in super().environment(job).items() if key != "CLAUDECODE"
         }
+
+    def diagnostic(self, stdout: str, job: AgentJob) -> str:
+        return stdout if job.role == "review" else without_events(stdout)
 
     @contextmanager
     def sandbox_context(

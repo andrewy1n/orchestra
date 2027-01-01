@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal
@@ -194,15 +194,19 @@ def attempt_sandboxed(
     env: Mapping[str, str],
     backend: SandboxBackend | None = None,
     launch: LaunchHook | None = None,
+    output: Path | None = None,
+    paused: Callable[[], bool] | None = None,
 ) -> Attempt:
     """Run `argv` inside the host OS write sandbox through `CliTool`."""
     chosen = _resolve_backend(backend)
     merged_env = {**env, **policy.env}
     if chosen == "landlock":
         tool: CliTool = _LandlockTool(cwd, timeout=timeout, env=merged_env)
-        return tool.attempt_tree(_landlock_args(argv, policy), input, launch)
-    tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
-    return tool.attempt_tree(_seatbelt_args(argv, policy), input, launch)
+        args = _landlock_args(argv, policy)
+    else:
+        tool = _SeatbeltTool(cwd, timeout=timeout, env=merged_env)
+        args = _seatbelt_args(argv, policy)
+    return tool.attempt_tree(args, input, launch, output=output, paused=paused)
 
 
 def pin_directories(paths: Sequence[Path]) -> dict[Path, tuple[int, int]]:
