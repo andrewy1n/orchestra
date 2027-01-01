@@ -113,7 +113,7 @@ class CursorAdapter(CliAdapter):
             text = entry.get("result")
             if not isinstance(text, str):
                 text = str(entry.get("subtype", ""))
-            elif job.role == "review":
+            elif job.role in ("review", "plan"):
                 text = _cursor_text(events, text)
             return Reply(
                 text,

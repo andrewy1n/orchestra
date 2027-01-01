@@ -8,7 +8,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from io import BytesIO
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from orchestra.conductor.agents import (
     ToolMode,
     load_adapter,
 )
+from orchestra.conductor.agents.types import JobRole
 from orchestra.tools.sandbox import probe_sandbox
 
 PROMPT = "do the task\n"
@@ -932,7 +933,8 @@ def test_cursor_review_records_read_tool_paths(stub: Stub) -> None:
 
 
 @CURSOR_ONLY
-def test_cursor_review_returns_the_answer_after_the_last_tool_call(stub: Stub) -> None:
+@pytest.mark.parametrize("role", ["review", "plan"])
+def test_cursor_returns_the_answer_after_the_last_tool_call(stub: Stub, role: JobRole) -> None:
     def said(text: str) -> dict[str, object]:
         return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
 
@@ -947,7 +949,7 @@ def test_cursor_review_returns_the_answer_after_the_last_tool_call(stub: Stub) -
         )
     )
 
-    assert stub.run(stub.job("read-only")).final_text == "review: pass"
+    assert stub.run(replace(stub.job("read-only"), role=role)).final_text == "review: pass"
 
 
 def _codex_item(item: dict[str, object]) -> dict[str, object]:
