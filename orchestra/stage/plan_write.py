@@ -88,6 +88,9 @@ from orchestra.tools.git import Git
 from orchestra.tuner.evidence.ingest import retry_on_stale_store
 
 ROUNDS = 3
+_NO_REVIEW = (
+    "\n\nThese problems are not review gaps. No review ran yet, so omit the <<< GAPS >>> block."
+)
 CONTEXT_TYPES = frozenset(
     {AREA, COMPONENT, INTERFACE, ARCHITECTURE_DECISION, STANDING_CONSTRAINT_TYPE}
 )
@@ -495,6 +498,7 @@ def _rounds(
             + result.final_text
             + "\n\n## Problems to correct\n\n"
             + "\n".join(f"- {problem}" for problem in problems)
+            + ("" if gaps else _NO_REVIEW)
         )
     raise _Stopped(reason, "\n".join(problems), problems)
 

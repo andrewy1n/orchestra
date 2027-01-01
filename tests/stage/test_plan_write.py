@@ -313,6 +313,9 @@ def test_round_limits_and_feedback(
     assert [call.role for call in runner.calls] == roles
     if answers[0] == "cut":
         assert "missing <<< END >>> marker" in runner.calls[1].prompt
+        assert "omit the <<< GAPS >>> block" in runner.calls[1].prompt
+    if answers[1:3] == [GAPS, "cut"]:
+        assert "omit the <<< GAPS >>> block" not in runner.calls[3].prompt
     if reason == "check-failed":
         assert "blueprint: missing section ### Risks" in str(outcome.fields["detail"])
     if answers[1:2] == [GAPS] and result == "planned":
