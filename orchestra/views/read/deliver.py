@@ -202,12 +202,12 @@ def read_deliver_transcript(
         raise ValueError("max_bytes must be a non-negative integer")
     raw, cut = read_deliver_transcript_tail(repo, phase, filename, max_bytes)
     if not cut:
-        return TranscriptTail(text=raw.decode("utf-8"), truncated=False)
+        return TranscriptTail(text=raw.decode("utf-8", errors="replace"), truncated=False)
     return TranscriptTail(text=_utf8_tail(raw), truncated=True)
 
 
 def deliver_fingerprint(repo: Path) -> str:
-    """Cover the runner ledger, the state of each run, and each phase's log and transcript files."""
+    """Cover the runner ledger, run states, phase logs, and which transcripts exist."""
     root = deliver_root(repo)
     lines = [_stat_token(ledger_path(repo))]
     if root.is_dir():
@@ -229,7 +229,12 @@ def deliver_fingerprint(repo: Path) -> str:
                 ),
                 key=lambda path: path.name,
             )
-            lines.extend(_stat_token(path) for path in transcripts)
+            lines.extend(
+                f"{phase_dir.name}/{path.name}"
+                if path.name.endswith(".transcript")
+                else _stat_token(path)
+                for path in transcripts
+            )
         lines.append(runs_fingerprint(repo))
     return "\n".join(lines)
 
@@ -598,4 +603,4 @@ def _utf8_tail(raw: bytes) -> str:
     limit = min(len(raw), 3)
     while start < limit and 0x80 <= raw[start] <= 0xBF:
         start += 1
-    return raw[start:].decode("utf-8")
+    return raw[start:].decode("utf-8", errors="replace")

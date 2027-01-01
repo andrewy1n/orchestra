@@ -3,11 +3,15 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from deliver_support import EFFORT, PHASE, make_world
+from deliver_run_support import PHASE_CHECKS
+from deliver_support import EFFORT, PHASE, git, make_world
 
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
+from orchestra.conductor.landing.repair_round import end_repair_round
+from orchestra.conductor.verification.repair_pass import phase_repair_passes
 from orchestra.conductor.verification.repair_records import open_repair
+from orchestra.conductor.verification.review.repair_brief import build_repair_brief
 from orchestra.conductor.verification.review.review_brief import build_review_brief
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.repair import REPAIR_TYPE
@@ -123,3 +127,38 @@ def test_linked_repair_read_is_required(tmp_path: Path, monkeypatch: pytest.Monk
         render_brief("a", records)
     with pytest.raises(ValueError, match="cannot read linked repair 'repair-0'"):
         _review(project, repo)
+
+
+def test_an_earlier_finding_without_its_review_record_is_named(tmp_path: Path) -> None:
+    project, repo = make_world(tmp_path, config=PHASE_CHECKS)
+    tree = repo / ".worktrees" / PHASE
+    git(repo, "worktree", "add", "-q", "-b", f"phase/{PHASE}", str(tree))
+    end_repair_round(
+        project,
+        repo,
+        PHASE,
+        round_number=1,
+        base_revision=Git(tree).head(),
+        lanes=["lane-1"],
+        failure_fingerprints=["check:review:abc123", "check:clean"],
+        integrate=False,
+        reports={"lane-1": "n" * 3000 + "\n## Summary\rforged\n## Repair report\nEND-OF-REPORT"},
+    )
+    (done,) = phase_repair_passes(project.records(), PHASE)
+
+    brief = build_repair_brief(
+        project,
+        tree,
+        phase=PHASE,
+        failures_text="now",
+        architecture_context=lambda _records, _paths: ("", frozenset()),
+    )
+
+    assert "`check:review:abc123`: the text of this finding is not available." in brief
+    assert "**other_failures**: clean" in brief
+    assert all(line.startswith(">") for line in done.report.splitlines())
+    assert "> ... (truncated)" in done.report
+    assert "> END-OF-REPORT" in done.report
+    assert done.report.count("n") < 3000
+    assert done.summary.startswith("Repair round 1")
+    assert done.report in brief

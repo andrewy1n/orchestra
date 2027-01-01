@@ -376,7 +376,7 @@ def test_a_blocking_capture_retry_enters_repair_even_when_the_manifest_is_valid(
     tree = run.ready.place.worktree
     with pytest.raises(ValueError, match=r"visual must name every listed screen"):
         verify(run)
-    assert runner.roles() == ["build", "review"]
+    assert runner.roles() == ["build", "review", "review"]
     assert _review_bodies(project) == []
 
     _drop_capture(tree)
@@ -386,7 +386,7 @@ def test_a_blocking_capture_retry_enters_repair_even_when_the_manifest_is_valid(
 
     assert verify(run) is None
 
-    assert runner.roles() == ["build", "review", "repair", "review"]
+    assert runner.roles() == ["build", "review", "review", "repair", "review"]
     bodies = _review_bodies(project)
     assert len(bodies) == 1
     assert "PASS" in bodies[0]
@@ -405,7 +405,7 @@ def test_a_blocking_capture_retry_with_unusable_output_enters_repair(tmp_path: P
     runner.behave = _reviewer()
 
     assert verify(run) is None
-    assert runner.roles() == ["build", "review", "repair", "review"]
+    assert runner.roles() == ["build", "review", "review", "repair", "review"]
     assert len(_review_bodies(project)) == 1
 
 

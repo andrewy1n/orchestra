@@ -8,7 +8,10 @@ from canon_support import create, make_project, seed_effort
 
 from orchestra.canon.project import Project
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import parse_reviewer_output
+from orchestra.conductor.verification.review.reviewer import (
+    ReviewFormatError,
+    parse_reviewer_output,
+)
 
 PHASE = "p1"
 EFFORT = "e"
@@ -83,8 +86,17 @@ def test_a_prior_review_with_an_unlocated_blocker_is_rejected(tmp_path: Path) ->
     project, root, reviewed, head = _repo(tmp_path)
     _record_fail(project, reviewed, _review(_finding(locations=None, observed="was broken")))
 
-    with pytest.raises(ValueError, match="not canonical"):
+    with pytest.raises(ValueError, match="not canonical") as raised:
         judge_review(project, root, PHASE, head, _review(_finding(locations="other.py:1")))
+
+    assert not isinstance(raised.value, ReviewFormatError)
+
+
+def test_an_unopened_image_is_a_format_fault(tmp_path: Path) -> None:
+    project, root, _reviewed, head = _repo(tmp_path)
+
+    with pytest.raises(ReviewFormatError, match="must include every listed image"):
+        judge_review(project, root, PHASE, head, _review(), images=["a.png"], opened_paths=[])
 
 
 def test_a_late_finding_in_a_caller_of_repaired_code_blocks(tmp_path: Path) -> None:

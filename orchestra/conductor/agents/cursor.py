@@ -7,7 +7,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
+from orchestra.conductor.agents.base import (
+    CliAdapter,
+    Reply,
+    is_array,
+    is_object,
+    json_events,
+    without_events,
+)
 from orchestra.conductor.agents.types import AgentJob
 from orchestra.tools.cli_tool import CliTool
 
@@ -23,8 +30,7 @@ class CursorAdapter(CliAdapter):
     cli: ClassVar[type[CliTool]] = _Cursor
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
-        stream = job.role == "review"
-        args = ["-p", "--output-format", "stream-json" if stream else "json", "--trust"]
+        args = ["-p", "--output-format", "stream-json", "--trust"]
         if job.model:
             args += ["--model", job.model]
         directories = list(job.extra_dirs)
@@ -54,17 +60,21 @@ class CursorAdapter(CliAdapter):
     def stdin(self, prompt: str) -> str:
         return ""
 
+    def diagnostic(self, stdout: str, job: AgentJob) -> str:
+        return stdout if job.role == "review" else without_events(stdout)
+
     def read(self, stdout: str, job: AgentJob) -> Reply | None:
-        del job
         events = json_events(stdout)
         for entry in reversed(events):
             if entry.get("type") != "result":
                 continue
             text = entry.get("result")
+            if not isinstance(text, str):
+                text = str(entry.get("subtype", ""))
+            elif job.role == "review":
+                text = _cursor_text(events, text)
             return Reply(
-                _cursor_text(events, text)
-                if isinstance(text, str)
-                else str(entry.get("subtype", "")),
+                text,
                 entry.get("is_error") is not False,
                 opened_paths=_cursor_opened_paths(events),
             )

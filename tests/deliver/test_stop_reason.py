@@ -87,6 +87,7 @@ def test_repair_lane_did_not_merge(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         outcome: str,
         summary: str,
         integrate: bool,
+        reports: dict[str, str],
     ) -> RepairRoundEnd:
         return RepairRoundEnd(
             phase,

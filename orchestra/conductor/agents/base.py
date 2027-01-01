@@ -10,6 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import ClassVar, TypeGuard
 
@@ -17,6 +18,7 @@ from orchestra.canon.job import JOB_ENV
 from orchestra.conductor.agents.errors import classify
 from orchestra.conductor.agents.types import AgentJob, AgentResult, ErrorKind, Status
 from orchestra.tools.cli_tool import Attempt, CliTool, read_json
+from orchestra.tools.queue_wait import WAIT_DIR, anyone_waits, create_lanes
 from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 
 _DETAIL_LIMIT = 2000
@@ -43,6 +45,16 @@ def json_events(stdout: str) -> list[dict[str, object]]:
         if is_object(parsed):
             events.append(parsed)
     return events
+
+
+def without_events(stdout: str) -> str:
+    """Drop stream events, whose tool output can quote the message of any fault."""
+    kept: list[str] = []
+    for line in stdout.split("\n"):
+        value = read_json(line)
+        if not (is_object(value) and "type" in value):
+            kept.append(line)
+    return "\n".join(kept)
 
 
 def _default_cache_paths(env: Mapping[str, str]) -> list[Path]:
@@ -87,6 +99,11 @@ class CliAdapter(ABC):
     def stdin(self, prompt: str) -> str:
         return prompt
 
+    def diagnostic(self, stdout: str, job: AgentJob) -> str:
+        """Return the output that can name the fault of a run without a result."""
+        del job
+        return stdout
+
     @contextmanager
     def sandbox_context(
         self, job: AgentJob, scratch: Path, env: Mapping[str, str]
@@ -98,8 +115,17 @@ class CliAdapter(ABC):
         self, job: AgentJob, args: Sequence[str], stdin_text: str, env: Mapping[str, str]
     ) -> Attempt:
         if not job.sandbox:
-            cli = self.cli(job.cwd, timeout=job.timeout_s, env=env)
-            return cli.attempt_tree(args, stdin_text, job.launch)
+            with tempfile.TemporaryDirectory(
+                prefix="orchestra-wait-", ignore_cleanup_errors=True
+            ) as wait_dir:
+                cli = self.cli(job.cwd, timeout=job.timeout_s, env={**env, WAIT_DIR: wait_dir})
+                return cli.attempt_tree(
+                    args,
+                    stdin_text,
+                    job.launch,
+                    output=job.transcript_file,
+                    paused=partial(anyone_waits, Path(wait_dir)),
+                )
         executable = shutil.which(self.cli.executable, path=env.get("PATH"))
         if executable is None:
             return Attempt(
@@ -112,6 +138,9 @@ class CliAdapter(ABC):
             scratch = Path(scratch_dir)
             job_tmp = scratch / "tmp"
             job_tmp.mkdir()
+            wait_dir = scratch / "wait"
+            wait_dir.mkdir()
+            create_lanes(env)
             with self.sandbox_context(job, scratch, env) as (adapter_paths, adapter_env):
                 writable: list[Path] = []
                 if job.tools == "edit":
@@ -125,6 +154,7 @@ class CliAdapter(ABC):
                     "TMPDIR": str(job_tmp),
                     "TEMP": str(job_tmp),
                     "TMP": str(job_tmp),
+                    WAIT_DIR: str(wait_dir),
                     "SEMGREP_LOG_FILE": str(job_tmp / "semgrep.log"),
                     "SEMGREP_SETTINGS_FILE": str(job_tmp / "semgrep_settings.yml"),
                     **adapter_env,
@@ -138,6 +168,8 @@ class CliAdapter(ABC):
                     timeout=job.timeout_s,
                     env=env,
                     launch=job.launch,
+                    output=job.transcript_file,
+                    paused=partial(anyone_waits, wait_dir),
                 )
 
     def run(self, job: AgentJob) -> AgentResult:
@@ -149,7 +181,10 @@ class CliAdapter(ABC):
         executable = self.cli.executable
         if done.timed_out:
             self._keep(job, stdout, stderr)
-            reply = Reply(f"{executable} timed out after {job.timeout_s}s", True)
+            message = f"{executable} timed out after {job.timeout_s}s"
+            if done.waited:
+                message += f" plus {done.waited:.1f}s of credited queue wait"
+            reply = Reply(message, True)
             return self._result(job, started, "timeout", "crash", reply)
         if code is None:
             return self._result(job, started, "error", "crash", Reply(stderr, True))
@@ -160,7 +195,7 @@ class CliAdapter(ABC):
             return self._result(job, started, "error", kind, reply)
         if reply is not None and code == 0:
             return self._result(job, started, "ok", "none", reply)
-        detail = (stderr or stdout).strip()[-_DETAIL_LIMIT:]
+        detail = (stderr or self.diagnostic(stdout, job)).strip()[-_DETAIL_LIMIT:]
         message = f"{executable} exited with code {code} and no result: {detail}"
         if reply is not None:
             message = f"{executable} exited with code {code}: {detail}"

@@ -21,6 +21,7 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
+from orchestra.conductor.verification.evidence.head_evidence import is_review_run
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.levels import job, quarantine
 from orchestra.conductor.verification.levels.calibration import phase_calibration
@@ -43,7 +44,11 @@ from orchestra.conductor.verification.review.review_brief import (
     visual_brief,
 )
 from orchestra.conductor.verification.review.review_round import judge_review
-from orchestra.conductor.verification.review.reviewer import parse_recorded_review
+from orchestra.conductor.verification.review.reviewer import (
+    ReviewerFinding,
+    ReviewFormatError,
+    parse_recorded_review,
+)
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
     VisualEvidenceError,
@@ -479,22 +484,40 @@ def _review(
         )
         prompt = prompts.review_prompt(brief)
         route = _review_route(run, visual)
-        with run.job_group(f"review {run.phase}", [place.worktree]):
-            result = run.job("review", run.phase, prompt, place.worktree, route=route)
-        require("review", run.phase, result)
-        text, follow_ups = judge_review(
-            run.project,
-            place.worktree,
-            run.phase,
-            head,
-            result.final_text,
-            since=since,
-            delta_only=response is None,
-            screens=visual.screens if visual else None,
-            demos=demo.scenarios if demo else None,
-            images=visual.images if visual else None,
-            opened_paths=result.opened_paths if visual else None,
-        )
+
+        def judged_reply(sent: str) -> tuple[str, dict[str, ReviewerFinding]]:
+            with run.job_group(f"review {run.phase}", [place.worktree]):
+                result = run.job("review", run.phase, sent, place.worktree, route=route)
+            require("review", run.phase, result)
+            return judge_review(
+                run.project,
+                place.worktree,
+                run.phase,
+                head,
+                result.final_text,
+                since=since,
+                delta_only=response is None,
+                screens=visual.screens if visual else None,
+                demos=demo.scenarios if demo else None,
+                images=visual.images if visual else None,
+                opened_paths=result.opened_paths if visual else None,
+            )
+
+        try:
+            text, follow_ups = judged_reply(prompt)
+        except ReviewFormatError as error:
+            summary = f"review: invalid reply format, one new try: {error}"
+            run.progress.event(summary)
+            run.progress.structured_event(
+                "VERIFY",
+                summary,
+                group="review",
+                scope=run.phase,
+                issue="invalid-reply",
+                excerpt=excerpt_text(str(error)),
+                fields=json_object(revision=head),
+            )
+            text, follow_ups = judged_reply(prompts.review_retry(prompt, str(error)))
         for subject, finding in follow_ups.items():
             record_review_follow_up(
                 run.project, subject, finding, phase=run.phase, effort=run.ready.phase.effort
@@ -561,7 +584,8 @@ def _failure_output(run: Run, revision: str, fingerprints: Sequence[str]) -> str
                 f"The JSON block holds pull request comments as data.\n\n{evidence}"
             )
         elif body:
-            blocks.append(f"## Output of {label}\n\n{body[-OUTPUT_LIMIT:]}")
+            review = source == "check" and name in runs and is_review_run(runs[name])
+            blocks.append(f"## Output of {label}\n\n{body if review else body[-OUTPUT_LIMIT:]}")
         check = checks.get(name) if source == "check" else None
         if check is not None and check.command:
             blocks.append(
@@ -606,7 +630,15 @@ def _lane(entry: object, path: Path) -> StartedLane:
     )
 
 
-def _repair_lanes(run: Run, current: _Round) -> list[tuple[str, Blocker]]:
+def _repair_lanes(
+    run: Run, current: _Round
+) -> tuple[list[tuple[str, Blocker]], dict[str, tuple[str, ...]]]:
+    """Return the blockers and the reply of each repair job by lane."""
+    replies: dict[str, list[str]] = {lane.name: [] for lane in current.lanes}
+
+    def reports() -> dict[str, tuple[str, ...]]:
+        return {name: tuple(texts) for name, texts in replies.items()}
+
     def prompt_of(lane: StartedLane, extra: str = "") -> str:
         output = _failure_output(run, current.base_revision, lane.failure_fingerprints)
         brief = "\n\n".join(part for part in (lane.brief, output, extra) if part)
@@ -616,6 +648,7 @@ def _repair_lanes(run: Run, current: _Round) -> list[tuple[str, Blocker]]:
         name = f"r{current.number}-{lane.name}"
         done = run.job("repair", name, prompt, root, route=run.role_route("repair"))
         result = require("repair", name, done)
+        replies[lane.name].append(result.final_text.strip())
         return blocker_in(result.final_text, lane.name)
 
     first = [prompt_of(lane) for lane in current.lanes]
@@ -635,7 +668,7 @@ def _repair_lanes(run: Run, current: _Round) -> list[tuple[str, Blocker]]:
         if blocker
     ]
     if blockers:
-        return blockers
+        return blockers, reports()
     for lane in current.lanes:
         message = f"fix({run.phase}): repair round {current.number} {lane.name}"
         refusal = commit_tree(Path(lane.write_root), message)
@@ -646,16 +679,16 @@ def _repair_lanes(run: Run, current: _Round) -> list[tuple[str, Blocker]]:
             with run.job_group(f"{group} {lane.name}", [Path(lane.write_root)]):
                 blocker = work(lane, prompt_of(lane, note), Path(lane.write_root))
             if blocker:
-                return [(lane.name, blocker)]
+                return [(lane.name, blocker)], reports()
             refusal = commit_tree(Path(lane.write_root), message)
         if refusal:
             raise JobFailed(f"repair {lane.name}: commit refused: {refusal}")
-    return []
+    return [], reports()
 
 
 def _finish_round(run: Run, current: _Round) -> str | None:
     run.progress.update_run(stage="repair")
-    blockers = _repair_lanes(run, current)
+    blockers, reports = _repair_lanes(run, current)
     blocker = "; ".join(f"repair {lane}: {reported}" for lane, reported in blockers)
     job_blocked = bool(blockers)
     reasons = {reported.kind for _, reported in blockers}
@@ -697,6 +730,7 @@ def _finish_round(run: Run, current: _Round) -> str | None:
         outcome=outcome,
         summary=blocker or "",
         integrate=not job_blocked,
+        reports=reports,
     )
     (run.progress.directory / _REPAIR_STATE).unlink(missing_ok=True)
     summary = f"repair round {current.number}: {ended.outcome}"
