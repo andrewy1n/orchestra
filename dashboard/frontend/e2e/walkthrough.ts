@@ -147,7 +147,7 @@ export async function recordWalkthrough(
 				await page.reload({ timeout: 4_000 });
 				await chapter(
 					`phase-review-${state}`,
-					state === "merged" ? "[data-merged-graph] svg" : "[data-check-bar]",
+					state === "merged" ? "[data-merged-graph] svg" : "[data-review-ci]",
 				);
 				if (state === "noui") {
 					await page

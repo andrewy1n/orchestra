@@ -27,7 +27,7 @@ from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
 from orchestra.conductor.landing.landing import phase_place, update_milestone_branch
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
-from orchestra.config.project_config import load_project_config
+from orchestra.config.resolve import resolve_worktree
 from orchestra.score.facts.detail_facts import PHASE_TYPE
 from orchestra.score.facts.workspace_facts import MILESTONE_TYPE
 from orchestra.score.lookups import current_phases, live_work_items
@@ -88,6 +88,9 @@ from orchestra.tools.git import Git
 from orchestra.tuner.evidence.ingest import retry_on_stale_store
 
 ROUNDS = 3
+_NO_REVIEW = (
+    "\n\nThese problems are not review gaps. No review ran yet, so omit the <<< GAPS >>> block."
+)
 CONTEXT_TYPES = frozenset(
     {AREA, COMPONENT, INTERFACE, ARCHITECTURE_DECISION, STANDING_CONSTRAINT_TYPE}
 )
@@ -495,6 +498,7 @@ def _rounds(
             + result.final_text
             + "\n\n## Problems to correct\n\n"
             + "\n".join(f"- {problem}" for problem in problems)
+            + ("" if gaps else _NO_REVIEW)
         )
     raise _Stopped(reason, "\n".join(problems), problems)
 
@@ -728,7 +732,7 @@ def _locked_run(
         if inputs is None:
             return _already_planned(project, records, slug, tree, revision)
         agents = plan_review.checked_agents(tree, landing_repo, flags)
-        settings = load_project_config(tree).deliver
+        settings = resolve_worktree(tree, landing_repo).deliver
         progress = ReviewProgress(directory, stream, repo=landing_repo, phase=slug)
         router = Router(
             agents,

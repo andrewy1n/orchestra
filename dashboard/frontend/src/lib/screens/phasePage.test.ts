@@ -552,6 +552,7 @@ describe("pull request card and Review tab", () => {
 			decision: "blocked",
 			reasons: [{ kind: "ci-pending", detail: "test-b is running" }],
 			pending_ci: true,
+			mergeability_checked: true,
 		},
 	});
 
@@ -639,12 +640,28 @@ describe("pull request card and Review tab", () => {
 
 	it("R9 a refused merge request shows its message on the card", async () => {
 		mergeReply = { status: 409, body: { error: "Checks changed. Reload." } };
-		await mountApp(PAGE, building(), reviewResponse());
+		await mountApp(`${PAGE}/tab/review`, building(), reviewResponse());
 		control()?.click();
 		await settle();
 		expect(text("[data-phase-pr] [data-merge-error]")).toBe(
 			"Checks changed. Reload.",
 		);
+		expect(text("[data-review-verdict]")).toBe("Merge refused");
+		expect(control()?.textContent?.trim()).toBe("Merge");
+	});
+
+	it("R9 a merge request that fails without a refusal status is labeled failed", async () => {
+		mergeReply = {
+			status: 500,
+			body: { error: "Merge refused: the command crashed." },
+		};
+		await mountApp(`${PAGE}/tab/review`, building(), reviewResponse());
+		control()?.click();
+		await settle();
+		expect(text("[data-phase-pr] [data-merge-error]")).toBe(
+			"Merge refused: the command crashed.",
+		);
+		expect(text("[data-review-verdict]")).toBe("Merge failed");
 		expect(control()?.textContent?.trim()).toBe("Merge");
 	});
 
@@ -670,6 +687,7 @@ describe("pull request card and Review tab", () => {
 					decision: "blocked",
 					reasons: [{ kind: "phase-gate", detail: "x" }],
 					pending_ci: false,
+					mergeability_checked: true,
 				},
 			}),
 		);
@@ -719,12 +737,12 @@ describe("pull request card and Review tab", () => {
 		expect(text("[data-pr-facts]")).toContain("Merged into main");
 	});
 
-	it("R9 the Review tab lists CI and Change, Review, Walkthrough and Screens in order", async () => {
+	it("R9 the Review tab lists Checks, Review, Change, Walkthrough and Screens in order", async () => {
 		await mountApp(REVIEW_PAGE, building(), reviewResponse());
 		const sections = [
 			"[data-review-ci]",
-			"[data-review-change]",
 			"[data-review-findings]",
+			"[data-review-change]",
 			"[data-review-walkthrough]",
 			"[data-review-screens]",
 		].map((selector) => document.querySelector(`main ${selector}`));
@@ -761,6 +779,58 @@ describe("pull request card and Review tab", () => {
 			?.click();
 		await settle();
 		expect(document.querySelector('main [data-screen="home"]')).not.toBeNull();
+	});
+
+	it("R9 shows a Review tab error when the merge decision is unknown", async () => {
+		const data = reviewResponse();
+		const decision = data.merge_decision;
+		if (!decision) throw new Error("fixture has no merge decision");
+		const raw: { decision: string } = decision;
+		raw.decision = "mystery";
+		await mountApp(REVIEW_PAGE, building(), data);
+		expect(document.querySelector("[data-review-error]")).not.toBeNull();
+		expect(text("[data-review-error]")).toContain("Unknown merge decision");
+	});
+
+	it("R9 shows reviewer findings without GitHub data", async () => {
+		for (const state of [
+			"loading",
+			"unavailable",
+			"no-pull-request",
+		] as const) {
+			await mountApp(
+				REVIEW_PAGE,
+				building(),
+				reviewResponse({
+					github_state: state,
+					github_error: state === "unavailable" ? "gh timed out" : null,
+					pull_request: null,
+					checks: [],
+					diff: [],
+					media_state: "no-ui-change",
+					media: null,
+					merge_decision: null,
+					merge_action: null,
+					review_state: "available",
+					review: {
+						verdict: "NEEDS_WORK",
+						head: REVIEW_HEAD,
+						findings: [
+							reviewFinding({
+								severity: "major",
+								observed: "The close button shows no focus ring.",
+								blocking: true,
+							}),
+						],
+					},
+				}),
+			);
+			expect(
+				document.querySelector('main [data-finding][data-blocking="true"]'),
+			).not.toBeNull();
+			expect(text("[data-review-findings]")).toContain("shows no focus ring");
+			expect(text("[data-review-result]")).toBe("1 problem to fix");
+		}
 	});
 
 	it("R9 a phase with no UI change shows no Walkthrough and no Screens", async () => {

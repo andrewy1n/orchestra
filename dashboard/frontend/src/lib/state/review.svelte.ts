@@ -1,5 +1,5 @@
 import { untrack } from "svelte";
-import { getJson, postJson } from "../../api";
+import { ApiError, getJson, postJson } from "../../api";
 import type { PhaseMergeResponse, PhaseReviewResponse } from "../../api-types";
 import {
 	type MergeControl,
@@ -9,11 +9,13 @@ import {
 import { phase } from "./phase.svelte";
 import { polling } from "./polling.svelte";
 
-class ReviewState {
+export class ReviewState {
 	data = $state<PhaseReviewResponse | null>(null);
 	error = $state("");
 	acting = $state(false);
 	actionError = $state("");
+	actionErrorAction = $state<MergeControl["action"] | "">("");
+	actionErrorStatus = $state<number | null>(null);
 	key = "";
 	private controller: AbortController | null = null;
 
@@ -22,8 +24,14 @@ class ReviewState {
 		this.data = null;
 		this.error = "";
 		this.acting = false;
-		this.actionError = "";
+		this.clearActionError();
 		this.key = "";
+	}
+
+	private clearActionError() {
+		this.actionError = "";
+		this.actionErrorAction = "";
+		this.actionErrorStatus = null;
 	}
 
 	cancel() {
@@ -40,8 +48,13 @@ class ReviewState {
 				signal: own.signal,
 			});
 			if (own.signal.aborted || this.key !== key) return;
+			const before = this.data?.pull_request?.state;
+			const after = data.pull_request?.state;
 			this.data = data;
 			this.error = "";
+			if (before && after && before !== after) {
+				this.clearActionError();
+			}
 		} catch (err: unknown) {
 			if (own.signal.aborted || this.key !== key) return;
 			this.data = null;
@@ -56,15 +69,18 @@ class ReviewState {
 		if (!page || this.acting) return;
 		const key = this.key;
 		this.acting = true;
-		this.actionError = "";
+		this.clearActionError();
 		try {
 			await postJson<PhaseMergeResponse>(
 				"phase/merge",
 				mergeBody(page.effort, page.phase, control),
 			);
 		} catch (err: unknown) {
-			if (this.key === key)
+			if (this.key === key) {
 				this.actionError = err instanceof Error ? err.message : String(err);
+				this.actionErrorAction = control.action;
+				this.actionErrorStatus = err instanceof ApiError ? err.status : null;
+			}
 		}
 		if (this.key === key) {
 			await this.load(key, reviewPath(page.effort, page.phase));

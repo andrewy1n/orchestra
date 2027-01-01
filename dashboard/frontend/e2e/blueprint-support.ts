@@ -20,6 +20,7 @@ export const REVIEW_STATES = [
 export type ReviewState =
 	| (typeof REVIEW_STATES)[number]
 	| "refused"
+	| "unchecked"
 	| "default";
 
 export async function setReviewState(

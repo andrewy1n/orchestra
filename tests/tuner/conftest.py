@@ -14,6 +14,85 @@ import pytest
 os.environ.setdefault("TEXTUAL_ANIMATIONS", "none")
 os.environ.pop("ORCHESTRA_JOB", None)
 
+_REAL_HOME = Path(os.environ["HOME"]) if os.environ.get("HOME") else Path.home()
+_REAL_CONFIG = _REAL_HOME / ".canon" / "config.toml"
+_TOOL_HOME_VARS: tuple[tuple[str, Path], ...] = (
+    ("CARGO_HOME", Path(".cargo")),
+    ("RUSTUP_HOME", Path(".rustup")),
+    ("UV_CACHE_DIR", Path(".cache") / "uv"),
+    ("NPM_CONFIG_CACHE", Path(".npm")),
+    ("GOPATH", Path("go")),
+    ("GOMODCACHE", Path("go") / "pkg" / "mod"),
+    ("GOCACHE", Path(".cache") / "go-build"),
+)
+
+
+def _real_config_bytes() -> bytes | None:
+    try:
+        return _REAL_CONFIG.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+_REAL_CONFIG_BYTES = _real_config_bytes()
+
+
+@pytest.fixture(scope="session")
+def real_home() -> Path:
+    return _REAL_HOME
+
+
+def _pin_real_tool_homes() -> dict[str, str | None]:
+    previous: dict[str, str | None] = {}
+    cache_root = (
+        Path(os.environ["XDG_CACHE_HOME"])
+        if os.environ.get("XDG_CACHE_HOME")
+        else _REAL_HOME / ".cache"
+    )
+    for name, relative in _TOOL_HOME_VARS:
+        previous[name] = os.environ.get(name)
+        if previous[name] is not None:
+            continue
+        if name == "UV_CACHE_DIR":
+            os.environ[name] = str(cache_root / "uv")
+        elif name == "GOCACHE":
+            os.environ[name] = str(cache_root / "go-build")
+        else:
+            os.environ[name] = str(_REAL_HOME / relative)
+    return previous
+
+
+def _restore_tool_homes(previous: dict[str, str | None]) -> None:
+    for name, value in previous.items():
+        if value is None:
+            os.environ.pop(name, None)
+        else:
+            os.environ[name] = value
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_home(tmp_path_factory: pytest.TempPathFactory) -> object:
+    home = tmp_path_factory.mktemp("session-home")
+    previous_home = os.environ.get("HOME")
+    previous_tools = _pin_real_tool_homes()
+    os.environ["HOME"] = str(home)
+    yield home
+    if previous_home is None:
+        os.environ.pop("HOME", None)
+    else:
+        os.environ["HOME"] = previous_home
+    _restore_tool_homes(previous_tools)
+    if _real_config_bytes() != _REAL_CONFIG_BYTES:
+        raise AssertionError(f"real config changed: {_REAL_CONFIG}")
+
+
+@pytest.fixture(autouse=True)
+def _assert_real_home_config() -> object:
+    yield
+    if _real_config_bytes() != _REAL_CONFIG_BYTES:
+        raise AssertionError(f"real config changed: {_REAL_CONFIG}")
+
+
 TESTS_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TESTS_DIR.parents[1]
 SCHEMA_FILES = (

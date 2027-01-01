@@ -8,8 +8,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import ClassVar
 
-from orchestra.conductor.agents.base import CliAdapter, Reply, is_array, is_object, json_events
+from orchestra.conductor.agents.base import (
+    CliAdapter,
+    Reply,
+    is_array,
+    is_object,
+    json_events,
+    listed_model_catalog,
+)
 from orchestra.conductor.agents.types import AgentJob
+from orchestra.config.providers import ModelCatalog, ProviderDiscovery, SignInState
 from orchestra.tools.cli_tool import CliTool, read_json
 
 _DENIED = ("command(canon)", "command(orchestra)")
@@ -49,6 +57,40 @@ class _Antigravity(CliTool):
 class AntigravityAdapter(CliAdapter):
     name: ClassVar[str] = "antigravity"
     cli: ClassVar[type[CliTool]] = _Antigravity
+
+    def discover(self, cwd: Path) -> ProviderDiscovery:
+        missing = self.missing_executable()
+        if missing is not None:
+            return missing
+        sign_in, sign_in_reason = self._sign_in(cwd)
+        return ProviderDiscovery(
+            installed=True,
+            sign_in=sign_in,
+            login_instruction="agy login",
+            models=self._models(cwd),
+            sign_in_reason=sign_in_reason,
+        )
+
+    def _sign_in(self, cwd: Path) -> tuple[SignInState, str | None]:
+        args = ["login", "--status"]
+        attempt = self.run_discovery(cwd, args)
+        if attempt.timed_out or attempt.returncode is None:
+            reason = self.discovery_failure_reason(args, attempt)
+            return "unavailable", reason or "agy login --status failed"
+        if attempt.returncode == 0:
+            return "signed-in", None
+        if attempt.returncode == 1:
+            return "signed-out", None
+        reason = self.discovery_failure_reason(args, attempt)
+        return "unavailable", reason or f"agy exited with code {attempt.returncode}"
+
+    def _models(self, cwd: Path) -> ModelCatalog:
+        args = ["models"]
+        attempt = self.run_discovery(cwd, args)
+        reason = self.discovery_failure_reason(args, attempt)
+        if reason is not None:
+            return ModelCatalog.unavailable(reason)
+        return listed_model_catalog(attempt.stdout, "agy models")
 
     def arguments(self, job: AgentJob, prompt: str) -> list[str]:
         denied = _user_denied() + _DENIED

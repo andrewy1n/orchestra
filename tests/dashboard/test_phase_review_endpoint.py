@@ -363,6 +363,7 @@ def test_review_blocks_without_fetching_a_github_base_missing_locally(
     assert data["merge_decision"]["decision"] == "blocked"
     assert [reason["kind"] for reason in data["merge_decision"]["reasons"]] == ["phase-gate"]
     assert "not in the local repository" in data["merge_decision"]["reasons"][0]["detail"]
+    assert data["merge_decision"]["mergeability_checked"] is False
     assert data["merge_action"] is None
     assert Git(worktree).resolve(moved) is None
 
@@ -452,6 +453,7 @@ def test_review_decides_with_the_policy_of_the_base_commit(
     data = client.get("/api/phase/review", params=PARAMS).json()
     assert data["merge_decision"]["decision"] == decision
     assert {reason["kind"] for reason in data["merge_decision"]["reasons"]} == kinds
+    assert data["merge_decision"]["mergeability_checked"] is True
 
 
 def _demo_manifest(head: str) -> dict[str, object]:

@@ -20,7 +20,6 @@ from orchestra.conductor.landing.landing import LandingPlaceError, latest_landin
 from orchestra.conductor.landing.review_comments import ReviewCommentClient
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
-from orchestra.config.project_config import load_project_config
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import job, preflight
 from orchestra.stage.deliver.build_loop import build
@@ -43,6 +42,13 @@ from orchestra.stage.deliver.routing import (
     RunnerFlags,
     Sleep,
     configured_adapter,
+)
+from orchestra.stage.deliver.saved_settings import (
+    SavedSettingsError,
+    apply_saved,
+    load_saved,
+    resolve_current,
+    save_resolved,
 )
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.git import Git
@@ -83,12 +89,15 @@ def prepare_run(
     clock: Clock = time.time,
     sleep: Sleep = time.sleep,
     flags: RunnerFlags = NO_FLAGS,
+    refresh_settings: bool = False,
 ) -> Run:
     """Run deliver preflight and construct the context used by its drivers."""
     project = workspace.open()
     refuse_job_write(project.store_path)
-    ready = preflight.prepare(project, repo, phase, flags)
-    settings = load_project_config(ready.place.worktree).deliver
+    ready = preflight.prepare(project, repo, phase, flags, refresh_settings=refresh_settings)
+    if refresh_settings or not ready.saved:
+        save_resolved(ready.place.repo, phase, ready.resolved)
+    settings = ready.resolved.deliver
     progress = Progress(
         log_directory(ready.place.repo, phase), stream, repo=ready.place.repo, phase=phase
     )
@@ -108,6 +117,7 @@ def prepare_run(
         progress,
         render_brief,
         architecture_context,
+        ready.resolved.merge_timeout_s,
     )
 
 
@@ -128,6 +138,7 @@ def deliver(
     acquire_lock: bool = True,
     auto_merge: bool = True,
     update_ready: bool = False,
+    refresh_settings: bool = False,
 ) -> Delivered:
     """Start at the first unfinished step that the store and git show."""
     project = workspace.open()
@@ -139,11 +150,19 @@ def deliver(
         place = phase_place(current, repo)
     except LandingPlaceError as error:
         raise preflight.Refused(f"{error}; run `align` to add it") from error
-    preflight.check_flags(place, flags)
+    preflight.check_flags(place, flags, phase=phase, refresh_settings=refresh_settings)
     lock_ctx = job.driver_lock(place.repo, phase) if acquire_lock else nullcontext()
     with lock_ctx:
         if resumed := _resume_merged(
-            project, repo, phase, stream, client_for, clock, sleep, cwd=cwd
+            project,
+            repo,
+            phase,
+            stream,
+            client_for,
+            clock,
+            sleep,
+            cwd=cwd,
+            refresh_settings=refresh_settings,
         ):
             return resumed
         run = prepare_run(
@@ -157,6 +176,7 @@ def deliver(
             clock=clock,
             sleep=sleep,
             flags=flags,
+            refresh_settings=refresh_settings,
         )
         try:
             leftovers = recover_job_environments()
@@ -207,6 +227,7 @@ def _resume_merged(
     sleep: Sleep,
     *,
     cwd: Path,
+    refresh_settings: bool = False,
 ) -> Delivered | None:
     found = preflight.merging(project, repo, phase)
     if found is None:
@@ -219,6 +240,28 @@ def _resume_merged(
         pull = client.pull_request_details(landing.number)
         if pull.state != "MERGED":
             return None
+        worktree = place.worktree if place.worktree.is_dir() else None
+        revision = None if worktree is not None else landing.head_sha
+        try:
+            if refresh_settings:
+                resolved = resolve_current(worktree=worktree, primary=place.repo, revision=revision)
+                save_resolved(place.repo, phase, resolved)
+                settings = resolved.deliver
+                merge_timeout_s = resolved.merge_timeout_s
+            else:
+                saved = load_saved(place.repo, phase)
+                if saved is None:
+                    resolved = resolve_current(
+                        worktree=None, primary=place.repo, revision=landing.head_sha
+                    )
+                    settings = resolved.deliver
+                    merge_timeout_s = resolved.merge_timeout_s
+                else:
+                    applied = apply_saved(config, saved, "settings.json")
+                    settings = applied.deliver
+                    merge_timeout_s = applied.merge_timeout_s
+        except SavedSettingsError as error:
+            raise preflight.Refused(str(error)) from error
         progress = Progress(log_directory(place.repo, phase), stream, repo=place.repo, phase=phase)
         progress.open_run(RunFlags())
         try:
@@ -226,13 +269,14 @@ def _resume_merged(
                 project,
                 place.repo,
                 phase,
-                config.deliver,
+                settings,
                 progress,
                 client,
                 pull,
                 cwd=cwd,
                 clock=clock,
                 sleep=sleep,
+                merge_timeout_s=merge_timeout_s,
             )
         except (Exception, KeyboardInterrupt) as error:
             progress.finish_run("failed", str(error))
@@ -259,6 +303,7 @@ def respond_to_reviews(
     flags: RunnerFlags = NO_FLAGS,
     only: Collection[int] = (),
     skip: Collection[int] = (),
+    refresh_settings: bool = False,
 ) -> Delivered:
     with job.driver_lock(repo, phase):
         run = prepare_run(
@@ -272,6 +317,7 @@ def respond_to_reviews(
             clock=clock,
             sleep=sleep,
             flags=flags,
+            refresh_settings=refresh_settings,
         )
         opened = False
         try:

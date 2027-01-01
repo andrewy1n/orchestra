@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 
 from orchestra.canon.paths import validate_namespace
 from orchestra.canon.types import JsonObject, JsonValue, get_object
@@ -10,6 +11,56 @@ from orchestra.tools.errors import OrchestraError
 
 FORMAT = "canon/1"
 CONFIG_NAME = "config.json"
+
+SettingDefault = str | int | bool | tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class SettingField:
+    """Static description of one settings field."""
+
+    name: str
+    value_type: str
+    default: SettingDefault
+    inherits: str | None
+    sources: tuple[str, ...]
+    description: str
+
+
+CONFIG_FIELDS: tuple[SettingField, ...] = (
+    SettingField(
+        "format",
+        "str",
+        FORMAT,
+        None,
+        (CONFIG_NAME,),
+        "Store format marker.",
+    ),
+    SettingField(
+        "schemas",
+        "table",
+        None,
+        None,
+        (CONFIG_NAME,),
+        "Pinned schema version of each namespace.",
+    ),
+    SettingField(
+        "settings",
+        "table",
+        None,
+        None,
+        (CONFIG_NAME,),
+        "Store settings object.",
+    ),
+    SettingField(
+        "backend",
+        "str",
+        None,
+        None,
+        (CONFIG_NAME,),
+        "Storage backend of the store.",
+    ),
+)
 
 
 class ConfigError(OrchestraError):

@@ -5416,6 +5416,10 @@
             "title": "Head",
             "type": "string"
           },
+          "mergeability_checked": {
+            "title": "Mergeability Checked",
+            "type": "boolean"
+          },
           "pending_ci": {
             "title": "Pending Ci",
             "type": "boolean"
@@ -5432,7 +5436,8 @@
           "head",
           "decision",
           "reasons",
-          "pending_ci"
+          "pending_ci",
+          "mergeability_checked"
         ],
         "title": "ReviewMergeDecision",
         "type": "object"

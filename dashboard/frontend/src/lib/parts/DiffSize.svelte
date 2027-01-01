@@ -23,6 +23,6 @@
   }
 
   .del {
-    color: var(--fail);
+    color: var(--diff-del);
   }
 </style>

@@ -2,6 +2,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { expect, type Page, test } from "@playwright/test";
+import { allocateLoopbackPort } from "./port.ts";
 
 const SEED_SERVER = `
 import sys
@@ -39,7 +40,7 @@ let server: ChildProcess;
 let origin = "";
 
 test.beforeAll(async () => {
-	const port = String(41000 + Math.floor(Math.random() * 2000));
+	const port = String(await allocateLoopbackPort());
 	server = spawn("uv", ["run", "python", "-c", SEED_SERVER, port], {
 		cwd: process.cwd(),
 		stdio: ["ignore", "pipe", "inherit"],

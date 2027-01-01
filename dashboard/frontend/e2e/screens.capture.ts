@@ -199,7 +199,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 						.locator(
 							state === "merged"
 								? "[data-merged-graph] svg"
-								: "[data-check-bar]",
+								: "[data-review-ci]",
 						)
 						.first(),
 				).toBeVisible();

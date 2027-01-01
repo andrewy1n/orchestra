@@ -90,11 +90,19 @@ LIGHT_COMPONENTS_SESSIONS = Group(
     (),
 )
 
+LIGHT_COMPONENTS_CONFIG = Group(
+    "light_components_config",
+    "orchestra.config.cli",
+    ("settings",),
+    (),
+)
+
 LIGHT_COMPONENTS = [
     LIGHT_COMPONENTS_COMPOSER,
     LIGHT_COMPONENTS_SCORE,
     LIGHT_COMPONENTS_METRICS,
     LIGHT_COMPONENTS_SESSIONS,
+    LIGHT_COMPONENTS_CONFIG,
 ]
 
 TUNER_CANON_STAGE_TUNER = Group(
@@ -288,6 +296,7 @@ CLI_COMPONENTS = (
     "tuner",
     "canon",
     "views",
+    "config",
 )
 COMPONENT_STATUS_MODULE = "orchestra.views.status"
 
@@ -465,13 +474,13 @@ def test_every_component_package_directory_is_listed_in_pyproject_packages() -> 
 
 
 def test_cli_components_match_the_orchestra_packages_except_tools_and_config() -> None:
-    # tools and config have no CLI. dashboard and installer live outside orchestra.
+    # tools has no CLI and config is a component CLI. dashboard and installer live outside orchestra.
     packages = {
         path.name
         for path in (REPO_ROOT / "orchestra").iterdir()
         if path.is_dir() and (path / "__init__.py").is_file()
     }
-    assert packages - {"tools", "config"} == set(CLI_COMPONENTS)
+    assert packages - {"tools"} == set(CLI_COMPONENTS)
 
 
 CLI_MODULE_FILES = (

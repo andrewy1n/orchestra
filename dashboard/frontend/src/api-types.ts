@@ -2438,6 +2438,8 @@ export interface components {
             decision: "merge" | "wait-for-human" | "blocked";
             /** Head */
             head: string;
+            /** Mergeability Checked */
+            mergeability_checked: boolean;
             /** Pending Ci */
             pending_ci: boolean;
             /** Reasons */
