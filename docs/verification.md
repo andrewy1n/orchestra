@@ -6,8 +6,8 @@ The [check catalog](../orchestra.toml) has a Python check for each subsystem,
 with shared checks for architecture guards and interface contracts. The
 `phase` level uses each check's scope to select suites for the branch diff.
 PR CI runs the full set. Land runs only static checks, because `phase-verify` and
-CI already run the suites. The scheduled level runs the split suites
-and rebuilds the coverage map. At `task-close`, the `task` level runs static
+CI already run the suites. The `scheduled` level runs the split suites. The
+`scheduled-coverage` level rebuilds the coverage map in a parallel CI job. At `task-close`, the `task` level runs static
 checks, `test-impacted`, and meta-verifiers on the task diff.
 
 The `frontend-e2e` check runs after the frontend build and Playwright Chromium
@@ -108,7 +108,8 @@ This repository sets `ci`.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.
-The `scheduled` level runs that build, and the scheduled CI job uploads the map.
+The `scheduled-coverage` level runs that build, and its job in the scheduled workflow
+uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
 successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
 `deliver` fetches that map at the start of a phase when the stored map is missing
@@ -478,7 +479,7 @@ the evidence is blocked or unresolved. Exit status 2 means the command failed.
 ## Signing key for post-merge and scheduled levels
 
 The `post-merge` and `scheduled` workflows run `orchestra levels run --level <name>`
-and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
+for each of their levels and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
 the repository secret `TUNER_SIGNING_KEY`. Without the secret, the level runs and the
 job fails with an error that names the secret. A pull request never runs these workflows.
 
