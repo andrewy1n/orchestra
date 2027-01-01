@@ -1547,3 +1547,33 @@ function = "_review"
 catches = ["ReviewFormatError"]
 index = 0
 reason = "starts one more review job after an invalid reply; a second invalid reply raises"
+
+[[handler]]
+path = "orchestra/config/machine_config.py"
+function = "_local_dashboard_errors"
+catches = ["ProjectConfigError"]
+index = 0
+reason = "collects dashboard validation messages so one error names every invalid local dashboard key"
+
+[[handler]]
+path = "orchestra/config/machine_config.py"
+function = "_field_errors"
+catches = ["ProjectConfigError"]
+index = 0
+reason = "collects field validation messages so one error names every forbidden or invalid machine key"
+
+[[handler]]
+path = "orchestra/config/providers.py"
+function = "_discover_one"
+catches = ["Exception"]
+index = 0
+reason = "reports a factory-load failure as an unavailable provider so the other providers still list"
+contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"
+
+[[handler]]
+path = "orchestra/config/providers.py"
+function = "_discover_one"
+catches = ["Exception"]
+index = 1
+reason = "reports a discover exception as an unavailable provider so the other providers still list"
+contract = "docs/guides/failure-contracts.md#Provider discovery isolates adapter failures"

@@ -339,6 +339,7 @@ def complete_merge(
     cwd: Path,
     clock: Clock,
     sleep: Sleep,
+    merge_timeout_s: int,
 ) -> Delivered:
     sha = client.merge_commit_sha(pull.number)
     _request_for(progress.directory, pull.head_sha)
@@ -362,7 +363,7 @@ def complete_merge(
     workflow = config.ci.workflows.get("post-merge")
     if workflow is None:
         raise JobFailed(f"{pull.url} merged as {sha}, but ci.workflows.post-merge is missing")
-    deadline = clock() + settings.job_timeout_s
+    deadline = clock() + merge_timeout_s
     progress.update_run(stage="post-merge")
     while True:
         workflows = client.workflow_runs(Path(workflow).name, sha)
@@ -439,7 +440,7 @@ class _MergeLoop:
         self.local_head = self.git.head()
         self.config = load_project_config_at_revision(self.place.worktree, self.local_head)
         self.client: MergeClient | None = None
-        self.deadline = clock() + run.settings.job_timeout_s
+        self.deadline = clock() + run.merge_timeout_s
         self.base_config: ProjectConfig | None = None
         self.base_sha = ""
 
@@ -455,6 +456,7 @@ class _MergeLoop:
             cwd=self.cwd,
             clock=self.clock,
             sleep=self.sleep,
+            merge_timeout_s=self.run_ctx.merge_timeout_s,
         )
 
     def _load_base_config(self, pull: GitHubPullRequestDetails) -> ProjectConfig:
@@ -570,8 +572,8 @@ class _MergeLoop:
         if in_ci and _repair_changed_nothing(run, pull.head_sha):
             return "stop", unchanged
         if _rerun(run, client, pull, failures, verification.suites if in_ci else ()):
-            self.deadline = self.clock() + run.settings.job_timeout_s
-            self.sleep(min(run.settings.poll_interval_s, run.settings.job_timeout_s))
+            self.deadline = self.clock() + run.merge_timeout_s
+            self.sleep(min(run.settings.poll_interval_s, run.merge_timeout_s))
             return "continue", None
         reports = _ci_failures(client, pull, failures, name_tests=in_ci)
         blocker = repair(run, None, failures=reports)
@@ -664,7 +666,7 @@ class _MergeLoop:
         if self.delivered.blocked:
             return self.delivered
         self.config = load_project_config_at_revision(self.place.worktree, self.git.head())
-        self.deadline = self.clock() + run.settings.job_timeout_s
+        self.deadline = self.clock() + run.merge_timeout_s
         return None
 
     def run(self) -> Delivered:
@@ -676,7 +678,7 @@ class _MergeLoop:
         ):
             return self.delivered
         client = merge_client(self.client_for, self.place.worktree)
-        self.deadline = self.clock() + self.run_ctx.settings.job_timeout_s
+        self.deadline = self.clock() + self.run_ctx.merge_timeout_s
         while True:
             step = self._poll_step(client)
             if step is None:

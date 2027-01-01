@@ -8,13 +8,48 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
 
+from orchestra.canon.config import SettingField
 from orchestra.canon.errors import StoreError
 from orchestra.canon.types import JsonObject, JsonValue
 
 REMOTE_CONFIG_NAME = "remote.json"
 PENDING_SYNC_NAME = ".turso-sync-pending"
 DEFAULT_AUTH_TOKEN_ENV = "CANON_TURSO_AUTH_TOKEN"
-_ALLOWED_KEYS = frozenset({"backend", "sync_url", "auth_token_env", "auth_token_file"})
+REMOTE_FIELDS: tuple[SettingField, ...] = (
+    SettingField(
+        "backend",
+        "str",
+        None,
+        None,
+        (REMOTE_CONFIG_NAME,),
+        "Remote backend name; the supported value is turso.",
+    ),
+    SettingField(
+        "sync_url",
+        "str",
+        None,
+        None,
+        (REMOTE_CONFIG_NAME,),
+        "Turso sync URL.",
+    ),
+    SettingField(
+        "auth_token_env",
+        "str",
+        DEFAULT_AUTH_TOKEN_ENV,
+        None,
+        (REMOTE_CONFIG_NAME,),
+        "Environment variable that holds the Turso auth token.",
+    ),
+    SettingField(
+        "auth_token_file",
+        "str",
+        None,
+        None,
+        (REMOTE_CONFIG_NAME,),
+        "File that holds the Turso auth token.",
+    ),
+)
+_ALLOWED_KEYS = frozenset(field.name for field in REMOTE_FIELDS)
 _ALLOWED_SCHEMES = frozenset({"libsql", "https", "http"})
 
 

@@ -29,12 +29,18 @@ from orchestra.conductor.landing.merge_request import (
     write_merge_request,
 )
 from orchestra.conductor.phases.progress.close import pending_close
-from orchestra.config.project_config import load_project_config
+from orchestra.config.project_config import ProjectConfigError, load_project_config
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.stage.deliver import preflight
 from orchestra.stage.deliver.evidence import post_merge_blockers
 from orchestra.stage.deliver.progress import LOG_NAME, log_directory, recent_events
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
+from orchestra.stage.deliver.saved_settings import (
+    SavedSettingsError,
+    digest_saved,
+    load_saved,
+    resolve_current,
+)
 from orchestra.tools import CliTool, Git, ProcessHandle, pinned_code
 from orchestra.tools.errors import OrchestraError
 
@@ -274,6 +280,7 @@ def start(
     phase: str,
     *,
     flags: RunnerFlags = NO_FLAGS,
+    refresh_settings: bool = False,
 ) -> StartedDeliver:
     """Validate preflight and launch a detached deliver worker holding the phase lock."""
     project = workspace.open()
@@ -283,11 +290,20 @@ def start(
         raise ActiveDeliver(f"a deliver run is already active for phase {phase!r}")
     merged = _merged_phase(project, repo, phase, log_dir)
     if merged is None:
-        ready = preflight.prepare(project, repo, phase, flags)
-        _ = load_project_config(ready.place.worktree).deliver
+        ready = preflight.prepare(project, repo, phase, flags, refresh_settings=refresh_settings)
         place_repo = ready.place.repo
     else:
-        place_repo = merged.place.repo
+        place = merged.place
+        worktree = place.worktree if place.worktree.is_dir() else None
+        revision = None if worktree is not None else merged.landing.head_sha
+        try:
+            if refresh_settings:
+                resolve_current(worktree=worktree, primary=place.repo, revision=revision)
+            else:
+                load_saved(place.repo, phase)
+        except (ProjectConfigError, SavedSettingsError) as error:
+            raise preflight.Refused(str(error)) from error
+        place_repo = place.repo
     driver_fd = open_nonblocking_lock(
         log_dir / _DRIVER_LOCK,
         f"a deliver run is already active for phase {phase!r}",
@@ -308,6 +324,8 @@ def start(
                 "prefer": list(flags.prefer),
                 "exclude": list(flags.exclude),
                 "runner": flags.runner,
+                "refresh_settings": refresh_settings,
+                "settings_digest": digest_saved(place_repo, phase),
             },
         )
         worker_fd = open_nonblocking_lock(
