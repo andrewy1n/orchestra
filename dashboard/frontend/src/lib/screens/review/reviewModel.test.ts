@@ -9,11 +9,12 @@ import { reviewFinding } from "../../../testing/reviewFixture";
 import {
 	cardModel,
 	changeView,
-	ciView,
+	checksDetail,
 	currentChapter,
 	findingsView,
 	formatDuration,
 	formatSpan,
+	landingRow,
 	MINUS,
 	mediaUrl,
 	mergedView,
@@ -21,6 +22,7 @@ import {
 	playableChapters,
 	screensView,
 	skipTarget,
+	verdictView,
 } from "./reviewModel";
 
 const HEAD = "a".repeat(40);
@@ -357,37 +359,60 @@ describe("merged view", () => {
 	});
 });
 
-describe("CI bars", () => {
-	it("sorts the checks by time and marks each state", () => {
-		const view = ciView([
+describe("checks detail", () => {
+	it("sorts the checks by time and states the outcome", () => {
+		const view = checksDetail([
 			check("slow", "pass", 300),
 			check("fast", "pass", 4),
-			check("busy", "pending", 12),
 			check("late", "missing", null),
 			check("bad", "fail", 20),
+			check("busy", "pending", 12),
 		]);
-		expect(view.count).toBe("2 of 5 passed");
-		expect(view.bars.map((bar) => [bar.name, bar.state])).toEqual([
-			["late", "wait"],
-			["fast", "ok"],
-			["busy", "run"],
-			["bad", "fail"],
+		expect(view.tone).toBe("bad");
+		expect(view.summary).toBe("2 of 5 passed, 1 failed");
+		expect(view.meta).toBe("slowest 5m 0s");
+		expect(view.lines.map((line) => [line.name, line.state])).toEqual([
 			["slow", "ok"],
+			["bad", "fail"],
+			["busy", "run"],
+			["fast", "ok"],
+			["late", "wait"],
 		]);
-		expect(view.bars.find((bar) => bar.name === "busy")?.text).toBe(
+		expect(view.lines.find((line) => line.name === "busy")?.text).toBe(
 			"busy, running for 12s",
 		);
-		expect(view.bars.at(-1)?.height).toBe(100);
-		expect(view.bars[0]?.height).toBe(8);
+		expect(view.strip).toEqual(["ok", "fail", "run", "ok", "wait"]);
 	});
 
 	it("names the slowest check when all pass", () => {
-		const view = ciView([check("a", "pass", 5), check("b", "pass", 65)]);
-		expect(view.caption).toBe("Each bar is one check. The slowest took 1m 5s.");
+		const view = checksDetail([check("a", "pass", 5), check("b", "pass", 65)]);
+		expect(view.tone).toBe("ok");
+		expect(view.summary).toBe("2 of 2 passed");
+		expect(view.meta).toBe("slowest 1m 5s");
 	});
 
-	it("handles a pull request with no checks", () => {
-		expect(ciView([])).toMatchObject({ count: "No checks", bars: [] });
+	it("reports running and missing checks while CI is pending", () => {
+		const view = checksDetail([
+			check("a", "pass", 5),
+			check("b", "pending", 12),
+			check("c", "missing", null),
+		]);
+		expect(view.tone).toBe("run");
+		expect(view.summary).toBe("1 of 3 passed");
+		expect(view.meta).toBe("1 running, 1 not started");
+	});
+
+	it("handles a pull request with no checks or none started", () => {
+		expect(checksDetail([])).toMatchObject({
+			tone: "dim",
+			summary: "No checks",
+			lines: [],
+		});
+		expect(checksDetail([check("a", "missing", null)])).toMatchObject({
+			tone: "dim",
+			summary: "Not started",
+			meta: "no check has reported on this head",
+		});
 	});
 });
 
@@ -620,5 +645,112 @@ describe("screens and chapters", () => {
 		expect(url).toContain("/api/phase/review/media?");
 		expect(url).toContain(`revision=${HEAD}`);
 		expect(url).toContain("file=a+b.webp");
+	});
+});
+
+describe("verdict heading", () => {
+	it("calls a passing pull request ready for a person to merge", () => {
+		const view = verdictView(
+			review({
+				review: {
+					verdict: "PASS",
+					head: HEAD,
+					findings: [reviewFinding()],
+				},
+			}),
+		);
+		expect(view).toEqual({
+			label: "Ready for you to merge",
+			tone: "ok",
+			why: "2 of 2 checks passed, review passed with 1 note and no conflicts with main. The landing policy asks a person to merge.",
+		});
+	});
+
+	it("puts a blocking problem first", () => {
+		const view = verdictView(
+			review({
+				review: {
+					verdict: "NEEDS_WORK",
+					head: HEAD,
+					findings: [
+						reviewFinding({
+							severity: "major",
+							observed: "o",
+							blocking: true,
+						}),
+					],
+				},
+			}),
+		);
+		expect(view).toMatchObject({
+			label: "Blocked by 1 problem to fix",
+			tone: "bad",
+		});
+	});
+
+	it("describes waiting checks, auto-merge and a merge", () => {
+		const waiting = verdictView(
+			review({
+				checks: [check("a", "pass", 5), check("b", "pending", 3)],
+				merge_decision: {
+					head: HEAD,
+					decision: "blocked",
+					reasons: [{ kind: "ci-pending", detail: "x" }],
+					pending_ci: true,
+				},
+			}),
+		);
+		expect(waiting).toMatchObject({
+			label: "Waiting for checks",
+			tone: "run",
+		});
+		const auto = verdictView(
+			review({ request_state: "requested", merge_action: "cancel" }),
+		);
+		expect(auto).toMatchObject({ label: "Auto-merge on", tone: "run" });
+		const merged = verdictView(
+			withPull({
+				state: "MERGED",
+				merged_at: "2026-01-05T11:28:00Z",
+				merge_commit: "d0a90cd1234",
+			}),
+		);
+		expect(merged).toMatchObject({ label: "Merged into main", tone: "done" });
+	});
+});
+
+describe("landing row", () => {
+	it("asks for a click when the policy is human", () => {
+		expect(landingRow(review())).toMatchObject({
+			tone: "run",
+			label: "Needs your click",
+			note: "The landing policy asks a person to merge.",
+		});
+	});
+
+	it("states a block, a draft and a merge in words", () => {
+		expect(
+			landingRow(
+				review({
+					review: {
+						verdict: "NEEDS_WORK",
+						head: HEAD,
+						findings: [reviewFinding({ blocking: true, observed: "o" })],
+					},
+				}),
+			),
+		).toMatchObject({ tone: "bad", label: "Blocked" });
+		expect(landingRow(withPull({ is_draft: true }))).toMatchObject({
+			tone: "run",
+			label: "Draft",
+		});
+		expect(
+			landingRow(
+				withPull({
+					state: "MERGED",
+					merged_at: "2026-01-05T11:28:00Z",
+				}),
+			),
+		).toMatchObject({ tone: "done", label: "Merged into main" });
 	});
 });

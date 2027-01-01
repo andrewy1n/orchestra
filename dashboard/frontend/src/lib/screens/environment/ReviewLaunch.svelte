@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Play from "@lucide/svelte/icons/play";
   import { Button } from "$lib/components/ui/button/index.js";
   import {
     environments,
@@ -14,6 +15,13 @@
     !!row && (row.state === "starting" || environments.busyId === row.id),
   );
   const health = $derived(row ? healthSummary(row) : "");
+  const tone = $derived(
+    row?.state === "healthy"
+      ? "ok"
+      : row?.state === "failed"
+        ? "bad"
+        : "dim",
+  );
   const explanation = $derived.by(() => {
     if (environments.status === "loading" && !row) return "Loading environment…";
     if (!row) return "Environment data is missing.";
@@ -48,17 +56,14 @@
   }
 </script>
 
-<section class="surface review-launch" data-review-launch>
-  <div class="review-launch-copy">
-    <div class="review-launch-head">
-      <strong>Phase app</strong>
-      {#if showHealth}
-        <span class="env-health" data-tone={row?.state === "healthy" ? "ok" : row?.state === "failed" ? "bad" : "dim"}>
-          {health}
-        </span>
-      {/if}
-    </div>
+<div class="ledger-row info review-launch" data-review-launch data-tone={tone}>
+  <span class="state"><Play size={20} aria-hidden="true" /></span>
+  <span class="name">Phase app</span>
+  <div class="outcome review-launch-copy">
     <p>{explanation}</p>
+    {#if showHealth}
+      <span class="env-health" data-tone={tone === "dim" ? "dim" : tone}>{health}</span>
+    {/if}
   </div>
   <div class="review-launch-actions">
     {#if preview}
@@ -75,4 +80,4 @@
   {#if environments.actionError}
     <p class="error-note" role="alert" data-review-launch-error>{environments.actionError}</p>
   {/if}
-</section>
+</div>

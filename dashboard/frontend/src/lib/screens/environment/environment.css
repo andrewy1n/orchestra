@@ -271,27 +271,10 @@
 	padding-top: 2px;
 }
 
-.phase-sections > .review-launch,
-.review-launch {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-items: center;
-	gap: 12px 16px;
-	padding: 16px 18px;
-}
-
 .review-launch-copy {
 	display: grid;
-	gap: 4px;
+	gap: 2px;
 	min-width: 0;
-}
-
-.review-launch-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 6px 12px;
 }
 
 .review-launch p {
@@ -373,11 +356,6 @@
 		grid-area: logs;
 		align-self: start;
 		justify-self: end;
-	}
-
-	.phase-sections > .review-launch,
-	.review-launch {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

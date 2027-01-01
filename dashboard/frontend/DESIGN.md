@@ -63,12 +63,14 @@ These are defects, not matters of taste. Keep the list short, and do not add a p
 The card is above the tabs of every phase. It shows the logo, the title, the number with its link,
 the checks, the review result and the size. It has one merge control, and the control is absent when
 the phase is blocked or merged, or when GitHub data is unavailable. A merged phase shows the branch
-that joins `main`, with the totals. The Review tab starts with CI and Change and puts reviewer
-findings and other attention items in the same expandable list. Demos show a focused Before and
-After comparison with a scenario rail for multiple scenarios. The rail can be hidden to widen
-the comparison. Narrow stages stack the panes automatically. Walkthrough and Screens use the full
-width when UI evidence exists. The Change map summarizes affected areas, and the Gate receipt
-starts collapsed with check and proof details available on demand.
+that joins `main`, with the totals. The Review tab opens with a verdict heading. Below it, one ledger has a row
+for Checks, Review, Mergeable, Change, Landing and Phase app. Each row shows a word state and
+opens to its evidence; blocking findings start open. The Review row contains reviewer findings
+and other attention items. UI changes hold the walkthrough and the Before and After screens.
+Demos show a focused Before and After comparison inside one surface with a scenario rail for
+multiple scenarios. Wide stages show the panes side by side; narrow stages stack them.
+The Change map summarizes affected areas, and the Gate receipt starts collapsed with check and
+proof details available on demand.
 
 - The card is one `surface`. Its graph, facts and control are not surfaces.
 - Each check bar is a button. A click shows the check name, so no name lives only in a hover.
@@ -126,3 +128,4 @@ The tokens are in the `:root` and `html.dark` blocks of `src/tokens.css`. Dark i
 | `--stage-done`, `--stage-now`, `--stage-idle` | Progress                                        |
 | `--landed`                                    | A merged change, in the card and its graph      |
 | `--fail`, `--fail-bg`                         | An actual block or failure only                 |
+| `--diff-del`                                  | Lines removed in a diff, not a failure          |

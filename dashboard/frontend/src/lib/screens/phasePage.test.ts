@@ -719,12 +719,12 @@ describe("pull request card and Review tab", () => {
 		expect(text("[data-pr-facts]")).toContain("Merged into main");
 	});
 
-	it("R9 the Review tab lists CI and Change, Review, Walkthrough and Screens in order", async () => {
+	it("R9 the Review tab lists Checks, Review, Change, Walkthrough and Screens in order", async () => {
 		await mountApp(REVIEW_PAGE, building(), reviewResponse());
 		const sections = [
 			"[data-review-ci]",
-			"[data-review-change]",
 			"[data-review-findings]",
+			"[data-review-change]",
 			"[data-review-walkthrough]",
 			"[data-review-screens]",
 		].map((selector) => document.querySelector(`main ${selector}`));

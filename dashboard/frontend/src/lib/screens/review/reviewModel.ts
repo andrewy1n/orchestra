@@ -125,6 +125,8 @@ export interface Finding {
 	tag: string;
 	blocking: boolean;
 	text: string;
+	expected: string;
+	locations: string[];
 	details: string[];
 	tone?: "warn" | "bad";
 }
@@ -145,6 +147,8 @@ function reviewerFindings(review: PhaseReviewResponse): FindingsView {
 		tag: finding.blocking ? "Blocks merge" : sentenceCase(finding.severity),
 		blocking: finding.blocking,
 		text: finding.observed || finding.expected,
+		expected: finding.expected,
+		locations: finding.locations ?? [],
 		details: [
 			finding.expected,
 			finding.trigger,
@@ -190,6 +194,8 @@ export function findingsView(review: PhaseReviewResponse): FindingsView {
 				tone: item.tone,
 				blocking: false,
 				text: item.summary,
+				expected: item.details?.[0] ?? "",
+				locations: [],
 				details: item.details ?? [],
 			})),
 		],
@@ -456,21 +462,38 @@ export function cardModel(
 	};
 }
 
+export type RowTone = "ok" | "run" | "bad" | "dim" | "done";
 export type BarState = "ok" | "run" | "wait" | "fail";
 
-export interface Bar {
+export interface CheckLine {
 	name: string;
 	state: BarState;
-	height: number;
+	duration: string;
 	text: string;
 	url: string;
 }
 
-export interface CiView {
-	count: string;
-	bars: Bar[];
-	caption: string;
+export interface CheckGroup {
+	state: BarState;
+	label: string;
+	items: CheckLine[];
 }
+
+export interface ChecksDetail {
+	tone: RowTone;
+	summary: string;
+	meta: string;
+	strip: BarState[];
+	lines: CheckLine[];
+	groups: CheckGroup[];
+}
+
+const CHECK_GROUP_ORDER: readonly { state: BarState; label: string }[] = [
+	{ state: "fail", label: "Failed" },
+	{ state: "run", label: "Running" },
+	{ state: "wait", label: "Not started" },
+	{ state: "ok", label: "Passed" },
+];
 
 const BAR_STATES: Readonly<Record<ReviewCheck["state"], BarState>> = {
 	pass: "ok",
@@ -502,40 +525,286 @@ function barText(check: ReviewCheck, state: BarState): string {
 	}
 }
 
-export function ciView(checks: readonly ReviewCheck[]): CiView {
+export function checksDetail(checks: readonly ReviewCheck[]): ChecksDetail {
 	const view = checksView(checks);
 	const sorted = [...checks].sort(
 		(a, b) =>
-			(a.duration_seconds ?? 0) - (b.duration_seconds ?? 0) ||
+			(b.duration_seconds ?? -1) - (a.duration_seconds ?? -1) ||
 			a.name.localeCompare(b.name),
 	);
-	const longest = Math.max(
-		1,
-		...sorted.map((check) => check.duration_seconds ?? 0),
-	);
-	const bars = sorted.map((check) => {
+	const lines = sorted.map((check) => {
 		const state = BAR_STATES[check.state];
 		return {
 			name: check.name,
 			state,
-			height: Math.max(
-				8,
-				100 * Math.sqrt((check.duration_seconds ?? 0) / longest),
-			),
+			duration:
+				check.duration_seconds === null
+					? ""
+					: formatDuration(check.duration_seconds),
 			text: barText(check, state),
 			url: check.url,
 		};
 	});
-	const slowest = sorted.at(-1)?.duration_seconds ?? 0;
+	const slowest = Math.max(
+		0,
+		...checks.map((check) => check.duration_seconds ?? 0),
+	);
+	let tone: RowTone = "dim";
+	let summary = "No checks";
+	let meta = "";
+	if (view.total > 0) {
+		if (view.failed > 0) {
+			tone = "bad";
+			summary = `${view.passed} of ${view.total} passed, ${view.failed} failed`;
+			meta = `slowest ${formatDuration(slowest)}`;
+		} else if (view.pending > 0) {
+			tone = "run";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta =
+				view.missing > 0
+					? `${view.pending} running, ${view.missing} not started`
+					: `${view.pending} running`;
+		} else if (view.passed === view.total) {
+			tone = "ok";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta = `slowest ${formatDuration(slowest)}`;
+		} else if (view.passed === 0) {
+			tone = "dim";
+			summary = "Not started";
+			meta = "no check has reported on this head";
+		} else {
+			tone = "dim";
+			summary = `${view.passed} of ${view.total} passed`;
+			meta = view.missing > 0 ? `${view.missing} not started` : "";
+		}
+	}
+	const groups = CHECK_GROUP_ORDER.flatMap(({ state, label }) => {
+		const items = lines.filter((line) => line.state === state);
+		return items.length ? [{ state, label, items }] : [];
+	});
 	return {
-		count:
-			view.total === 0 ? "No checks" : `${view.passed} of ${view.total} passed`,
-		bars,
-		caption:
-			view.total > 0 && view.passed === view.total
-				? `Each bar is one check. The slowest took ${formatDuration(slowest)}.`
-				: "Each bar is one check. Taller bars take longer.",
+		tone,
+		summary,
+		meta,
+		strip: sorted.map((check) => BAR_STATES[check.state]),
+		lines,
+		groups,
 	};
+}
+
+export interface VerdictView {
+	label: string;
+	tone: RowTone;
+	why: string;
+}
+
+function joinSentence(parts: string[]): string {
+	if (parts.length === 0) return "";
+	if (parts.length === 1) return `${parts[0]}.`;
+	const head = parts.slice(0, -1).join(", ");
+	const tail = parts[parts.length - 1];
+	return `${head} and ${tail}.`;
+}
+
+export function verdictView(review: PhaseReviewResponse): VerdictView {
+	const pull = review.pull_request;
+	if (review.github_state !== "available" || !pull)
+		return {
+			label: "Review unavailable",
+			tone: "dim",
+			why: review.github_error ?? "",
+		};
+	const view = checksView(review.checks ?? []);
+	const findings = reviewerFindings(review);
+	const merged = mergedView(review);
+	const change = changeView(review);
+	if (pull.state === "MERGED") {
+		const parts: string[] = [];
+		const span = merged?.stats[0];
+		if (span) parts.push(`Merged ${span.value} after it opened`);
+		if (merged?.sha) parts.push(`as commit ${merged.sha}`);
+		if (view.total > 0)
+			parts.push(`after ${view.passed} of ${view.total} checks passed`);
+		const why = joinSentence(parts);
+		return {
+			label: "Merged into main",
+			tone: "done",
+			why: why
+				? `${why[0].toUpperCase()}${why.slice(1)}`
+				: "The pull request is merged into main.",
+		};
+	}
+	if (pull.state === "CLOSED")
+		return {
+			label: "Closed without a merge",
+			tone: "bad",
+			why: "This pull request was closed before it landed.",
+		};
+	if (findings.problems > 0)
+		return {
+			label: `Blocked by ${plural(findings.problems, "problem")} to fix`,
+			tone: "bad",
+			why: `Fix ${findings.problems === 1 ? "the problem" : "the problems"} under Review, then merge.`,
+		};
+	if (view.failed > 0)
+		return {
+			label: `${plural(view.failed, "check")} failed`,
+			tone: "bad",
+			why: "Open Checks to see which check failed.",
+		};
+	if (change.note === "Conflicts with main")
+		return {
+			label: "Blocked by conflicts",
+			tone: "bad",
+			why: "Resolve the conflicts with main before merging.",
+		};
+	if (pull.is_draft)
+		return {
+			label: "Draft pull request",
+			tone: "run",
+			why: "Mark the pull request ready for review to land it.",
+		};
+	if (review.review && pull.head_sha && review.review.head !== pull.head_sha)
+		return {
+			label: "Review is out of date",
+			tone: "run",
+			why: "The latest review covers an older commit.",
+		};
+	if (review.review_state === "no-review")
+		return {
+			label: "No review yet",
+			tone: "run",
+			why: "The reviewer has not reported on this head.",
+		};
+	if (review.review_state === "unavailable")
+		return {
+			label: "Review unavailable",
+			tone: "dim",
+			why: "The review result cannot be read.",
+		};
+	if (review.merge_action === "cancel")
+		return {
+			label: "Auto-merge on",
+			tone: "run",
+			why: "Merges as soon as the remaining checks and review pass.",
+		};
+	if (view.pending > 0 || review.merge_decision?.pending_ci)
+		return {
+			label: "Waiting for checks",
+			tone: "run",
+			why: `${view.passed} of ${plural(view.total, "check")} passed, ${view.pending} still running.`,
+		};
+	const parts = [
+		`${view.passed} of ${plural(view.total, "check")} passed`,
+		review.attention?.length && !findings.items.length
+			? "review passed"
+			: findings.items.length
+				? `review passed with ${plural(findings.items.length, "note")}`
+				: "review passed",
+		"no conflicts with main",
+	];
+	const policy =
+		review.merge_decision?.decision === "wait-for-human"
+			? "The landing policy asks a person to merge."
+			: "";
+	return {
+		label: "Ready for you to merge",
+		tone: "ok",
+		why: [joinSentence(parts), policy].filter(Boolean).join(" "),
+	};
+}
+
+export interface LandingView {
+	tone: RowTone;
+	icon: "click" | "x" | "merge" | "run" | "dash";
+	label: string;
+	note: string;
+}
+
+export function landingRow(review: PhaseReviewResponse): LandingView {
+	const pull = review.pull_request;
+	if (!pull)
+		return { tone: "dim", icon: "dash", label: "Not available", note: "" };
+	if (pull.state === "MERGED") {
+		const span = mergedView(review)?.stats[0];
+		return {
+			tone: "done",
+			icon: "merge",
+			label: "Merged into main",
+			note: span ? `${span.value} from open to merge` : "",
+		};
+	}
+	if (pull.state === "CLOSED")
+		return {
+			tone: "bad",
+			icon: "x",
+			label: "Closed without a merge",
+			note: "",
+		};
+	const view = checksView(review.checks ?? []);
+	const findings = reviewerFindings(review);
+	const change = changeView(review);
+	if (findings.problems > 0)
+		return {
+			tone: "bad",
+			icon: "x",
+			label: "Blocked",
+			note: "until the problem is fixed",
+		};
+	if (view.failed > 0)
+		return {
+			tone: "bad",
+			icon: "x",
+			label: "Blocked",
+			note: "until the failing checks pass",
+		};
+	if (change.note === "Conflicts with main")
+		return {
+			tone: "bad",
+			icon: "x",
+			label: "Blocked",
+			note: "resolve the conflicts with main",
+		};
+	if (pull.is_draft)
+		return {
+			tone: "run",
+			icon: "dash",
+			label: "Draft",
+			note: "mark it ready for review to land it",
+		};
+	if (review.merge_action === "cancel")
+		return {
+			tone: "run",
+			icon: "run",
+			label: "Auto-merge on",
+			note: "merges when checks and review pass",
+		};
+	if (view.pending > 0 || review.merge_decision?.pending_ci)
+		return {
+			tone: "run",
+			icon: "run",
+			label: "Waiting for checks",
+			note: "enable auto-merge to land it when checks pass",
+		};
+	return {
+		tone: "run",
+		icon: "click",
+		label: "Needs your click",
+		note:
+			review.merge_decision?.decision === "wait-for-human"
+				? "The landing policy asks a person to merge."
+				: "Merge from the card above.",
+	};
+}
+
+export function reviewTone(review: PhaseReviewResponse): RowTone {
+	if (review.review_state === "no-review") return "dim";
+	if (review.review_state === "unavailable" || !review.review) return "dim";
+	const head = review.pull_request?.head_sha;
+	if (head && review.review.head !== head) return "run";
+	const view = reviewerFindings(review);
+	if (view.problems > 0 || review.review.verdict === "NEEDS_WORK") return "bad";
+	return "ok";
 }
 
 const GROUP_LABELS: Readonly<Record<ReviewDiffGroup["group"], string>> = {
