@@ -235,14 +235,35 @@ test("@r9 a refused merge request shows its message on the card", async ({
 	await expect(page.locator("[data-review-verdict]")).toHaveText(
 		"Checks have not started",
 	);
+	await expect(page.locator("[data-review-mergeable]")).toContainText(
+		"No conflicts with main",
+	);
 	await control(page).click();
 	await expect(card(page).locator("[data-merge-error]")).toContainText(
-		"Merge refused",
+		"stale head",
 	);
 	await expect(page.locator("[data-review-verdict]")).toHaveText(
 		"Merge refused",
 	);
 	await expect(control(page)).toHaveText("Merge");
+});
+
+test("@r9 a missing base commit leaves mergeability unchecked", async ({
+	page,
+	request,
+}) => {
+	await setReviewState(request, "unchecked");
+	await openReview(page);
+	await expect(page.locator("[data-review-verdict]")).toHaveText(
+		"Merge is blocked",
+	);
+	await expect(page.locator("[data-review-mergeable]")).toContainText(
+		"Mergeability not checked",
+	);
+	await expect(page.locator("[data-review-landing]")).toContainText(
+		"is not in the local repository",
+	);
+	await expect(control(page)).toHaveCount(0);
 });
 
 test("@r9 a phase without a pull request shows no control", async ({
@@ -307,6 +328,9 @@ test("@r9 the findings show the tag, the text and the place", async ({
 }) => {
 	await setReviewState(request, "blocked");
 	await openReview(page);
+	await expect(page.locator("[data-review-mergeable]")).toContainText(
+		"No conflicts with main",
+	);
 	const blocking = page.locator('[data-finding][data-blocking="true"]');
 	await expect(blocking).toContainText("Blocks merge");
 	await expect(blocking).toContainText("shows no focus ring");

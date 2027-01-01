@@ -827,7 +827,17 @@ def seed_artifacts(project: Project, create: Create, approved: bytes) -> str:
 
 REVIEW_HEAD = "e2e1" * 10
 REVIEW_PHASE = BP_BUILD
-REVIEW_STATES = ("ready", "running", "auto", "blocked", "merged", "noui", "single-demo", "refused")
+REVIEW_STATES = (
+    "ready",
+    "running",
+    "auto",
+    "blocked",
+    "merged",
+    "noui",
+    "single-demo",
+    "refused",
+    "unchecked",
+)
 REVIEW_DEFAULTS: dict[str, tuple[str, int]] = {
     BP_DRAFT: ("draft", 12),
     BP_MERGED: ("merged", 14),

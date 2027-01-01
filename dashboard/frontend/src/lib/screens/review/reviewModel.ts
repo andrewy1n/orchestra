@@ -679,10 +679,13 @@ function reasonSummary(
 export interface ActionFailure {
 	action: "merge" | "cancel";
 	message: string;
+	status: number | null;
 }
 
+const MERGE_REFUSED_STATUS = 409;
+
 function failureState(failure: ActionFailure): LandingState {
-	const refused = /refused/i.test(failure.message);
+	const refused = failure.status === MERGE_REFUSED_STATUS;
 	const verdictLabel =
 		failure.action === "cancel"
 			? refused

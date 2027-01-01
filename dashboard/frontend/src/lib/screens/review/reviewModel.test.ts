@@ -929,7 +929,7 @@ describe("verdict heading", () => {
 				decision: "wait-for-human",
 				reasons: [{ kind: "human-policy", detail: "land.merge is human" }],
 				pending_ci: false,
-				mergeability_checked: false,
+				mergeability_checked: true,
 			},
 			merge_action: "merge",
 		});
@@ -943,9 +943,12 @@ describe("verdict heading", () => {
 			label: "Checks have not started",
 			tone: "run",
 		});
-		const refused =
-			"Merge refused: the head changed on GitHub. Reload the page.";
-		const failure = { action: "merge" as const, message: refused };
+		const refused = `stale head ${HEAD}; pull request head is ${"b".repeat(40)} and worktree head is ${"b".repeat(40)}`;
+		const failure = {
+			action: "merge" as const,
+			message: refused,
+			status: 409,
+		};
 		expect(verdictView(data, failure)).toEqual({
 			label: "Merge refused",
 			tone: "bad",
@@ -960,16 +963,42 @@ describe("verdict heading", () => {
 			verdictView(data, {
 				action: "merge",
 				message: "Checks changed. Reload.",
+				status: 409,
 			}),
-		).toMatchObject({ label: "Merge failed", why: "Checks changed. Reload." });
+		).toMatchObject({
+			label: "Merge refused",
+			why: "Checks changed. Reload.",
+		});
+		expect(
+			verdictView(data, {
+				action: "merge",
+				message: "Merge refused: the head changed on GitHub. Reload the page.",
+				status: 500,
+			}),
+		).toMatchObject({
+			label: "Merge failed",
+			why: "Merge refused: the head changed on GitHub. Reload the page.",
+		});
+		expect(
+			verdictView(data, {
+				action: "merge",
+				message: "Failed to fetch",
+				status: null,
+			}),
+		).toMatchObject({ label: "Merge failed", why: "Failed to fetch" });
 		expect(
 			verdictView(data, {
 				action: "cancel",
-				message: "Merge refused: no request is possible in this state.",
+				message: "no request is possible in this state",
+				status: 409,
 			}),
 		).toMatchObject({ label: "Auto-merge cancel refused" });
 		expect(
-			verdictView(data, { action: "cancel", message: "Failed to fetch" }),
+			verdictView(data, {
+				action: "cancel",
+				message: "Failed to fetch",
+				status: null,
+			}),
 		).toMatchObject({ label: "Auto-merge cancel failed" });
 		const mergedData = withPull({
 			state: "MERGED",

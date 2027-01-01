@@ -35,7 +35,7 @@ def review_checks(state: str) -> list[JsonObject]:
     rows: list[JsonObject] = []
     for index, (name, seconds) in enumerate(sorted(REVIEW_CHECKS, key=lambda row: row[1])):
         started = REVIEW_PUSHED
-        done = state in ("ready", "noui", "single-demo", "merged") or (
+        done = state in ("ready", "noui", "single-demo", "merged", "unchecked") or (
             state in ("running", "auto") and index < 15
         )
         running = state in ("running", "auto") and 15 <= index < 19
@@ -111,6 +111,7 @@ def review_response(
     merged = state == "merged"
     running = state in ("running", "auto")
     blocked = state == "blocked"
+    unchecked = state == "unchecked"
     plain = state in ("noui", "single-demo")
     diff = DRAFT_DIFF if draft else PLAIN_DIFF if plain else UI_DIFF
     findings: list[JsonObject] = []
@@ -145,6 +146,13 @@ def review_response(
         reasons = [{"kind": "draft", "detail": "pull request is a Draft"}]
     elif blocked:
         reasons = [{"kind": "human-findings", "detail": "1 problem to fix"}]
+    elif unchecked:
+        reasons = [
+            {
+                "kind": "phase-gate",
+                "detail": f"base commit {'b' * 40} is not in the local repository",
+            }
+        ]
     elif running:
         reasons = [{"kind": "ci-pending", "detail": "4 checks are running"}]
     else:
@@ -218,7 +226,16 @@ def review_response(
             else "blocked",
             "reasons": reasons,
             "pending_ci": running,
-            "mergeability_checked": state in ("ready", "noui", "single-demo", "running", "auto"),
+            "mergeability_checked": state
+            in (
+                "ready",
+                "noui",
+                "single-demo",
+                "running",
+                "auto",
+                "refused",
+                "blocked",
+            ),
         },
         "request_state": "requested" if state == "auto" else "none",
         "requested_head": head if state == "auto" else None,
@@ -288,14 +305,17 @@ def fake_start_merge(
 ) -> schemas.PhaseMergeResponse:
     state = REVIEW_STATE.get(body.phase)
     if state == "refused":
-        raise WriteError("Merge refused: the head changed on GitHub. Reload the page.", 409)
+        raise WriteError(
+            f"stale head {body.head}; pull request head is {'f' * 40} and worktree head is {'f' * 40}",
+            409,
+        )
     moves = {
         ("ready", "merge"): "merged",
         ("running", "merge"): "auto",
         ("auto", "cancel"): "running",
     }
     if state is None or (state, body.action) not in moves or body.head != REVIEW_HEAD:
-        raise WriteError("Merge refused: no request is possible in this state.", 409)
+        raise WriteError("no request is possible in this state", 409)
     REVIEW_STATE[body.phase] = moves[(state, body.action)]
     return schemas.PhaseMergeResponse(ok=True)
 
