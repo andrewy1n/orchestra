@@ -332,7 +332,7 @@ export function buildStabilize(
 				id,
 				stabilizeNode(id, lane, status, {
 					subject: `Repair lane in round ${number}`,
-					runner: attempt?.runner,
+					model: attempt?.model || attempt?.runner,
 					duration: durationText,
 					cost: costText,
 					evidence: {

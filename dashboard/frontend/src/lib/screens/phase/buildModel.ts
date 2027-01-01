@@ -36,7 +36,7 @@ function metadata(
 	const cost = attempt?.cost_usd ?? task?.cost_usd;
 	return {
 		subject: task?.subject,
-		runner: attempt?.runner || task?.runner,
+		model: attempt?.model || attempt?.runner || task?.model || task?.runner,
 		duration:
 			duration != null
 				? formatDuration(duration)

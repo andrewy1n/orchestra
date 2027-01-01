@@ -1,8 +1,8 @@
 <script lang="ts">
   import { Handle, type NodeProps, Position } from "@xyflow/svelte";
+  import ModelName from "$lib/parts/ModelName.svelte";
   import { nodeTone } from "./lib/screens/phase/buildStatus";
   import {
-    formatModelName,
     sentenceCase,
     warningLabel,
   } from "./lib/screens/phase/nodeLabels";
@@ -69,7 +69,6 @@
     </span>
   {:else}
     {@const warning = warningLabel(data.details.deviation)}
-    {@const model = formatModelName(data.details.runner)}
     <span class="bn-top">
       <span class="bn-status">{sentenceCase(data.status)}</span>
       {#if warning}
@@ -77,8 +76,8 @@
       {/if}
     </span>
     <span class="bn-title" title={data.details.deviation ? `${data.label}: ${data.details.deviation}` : data.label}>{data.label}</span>
-    <span class="bn-meta" title={data.details.runner}>
-      {#if model}<span class="bn-model">{model}</span>{/if}
+    <span class="bn-meta" title={data.details.model}>
+      {#if data.details.model}<ModelName model={data.details.model} />{/if}
       {#if data.details.sizeTier}<span>{data.details.sizeTier}</span>{/if}
       {#if data.details.duration}<span>{data.details.duration}</span>{/if}
       {#if data.details.cost}<span>{data.details.cost}</span>{/if}
@@ -191,11 +190,6 @@
     color: var(--muted-foreground);
     font-size: var(--text-xs);
     white-space: nowrap;
-  }
-
-  .bn-model {
-    color: var(--foreground);
-    font-weight: 500;
   }
 
   .graph-node:focus-visible {

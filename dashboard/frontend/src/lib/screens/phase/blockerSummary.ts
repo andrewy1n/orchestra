@@ -18,6 +18,35 @@ const GENERIC_MISSING_RE = /^missing ([a-z0-9-]+)(?::\s*(.*))?$/i;
 const CHECK_LIKE_RE =
 	/^((?:test|lint|check|meta|typecheck|format|build|ruff|pyright|vitest|pytest)[-_.a-z0-9]+)\s+(fails|failed(?:\b.*)?|errored(?:\b.*)?|timed out(?:\b.*)?)$/i;
 
+const CI_TIMEOUT = "CI timed out: ";
+const CI_CHECK_RE =
+	/^(.+?)(?: \(\d+\))?: required CI (?:check is (pending)|result is (missing)|check (failed))$/;
+
+/** One sentence for the CI checks that a merge waits for, or null for other text. */
+export function ciNote(raw: string): string | null {
+	const timedOut = raw.startsWith(CI_TIMEOUT);
+	const waiting: string[] = [];
+	const failed: string[] = [];
+	const others: string[] = [];
+	for (const part of raw.slice(timedOut ? CI_TIMEOUT.length : 0).split("; ")) {
+		const match = CI_CHECK_RE.exec(part);
+		if (!match) others.push(part);
+		else (match[4] ? failed : waiting).push(match[1]);
+	}
+	if (!waiting.length && !failed.length) return null;
+	const named = (names: string[]) =>
+		`${names.length} CI ${names.length === 1 ? "check" : "checks"}: ${names.join(", ")}`;
+	const notes = [...others];
+	if (waiting.length)
+		notes.unshift(
+			`${timedOut ? "Timed out on" : "Waiting for"} ${named(waiting)}`,
+		);
+	if (failed.length) notes.unshift(`Failed ${named(failed)}`);
+	return notes
+		.map((note) => note.charAt(0).toUpperCase() + note.slice(1))
+		.join(". ");
+}
+
 function humanizeGateName(name: string): string {
 	const words = name.replaceAll("-", " ").trim();
 	return words ? words[0].toUpperCase() + words.slice(1) : name;
@@ -50,6 +79,8 @@ function parseCheck(raw: string): CheckBlocker | null {
 export function humanizeBlocker(raw: string): string {
 	const trimmed = raw.trim();
 	if (!trimmed) return "";
+	const ci = ciNote(trimmed);
+	if (ci) return ci;
 	const check = parseCheck(trimmed);
 	if (check) {
 		return check.detail ? `${check.name} ${check.detail}` : check.name;
