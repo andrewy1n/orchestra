@@ -454,6 +454,11 @@ requires fresh approval. A blocked decision prevents merge.
 This repository sets `[land] merge = "human"` and `[land] milestone = "auto"`.
 Deliver closes a merged phase and reads the `post-merge` workflow for the merge commit.
 
+When a person merges on GitHub, the dashboard server closes the phase. It checks
+each registered project every 60 seconds. It leaves a phase with an active deliver
+run to that run. A refused close appears once in the server log. Without a running
+dashboard, the next agent session closes the phase.
+
 ### Milestone branches
 
 `[land] milestone` sets the merge policy for a pull request whose base branch
@@ -619,6 +624,57 @@ review, because the command has no visual evidence. Use `orchestra deliver`.
 
 The review job does not start the fixture server or Playwright. Orchestra runs
 the capture check before the review, and the other `phase-verify` checks after it.
+
+### Tour review
+
+Set `[review.tour]` to give a UI phase a Playwright tour before review. It
+requires `[review.visual]`, because the tour uses the same scope and `runner_tag`.
+
+```toml
+[review.tour]
+command = 'npm run tour'
+guide = "dashboard/frontend/e2e/tour/guide.md"
+cwd = "dashboard/frontend"
+timeout = 900
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `command` | yes | The shell command that runs the retained tour script. Orchestra sets `ORCHESTRA_TOUR_SCRIPT`, `ORCHESTRA_TOUR_TREE`, `ORCHESTRA_TOUR_REVISION` and `ORCHESTRA_TOUR_OUT`. |
+| `guide` | yes | A relative path to the guide given to the `tour` job. |
+| `cwd` | no | A relative directory where the command runs. |
+| `timeout` | no | Seconds for each tour run. The default is 900. |
+
+Version 3 of the blueprint template adds `### Demonstrations` under
+`## Contract`. With `[review.tour]` and a touchpoint in the scope of
+`review.visual.check`, the section holds UI scenarios or `none: <reason>`. UI
+scenarios need `[review.tour]`. Without the table, or outside the scope, plain
+`none` passes. Version 1 and version 2 blueprints keep their rules.
+
+When the active blueprint declares UI scenarios, deliver runs the tour before a
+review at a new phase head. The script lives at `.suite/tour/script.ts` in the
+phase worktree. When no script exists or the scenarios changed, a `tour` job
+writes it. The job has edit tools, no allowed paths, and the route of `tour` with
+the `review.visual.runner_tag` tag. Git-ignored files are allowed, so a script
+under `.suite/` passes and any other change raises `UnsafeJob`. The command
+runs in the driver process at HEAD and at the merge base. A `TourEvidenceError`
+goes back to the job with the error and the failure screenshot for
+`deliver.fix_retries` more attempts. The job corrects the script or ends its
+reply with ``UI-DEFECT `<id>`: <text>``. A reported defect ends the attempts for
+that scenario and stays in the brief; a later phase head clears reported defects
+and runs the script again. When a script error remains after the last attempt and
+no defect is reported, the delivery stops with an error that names the scenario.
+UI scenarios without `[review.tour]` stop the delivery.
+
+The brief holds `## Phase tour` with the script path, each scenario sentence,
+its before and after images, any merge-base error, and any reported UI defect.
+The reviewer opens every image and writes one `integration.tour` line that names
+each scenario. A review that omits a scenario, does not open an image, or passes
+with a reported UI defect is invalid. A reported UI defect needs a blocking
+finding and a late finding for it stays blocking instead of becoming a follow-up.
+A pass records the tour digest, and a later tour with another digest makes the
+review run again. A Ready landing checks that digest at the reviewed revision. A
+missing or different digest lands a Draft with the reason.
 
 ### Visual report
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
@@ -15,6 +15,7 @@ from orchestra.canon.lifecycle import is_inactive
 from orchestra.canon.project import Project
 from orchestra.canon.types import JsonValue, Record
 from orchestra.conductor.landing.demo_media import DemoManifest
+from orchestra.conductor.landing.tour_media import TourManifest
 from orchestra.conductor.verification.check_run_detail import (
     blocking_meta_gaps,
     obligation_detail_lines,
@@ -42,7 +43,7 @@ from orchestra.score.planning.artifacts import (
     load_verified_blueprint_artifacts,
     render_pinned_artifacts,
 )
-from orchestra.score.planning.blueprint import Blueprint, DemoSpec, current_blueprint
+from orchestra.score.planning.blueprint import Blueprint, DemoSpec, TourSpec, current_blueprint
 from orchestra.score.planning.phase import current_phase_model
 from orchestra.score.planning.repair import linked_repairs, repair_section
 from orchestra.score.planning.standing_constraint import render_standing_constraint
@@ -56,7 +57,8 @@ _DEMO_EXCERPT_LIMIT = 1500
 _BLUEPRINT_NOTE = (
     "Inputs are limited to the Locked Contract, pinned artifacts, standing constraints, "
     "architecture boundaries, repository rules, owned rules, the phase diff, rendered screens of a UI phase, "
-    "captured demonstrations, linked repairs, and prior reviewer findings on repeat reviews. "
+    "captured demonstrations, a captured tour, linked repairs, and prior reviewer findings on "
+    "repeat reviews. "
     "Implementation Plan, execution reports, check-runs, assessments, and repair passes are excluded."
     " The Verification Plan Summary states only which obligations are proved or need an audit."
 )
@@ -90,6 +92,7 @@ def build_review_brief(
     requested: Sequence[JsonValue] = (),
     visual: VisualBrief | None = None,
     demo: DemoBrief | None = None,
+    tour: TourBrief | None = None,
 ) -> str:
     repairs = ""
     if phase is not None:
@@ -114,6 +117,7 @@ def build_review_brief(
                 requested=requested,
                 visual=visual,
                 demo=demo,
+                tour=tour,
             )
             return f"{brief.rstrip()}\n\n{repairs}\n" if repairs else brief
     records = load_review_records(project)
@@ -148,6 +152,8 @@ def build_review_brief(
         brief = f"{brief.rstrip()}\n\n{visual.section}\n"
     if demo is not None:
         brief = f"{brief.rstrip()}\n\n{demo.section}\n"
+    if tour is not None:
+        brief = f"{brief.rstrip()}\n\n{tour.section}\n"
     if requested:
         brief = f"{brief.rstrip()}\n\n{_requested_section(requested)}"
     if repairs:
@@ -172,6 +178,7 @@ def _blueprint_review_brief(
     requested: Sequence[JsonValue],
     visual: VisualBrief | None,
     demo: DemoBrief | None,
+    tour: TourBrief | None,
 ) -> str:
     blocks = [
         "\n".join(["# Reviewer brief", "", _BLUEPRINT_NOTE]),
@@ -240,6 +247,8 @@ def _blueprint_review_brief(
         blocks.append(visual.section)
     if demo is not None:
         blocks.append(demo.section)
+    if tour is not None:
+        blocks.append(tour.section)
     if requested:
         blocks.append(_requested_section(requested))
     if prior is not None:
@@ -404,6 +413,116 @@ def demo_brief(work: Path, manifest: DemoManifest, spec: DemoSpec) -> DemoBrief:
             _fenced(_excerpt(scenario.after)),
         ]
     return DemoBrief("\n".join(lines), tuple(scenarios))
+
+
+@dataclass(frozen=True)
+class TourBrief:
+    section: str
+    scenarios: tuple[str, ...]
+    images: tuple[str, ...]
+    defects: tuple[str, ...] = ()
+
+
+def stage_tour_evidence(work: Path, log_dir: Path, manifest: TourManifest) -> TourManifest:
+    """Copy the retained tour script and images into the worktree for the review."""
+    folder = log_dir / "tour" / manifest.revision
+    after_dir = work / ".suite" / "tour-head"
+    before_dir = work / ".suite" / "tour-base"
+    script_dir = work / ".suite" / "tour"
+    for directory in (after_dir, before_dir):
+        if directory.exists():
+            shutil.rmtree(directory)
+    script_target = script_dir / manifest.script
+    script_target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(folder / manifest.script, script_target)
+    for scenario in manifest.scenarios:
+        for image in scenario.images:
+            _copy_tour_file(folder, after_dir, image.after)
+            if image.before is not None:
+                _copy_tour_file(folder, before_dir, image.before)
+        if scenario.screenshot is not None:
+            _copy_tour_file(folder, after_dir, scenario.screenshot)
+    return manifest
+
+
+def _copy_tour_file(folder: Path, directory: Path, name: str) -> None:
+    target = directory / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(folder / name, target)
+
+
+def _tour_path(directory: str, name: str) -> str:
+    return f".suite/{directory}/{name}"
+
+
+def tour_brief(
+    work: Path,
+    manifest: TourManifest,
+    spec: TourSpec,
+    *,
+    reported_defects: Mapping[str, str] | None = None,
+) -> TourBrief:
+    """Describe the tour script, scenarios, images and any reported UI defect."""
+    del work
+    notes = reported_defects or {}
+    script = _tour_path("tour", manifest.script)
+    lines = [
+        "## Phase tour",
+        "",
+        f"Script: `{script}`",
+        "",
+        "Open every image below with the Read tool and compare each after image with its "
+        "before image. Report a visible change in the phase diff that no scenario shows. Add "
+        "one `tour:` line under `integration:` that names every scenario ID below and says "
+        "what you saw. A review that omits a listed scenario is invalid.",
+        "",
+    ]
+    scenarios: list[str] = []
+    images: list[str] = []
+    defects: list[str] = []
+    for scenario in manifest.scenarios:
+        scenarios.append(scenario.id)
+        lines += [f"### `{scenario.id}`: {scenario.sentence}", ""]
+        if scenario.failed:
+            defects.append(scenario.id)
+            lines.append(f"- result: failed: {scenario.error or 'the scenario failed'}")
+            if note := notes.get(scenario.id):
+                lines.append(f"- reported UI defect: {note}")
+            lines.append(
+                "- report this reported UI defect with a blocking finding and name the scenario ID"
+            )
+        if scenario.before_error:
+            lines.append(f"- merge-base error: {scenario.before_error}")
+        for image in scenario.images:
+            after = _tour_path("tour-head", image.after)
+            images.append(after)
+            if image.before is None:
+                note_text = (
+                    "new screen, the merge base has no image"
+                    if scenario.new
+                    else "no merge-base image"
+                )
+                lines.append(
+                    f"- image `{image.name}` ({image.width}): after `{after}`, "
+                    f"before none, {note_text}"
+                )
+            else:
+                before = _tour_path("tour-base", image.before)
+                images.append(before)
+                lines.append(
+                    f"- image `{image.name}` ({image.width}): after `{after}`, before `{before}`"
+                )
+        if scenario.screenshot is not None:
+            screenshot = _tour_path("tour-head", scenario.screenshot)
+            images.append(screenshot)
+            lines.append(f"- failure screenshot: `{screenshot}`")
+        lines.append("")
+    return TourBrief(
+        "\n".join(lines).rstrip(),
+        tuple(scenarios),
+        tuple(dict.fromkeys(images)),
+        tuple(defects),
+    )
 
 
 def repo_rules_section(work: Path, configured_path: str | None) -> str:

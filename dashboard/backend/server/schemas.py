@@ -1278,9 +1278,9 @@ class ReviewChapter(Model):
 
 class ReviewMedia(Model):
     revision: str
-    video: str
+    video: str | None = None
     files: list[str]
-    chapters: list[ReviewChapter]
+    chapters: list[ReviewChapter] = Field(default_factory=list)
     screens: list[ReviewScreen]
 
 
@@ -1348,6 +1348,33 @@ class ReviewDemoManifest(Model):
     scenarios: list[ReviewDemoScenario] = Field(default_factory=list)
 
 
+class ReviewTourImage(Model):
+    name: str
+    width: int
+    before: str | None = None
+    after: str
+
+
+class ReviewTourScenario(Model):
+    id: str
+    sentence: str
+    new: bool
+    result: Literal["passed", "failed"]
+    error: str | None = None
+    screenshot: str | None = None
+    clip: str
+    images: list[ReviewTourImage] = Field(default_factory=list)
+    before_error: str | None = None
+
+
+class ReviewTourManifest(Model):
+    revision: str
+    base: str
+    digest: str
+    script: str
+    scenarios: list[ReviewTourScenario] = Field(default_factory=list)
+
+
 class PhaseReviewResponse(Model):
     github_state: Literal["no-pull-request", "loading", "available", "unavailable"]
     github_error: str | None = None
@@ -1367,6 +1394,8 @@ class PhaseReviewResponse(Model):
     audit: ReviewAudit | None = None
     demo_state: Literal["no-demo", "available", "unavailable"] = "no-demo"
     demos: ReviewDemoManifest | None = None
+    tour_state: Literal["no-tour", "available", "unavailable"] = "no-tour"
+    tour: ReviewTourManifest | None = None
 
 
 class RepairEvidence(Model):

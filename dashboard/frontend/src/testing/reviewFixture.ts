@@ -4,6 +4,7 @@ import type {
 	ReviewDemoManifest,
 	ReviewFinding,
 	ReviewMedia,
+	ReviewTourManifest,
 } from "../api-types";
 
 export const REVIEW_HEAD = "c".repeat(40);
@@ -106,11 +107,71 @@ export function reviewDemos(): ReviewDemoManifest {
 	};
 }
 
+export function reviewMediaWithoutVideo(): ReviewMedia {
+	const media = reviewMedia();
+	return { ...media, video: null, chapters: [] };
+}
+
+export function reviewTour(): ReviewTourManifest {
+	return {
+		revision: REVIEW_HEAD,
+		base: "b".repeat(40),
+		digest: "fixture-tour",
+		script: "tour.ts",
+		scenarios: [
+			{
+				id: "review-tab",
+				sentence: "The Review tab leads with the scenario tour.",
+				new: false,
+				result: "passed",
+				error: null,
+				screenshot: null,
+				before_error: null,
+				clip: "review-tab.webm",
+				images: [
+					{
+						name: "review",
+						width: 1280,
+						before: "review-tab-review-1280-before.png",
+						after: "review-tab-review-1280.png",
+					},
+					{
+						name: "review",
+						width: 390,
+						before: "review-tab-review-390-before.png",
+						after: "review-tab-review-390.png",
+					},
+				],
+			},
+			{
+				id: "refused-merge",
+				sentence: "The Review tab refuses a stale merge.",
+				new: false,
+				result: "passed",
+				error: null,
+				screenshot: null,
+				before_error: null,
+				clip: "refused-merge.webm",
+				images: [
+					{
+						name: "refusal",
+						width: 1280,
+						before: "refused-merge-refusal-1280-before.png",
+						after: "refused-merge-refusal-1280.png",
+					},
+				],
+			},
+		],
+	};
+}
+
 export function reviewResponse(
 	overrides: Partial<PhaseReviewResponse> = {},
 ): PhaseReviewResponse {
 	return {
 		demo_state: "no-demo",
+		tour_state: "no-tour",
+		tour: null,
 		github_state: "available",
 		pull_request: {
 			number: 242,

@@ -15,6 +15,8 @@ from orchestra.canon.record import normalize_body
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.validation import ValidationError
+from orchestra.conductor.agents.milestone_runs import DRIVER_LOCK, lock_held
+from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing.landing import (
     LANDING,
     LandingPlace,
@@ -182,6 +184,16 @@ def landed_phases(project: Project) -> tuple[str, ...]:
     return tuple(seen)
 
 
+def unclosed_phases(project: Project) -> tuple[str, ...]:
+    """Landed phases that are not done, found without reading git."""
+    unclosed = {
+        record["subject"]
+        for record in project.list("score:phase")
+        if record["lifecycle_state"] in _TRANSITIONS
+    }
+    return tuple(phase for phase in landed_phases(project) if phase in unclosed)
+
+
 def _current_phase(project: Project, phase: str) -> Phase:
     current = current_phase_model(phase, project.records())
     if current is None:
@@ -211,11 +223,17 @@ def close_all(
     repo: Path,
     states: PullRequestStates,
     cwd: Path | None = None,
+    phases: tuple[str, ...] | None = None,
 ) -> tuple[CloseResult | str, ...]:
-    """Close every landed phase that still has work to close; a failure becomes a message."""
+    """Close every landed phase that still has work to close; a failure becomes a message.
+
+    A phase with an active deliver run is left to that run.
+    """
     results: list[CloseResult | str] = []
-    for phase in landed_phases(project):
+    for phase in landed_phases(project) if phases is None else phases:
         try:
+            if lock_held(phase_deliver_dir(repo, phase) / DRIVER_LOCK):
+                continue
             if not pending_close(project, repo, phase):
                 continue
             results.append(close_phase(project, repo, phase, states, cwd))

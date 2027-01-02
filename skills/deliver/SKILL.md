@@ -40,6 +40,12 @@ output at the merge base and at HEAD during review. A read-only reviewer audits
 the probe and the output. A change to that output makes the review run again.
 A Ready pull request needs the reviewed output, or the run lands a Draft.
 
+When the blueprint declares UI scenarios, a `tour` job writes or corrects the
+script under `.suite/tour/`. The run executes it at the merge base and HEAD
+before each review. The reviewer opens its images and reports a UI defect with a
+blocking finding. A pass records the tour digest, and a Ready pull request needs
+that digest, or the run lands a Draft.
+
 Use `orchestra deliver run <phase-slug>` to run the same workflow in the
 foreground. Starting either mode again continues from the first unfinished
 step. If the blueprint or work items are missing, use `plan`. If the phase

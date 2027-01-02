@@ -21,6 +21,7 @@ from orchestra.conductor.landing.repair_round import (
     end_repair_round,
     start_repair_round,
 )
+from orchestra.conductor.landing.tour_media import TourManifest
 from orchestra.conductor.verification.evidence.head_evidence import is_review_run
 from orchestra.conductor.verification.evidence.revision import revision_matches
 from orchestra.conductor.verification.levels import job, quarantine
@@ -36,10 +37,13 @@ from orchestra.conductor.verification.review.demo_evidence import (
     reviewed_demo,
 )
 from orchestra.conductor.verification.review.review_brief import (
+    TourBrief,
     VisualBrief,
     build_review_brief,
     demo_brief,
     stage_evidence,
+    stage_tour_evidence,
+    tour_brief,
     visual_applies,
     visual_brief,
 )
@@ -48,6 +52,10 @@ from orchestra.conductor.verification.review.reviewer import (
     ReviewerFinding,
     ReviewFormatError,
     parse_recorded_review,
+)
+from orchestra.conductor.verification.review.tour_evidence import (
+    TourEvidenceError,
+    record_reviewed_tour,
 )
 from orchestra.conductor.verification.review.visual_evidence import (
     VisualEvidence,
@@ -59,13 +67,19 @@ from orchestra.conductor.verification.review.visual_evidence import (
 )
 from orchestra.config.project_config import load_project_config
 from orchestra.score.lookups import corrected_ids
-from orchestra.score.planning.blueprint import DemoSpec, blueprint_demonstrations
+from orchestra.score.planning.blueprint import (
+    DemoSpec,
+    TourSpec,
+    blueprint_demonstrations,
+    blueprint_tour,
+)
 from orchestra.stage.deliver import prompts
 from orchestra.stage.deliver.context import JobFailed, Run, commit_tree, require
 from orchestra.stage.deliver.evidence import STOP_REASON_PRIORITY, Blocker, StopReason, blocker_in
 from orchestra.stage.deliver.guard import raise_unsafe
 from orchestra.stage.deliver.progress import excerpt_text, json_object, json_strings
 from orchestra.stage.deliver.routing import JobRoute
+from orchestra.stage.deliver.tour import ensure_tour_evidence, reported_defects
 from orchestra.stage.repair_sources import record_review_follow_up
 from orchestra.tools.git import Git
 from orchestra.tuner.catalog.select import SelectedCheck, select_checks
@@ -416,6 +430,21 @@ def _record_demo(log_dir: Path, head: str, digest: str | None) -> None:
         raise JobFailed(f"demo review at {head[:12]}: {error}") from error
 
 
+def _tour_manifest(run: Run, head: str, spec: TourSpec) -> tuple[TourManifest, bool]:
+    """Return the tour at `head` and whether a review already covers it."""
+    try:
+        return ensure_tour_evidence(run, head, spec)
+    except TourEvidenceError as error:
+        raise JobFailed(f"tour review at {head[:12]}: {error}") from error
+
+
+def _record_tour(log_dir: Path, head: str, digest: str | None) -> None:
+    try:
+        record_reviewed_tour(log_dir, head, digest)
+    except TourEvidenceError as error:
+        raise JobFailed(f"tour review at {head[:12]}: {error}") from error
+
+
 def _review_route(run: Run, visual: VisualBrief | None) -> JobRoute:
     settings = load_project_config(run.ready.place.worktree).review.visual
     tag = settings.runner_tag if settings is not None else None
@@ -457,6 +486,13 @@ def _review(
                 "review: the recorded pass does not cover the current demonstrations"
             )
             recorded = None
+    tour_spec = blueprint_tour(run.ready.blueprint.contract)
+    tour: TourManifest | None = None
+    if tour_spec is not None and (recorded is None or recorded.result == "pass"):
+        tour, covered = _tour_manifest(run, head, tour_spec)
+        if recorded is not None and not covered:
+            run.progress.event("review: the recorded pass does not cover the current tour")
+            recorded = None
     if recorded is None:
         since = _reviewed_since(run, head, check_id, response=response is not None)
         visual: VisualBrief | None = None
@@ -470,6 +506,15 @@ def _review(
             if manifest is not None and spec is not None
             else None
         )
+        tour_briefing: TourBrief | None = None
+        if tour is not None and tour_spec is not None:
+            stage_tour_evidence(place.worktree, log_dir, tour)
+            tour_briefing = tour_brief(
+                place.worktree,
+                tour,
+                tour_spec,
+                reported_defects=reported_defects(log_dir, head),
+            )
         brief = build_review_brief(
             run.project,
             place.worktree,
@@ -481,9 +526,14 @@ def _review(
             requested=response.requested if response else (),
             visual=visual,
             demo=demo,
+            tour=tour_briefing,
         )
         prompt = prompts.review_prompt(brief)
         route = _review_route(run, visual)
+        images = (
+            *(visual.images if visual else ()),
+            *(tour_briefing.images if tour_briefing else ()),
+        )
 
         def judged_reply(sent: str) -> tuple[str, dict[str, ReviewerFinding]]:
             with run.job_group(f"review {run.phase}", [place.worktree]):
@@ -499,8 +549,10 @@ def _review(
                 delta_only=response is None,
                 screens=visual.screens if visual else None,
                 demos=demo.scenarios if demo else None,
-                images=visual.images if visual else None,
-                opened_paths=result.opened_paths if visual else None,
+                tours=tour_briefing.scenarios if tour_briefing else None,
+                reported_defects=tour_briefing.defects if tour_briefing else (),
+                images=images or None,
+                opened_paths=result.opened_paths if (visual or tour_briefing) else None,
             )
 
         try:
@@ -539,6 +591,8 @@ def _review(
         record_reviewed_images(log_dir, head, digest if passed else None)
         if manifest is not None:
             _record_demo(log_dir, head, manifest.digest if passed else None)
+        if tour is not None:
+            _record_tour(log_dir, head, tour.digest if passed else None)
     else:
         passed, text = recorded.result == "pass", recorded.record.get("body") or ""
     judged = "" if passed else _judgments(text)

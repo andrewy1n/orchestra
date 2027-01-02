@@ -10,7 +10,7 @@ from typing import Literal, Protocol, runtime_checkable
 from orchestra.tools.cli_tool import LaunchHook
 
 JobRole = Literal[
-    "build", "batch", "fix", "resolve", "repair", "review", "outcome", "triage", "plan"
+    "build", "batch", "fix", "resolve", "repair", "review", "outcome", "triage", "plan", "tour"
 ]
 ToolMode = Literal["read-only", "edit"]
 Status = Literal["ok", "error", "timeout"]

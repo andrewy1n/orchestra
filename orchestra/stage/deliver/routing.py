@@ -102,7 +102,7 @@ def task_route(settings: AgentSettings, item: WorkItem) -> JobRoute:
 
 def role_route(
     settings: AgentSettings,
-    role: Literal["repair", "review", "outcome", "triage", "plan"],
+    role: Literal["repair", "review", "outcome", "triage", "plan", "tour"],
     needs: frozenset[str] = frozenset(),
 ) -> JobRoute:
     tier = settings.roles.get(role) or settings.roles["review"]

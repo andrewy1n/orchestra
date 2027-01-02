@@ -47,20 +47,21 @@ canon supersede --type score:phase --id <phase-id> \
 ```
 
 3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
-   For a first plan, use the latest supported integer `template_version`
-   listed in the blueprint template. For a narrow replan, keep the active
-   blueprint's version and change only the affected parts. When the user
+   For a first plan, use the latest `template_version` in the template.
+   For a narrow replan, keep the active blueprint's version and change only
+   the affected parts. When the user
    asks for a full replan to move versions, pass `--full-replan` to scaffold
-   and set `template_version` to the latest supported version in the supersede.
-   Follow the generated blueprint template in `orchestra workflow brief --skill plan`.
-   Version 2 uses nested contract and proof lines, `edit` and `new` touchpoints,
-   `### Dependents` for paths and guards to preserve, and `none` under `### Open questions`.
-   Each proof names a test file under `tests/` (optionally with `::node`) or a
-   backticked command. The `On-violation` proof is optional when the requirement
-   says `On-violation: none`.
-   For a phase that changes behavior outside a UI, add an optional
-   `### Demonstrations` subsection inside `## Contract` with one probe and 1 to 3
-   scenarios. Omit it for a UI-only phase and for a pure refactor.
+   and set `template_version` to the latest in the supersede. Follow the generated
+   blueprint template in `orchestra workflow brief --skill plan`.
+   Version 3 requires `### Demonstrations` inside `## Contract`. Write `none` when
+   the phase shows nothing to observe. With `[review.tour]` and a touchpoint in the
+   scope of `review.visual.check`, write 1 to 6 UI scenarios (``- UI `id`: <screen
+   change>``, with `new` after `UI` for a new screen) or `none: <reason>`. UI
+   scenarios need `[review.tour]`. For behavior outside a UI, write one
+   ``- Probe: `path.py` `` line and 1 to 20 ``- `id`: <result>`` lines.
+   Versions 2 and 3 use nested contract and proof lines, `edit` and `new`
+   touchpoints, `### Dependents`, and `none` under `### Open questions`. Each proof
+   names a test file under `tests/` (optional `::node`) or a backticked command; `On-violation` proof is optional when requirement says `On-violation: none`.
    Decide the work items before you create the blueprint. Start with one for the
    whole phase. Split it only for a reason that the template allows, and write
    that reason in `### Local decisions`.
@@ -82,7 +83,7 @@ orchestra artifact export --id <revision-id> --output <file>
 orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"artifact_pins":["<revision-id>"],"template_version":2,"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"artifact_pins":["<revision-id>"],"template_version":3,"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 

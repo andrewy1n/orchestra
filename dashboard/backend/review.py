@@ -33,6 +33,7 @@ from orchestra.conductor.landing.merge_evidence import (
 )
 from orchestra.conductor.landing.merge_request import read_merge_request
 from orchestra.conductor.landing.proof_summary import ProofSummary, proof_summary
+from orchestra.conductor.landing.tour_media import TourManifest, read_tour_media
 from orchestra.conductor.landing.visual_report import find_visual_report
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex, latest_review
 from orchestra.conductor.verification.repair_pass import phase_repair_passes
@@ -44,7 +45,7 @@ from orchestra.tools.github import PULL_REQUEST_DETAIL_FIELDS, GitHubGh, GitHubP
 from orchestra.tools.github_urls import pull_request_coordinates
 from orchestra.tuner.catalog import paths_in_scope
 
-_MEDIA_TYPES = {".webp": "image/webp", ".webm": "video/webm"}
+_MEDIA_TYPES = {".webp": "image/webp", ".png": "image/png", ".webm": "video/webm"}
 _REVISION = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 
 
@@ -248,7 +249,9 @@ def read_media(directory: Path, revision: str) -> schemas.ReviewMedia | None:
         return None
     data = schemas.ReviewMedia.model_validate_json(manifest.read_bytes())
     named = set(data.files)
-    referenced = {data.video}
+    referenced: set[str] = set()
+    if data.video is not None:
+        referenced.add(data.video)
     for screen in data.screens:
         for pair in screen.images.values():
             referenced.add(pair.after)
@@ -259,18 +262,35 @@ def read_media(directory: Path, revision: str) -> schemas.ReviewMedia | None:
     return data
 
 
+def _tour_manifest_files(manifest: schemas.ReviewTourManifest) -> set[str]:
+    names: set[str] = set()
+    for scenario in manifest.scenarios:
+        names.add(scenario.clip)
+        if scenario.screenshot is not None:
+            names.add(scenario.screenshot)
+        for image in scenario.images:
+            names.add(image.after)
+            if image.before is not None:
+                names.add(image.before)
+    return names
+
+
 def media_file(directory: Path, revision: str, file: str) -> tuple[Path, str] | None:
     media_type = _media_type(file)
     head = _media_directory(directory, revision)
     if media_type is None or head is None:
         return None
     media = read_media(directory, revision)
-    if media is None or file not in media.files:
-        return None
-    path = head / file
-    if not path.is_file() or path.is_symlink():
-        return None
-    return path, media_type
+    if media is not None and file in media.files:
+        path = head / file
+        if path.is_file() and not path.is_symlink():
+            return path, media_type
+    tour_state, tour = _tour_fields(directory, revision)
+    if tour_state == "available" and tour is not None and file in _tour_manifest_files(tour):
+        path = directory / "tour" / revision / file
+        if path.is_file() and not path.is_symlink():
+            return path, media_type
+    return None
 
 
 def _review(records: list[Record], phase: Phase) -> tuple[schemas.ReviewVerdict | None, bool]:
@@ -407,6 +427,51 @@ def _demo_manifest(manifest: DemoManifest) -> schemas.ReviewDemoManifest:
     )
 
 
+def _tour_fields(
+    directory: Path, head: str | None
+) -> tuple[Literal["no-tour", "available", "unavailable"], schemas.ReviewTourManifest | None]:
+    if head is None:
+        return "no-tour", None
+    try:
+        manifest = read_tour_media(directory, head)
+    except (ValueError, OSError):
+        return "unavailable", None
+    if manifest is None:
+        return "no-tour", None
+    return "available", _tour_manifest(manifest)
+
+
+def _tour_manifest(manifest: TourManifest) -> schemas.ReviewTourManifest:
+    return schemas.ReviewTourManifest(
+        revision=manifest.revision,
+        base=manifest.base,
+        digest=manifest.digest,
+        script=manifest.script,
+        scenarios=[
+            schemas.ReviewTourScenario(
+                id=scenario.id,
+                sentence=scenario.sentence,
+                new=scenario.new,
+                result=scenario.result,
+                error=scenario.error,
+                screenshot=scenario.screenshot,
+                clip=scenario.clip,
+                images=[
+                    schemas.ReviewTourImage(
+                        name=image.name,
+                        width=image.width,
+                        before=image.before,
+                        after=image.after,
+                    )
+                    for image in scenario.images
+                ],
+                before_error=scenario.before_error,
+            )
+            for scenario in manifest.scenarios
+        ],
+    )
+
+
 def _place_worktree(phase: Phase, root: Path) -> tuple[Path | None, str]:
     try:
         place = phase_place(phase, root)
@@ -520,6 +585,7 @@ def phase_review(
                 head = None
     media = read_media(directory, head) if head is not None else None
     demo_state, demos = _demo_fields(directory, head)
+    tour_state, tour = _tour_fields(directory, head)
     attention, change_map, audit = _proof_fields(project, phase, records, head=head, gh=gh)
     response = schemas.PhaseReviewResponse(
         github_state="no-pull-request",
@@ -538,6 +604,8 @@ def phase_review(
         audit=audit,
         demo_state=demo_state,
         demos=demos,
+        tour_state=tour_state,
+        tour=tour,
     )
     if landing is None:
         return response
