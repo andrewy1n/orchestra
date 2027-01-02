@@ -401,6 +401,9 @@ class _CheckExecution:
             )
         return self._runner_steps
 
+    def _routed_check(self) -> bool:
+        return self.check.command is None and self._plugin_uses_runner()
+
     def _routing(self) -> CheckRouting:
         if self.plugins is not None and self.plugins.routing is not None:
             return self.plugins.routing
@@ -783,7 +786,7 @@ class _CheckExecution:
     def _judged(self, lease: ExitStack) -> CheckOutcome:
         del lease
         try:
-            split = self.check.command is None and self._plugin_uses_runner()
+            split = self._routed_check()
             if not self.tried and not split:
                 self._ensure_admission()
             self.tried.append(len(self.tried) + 1)
@@ -873,17 +876,14 @@ class _CheckExecution:
             try:
                 first = result = self._next_attempt(lease)
                 first_attempt = self._attempt
+                recoverable = (FAIL,) if self._routed_check() else (FAIL, TIMEOUT)
                 while (
                     self.tried
-                    and result.status in (FAIL, TIMEOUT)
+                    and result.status in recoverable
                     and len(self.tried) <= self.check.retries
                 ):
                     result = self._next_attempt(lease)
-                if (
-                    self.tried
-                    and result.status in (FAIL, TIMEOUT)
-                    and self.check.refresh is not None
-                ):
+                if self.tried and result.status in recoverable and self.check.refresh is not None:
                     failure = self._refresh(self.check.refresh)
                     if failure:
                         output = f"{first.output_tail}\n{failure}".lstrip("\n")

@@ -418,6 +418,51 @@ def test_timeout_is_final_and_does_not_try_the_next_runner(
     assert outcome.reason.startswith("plugin test-impacted exceeded")
 
 
+def test_timeout_is_final_and_skips_retries_and_refresh(
+    tmp_path: Path, lane: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del lane
+    register_test_runner(monkeypatch)
+    first_trace = tmp_path / "first-trace"
+    second_trace = tmp_path / "second-trace"
+    tables = _runner_tables(
+        {
+            "first": {
+                "remote": True,
+                "queue_s": 0.0,
+                "run_s": 1.0,
+                "trace": str(first_trace),
+            },
+            "second": {
+                "remote": True,
+                "queue_s": 0.0,
+                "run_s": 1.0,
+                "trace": str(second_trace),
+            },
+        },
+        'pool = ["first", "second"]\npolicy = "preference"',
+    )
+    marker = tmp_path / "refreshed"
+    refresh = json.dumps(f"touch {marker}")
+    source = "import time\n\ndef test_app():\n    time.sleep(10)\n"
+    config = _config(
+        extra=tables,
+        check_extra=f"retries = 1\nrefresh = {refresh}",
+        time_limit=1,
+        test_source=source,
+    )
+    root, head, _map_path = _repo(tmp_path, config, test_source=source)
+
+    (outcome,) = run_trigger(root, "task-close", head, base="main").outcomes
+
+    assert outcome.status == "timeout"
+    assert outcome.timed_out is True
+    assert outcome.refreshed is False
+    assert not marker.exists()
+    assert first_trace.read_text().splitlines() == ["estimate", "start"]
+    assert second_trace.read_text().splitlines() == ["estimate"]
+
+
 def test_all_runners_share_the_check_time_limit(
     tmp_path: Path, lane: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
