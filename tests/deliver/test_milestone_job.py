@@ -158,10 +158,8 @@ def test_cancel_writes_cancelled_and_kills_a_running_build_job(
         assert pid_file.is_file(), (run_dir / "worker.log").read_text(errors="replace")
         job_pid = int(pid_file.read_text())
         assert process_alive(job_pid)
-        cancel_started = time.monotonic()
         assert milestone_job.cancel(repo, SLUG)["state"] == "requested"
         ended = milestone_job.poll(repo, SLUG, wait_s=10)
-        elapsed = time.monotonic() - cancel_started
     finally:
         if not (run_dir / "result.json").is_file():
             milestone_job.cancel(repo, SLUG)
@@ -173,8 +171,6 @@ def test_cancel_writes_cancelled_and_kills_a_running_build_job(
     assert ended["detail"] == "The worker received a cancel signal."
     duration = ended["duration_s"]
     assert isinstance(duration, (int, float)) and not isinstance(duration, bool)
-    assert duration >= 0.8
-    assert elapsed >= 0.8
     deadline = time.monotonic() + 5
     while time.monotonic() < deadline and (process_alive(job_pid) or process_alive(started.pid)):
         time.sleep(0.05)

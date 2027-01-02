@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 from threading import Barrier, Event
+from types import SimpleNamespace
 
 import pytest
 from deliver_run_support import Call, failed
@@ -162,6 +163,19 @@ def test_the_run_waits_at_most_the_shutdown_timeout(
     install_evidence(monkeypatch, client)
     entered = Event()
     release = Event()
+    finished = Event()
+    tick = 0.0
+
+    def monotonic() -> float:
+        nonlocal tick
+        tick += 0.5
+        return tick
+
+    monkeypatch.setattr(
+        milestone,
+        "time",
+        SimpleNamespace(monotonic=monotonic, sleep=time.sleep),
+    )
 
     def fake_deliver(
         workspace: object,
@@ -174,11 +188,11 @@ def test_the_run_waits_at_most_the_shutdown_timeout(
             raise StoreLockError("replica unavailable")
         entered.set()
         release.wait(5)
+        finished.set()
         return None
 
     monkeypatch.setattr(milestone.deliver, "deliver", fake_deliver)
     adapter = parallel_runner(on_plan=unique_reply)
-    started = time.monotonic()
     try:
         result = drive(
             repo,
@@ -188,12 +202,11 @@ def test_the_run_waits_at_most_the_shutdown_timeout(
             clock=time.time,
             sleep=time.sleep,
         )
+        assert not finished.is_set()
     finally:
         release.set()
-    elapsed = time.monotonic() - started
     assert result.result == "stopped"
     assert result.reason == "store-failure"
-    assert elapsed < 5
 
 
 def test_an_unexpected_phase_exception_stops_the_other_phase_and_raises(
