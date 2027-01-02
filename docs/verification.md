@@ -113,9 +113,10 @@ uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
 successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
 `deliver` fetches that map at the start of a phase when the stored map is missing
-or stale. A failed fetch leaves the later task-close check to fail and name the fetch. It
+or stale. It refuses to start when the map is still missing or stale after the fetch. Fetch
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
-Fetch refuses a malformed map.
+Fetch refuses a malformed map. It keeps the stored map when that map's commit is a
+descendant of the fetched map's commit.
 
 `test-times.json` sits beside the coverage map and stores local and CI seconds for each
 test file separately, plus machine speed samples. A local `test-impacted` run replaces

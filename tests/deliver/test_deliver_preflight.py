@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from deliver_support import BLUEPRINT_BODY, PHASE, add_blueprint, git, make_world
 
 from orchestra.canon.project import Project
+from orchestra.canon.workspace import data_dir
 from orchestra.stage.deliver import preflight
+from orchestra.tools.github import GitHubGh
 from orchestra.tools.sandbox import SandboxProbe
+from orchestra.tuner.selection.coverage_map import MAP_FILENAME, SCHEMA_VERSION
 
 
 def _snapshot(project: Project) -> list[tuple[str, str]]:
@@ -131,3 +135,113 @@ def test_a_missing_sandbox_writable_path_is_refused_in_preflight(tmp_path: Path)
     )
     ready = preflight.prepare(off_project, off_repo, PHASE)
     assert ready.place.worktree == off_repo / ".worktrees" / PHASE
+
+
+IMPACTED = """
+[checks.test-impacted]
+kind = "dynamic"
+plugin = "test-impacted"
+
+[verify.test-impacted]
+base = "main"
+max_map_age_days = 2
+
+[ci.workflows]
+schedule = ".github/workflows/scheduled.yml"
+"""
+
+
+def _write_map(path: Path, commit: str) -> None:
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": SCHEMA_VERSION,
+                "commit": commit,
+                "entries": {"base.py": ["tests/test_base.py"]},
+            }
+        )
+    )
+
+
+def _world_with_aged_base(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, Path]:
+    project, repo = make_world(tmp_path, config=IMPACTED)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2090-01-01T00:00:00+0000")
+    git(repo, "commit", "--allow-empty", "-qm", "later")
+    return project, repo
+
+
+def _scheduled_map(monkeypatch: pytest.MonkeyPatch, commit: str | None) -> None:
+    def latest(self: GitHubGh, workflow: str, branch: str) -> int | None:
+        assert (workflow, branch) == ("scheduled.yml", "main")
+        return None if commit is None else 1
+
+    def download(self: GitHubGh, run_number: int, name: str, directory: Path) -> None:
+        assert commit is not None
+        _write_map(directory / MAP_FILENAME, commit)
+
+    monkeypatch.setattr(GitHubGh, "latest_successful_run", latest)
+    monkeypatch.setattr(GitHubGh, "download_artifact", download)
+
+
+def test_a_map_that_stays_stale_after_the_fetch_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo = _world_with_aged_base(tmp_path, monkeypatch)
+    old = git(repo, "rev-parse", "main~1")
+    _write_map(data_dir(project) / MAP_FILENAME, old)
+    _scheduled_map(monkeypatch, old)
+
+    message = _refusal(project, repo)
+
+    assert "days behind main (limit 2)" in message
+    assert "fetch failed" not in message
+
+
+@pytest.mark.parametrize("stored", ["missing", "malformed", "stale", "foreign"])
+def test_an_unusable_map_is_refused_with_the_reason_the_fetch_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    project, repo = _world_with_aged_base(tmp_path, monkeypatch)
+    path = data_dir(project) / MAP_FILENAME
+    if stored == "malformed":
+        path.write_text("{")
+    elif stored != "missing":
+        _write_map(path, "b" * 40 if stored == "foreign" else git(repo, "rev-parse", "main~1"))
+    _scheduled_map(monkeypatch, None)
+
+    message = _refusal(project, repo)
+
+    expected = {
+        "missing": "no coverage map",
+        "malformed": "malformed coverage map",
+        "stale": "days behind main",
+        "foreign": "not in this clone",
+    }
+    assert expected[stored] in message
+    assert "the automatic fetch failed: no-scheduled-run" in message
+
+
+@pytest.mark.parametrize("stored", ["missing", "malformed", "stale", "foreign"])
+def test_a_fresh_fetched_map_replaces_an_unusable_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    project, repo = _world_with_aged_base(tmp_path, monkeypatch)
+    path = data_dir(project) / MAP_FILENAME
+    if stored == "malformed":
+        path.write_text("{")
+    elif stored != "missing":
+        _write_map(path, "b" * 40 if stored == "foreign" else git(repo, "rev-parse", "main~1"))
+    tip = git(repo, "rev-parse", "main")
+    _scheduled_map(monkeypatch, tip)
+
+    preflight.prepare(project, repo, PHASE)
+
+    assert json.loads(path.read_text())["commit"] == tip
+
+
+def test_a_project_without_the_impacted_check_needs_no_map(tmp_path: Path) -> None:
+    project, repo = make_world(
+        tmp_path, config='[ci.workflows]\nschedule = ".github/workflows/scheduled.yml"\n'
+    )
+
+    assert preflight.prepare(project, repo, PHASE).phase

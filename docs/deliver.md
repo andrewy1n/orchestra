@@ -7,7 +7,8 @@ Python loop owns the workflow. Agent CLI jobs do only the build, fix,
 resolve, repair, review and outcome work, under your login for that CLI.
 
 It refuses a phase with no active blueprint, no work item, a failing
-`blueprint check` or no `## Landing` section. A refusal writes no record.
+`blueprint check`, no `## Landing` section or a coverage map that stays stale after a
+fetch. A refusal writes no record.
 
 | Exit code | Result |
 |---|---|

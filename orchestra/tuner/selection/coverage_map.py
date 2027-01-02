@@ -12,11 +12,12 @@ from pathlib import Path, PurePosixPath
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import ClassVar
 
-from orchestra.tools import CliTool, Git, JsonValue
+from orchestra.tools import CliTool, Git, JsonValue, ToolError
 from orchestra.tools.errors import OrchestraError
 
 MAP_FILENAME = "coverage-map.json"
 SCHEMA_VERSION = 1
+_SECONDS_PER_DAY = 86400
 
 
 @dataclass(frozen=True)
@@ -183,6 +184,29 @@ def read_coverage_map(path: Path, *, expected_commit: str | None = None) -> Cove
     if expected_commit is not None and commit != expected_commit:
         raise CoverageMapError(f"stale coverage map {path}: built at {commit}")
     return CoverageMap(commit, entries)
+
+
+def require_fresh(
+    root: Path, map_path: Path, coverage: CoverageMap, base: str, base_tip: str, max_days: int
+) -> None:
+    """Fail when ``base`` has moved on more than ``max_days`` past the map's commit."""
+    git = Git(root)
+    try:
+        built = int(git.text("show", "-s", "--format=%ct", coverage.commit).strip())
+    except ToolError as error:
+        raise CoverageMapError(
+            f"coverage map {map_path} was built at {coverage.commit}, which is not in this "
+            f"clone; fetch {base}"
+        ) from error
+    tip = int(git.text("show", "-s", "--format=%ct", base_tip).strip())
+    behind_days = (tip - built) / _SECONDS_PER_DAY
+    if behind_days > max_days:
+        raise CoverageMapError(
+            f"coverage map {map_path} is {behind_days:.0f} days behind {base} "
+            f"(limit {max_days}); run `orchestra coverage-map fetch`. If the map stays old, "
+            f"the scheduled workflow is failing: fix it, or run "
+            f"`orchestra coverage-map build --out {map_path}`"
+        )
 
 
 def can_load_tests(path: str, source_roots: Sequence[str]) -> bool:
