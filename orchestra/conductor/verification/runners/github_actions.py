@@ -34,6 +34,8 @@ POLL_INTERVAL_S = 10.0
 MAX_POLL_FAILURES = 3
 CALL_TIMEOUT_S = 60.0
 CLEANUP_TIMEOUT_S = 15.0
+RUN_LOOKUP_LIMIT_S = 20.0
+RUN_LOOKUP_INTERVAL_S = 1.0
 _WAITING_STATUSES = frozenset({"queued", "waiting", "pending", "requested"})
 DEFAULT_MAX_GROUPS = 8
 DEFAULT_WORKERS = 4
@@ -188,10 +190,9 @@ def _part_argv(group: TestGroup, files: Sequence[str]) -> tuple[str, ...]:
 class _RemoteHandle:
     context: RunnerContext
     config: GitHubActionsConfig
-    git: Git
-    github: GitHubGh
     branch: str
     directory: Path
+    deadline: float | None
     jobs: tuple[tuple[TestGroup, ...], ...] = ()
     selected_groups: tuple[TestGroup, ...] = ()
     began_at: float = 0.0
@@ -225,6 +226,7 @@ class GitHubActionsRunner:
         poll_interval_s: float = POLL_INTERVAL_S,
         max_poll_failures: int = MAX_POLL_FAILURES,
         call_timeout_s: float = CALL_TIMEOUT_S,
+        run_lookup_limit_s: float = RUN_LOOKUP_LIMIT_S,
     ) -> None:
         self._git = git
         self._github = github
@@ -234,13 +236,14 @@ class GitHubActionsRunner:
         self._poll_interval_s = poll_interval_s
         self._max_poll_failures = max_poll_failures
         self._call_timeout_s = call_timeout_s
+        self._run_lookup_limit_s = run_lookup_limit_s
 
     def _remaining_timeout(self, deadline: float | None) -> float | None:
         if deadline is None:
             return None
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError("github-actions start timed out")
+            raise TimeoutError("github-actions check timed out")
         return remaining
 
     def _call_timeout(self, deadline: float | None) -> float:
@@ -249,7 +252,7 @@ class GitHubActionsRunner:
 
     def _check_deadline(self, deadline: float | None) -> None:
         if deadline is not None and time.monotonic() >= deadline:
-            raise TimeoutError("github-actions start timed out")
+            raise TimeoutError("github-actions check timed out")
 
     def _git_client(self, root: Path, *, timeout_s: float | None = None) -> Git:
         if self._git is Git:
@@ -317,6 +320,7 @@ class GitHubActionsRunner:
         directory = Path(tempfile.mkdtemp(prefix="orchestra-remote-"))
         branch: str | None = None
         push_started = False
+        dispatch_started = False
         try:
             self._cleanup_old_branches(git, config)
             self._check_deadline(deadline)
@@ -361,6 +365,7 @@ class GitHubActionsRunner:
             dispatch_github = self._github_client(
                 context.root, config, timeout_s=self._call_timeout(deadline)
             )
+            dispatch_started = True
             dispatch_github.dispatch_workflow(
                 config.workflow,
                 branch,
@@ -369,17 +374,23 @@ class GitHubActionsRunner:
             return _RemoteHandle(
                 context=context,
                 config=config,
-                git=self._git_client(context.root),
-                github=self._github_client(context.root, config),
                 branch=branch,
                 directory=directory,
+                deadline=deadline,
                 jobs=jobs,
                 selected_groups=context.work.groups,
                 began_at=began_at,
                 started_at=self._clock(),
             )
         except BaseException:
-            self._cleanup_failed_start(context.root, config, branch, directory, push_started)
+            self._cleanup_failed_start(
+                context.root,
+                config,
+                branch,
+                directory,
+                push_started=push_started,
+                dispatch_started=dispatch_started,
+            )
             raise
 
     def poll(self, handle: object) -> bool:
@@ -389,7 +400,7 @@ class GitHubActionsRunner:
         if now < handle.next_poll_at:
             return False
         try:
-            runs = handle.github.branch_runs(handle.config.workflow, handle.branch)
+            runs = self._check_github(handle).branch_runs(handle.config.workflow, handle.branch)
         except ToolError as error:
             handle.poll_failures += 1
             if handle.poll_failures > self._max_poll_failures:
@@ -423,7 +434,7 @@ class GitHubActionsRunner:
         if run.conclusion == "cancelled":
             raise RuntimeError("remote run was cancelled")
         if run.conclusion != "success":
-            raise RuntimeError(_run_failure_cause(handle.github, run))
+            raise RuntimeError(_run_failure_cause(self._check_github(handle), run))
         return True
 
     def collect(self, handle: object) -> RunnerReport:
@@ -447,26 +458,22 @@ class GitHubActionsRunner:
     def cancel(self, handle: object) -> None:
         if not isinstance(handle, _RemoteHandle):
             raise TypeError("github-actions runner received an unknown handle")
-        run_number = handle.run_number
-        run_finished = handle.run_finished
-        if run_number is None and not handle.cleaned:
-            try:
-                runs = handle.github.branch_runs(handle.config.workflow, handle.branch)
-            except ToolError:
-                runs = ()
-            if runs:
-                run_number = runs[0].number
-                run_finished = runs[0].status == "completed"
-        if run_number is not None and not run_finished:
-            with suppress(ToolError):
-                handle.github.cancel_run(run_number)
-        self._cleanup(handle)
+        try:
+            if not handle.run_finished:
+                self._stop_run(handle.context.root, handle.config, handle.branch, handle.run_number)
+        finally:
+            self._cleanup(handle)
+
+    def _check_github(self, handle: _RemoteHandle) -> GitHubGh:
+        return self._github_client(
+            handle.context.root, handle.config, timeout_s=self._call_timeout(handle.deadline)
+        )
 
     def _download_results(self, handle: _RemoteHandle) -> tuple[_JobResult, ...]:
         run_number = handle.run_number
         if run_number is None:
             raise RuntimeError("remote run has not started")
-        artifacts = handle.github.run_artifacts(run_number)
+        artifacts = self._check_github(handle).run_artifacts(run_number)
         by_name = {artifact.name: artifact for artifact in artifacts}
         results: list[_JobResult] = []
         for index in range(len(handle.jobs)):
@@ -478,7 +485,7 @@ class GitHubActionsRunner:
                 raise RuntimeError(f"remote result artifact {name} is expired")
             target = handle.directory / f"artifact-{index}"
             target.mkdir(parents=True, exist_ok=True)
-            handle.github.download_artifact(run_number, name, target)
+            self._check_github(handle).download_artifact(run_number, name, target)
             results.append(_read_result(target, index))
         return tuple(results)
 
@@ -529,40 +536,52 @@ class GitHubActionsRunner:
         config: GitHubActionsConfig,
         branch: str | None,
         directory: Path,
+        *,
         push_started: bool,
+        dispatch_started: bool,
     ) -> None:
         if branch is not None:
             git = self._git_client(root, timeout_s=CLEANUP_TIMEOUT_S)
+            if dispatch_started:
+                self._stop_run(root, config, branch)
             if push_started:
-                github = self._github_client(root, config, timeout_s=CLEANUP_TIMEOUT_S)
-                self._cancel_branch_run_best_effort(github, config, branch)
                 with suppress(ToolError, OSError, ValueError):
                     git.delete_remote_branch(config.remote, branch)
             with suppress(ToolError, OSError, ValueError):
                 git.delete_branch(branch)
         shutil.rmtree(directory, ignore_errors=True)
 
-    def _cancel_branch_run_best_effort(
-        self, github: GitHubGh, config: GitHubActionsConfig, branch: str
+    def _stop_run(
+        self, root: Path, config: GitHubActionsConfig, branch: str, run_number: int | None = None
     ) -> None:
-        try:
-            runs = github.branch_runs(config.workflow, branch)
-        except ToolError:
-            return
-        if runs and runs[0].status != "completed":
+        """Cancel the run of a branch, which GitHub can list some seconds after it accepts it."""
+        github = self._github_client(root, config, timeout_s=CLEANUP_TIMEOUT_S)
+        stop_at = time.monotonic() + self._run_lookup_limit_s
+        while True:
             try:
-                github.cancel_run(runs[0].number)
+                if run_number is None:
+                    runs = github.branch_runs(config.workflow, branch)
+                    if runs and runs[0].status == "completed":
+                        return
+                    run_number = runs[0].number if runs else None
+                if run_number is not None:
+                    github.cancel_run(run_number)
+                    return
             except ToolError:
+                run_number = None
+            if time.monotonic() >= stop_at:
                 return
+            time.sleep(RUN_LOOKUP_INTERVAL_S)
 
     def _cleanup(self, handle: _RemoteHandle) -> None:
         if handle.cleaned:
             return
         handle.cleaned = True
+        git = self._git_client(handle.context.root, timeout_s=CLEANUP_TIMEOUT_S)
         with suppress(ToolError, OSError, ValueError):
-            handle.git.delete_remote_branch(handle.config.remote, handle.branch)
+            git.delete_remote_branch(handle.config.remote, handle.branch)
         with suppress(ToolError, OSError, ValueError):
-            handle.git.delete_branch(handle.branch)
+            git.delete_branch(handle.branch)
         shutil.rmtree(handle.directory, ignore_errors=True)
 
 

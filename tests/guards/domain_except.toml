@@ -1544,6 +1544,14 @@ reason = "reports a start that used the whole check time limit as a timeout, and
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 
 [[handler]]
+path = "orchestra/conductor/verification/runners/driver.py"
+function = "run_runner"
+catches = ["Exception"]
+index = 1
+reason = "reports a poll or collect error after the check time limit as a timeout, and raises any earlier error as a runner fault"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
 function = "GitHubActionsRunner.estimate"
 catches = ["TypeError", "ValueError"]
@@ -1570,13 +1578,6 @@ function = "GitHubActionsRunner.poll"
 catches = ["ToolError"]
 index = 0
 reason = "counts a failed GitHub request, returns not done for a few, and raises after the limit"
-
-[[handler]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner.cancel"
-catches = ["ToolError"]
-index = 0
-reason = "still removes the branch when the run lookup fails"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
@@ -1615,17 +1616,10 @@ reason = "a failed deletion of an old local branch does not stop cleanup or the 
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cancel_branch_run_best_effort"
+function = "GitHubActionsRunner._stop_run"
 catches = ["ToolError"]
 index = 0
-reason = "cleanup cannot look up a run and still removes the branch"
-
-[[handler]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cancel_branch_run_best_effort"
-catches = ["ToolError"]
-index = 1
-reason = "a refused run cancellation does not hide the start fault or cleanup"
+reason = "tries a failed run lookup or cancellation again until the lookup limit, and the caller then removes the branch"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
@@ -1640,13 +1634,6 @@ function = "_run_failure_cause"
 catches = ["ToolError"]
 index = 0
 reason = "still reports the failed run conclusion when job details cannot be read"
-
-[[suppress]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner.cancel"
-catches = ["ToolError"]
-index = 0
-reason = "best-effort run cancellation does not change the check result when GitHub refuses it"
 
 [[suppress]]
 path = "orchestra/conductor/verification/runners/github_actions.py"

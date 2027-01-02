@@ -10,6 +10,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -292,6 +293,8 @@ def _dispatch(state: dict[str, object], args: list[str]) -> int:
     runs = state.setdefault("runs", {})
     if isinstance(runs, dict):
         runs[str(number)] = run
+    if isinstance(faults, dict) and faults.get("dispatch_reply_lost"):
+        return _error("dispatch reply lost")
     return 0
 
 
@@ -315,6 +318,11 @@ def _run_list(state: dict[str, object], args: list[str]) -> int:
             return _error("run list request failed")
         if faults.get("list_fail"):
             return _error("run list request failed")
+        hidden_lists = faults.get("hidden_lists")
+        if isinstance(hidden_lists, int) and hidden_lists > 0:
+            faults["hidden_lists"] = hidden_lists - 1
+            sys.stdout.write("[]\n")
+            return 0
         if faults.get("hide_run"):
             sys.stdout.write("[]\n")
             return 0
@@ -436,6 +444,10 @@ def _run_download(state: dict[str, object], args: list[str]) -> int:
     if source is None:
         return _error(f"artifact {name} is missing")
     directory.mkdir(parents=True, exist_ok=True)
+    slow = state.get("faults", {})
+    delay = slow.get("download_seconds") if isinstance(slow, dict) else None
+    if isinstance(delay, (int, float)):
+        time.sleep(delay)
     text = source.read_text(encoding="utf-8")
     faults = state.get("faults", {})
     if isinstance(faults, dict) and faults.get("incomplete_result"):

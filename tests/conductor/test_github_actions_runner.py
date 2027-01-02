@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
@@ -23,14 +24,14 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.verification.levels import budget, run_trigger
 from orchestra.conductor.verification.runners import run_runner
-from orchestra.conductor.verification.runners.base import RunnerContext, RunnerFault
+from orchestra.conductor.verification.runners.base import RunnerContext, RunnerEstimate, RunnerFault
 from orchestra.conductor.verification.runners.github_actions import (
     GitHubActionsRunner,
     plan_remote_jobs,
 )
 from orchestra.conductor.verification.runners.local import LocalRunner
 from orchestra.tools import Git
-from orchestra.tuner.plugins.work import TestGroup, TestWork
+from orchestra.tuner.plugins.work import RunnerReport, TestGroup, TestWork
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME
 from orchestra.tuner.selection.durations import (
     TIMES_FILENAME,
@@ -204,7 +205,14 @@ def test_failed_dispatch_is_a_fault_and_deletes_the_branch(
     fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
     fake.set_fault("dispatch", True)
 
-    fault = _run_fault(tmp_path, fake, root, work, _runner_context(root, work))
+    fault = _run_fault(
+        tmp_path,
+        fake,
+        root,
+        work,
+        _runner_context(root, work),
+        runner=GitHubActionsRunner(run_lookup_limit_s=0.0),
+    )
 
     assert "dispatch failed" in fault.cause_text
     assert set(fake.remote_branches()) == {"main"}
@@ -229,6 +237,7 @@ def test_a_run_that_does_not_start_before_the_limit_is_a_fault(
         start_limit_s=300.0,
         poll_interval_s=10.0,
         max_poll_failures=3,
+        run_lookup_limit_s=0.0,
     )
     fault = _run_fault(
         tmp_path,
@@ -643,6 +652,121 @@ def test_cancel_cancels_the_remote_run_and_removes_the_branch(
     (run,) = runs.values()
     assert isinstance(run, dict)
     assert run["conclusion"] == "cancelled"
+    assert set(fake.remote_branches()) == {"main"}
+
+
+_SLOW_TEST = {"test_slow.py": "import time\n\ndef test_slow():\n    time.sleep(30)\n"}
+
+
+def _conclusions(fake: FakeActions) -> list[object]:
+    return [run["conclusion"] for run in fake.runs().values() if isinstance(run, dict)]
+
+
+def test_cancel_stops_a_run_that_github_lists_late(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, _SLOW_TEST)
+    fake.install(monkeypatch)
+    fake.set_async(True)
+    runner = GitHubActionsRunner()
+    handle = runner.start(_runner_context(root, work), lambda: None)
+    fake.set_fault("hidden_lists", 2)
+
+    runner.cancel(handle)
+
+    assert _conclusions(fake) == ["cancelled"]
+    assert set(fake.remote_branches()) == {"main"}
+
+
+def test_failed_start_stops_an_accepted_run_that_github_lists_late(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, _SLOW_TEST)
+    fake.install(monkeypatch)
+    fake.set_async(True)
+    fake.set_fault("dispatch_reply_lost", True)
+    fake.set_fault("hidden_lists", 2)
+
+    fault = _run_fault(tmp_path, fake, root, work, _runner_context(root, work))
+
+    assert "dispatch reply lost" in fault.cause_text
+    assert _conclusions(fake) == ["cancelled"]
+    assert set(fake.remote_branches()) == {"main"}
+
+
+class _LateCollectRunner:
+    """A runner whose collect uses more than the check time limit."""
+
+    def __init__(self, *, fails: bool) -> None:
+        self.now = 0.0
+        self.cancelled = False
+        self._fails = fails
+
+    def clock(self) -> float:
+        return self.now
+
+    def estimate(self, context: RunnerContext) -> RunnerEstimate:
+        del context
+        return RunnerEstimate(queue_s=0.0, run_s=0.0)
+
+    def start(self, context: RunnerContext, admit: Callable[[], None]) -> object:
+        del context, admit
+        return object()
+
+    def poll(self, handle: object) -> bool:
+        del handle
+        return True
+
+    def collect(self, handle: object) -> RunnerReport:
+        del handle
+        self.now = 11.0
+        if self._fails:
+            raise RuntimeError("download stopped")
+        return RunnerReport(groups=(), run_s=1.0)
+
+    def cancel(self, handle: object) -> None:
+        del handle
+        self.cancelled = True
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_collect_that_passes_the_time_limit_ends_as_a_timeout(
+    tmp_path: Path, fails: bool
+) -> None:
+    runner = _LateCollectRunner(fails=fails)
+
+    driven = run_runner(
+        runner,
+        _runner_context(tmp_path, TestWork(files=(), groups=())),
+        lambda: None,
+        runner_name="late",
+        timeout_s=10.0,
+        clock=runner.clock,
+    )
+
+    assert driven.timed_out is True
+    assert driven.report is None
+    assert driven.run_s == 11.0
+    assert runner.cancelled is fails
+
+
+def test_slow_result_download_ends_as_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    fake.install(monkeypatch)
+    fake.set_fault("download_seconds", 15)
+
+    driven = run_runner(
+        GitHubActionsRunner(),
+        _runner_context(root, work),
+        lambda: None,
+        runner_name="remote",
+        timeout_s=10.0,
+    )
+
+    assert driven.timed_out is True
+    assert driven.report is None
     assert set(fake.remote_branches()) == {"main"}
 
 

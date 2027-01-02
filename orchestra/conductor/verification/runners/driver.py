@@ -58,31 +58,29 @@ def run_runner(
         if active >= timeout_s:
             return DriverResult(None, True, active)
         deadline = started + timeout_s + queue_delta
-        while True:
-            remaining = deadline - clock()
-            if remaining <= 0:
-                return DriverResult(None, True, max(0.0, clock() - started - queue_delta))
+
+        def timed_out() -> DriverResult | None:
+            now = clock()
+            if now < deadline:
+                return None
+            return DriverResult(None, True, max(0.0, now - started - queue_delta))
+
+        while not (expired := timed_out()):
+            report: RunnerReport | None = None
             try:
-                done = adapter.poll(handle)
+                if adapter.poll(handle) and not timed_out():
+                    report = adapter.collect(handle)
+                    finished = True
             except RunnerAdmissionError:
                 raise
             except Exception as error:
+                if expired := timed_out():
+                    return expired
                 raise RunnerFault(runner_name, error) from error
-            if done:
-                remaining = deadline - clock()
-                if remaining <= 0:
-                    return DriverResult(None, True, max(0.0, clock() - started - queue_delta))
-                try:
-                    report = adapter.collect(handle)
-                except RunnerAdmissionError:
-                    raise
-                except Exception as error:
-                    raise RunnerFault(runner_name, error) from error
-                finished = True
-                if report.timed_out:
-                    return DriverResult(report, True, report.run_s)
-                return DriverResult(report, False, report.run_s)
-            sleep(min(_POLL_S, remaining))
+            if report is not None:
+                return timed_out() or DriverResult(report, report.timed_out, report.run_s)
+            sleep(min(_POLL_S, max(0.0, deadline - clock())))
+        return expired
     finally:
         if handle is not None and not finished:
             try:
