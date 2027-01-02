@@ -86,6 +86,7 @@ class QueueEntry:
 def _open_existing(directory: Path) -> int | None:
     try:
         return os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    # nosemgrep: orchestra.fail-loud-except -- an unreadable queue entry is not live; the OS lock decides
     except OSError:
         return None
 
@@ -99,6 +100,7 @@ def _is_live(directory: Path) -> bool:
         identity = (os.major(stat.st_dev), os.minor(stat.st_dev), stat.st_ino)
         try:
             text = Path("/proc/locks").read_text(encoding="utf-8")
+        # nosemgrep: orchestra.fail-loud-except -- a failed liveness probe never stops or delays a run
         except OSError:
             return False
         for line in text.splitlines():
@@ -128,6 +130,7 @@ def _lock_entry(directory: Path) -> int | None:
 def _read_json(path: Path) -> JsonValue | None:
     try:
         value: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+    # nosemgrep: orchestra.fail-loud-except -- a bad queue file is absent from the forecast only
     except (OSError, ValueError):
         return None
     return value
@@ -141,6 +144,7 @@ def _read_json_object(path: Path) -> dict[str, JsonValue] | None:
 def _write_json(path: Path, data: dict[str, JsonValue]) -> bool:
     try:
         path.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- a queue entry that cannot be written never delays a run
     except OSError:
         return False
     return True
@@ -196,6 +200,7 @@ def _close_entry(directory: Path, descriptor: int) -> None:
     shutil.rmtree(directory, ignore_errors=True)
     try:
         os.close(descriptor)
+    # nosemgrep: orchestra.fail-loud-except -- the entry is gone; a close failure changes nothing
     except OSError:
         return
 
@@ -208,6 +213,7 @@ def _create_entry(
     )
     try:
         directory.mkdir()
+    # nosemgrep: orchestra.fail-loud-except -- a read-only lane publishes no entry; the lane lock still holds
     except OSError:
         return None
     descriptor = _lock_entry(directory)
@@ -285,6 +291,7 @@ def predicted_wait(directory: Path, *, now: float | None = None) -> float:
     current = time.monotonic() if now is None else now
     try:
         paths = sorted(directory.glob(f"{_ENTRY_PREFIX}*"))
+    # nosemgrep: orchestra.fail-loud-except -- an unlistable lane only loses the wait forecast
     except OSError:
         return 0.0
     holders: list[dict[str, JsonValue]] = []

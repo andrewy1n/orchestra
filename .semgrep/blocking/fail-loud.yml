@@ -1,0 +1,32 @@
+rules:
+- id: orchestra.fail-loud-except
+  languages:
+  - python
+  severity: ERROR
+  message: >-
+    This handler hides the failure behind a placeholder. Raise an error that names the path or
+    cause, or record the failure where the operator sees it. For a defined substitute, add
+    `# nosemgrep: orchestra.fail-loud-except -- <reason>` on the except line or the line above it.
+  metadata:
+    category: correctness
+  paths:
+    include:
+    - /orchestra/**
+    - /dashboard/**
+    - /installer/**
+  pattern-regex: (?m)^([ \t]*)except\b(?:[^\n:()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*:[ \t]*(?:#[^\n]*)?(?:\n(?:[ \t]*(?:#[^\n]*)?\n)*\1[ \t]+)?(?:pass|continue|\.\.\.|return(?:[ \t]+\(?[ \t]*(?:(?:[A-Za-z_]\w*\.)*_?[A-Z]\w*\((?:[ \t]*(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[])(?:[ \t]*,[ \t]*(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[]))*[ \t]*,?)?[ \t]*\)|(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[]))(?:[ \t]*,[ \t]*(?:(?:[A-Za-z_]\w*\.)*_?[A-Z]\w*\((?:[ \t]*(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[])(?:[ \t]*,[ \t]*(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[]))*[ \t]*,?)?[ \t]*\)|(?:None|False|0(?:\.0)?|b?\"\"|b?''|\{\}|\[\]|\(\)|(?:set|dict|list|tuple|frozenset|str)\(\)|(?:[A-Za-z_]\w*\.)*\w*(?i:default|fallback|empty)\w*)(?![\w.(\[])))*[ \t]*,?[ \t]*\)?)?)[ \t]*(?:#[^\n]*)?(?=(?:\n[ \t]*(?:#[^\n]*)?)*(?:\n(?!\1[ \t])(?=[^\n]*\S)|\n?\Z))
+- id: orchestra.fail-loud-suppress
+  languages:
+  - python
+  severity: ERROR
+  message: >-
+    contextlib.suppress hides the failure. Handle the error so that it is raised or recorded.
+    For a defined substitute, add `# nosemgrep: orchestra.fail-loud-suppress -- <reason>`.
+  metadata:
+    category: correctness
+  paths:
+    include:
+    - /orchestra/**
+    - /dashboard/**
+    - /installer/**
+  pattern: contextlib.suppress(...)

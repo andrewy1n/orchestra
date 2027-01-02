@@ -105,6 +105,7 @@ def read_test_times(path: Path) -> TestTimes:
     """Read `path`, treating an absent file as no recorded times."""
     try:
         text = path.read_text(encoding="utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- an absent times file has no recorded times
     except FileNotFoundError:
         return TestTimes({}, {})
     except (OSError, UnicodeDecodeError) as error:
@@ -159,6 +160,10 @@ def update_test_times(path: Path, update: Callable[[TestTimes], TestTimes]) -> T
         return updated
 
 
+def unrecorded_times(path: Path, error: Exception) -> str:
+    return f"test times not recorded in {path}: {error}"
+
+
 def estimate_seconds(path: Path, files: Sequence[str]) -> float:
     return read_test_times(path).seconds_for(files)
 
@@ -202,6 +207,7 @@ def parse_junit_text_durations(text: str, files: Sequence[str] = ()) -> dict[str
             continue
         try:
             seconds = float(raw_time)
+        # nosemgrep: orchestra.fail-loud-except -- a testcase with a bad time has no duration to record
         except ValueError:
             continue
         if not math.isfinite(seconds) or seconds < 0:
@@ -334,6 +340,7 @@ def _body(run: CheckRun) -> JsonObject | None:
         return None
     try:
         value: JsonValue = json.loads(raw)
+    # nosemgrep: orchestra.fail-loud-except -- a body that is not JSON holds no earlier result
     except (json.JSONDecodeError, ValueError):
         return None
     return value if isinstance(value, dict) else None

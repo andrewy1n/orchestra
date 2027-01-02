@@ -375,6 +375,7 @@ def _visual_evidence(run: Run, head: str) -> VisualEvidence | None:
     if visual is None:
         raise JobFailed("review.visual is not configured")
     evidence: VisualEvidence | None = None
+    # nosemgrep: orchestra.fail-loud-suppress -- the capture check runs, then the second read raises
     with suppress(VisualEvidenceError):
         evidence = read_visual_evidence(place.worktree, config, place.base, run.progress.directory)
     if evidence is not None:

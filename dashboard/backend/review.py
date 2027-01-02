@@ -509,8 +509,12 @@ def _proof_fields(
             changed_paths=changed,
             store=project.project_root,
         )
-    except (ValueError, OSError, ToolError):
-        return [], [], None
+    except (ValueError, OSError, ToolError) as error:
+        message = f"Proof summary unavailable: {error}"
+        notice = schemas.ReviewAttentionItem(
+            tag="Notice", tone="warn", summary=message, details=[message]
+        )
+        return [notice], [], None
     return _attention(summary), _change_map(summary), _audit(summary)
 
 

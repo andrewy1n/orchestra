@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import html
 import re
+import sys
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -226,7 +227,8 @@ def _tour_for_report(log_dir: Path, revision: str, reviewed: str | None) -> Tour
         if reviewed is not None and reviewed != revision:
             retain_tour_media(log_dir, reviewed, revision)
         return read_tour_media(log_dir, revision)
-    except (OSError, ValueError):
+    except (OSError, ValueError) as error:
+        print(f"warning: the visual report leaves out the tour: {error}", file=sys.stderr)
         return None
 
 

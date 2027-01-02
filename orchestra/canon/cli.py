@@ -54,6 +54,7 @@ def _project_fault(entry: RegisteredProject) -> str:
 
     try:
         entry.open(read_only=True).probe_records()
+    # nosemgrep: orchestra.fail-loud-except -- an unmigrated store is not a project fault
     except UnmigratedStoreError:
         return ""
     except STORE_FAILURES as error:
@@ -757,6 +758,7 @@ def cmd_export(args: CanonArgs) -> int:
             count = export_ops(backend, out)
         os.replace(tmp_name, destination)
     except BaseException:
+        # nosemgrep: orchestra.fail-loud-suppress -- a failed temp file cleanup must not hide the export error
         with contextlib.suppress(OSError):
             os.unlink(tmp_name)
         raise
@@ -1231,6 +1233,7 @@ def _selected_command(argv: list[str]) -> str | None:
     probe.add_argument("remaining", nargs=argparse.REMAINDER)
     try:
         selection, _ = probe.parse_known_args(argv, namespace=_Selection())
+    # nosemgrep: orchestra.fail-loud-except -- a probe only; the full parser reports the argument error
     except argparse.ArgumentError:
         return None
     if selection.help or not selection.remaining:
@@ -1280,7 +1283,7 @@ def main(argv: list[str] | None = None) -> int:
     except _BodyArgError as exc:
         _emit_json({"error": "invalid_body", "message": str(exc)})
         return EXIT_ERROR
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the CLI reports every error as its JSON reply
         payload, code = _error_response(exc)
         _emit_json(payload)
         return code

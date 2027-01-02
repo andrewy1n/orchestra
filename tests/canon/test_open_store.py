@@ -119,7 +119,7 @@ def store_path_of(opened) -> Path:
     for name in _PATH_ATTRS:
         try:
             value = getattr(opened, name)
-        except Exception:
+        except Exception:  # noqa: BLE001, S112 -- probing attributes that may not exist
             continue
         path = _as_path(value)
         if path is not None:

@@ -205,6 +205,7 @@ class StoreSync:
                 return
             self.next_attempt = now + 5.0
             try:
+                # nosemgrep: orchestra.fail-loud-suppress -- another process syncs the store; the next tick tries again
                 with contextlib.suppress(StoreLockError):
                     self.local = not self.target.sync(wait_limit=1.5)
                     self.error = ""

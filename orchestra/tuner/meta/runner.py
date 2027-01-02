@@ -46,5 +46,6 @@ def parse_source(source: str | bytes) -> ast.Module | None:
     """Parse arbitrary user code, or return ``None`` when it is not valid Python."""
     try:
         return ast.parse(source)
+    # nosemgrep: orchestra.fail-loud-except -- None marks user code that is not valid Python
     except SyntaxError:
         return None

@@ -43,6 +43,7 @@ from orchestra.tuner.selection.durations import (
     TestTimesError,
     junit_node_id,
     record_junit_reports,
+    unrecorded_times,
 )
 from orchestra.tuner.selection.settings import (
     PLUGIN_ID,
@@ -164,6 +165,7 @@ class ImpactedPlugin:
         runner = self._run or partial(run_argv, mirror=context.live_output)
         times_path = Path(work.times_path) if work.times_path is not None else None
         groups: list[GroupReport] = []
+        warnings: list[str] = []
         for group in work.groups:
             fd, report = tempfile.mkstemp(suffix=".xml")
             os.close(fd)
@@ -176,7 +178,7 @@ class ImpactedPlugin:
                     if report_path.is_file()
                     else ""
                 )
-                _record_local_times(times_path, report_path, group.files)
+                warnings.extend(_record_local_times(times_path, report_path, group.files))
             finally:
                 report_path.unlink(missing_ok=True)
             groups.append(
@@ -189,7 +191,10 @@ class ImpactedPlugin:
             )
             if result.code != 0:
                 break
-        return self.conclude(config, context, work, RunnerReport(tuple(groups)))
+        concluded = self.conclude(config, context, work, RunnerReport(tuple(groups)))
+        if not warnings:
+            return concluded
+        return TechniqueResult(concluded.verdict, {**concluded.output, "warnings": [*warnings]})
 
 
 @dataclass(frozen=True)
@@ -776,13 +781,14 @@ def _junit_failures_text(text: str, files: Sequence[str] = ()) -> tuple[str, ...
     return tuple(failed)
 
 
-def _record_local_times(path: Path | None, report: Path, files: Sequence[str]) -> None:
+def _record_local_times(path: Path | None, report: Path, files: Sequence[str]) -> tuple[str, ...]:
     if path is None:
-        return
+        return ()
     try:
         record_junit_reports(path, [(report, files)])
-    except (OSError, TestTimesError):
-        return
+    except (OSError, TestTimesError) as error:
+        return (unrecorded_times(path, error),)
+    return ()
 
 
 def _failed_ids(output: str) -> tuple[str, ...]:

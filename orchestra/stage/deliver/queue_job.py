@@ -158,6 +158,7 @@ def start(
 def _restart(repo: Path, root: Path, run_dir: Path) -> None:
     try:
         driver_fd = _acquire(root)
+    # nosemgrep: orchestra.fail-loud-except -- a live driver holds the lock, so no restart
     except job.ActiveDeliver:
         return
     try:

@@ -333,6 +333,7 @@ def _record_claims(project: Project, records: list[Record]) -> dict[Path, BoundT
         phase = read_phase(record)
         try:
             place = phase_place(phase, project.project_root)
+        # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no worktree to bind
         except LandingPlaceError:
             continue
         path = place.worktree
@@ -370,6 +371,7 @@ def _record_claims(project: Project, records: list[Record]) -> dict[Path, BoundT
         else:
             try:
                 place = phase_place(phase, project.project_root)
+            # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no worktree to bind
             except LandingPlaceError:
                 continue
             path = task_worktree(place, phase.subject, item.subject)

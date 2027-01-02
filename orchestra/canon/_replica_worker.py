@@ -124,7 +124,7 @@ def main(request: int, reply: int) -> None:
         try:
             connection, value = _serve(connection, call, args)  # pyright: ignore[reportUnknownArgumentType] -- copied wire arguments are object tuples
             answer: tuple[object, ...] = ("ok", value)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- the parent raises the reported failure
             answer = ("error", type(error).__name__, str(error))
         finally:
             faulthandler.cancel_dump_traceback_later()

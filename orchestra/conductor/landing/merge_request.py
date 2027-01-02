@@ -28,6 +28,7 @@ def read_merge_request(directory: Path) -> str | None:
     """Read the requested head. An absent request returns None."""
     path = directory / _REQUEST_NAME
     try:
+        # nosemgrep: orchestra.fail-loud-suppress -- an absent file means no merge request
         with suppress(FileNotFoundError):
             head = path.read_text(encoding="ascii").removesuffix("\n")
             _validate_head(head)

@@ -75,9 +75,8 @@ async function errorMessage(
 		) {
 			return (data as { error: string }).error;
 		}
-	} catch {
-		/* keep fallback */
-	}
+		// biome-ignore lint/plugin: the fallback already names the request and its status
+	} catch {}
 	return fallback;
 }
 

@@ -1,0 +1,12 @@
+language js
+
+or {
+	JsCatchClause() as $match where {
+		$match <: r"catch[^{]*\{(?:\s|//[^\n]*\n|/\*(?:[^*]|\*[^/])*\*/)*(?:(?:continue|return(?:[ \t]+(?:null|undefined|false|0|''|\"\"|\[\]|\{\}|new (?:Map|Set)\(\)|\w*(?i:default|fallback|empty)\w*))?)[ \t]*;?)?(?:\s|//[^\n]*\n|/\*(?:[^*]|\*[^/])*\*/)*\}"
+	},
+	`$promise.catch($handler)` as $match where {
+		$handler <: r"(?:async\s*)?(?:\([^()]*\)|\w+)\s*(?::[^=]+)?=>\s*(?:null|undefined|false|0|''|\"\"|\[\]|\{\}|\(\{\}\)|\{\s*(?:return(?:\s+(?:null|undefined|false|0|''|\"\"|\[\]|\{\}))?\s*;?\s*)?\}|\w*(?i:default|fallback|empty)\w*)"
+	}
+} where {
+	register_diagnostic(span=$match, message="This catch hides the failure. Show or rethrow the error. For a defined substitute, put `// biome-ignore lint/plugin: <reason>` before `} catch` or before the statement.")
+}

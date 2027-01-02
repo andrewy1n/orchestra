@@ -209,6 +209,7 @@ def _hashes_match(cwd: Path, revision: str, claim: Claim) -> bool:
     relpaths = list(claim.oracle_hashes)
     try:
         actual = hash_oracle_files(cwd, revision, relpaths)
+    # nosemgrep: orchestra.fail-loud-except -- a missing oracle file is a hash mismatch
     except FileNotFoundError:
         return False
     return actual == claim.oracle_hashes

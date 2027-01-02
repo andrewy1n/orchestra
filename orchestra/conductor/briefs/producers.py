@@ -50,6 +50,7 @@ def _split(text: str) -> list[str] | None:
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)
+    # nosemgrep: orchestra.fail-loud-except -- None marks an unsplit command, which the extraction lists
     except ValueError:
         return None
     return [_HELD.sub(lambda match: placeholders[int(match.group(1))], token) for token in tokens]

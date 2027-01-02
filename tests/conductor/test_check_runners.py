@@ -529,6 +529,7 @@ def test_malformed_times_makes_the_estimate_unavailable_and_the_check_still_runs
     assert outcome.predicted_run_s is None
     assert outcome.run_s is not None
     assert str(times_path) in outcome.output_tail
+    assert f"test times not recorded in {times_path}" in outcome.output_tail
 
 
 def test_local_records_junit_seconds_and_a_speed_sample(tmp_path: Path, lane: Path) -> None:
@@ -573,6 +574,9 @@ def test_local_keeps_a_passing_report_with_invalid_junit_xml(tmp_path: Path, lan
     assert report.groups[0].exit_code == 0
     assert report.groups[0].junit == "<not-xml"
     assert not times_path.exists()
+    (warning,) = report.warnings
+    assert str(times_path) in warning
+    assert "not valid XML" in warning
 
 
 def test_runner_fault_fails_the_check_and_names_the_runner_and_cause(

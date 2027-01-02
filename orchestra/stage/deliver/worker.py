@@ -123,7 +123,7 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
             _cancel_active_levels(repo, phase)
         except (OSError, RuntimeError, ValueError) as error:
             error_message = f"{error_message}; cannot cancel the levels run: {error}"
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- recorded as the crash of the run
         error_kind = crash_error_kind(error)
         error_message = f"{phase}: {error}"
         print(f"{type(error).__name__}: {error}", file=sys.stderr, flush=True)

@@ -31,6 +31,8 @@ Keep each rule at the narrowest scope where it applies, and link to its source w
   `# pyright: ignore[ruleName]`. See [basedpyright configuration](pyproject.toml).
 - Use a fallback only when the product contract defines a substitute. Report
   required read failures as failures. See the [repository review rules](docs/review-rules.toml).
+- CI rejects a handler that hides a failure. A defined substitute needs a reason on
+  the suppression. See [Fail-loud lint rules](docs/testing.md#fail-loud-lint-rules).
 - Exercise the owning production API in regression tests. Mock only boundaries
   outside the behavior under test.
 

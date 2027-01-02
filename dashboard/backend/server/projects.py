@@ -34,6 +34,7 @@ def list_projects(launch: Project) -> schemas.ProjectsResponse:
             target = entry.open(read_only=True)
             target.probe_records()
             is_launch = same_records(target, launch)
+        # nosemgrep: orchestra.fail-loud-except -- an unmigrated store is not a project fault
         except UnmigratedStoreError:
             pass
         except STORE_FAILURES as error:

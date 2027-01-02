@@ -7,7 +7,6 @@ import {
 	readFile,
 	rename,
 	rm,
-	unlink,
 	writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -138,6 +137,7 @@ async function startServer(
 	});
 	const url = `http://127.0.0.1:${port}`;
 	const deadline = Date.now() + 90_000;
+	let lastFetchError = "";
 	while (Date.now() < deadline) {
 		if (child.exitCode !== null) {
 			throw new Error(
@@ -149,13 +149,15 @@ async function startServer(
 			if (response.ok) {
 				return { child, url, stderr: () => `${stderr}${stdout}` };
 			}
-		} catch {
-			// The server is not listening yet.
+		} catch (error) {
+			lastFetchError = String(error);
 		}
 		await new Promise((done) => setTimeout(done, 200));
 	}
 	child.kill("SIGKILL");
-	throw new Error(`tour server did not start: ${(stderr || stdout).trim()}`);
+	throw new Error(
+		`tour server did not start: ${(stderr || stdout).trim()} ${lastFetchError}`,
+	);
 }
 
 async function stopServer(child: ChildProcess): Promise<void> {
@@ -322,7 +324,7 @@ async function loadScenarios(scriptPath: string): Promise<TourScenario[]> {
 	try {
 		loaded = await import(pathToFileURL(staged).href);
 	} finally {
-		await unlink(staged).catch(() => undefined);
+		await rm(staged, { force: true });
 	}
 	let exported: unknown = loaded;
 	if (isRecord(loaded)) {

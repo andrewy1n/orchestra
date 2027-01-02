@@ -146,6 +146,24 @@ def _meta_run(project: Project, check_id: str, head: str, result: str, body: str
     )
 
 
+def test_proof_summary_names_the_cause_when_git_cannot_list_changed_files(
+    tmp_path: Path,
+) -> None:
+    project, _root, worktree, head = _seed_blueprint_phase(tmp_path)
+
+    summary = proof_summary(
+        project.records(),
+        _phase(project),
+        worktree=worktree,
+        head=head,
+        base="not-a-valid-base",
+        store=project.project_root,
+    )
+
+    notices = [item.summary for item in summary.attention if item.tag == "Notice"]
+    assert any(text.startswith("Changed paths unavailable: ") for text in notices)
+
+
 def test_proof_summary_extracts_attention_change_map_and_audit(tmp_path: Path) -> None:
     project, _root, worktree, head = _seed_blueprint_phase(tmp_path, policy=TRUST_POLICY)
     _meta_run(project, "meta-test-churn", head, "fail", CHURN_BODY)

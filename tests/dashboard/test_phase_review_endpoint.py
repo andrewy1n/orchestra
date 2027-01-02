@@ -613,6 +613,22 @@ def test_review_includes_structured_proof_and_demos(planned: Project) -> None:
     assert isinstance(body["change_map"], list)
 
 
+def test_review_names_the_cause_when_the_proof_summary_fails(
+    planned: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object, **__: object) -> None:
+        raise ValueError("receipt is malformed")
+
+    monkeypatch.setattr("dashboard.backend.review.proof_summary", fail)
+
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    assert [item["summary"] for item in response.json()["attention"]] == [
+        "Proof summary unavailable: receipt is malformed"
+    ]
+
+
 def test_review_marks_corrupt_demo_manifest_unavailable(planned: Project) -> None:
     head = Git(_worktree(planned)).head()
     directory = phase_deliver_dir(planned.project_root, PHASE) / "demo" / head

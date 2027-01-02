@@ -59,6 +59,7 @@ def _direct_tool_url() -> str | None:
     """
     try:
         dist = importlib.metadata.distribution("orchestra")
+    # nosemgrep: orchestra.fail-loud-except -- a source checkout has no distribution; print the manual URL
     except importlib.metadata.PackageNotFoundError:
         return None
     raw = dist.read_text("direct_url.json")
@@ -66,6 +67,7 @@ def _direct_tool_url() -> str | None:
         return None
     try:
         payload: object = json.loads(raw)
+    # nosemgrep: orchestra.fail-loud-except -- without a readable direct URL, print the manual install URL
     except json.JSONDecodeError:
         return None
     if not _is_json_object(payload):

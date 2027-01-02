@@ -101,7 +101,7 @@ def _run(request: dict[str, object]) -> dict[str, object]:
             code = hooks.run("hook-stop", flag, io.StringIO(text))
         except SystemExit as stop:
             code = stop.code if isinstance(stop.code, int) else 1
-        except Exception:
+        except Exception:  # noqa: BLE001 -- the traceback goes back to the client
             traceback.print_exc()
     return {"stdout": stdout.getvalue(), "stderr": stderr.getvalue(), "exit": code}
 
@@ -122,6 +122,7 @@ def _handle(connection: socket.socket) -> bool:
     except (ValueError, OSError) as error:
         reply = {"stdout": "", "stderr": f"hook server: {error}\n", "exit": 2}
         op = None
+    # nosemgrep: orchestra.fail-loud-suppress -- the client left, so there is nobody to tell
     with contextlib.suppress(OSError):
         connection.sendall(json.dumps(reply).encode())
     return op == "shutdown"

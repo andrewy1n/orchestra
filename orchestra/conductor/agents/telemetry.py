@@ -730,6 +730,7 @@ def _process_alive(pid: int) -> bool:
         return False
     try:
         os.kill(pid, 0)
+    # nosemgrep: orchestra.fail-loud-except -- ESRCH is the answer: the process is gone
     except ProcessLookupError:
         return False
     except PermissionError:
@@ -774,6 +775,7 @@ def _append_jsonl(path: Path, entry: JsonObject) -> None:
 def _read_jsonl(path: Path, parse: Callable[[JsonObject], _Row]) -> list[_Row]:
     try:
         stream = path.open(encoding="utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- a missing telemetry file has zero rows
     except FileNotFoundError:
         return []
     with stream as handle:

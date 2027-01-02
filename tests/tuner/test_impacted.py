@@ -17,6 +17,7 @@ from orchestra.tools import Git, pinned_code
 from orchestra.tuner.plugins.api import EarlierResult, PluginContext
 from orchestra.tuner.plugins.technique import TechniqueResult
 from orchestra.tuner.selection.coverage_map import CoverageMapError, can_load_tests
+from orchestra.tuner.selection.durations import TIMES_FILENAME
 from orchestra.tuner.selection.impacted import PLUGIN_ID, ImpactedPlugin, RunResult, run_argv
 from orchestra.tuner.selection.settings import source_roots
 
@@ -1045,6 +1046,38 @@ def test_a_malformed_junit_report_fails_loudly(tmp_path: Path) -> None:
                 phase_head=head,
             ),
         )
+
+
+def test_unrecorded_test_times_are_a_warning_on_the_result(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    head = _commit(repo.root, "change-app", lambda root: _write(root / "app.py", "x = 2\n"))
+    times_path = repo.map_path.with_name(TIMES_FILENAME)
+    times_path.write_text("{", encoding="utf-8")
+
+    def fake(_root: Path, argv: Sequence[str]) -> RunResult:
+        _report_path(argv).write_text(
+            '<testsuite><testcase classname="tests.test_app" name="test_app" time="1"/></testsuite>',
+            encoding="utf-8",
+        )
+        return RunResult(0)
+
+    result = ImpactedPlugin(run=fake, map_path=repo.map_path).run(
+        repo.config,
+        PluginContext(
+            root=repo.root,
+            stage="task",
+            revision=head,
+            kind="deliver",
+            domain="general",
+            base_revision="phase/ph",
+            phase_head=head,
+        ),
+    )
+
+    assert result.verdict == "pass"
+    warnings = result.output["warnings"]
+    assert isinstance(warnings, list)
+    assert str(times_path) in str(warnings[0])
 
 
 def test_the_failure_summary_caps_the_failed_id_list(tmp_path: Path) -> None:
