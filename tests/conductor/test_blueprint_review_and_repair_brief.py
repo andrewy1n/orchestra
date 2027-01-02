@@ -518,6 +518,10 @@ def test_repair_brief_scopes_the_lane_contract_and_prior_passes(
     territory = brief.split("## Lane Territory", 1)[1].split("## ", 1)[0]
     assert "- `payments/gateway.py`" in territory
     assert "Edit only within this territory." in territory
+    instructions = brief.split("## Lane Territory", 1)[0]
+    assert "name the rule that the code breaks" in instructions
+    assert "Fix every instance in this lane" in instructions
+    assert "Report each instance outside this lane" in instructions
     assert JSON_FINDING in brief
     assert JSON_CHECK in brief
     assert CHECK_FAIL not in brief

@@ -107,7 +107,19 @@ def _header(phase: str, lane: str | None) -> str:
         [
             title,
             "",
-            "Fix only the failures in this lane without weakening or altering the Locked Contract.",
+            "Fix the failures in this lane without weakening or altering the Locked Contract.",
+            "",
+            "A finding can be one example of a wider defect. For each review finding:",
+            "",
+            "1. In one sentence, name the rule that the code breaks.",
+            "2. Search the code that this phase adds or changes, and its callers, for every place "
+            "that can break the same rule. Include other entry points, failure paths and states.",
+            "3. Fix every instance in this lane. Add a test that covers the rule, not only the "
+            "reported example.",
+            "4. In your report, give the rule and the places you checked. Report each instance "
+            "outside this lane and do not edit it.",
+            "",
+            "Make no change that is unrelated to a failure or to its rule.",
         ]
     )
 
