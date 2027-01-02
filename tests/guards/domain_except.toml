@@ -1052,23 +1052,30 @@ contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed re
 
 [[handler]]
 path = "orchestra/conductor/phases/progress/repo_facts.py"
-function = "build_repo_facts"
+function = "build_repo_facts_result"
 catches = ["ToolError", "ValueError"]
 index = 0
 reason = "returns one blueprint problem that names the base ref and the error, so preflight refuses the phase with the cause"
 contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
 
 [[handler]]
-path = "orchestra/conductor/phases/progress/blueprint_check.py"
-function = "_version_3_tour_problems"
+path = "orchestra/conductor/phases/progress/repo_facts.py"
+function = "build_repo_facts_result"
 catches = ["ProjectConfigError"]
 index = 0
-reason = "returns one blueprint problem that names the config read failure"
+reason = "returns one blueprint problem that names the working-tree config and the error, and judges no proof form"
 contract = "docs/guides/failure-contracts.md#Blueprint check reports a failed repository read as a problem"
 
 [[handler]]
+path = "orchestra/score/planning/contract_rules.py"
+function = "_shell_tokens"
+catches = ["ValueError"]
+index = 0
+reason = "returns None so an unbalanced quote adds no program and a proof command with it is refused"
+
+[[handler]]
 path = "orchestra/conductor/phases/progress/repo_facts.py"
-function = "build_repo_facts"
+function = "build_repo_facts_result"
 catches = ["ValueError"]
 index = 0
 reason = "keeps the merge-base tree and names the batch-configuration error, so path checks still run"

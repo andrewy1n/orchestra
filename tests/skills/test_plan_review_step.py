@@ -8,6 +8,8 @@ import pytest
 from conftest import REPO_ROOT
 from helpers import section_text
 
+from orchestra.conductor.briefs.render import render_skill_brief
+
 _SKILL = (REPO_ROOT / "skills/plan/SKILL.md").read_text(encoding="utf-8")
 
 
@@ -17,6 +19,10 @@ def _flat(text: str) -> str:
 
 def _texts() -> list[tuple[str, str]]:
     return [("skill", _flat(_SKILL)), ("brief", _flat(section_text("plan")))]
+
+
+def _proof_texts() -> list[tuple[str, str]]:
+    return [("skill", _flat(_SKILL)), ("brief", _flat(render_skill_brief("plan")))]
 
 
 @pytest.mark.parametrize(("name", "flat"), _texts())
@@ -45,6 +51,13 @@ def test_the_review_does_not_block_deliver_or_stop_the_plan(name: str, flat: str
 @pytest.mark.parametrize(("name", "flat"), _texts())
 def test_the_summary_lists_the_gaps_that_were_not_corrected(name: str, flat: str) -> None:
     assert "review gaps that you did not correct" in flat, name
+
+
+@pytest.mark.parametrize(("name", "flat"), _proof_texts())
+def test_the_skill_names_the_three_proof_forms_and_test_paths(name: str, flat: str) -> None:
+    assert "test file matching `[verification] test_paths`" in flat, name
+    assert "a check ID from `[checks]`" in flat, name
+    assert "a backticked command whose program a configured check uses" in flat, name
 
 
 def test_the_skill_stays_within_the_line_cap() -> None:

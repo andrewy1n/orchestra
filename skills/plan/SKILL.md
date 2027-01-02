@@ -61,7 +61,7 @@ canon supersede --type score:phase --id <phase-id> \
    ``- Probe: `path.py` `` line and 1 to 20 ``- `id`: <result>`` lines.
    Versions 2 and 3 use nested contract and proof lines, `edit` and `new`
    touchpoints, `### Dependents`, and `none` under `### Open questions`. Each proof
-   names a test file under `tests/` (optional `::node`) or a backticked command; `On-violation` proof is optional when requirement says `On-violation: none`.
+   names a test file matching `[verification] test_paths` (default `tests/**/*.py`, optional `::node`), a check ID from `[checks]`, or a backticked command whose program a configured check uses; `On-violation` proof is optional when requirement says `On-violation: none`.
    Decide the work items before you create the blueprint. Start with one for the
    whole phase. Split it only for a reason that the template allows, and write
    that reason in `### Local decisions`.

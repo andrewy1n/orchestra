@@ -120,9 +120,12 @@ BLUEPRINT_V2 = Template(
                     "Proof intent",
                     placeholder=(
                         "- R1: <proof summary>\n"
-                        "  - Post: <file under tests/ (optional ::node) or backticked command>\n"
-                        "  - On-violation: <file under tests/ (optional ::node) or backticked command"
-                        " if failure behavior applies>"
+                        "  - Post: <test file matching [verification] test_paths (optional"
+                        " ::node), check ID from [checks], or command whose program a check"
+                        " uses>\n"
+                        "  - On-violation: <test file matching [verification] test_paths"
+                        " (optional ::node), check ID from [checks], or command whose program a"
+                        " check uses if failure behavior applies>"
                     ),
                 ),
                 Heading("Non-goals", placeholder="- <what the phase does not do>"),
@@ -162,9 +165,12 @@ BLUEPRINT_V3 = Template(
                     "Proof intent",
                     placeholder=(
                         "- R1: <proof summary>\n"
-                        "  - Post: <file under tests/ (optional ::node) or backticked command>\n"
-                        "  - On-violation: <file under tests/ (optional ::node) or backticked command"
-                        " if failure behavior applies>"
+                        "  - Post: <test file matching [verification] test_paths (optional"
+                        " ::node), check ID from [checks], or command whose program a check"
+                        " uses>\n"
+                        "  - On-violation: <test file matching [verification] test_paths"
+                        " (optional ::node), check ID from [checks], or command whose program a"
+                        " check uses if failure behavior applies>"
                     ),
                 ),
                 Heading(
@@ -312,8 +318,10 @@ def blueprint_brief() -> str:
         "requirement ID in `### Requirements`. Use `none` for a precondition or failure "
         "behavior that does not apply. In `### Proof intent`, nest `Post` and "
         "`On-violation` proof lines under the matching ID. Each proof names a test file "
-        "under `tests/` (optionally with `::node`) or a backticked command. The "
-        "`On-violation` proof is optional when the requirement says `On-violation: none`.\n\n"
+        "matching `[verification] test_paths` (default `tests/**/*.py`, optionally "
+        "with `::node`), a check ID from `[checks]`, or a backticked command whose "
+        "program a configured check uses. The `On-violation` proof is optional when the "
+        "requirement says `On-violation: none`.\n\n"
         "Version 3 requires `### Demonstrations` inside `## Contract`. Write `none` when "
         "the phase shows nothing to observe. When `[review.tour]` is configured and a "
         "touchpoint matches the scope of `review.visual.check`, write 1 to 6 lines "
