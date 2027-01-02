@@ -11,10 +11,10 @@ from orchestra.canon.project import Project
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.conductor.phases.progress.close import parse_architecture_updates
-from orchestra.conductor.phases.progress.repo_facts import build_repo_facts
+from orchestra.conductor.phases.progress.repo_facts import build_repo_facts_result
 from orchestra.conductor.verification.path_match import is_protected
 from orchestra.conductor.verification.review.trust_surface import trust_surface_patterns
-from orchestra.config.project_config import CONFIG_PATH, ProjectConfigError, load_project_config
+from orchestra.config.project_config import ProjectConfig, ProjectConfigError
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.analyze import analyze_phase
 from orchestra.score.planning.artifacts import load_verified_blueprint_artifacts
@@ -137,12 +137,12 @@ def _origin_findings(
 
 def _version_2_problems(
     records: Sequence[Record], phase: str, root: Path, body: str, base_revision: str | None
-) -> list[str]:
-    facts = build_repo_facts(records, phase, root, base_revision=base_revision)
+) -> tuple[list[str], ProjectConfig | None]:
+    result = build_repo_facts_result(records, phase, root, base_revision=base_revision)
     items = live_work_items(phase, records)
-    if isinstance(facts, str):
-        return [facts, *contract_rule_problems(body, None, items)]
-    return contract_rule_problems(body, facts, items)
+    if isinstance(result.facts, str):
+        return [result.facts, *contract_rule_problems(body, None, items)], result.config
+    return contract_rule_problems(body, result.facts, items), result.config
 
 
 def _has_tour_reason(contract: str) -> bool:
@@ -152,16 +152,12 @@ def _has_tour_reason(contract: str) -> bool:
     return re.fullmatch(r"none:[ \t]+\S.*", section.strip(), re.IGNORECASE) is not None
 
 
-def _version_3_tour_problems(root: Path, body: str) -> list[str]:
+def _version_3_tour_problems(body: str, config: ProjectConfig) -> list[str]:
     sections = body_sections(body)
     contract = sections.get("Contract", "")
     declared = parse_tour(contract)
     if isinstance(declared, str):
         return []
-    try:
-        config = load_project_config(root)
-    except ProjectConfigError as exc:
-        return [f"blueprint: cannot read {root / CONFIG_PATH}: {exc}"]
     if declared is not None and config.review.tour is None:
         return [
             "blueprint: ### Demonstrations declares UI scenarios but [review.tour] "
@@ -209,10 +205,14 @@ def blueprint_problems(
         problems.append("blueprint: template_version is missing or unknown")
     else:
         problems.extend(_template_problems(body, version))
+        config: ProjectConfig | None = None
         if version >= 2:
-            problems.extend(_version_2_problems(records, phase, root, body, base_revision))
-        if version >= 3:
-            problems.extend(_version_3_tour_problems(root, body))
+            version_2_problems, config = _version_2_problems(
+                records, phase, root, body, base_revision
+            )
+            problems.extend(version_2_problems)
+        if version >= 3 and config is not None:
+            problems.extend(_version_3_tour_problems(body, config))
     if listed and not requirements:
         problems.append("blueprint: ### Requirements defines no requirement")
     problems.extend(_work_item_problems(records, phase, requirements))

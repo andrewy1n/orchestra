@@ -417,3 +417,47 @@ def test_invalid_worktree_setup_is_rejected(tmp_path: Path, value: str) -> None:
 
     with pytest.raises(ProjectConfigError, match=r"deliver\.worktree_setup"):
         load_project_config(tmp_path)
+
+
+def test_verification_test_paths_defaults_to_tests_python_files(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(_config_text(), encoding="utf-8")
+
+    assert load_project_config(tmp_path).verification.test_paths == ("tests/**/*.py",)
+
+
+def test_verification_test_paths_loads_a_list_of_patterns(tmp_path: Path) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + '\n[verification]\ntest_paths = ["tests/**/*.py", "src/**/*.test.ts"]\n',
+        encoding="utf-8",
+    )
+
+    assert load_project_config(tmp_path).verification.test_paths == (
+        "tests/**/*.py",
+        "src/**/*.test.ts",
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '"tests/**/*.py"',
+        "[1]",
+        "[true]",
+        "[]",
+        '[""]',
+        '["/tests/**/*.py"]',
+        '["tests/../*.py"]',
+        '["tests\\\\*.py"]',
+        '["tests/[ab].py"]',
+        '["tests/{a,b}.py"]',
+        '["tests/a**/test_*.py"]',
+    ],
+)
+def test_invalid_verification_test_paths_are_rejected(tmp_path: Path, value: str) -> None:
+    (tmp_path / "orchestra.toml").write_text(
+        _config_text() + f"\n[verification]\ntest_paths = {value}\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ProjectConfigError, match=r"verification\.test_paths"):
+        load_project_config(tmp_path)
