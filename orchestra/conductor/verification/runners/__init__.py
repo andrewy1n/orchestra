@@ -8,6 +8,7 @@ from orchestra.conductor.verification.runners.base import (
     RunnerFault,
 )
 from orchestra.conductor.verification.runners.driver import DriverResult, run_runner
+from orchestra.conductor.verification.runners.router import choose_runner
 
 __all__ = [
     "CheckRunner",
@@ -16,5 +17,6 @@ __all__ = [
     "RunnerContext",
     "RunnerEstimate",
     "RunnerFault",
+    "choose_runner",
     "run_runner",
 ]

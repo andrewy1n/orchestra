@@ -149,6 +149,7 @@ class RunnerReport:
     run_s: float = 0.0
     timed_out: bool = False
     cancelled: bool = False
+    address: str | None = None
 
     @property
     def reports(self) -> tuple[GroupReport, ...]:
@@ -160,6 +161,7 @@ class RunnerReport:
             "run_s": self.run_s,
             "timed_out": self.timed_out,
             "cancelled": self.cancelled,
+            "address": self.address,
         }
 
     @classmethod
@@ -172,11 +174,15 @@ class RunnerReport:
         run_s = value.get("run_s", 0.0)
         if isinstance(run_s, bool) or not isinstance(run_s, (int, float)):
             raise ValueError("runner report run_s must be a number")
+        address = value.get("address")
+        if address is not None and not isinstance(address, str):
+            raise ValueError("runner report address must be a string")
         return cls(
             groups=tuple(GroupReport.from_json(item) for item in raw_groups),
             run_s=float(run_s),
             timed_out=value.get("timed_out") is True,
             cancelled=value.get("cancelled") is True,
+            address=address,
         )
 
 

@@ -1191,7 +1191,7 @@ reason = "treats an absent test-times file as no recorded times or speed samples
 
 [[handler]]
 path = "orchestra/tuner/selection/durations.py"
-function = "parse_junit_durations"
+function = "parse_junit_text_durations"
 catches = ["ValueError"]
 index = 0
 reason = "skips a JUnit case whose time attribute is not a number"
@@ -1560,6 +1560,134 @@ reason = "returns the failed demonstration seal as a blocker so deliver lands a 
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"
 
 [[handler]]
+path = "orchestra/conductor/verification/runners/driver.py"
+function = "run_runner"
+catches = ["Exception"]
+index = 0
+reason = "reports a start that used the whole check time limit as a timeout, and raises any other start error as a runner fault"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/driver.py"
+function = "run_runner"
+catches = ["Exception"]
+index = 1
+reason = "reports a poll or collect error after the check time limit as a timeout, and raises any earlier error as a runner fault"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["TypeError", "ValueError"]
+index = 0
+reason = "returns an unavailable estimate when the adapter config is invalid"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["OSError", "ToolError"]
+index = 0
+reason = "returns an unavailable estimate when git cannot read the worktree status"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["ValueError"]
+index = 0
+reason = "returns an unavailable estimate that names a malformed test-times file"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.poll"
+catches = ["ToolError"]
+index = 0
+reason = "counts a failed GitHub request, returns not done for a few, and raises after the limit"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._record_ci"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "keeps the remote verdict when CI test times cannot be stored"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "continues cleanup when the remote branch listing fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a failed deletion of an old remote branch does not stop cleanup or the check"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 2
+reason = "continues cleanup when the local branch listing fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 3
+reason = "a failed deletion of an old local branch does not stop cleanup or the check"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._stop_run"
+catches = ["ToolError"]
+index = 0
+reason = "tries a failed run lookup or cancellation again until the lookup limit, and the caller then removes the branch"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "_read_times_or_default"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "uses default test times for grouping when the times file cannot be read"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "_run_failure_cause"
+catches = ["ToolError"]
+index = 0
+reason = "still reports the failed run conclusion when job details cannot be read"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_failed_start"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "a failed deletion of the remote branch during cleanup leaves the original fault"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_failed_start"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a failed deletion of the local branch during cleanup leaves the original fault"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "a remote branch that cannot be deleted does not change the check result"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a local branch that cannot be deleted does not change the check result"
+
+[[handler]]
 path = "orchestra/stage/deliver/finish.py"
 function = "_tour_seal_blocker"
 catches = ["TourEvidenceError"]
@@ -1728,13 +1856,6 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
 function = "_CheckExecution._split_plugin_attempt"
-catches = ["RunnerFault"]
-index = 0
-reason = "records a runner that could not load as a failed check naming the runner"
-
-[[handler]]
-path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
 catches = ["Exception"]
 index = 3
 reason = "records a child environment failure as a failed verification admission"
@@ -1742,31 +1863,40 @@ contract = "docs/guides/failure-contracts.md#Level runner records a crashed chec
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
-catches = ["Exception"]
-index = 4
-reason = "records a failed runner estimate as a failed check naming the runner and cause"
+function = "_CheckExecution._routed_attempt"
+catches = ["RunnerFault"]
+index = 0
+reason = "drops a runner that could not load and records its fault before trying the next one"
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
+catches = ["Exception"]
+index = 0
+reason = "drops a runner whose estimate raised and records its fault before trying the next one"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
+path = "orchestra/conductor/verification/levels/runner.py"
+function = "_CheckExecution._routed_attempt"
 catches = ["RunnerAdmissionError"]
 index = 0
-reason = "records a failed host admission as a failed check before it runs"
+reason = "records a failed host admission as a failed check before the next runner"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
 catches = ["RunnerFault"]
 index = 1
-reason = "records a runner fault as a failed check with the runner name and cause"
+reason = "drops a runner fault, records its cause and tries the next runner"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 
 [[handler]]
 path = "orchestra/conductor/verification/levels/runner.py"
-function = "_CheckExecution._split_plugin_attempt"
+function = "_CheckExecution._routed_attempt"
 catches = ["Exception"]
-index = 5
+index = 1
 reason = "records a failed conclusion as a failed plugin check with the cause"
 contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
 

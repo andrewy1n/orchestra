@@ -133,16 +133,22 @@ def _parse_routing(
     pool = string_list(raw_routing.get("pool", [DEFAULT_CHECK_RUNNER]), "verification.routing.pool")
     if not pool:
         raise ProjectConfigError("verification.routing.pool must name at least one runner")
+    seen_pool: set[str] = set()
     for name in pool:
         if name not in specs:
             raise ProjectConfigError(f"verification.routing.pool names an undefined runner: {name}")
-    if len(pool) > 1:
-        raise ProjectConfigError(
-            "verification.routing.pool names more than one runner; a router is not available yet"
-        )
+        if name in seen_pool:
+            raise ProjectConfigError(
+                f"verification.routing.pool names a runner more than once: {name}"
+            )
+        seen_pool.add(name)
     policy = _parse_policy(raw_routing.get("policy", "preference"))
     prefer = raw_routing.get("prefer_remote_within")
     prefer_s = None if prefer is None else _duration_seconds(prefer)
+    if prefer_s is not None and policy != "fastest":
+        raise ProjectConfigError(
+            "verification.routing.prefer_remote_within is valid only with the policy fastest"
+        )
     return CheckRouting(specs, pool, policy, prefer_s)
 
 

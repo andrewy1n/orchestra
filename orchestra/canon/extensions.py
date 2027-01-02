@@ -134,7 +134,7 @@ def _registrations(scope: PluginScope) -> tuple[PluginRegistration, ...]:
                 f"plugin entry point {entry.name!r} has no distribution identity"
             )
         api_version = _distribution_plugin_value(declared, PLUGIN_API_GROUP, "version")
-        config_shape_raw = _distribution_plugin_value(declared, PLUGIN_CONFIG_GROUP, entry.name)
+        config_shape_raw = _distribution_config_shape(declared, scope, entry.name)
         if api_version is None:
             raise PluginCatalogError(
                 f"distribution {name!r} must declare a {PLUGIN_API_GROUP} entry named v{PLUGIN_API_VERSION}"
@@ -198,16 +198,32 @@ def _distribution_plugin_value(
             for entry in declared
             if entry.group == group and entry.name.startswith("v") and entry.name[1:].isdigit()
         )
-    elif group == PLUGIN_CONFIG_GROUP:
-        values = tuple(
-            _decode_config_shape(entry.name.removeprefix(f"{name}__"))
-            if entry.name.startswith(f"{name}__")
-            else entry.value
-            for entry in declared
-            if entry.group == group and (entry.name.startswith(f"{name}__") or entry.name == name)
-        )
     else:
         values = ()
+    if len(values) != 1:
+        return None
+    return values[0]
+
+
+def _distribution_config_shape(
+    declared: tuple[metadata.EntryPoint, ...],
+    scope: PluginScope,
+    plugin_id: str,
+) -> str | None:
+    scoped_prefix = f"{scope}.{plugin_id}__"
+    plain_prefix = f"{plugin_id}__"
+    scoped: list[str] = []
+    plain: list[str] = []
+    for entry in declared:
+        if entry.group != PLUGIN_CONFIG_GROUP:
+            continue
+        if entry.name.startswith(scoped_prefix):
+            scoped.append(_decode_config_shape(entry.name[len(scoped_prefix) :]))
+        elif entry.name.startswith(plain_prefix):
+            plain.append(_decode_config_shape(entry.name[len(plain_prefix) :]))
+        elif entry.name == plugin_id:
+            plain.append(entry.value)
+    values = scoped if scoped else plain
     if len(values) != 1:
         return None
     return values[0]
