@@ -86,7 +86,7 @@ def _unsupported(revision: Revision, detail: str) -> dict[str, object]:
 def _capability() -> tuple[bool, str]:
     try:
         from orchestra.stage.deliver.dev_session import JobDevSession
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- the probe returns the error text
         return False, f"{type(error).__name__}: {error}"
     _ = JobDevSession
     return True, ""

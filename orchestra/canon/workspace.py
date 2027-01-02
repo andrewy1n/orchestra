@@ -78,6 +78,7 @@ class Workspace:
                 if access is not Access.WRITE:
                     raise
                 found = open_store(candidate, read_only=False)
+            # nosemgrep: orchestra.fail-loud-except -- a candidate with no store is not the workspace; try the next
             except (NoArtifactStoreError, StoreNotInitializedError):
                 continue
             except StoreBindingError as exc:

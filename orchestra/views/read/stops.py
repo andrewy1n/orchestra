@@ -64,6 +64,7 @@ def _event_files(repo: Path, phase: str | None) -> tuple[Path, ...]:
     root = deliver_root(repo)
     try:
         phases = sorted(path.name for path in root.iterdir() if path.is_dir())
+    # nosemgrep: orchestra.fail-loud-except -- a missing runs directory has zero phases
     except FileNotFoundError:
         return ()
     except OSError as exc:

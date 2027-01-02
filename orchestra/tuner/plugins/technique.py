@@ -184,6 +184,7 @@ def _is_json_value(value: object) -> bool:
     try:
         encoded = json.dumps(value, allow_nan=False)
         decoded: object = json.loads(encoded)
+    # nosemgrep: orchestra.fail-loud-except -- a predicate: not encodable means not a JSON value
     except (TypeError, ValueError):
         return False
     return type(decoded) is type(value) and decoded == value

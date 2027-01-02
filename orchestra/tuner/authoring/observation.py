@@ -38,6 +38,7 @@ def store_usable(cwd: Path | str) -> bool:
     """True when the subject cwd has an openable artifact store."""
     try:
         open_subject_store(Path(cwd))
+    # nosemgrep: orchestra.fail-loud-except -- a predicate: no openable store means unusable
     except (NoArtifactStoreError, StoreNotReady):
         return False
     return True
@@ -123,7 +124,7 @@ def maybe_record_observation(
         return record is not None
     except JobWriteError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- optional recording; the reason is printed
         print(f"observation record skipped: {exc}", file=sys.stderr)
         return False
 
@@ -175,7 +176,7 @@ def maybe_record_verdict_observation(
         return record is not None
     except JobWriteError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- optional recording; the reason is printed
         print(f"observation record skipped: {exc}", file=sys.stderr)
         return False
 

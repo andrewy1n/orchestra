@@ -53,6 +53,7 @@ class Landing:
 def _place(phase: Phase, root: Path) -> LandingPlace | None:
     try:
         return phase_place(phase, root)
+    # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no place
     except LandingPlaceError:
         return None
 
@@ -69,6 +70,7 @@ def rev_parse_token(root: Path, *refs: str) -> str | None:
         return None
     try:
         return Git(root, timeout=_TIMEOUT).resolve_refs(*refs)
+    # nosemgrep: orchestra.fail-loud-except -- None marks unreadable refs, so nothing is cached
     except ToolError:
         return None
 

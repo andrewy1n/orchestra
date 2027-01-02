@@ -490,6 +490,7 @@ def blueprint_phase_requirements(
             return has_published_landing(records, phase.subject)
         try:
             return not _gate_missing(project, records, phase, git)
+        # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no proof
         except LandingPlaceError:
             return False
 

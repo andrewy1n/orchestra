@@ -90,6 +90,7 @@ def _parse_failing_nodes(raw: JsonValue) -> list[str]:
     if isinstance(raw, str):
         try:
             loaded: JsonValue = json.loads(raw)
+        # nosemgrep: orchestra.fail-loud-except -- no readable node list means red is not proven, which fails closed
         except json.JSONDecodeError:
             return []
         if isinstance(loaded, list):

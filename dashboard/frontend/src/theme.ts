@@ -18,6 +18,7 @@ const STORAGE_KEY = "theme";
 function defaultStorage(): Storage | null {
 	try {
 		return window.localStorage;
+		// biome-ignore lint/plugin: blocked storage is a supported browser setting
 	} catch {
 		return null;
 	}
@@ -28,6 +29,7 @@ export function loadTheme(storage: Storage | null = defaultStorage()): Theme {
 	try {
 		const stored = storage?.getItem(STORAGE_KEY);
 		return stored === "light" || stored === "dark" ? stored : DEFAULT_THEME;
+		// biome-ignore lint/plugin: a failing storage loads the default theme
 	} catch {
 		return DEFAULT_THEME;
 	}
@@ -40,6 +42,7 @@ export function saveTheme(
 ): void {
 	try {
 		storage?.setItem(STORAGE_KEY, theme);
+		// biome-ignore lint/plugin: the theme still applies when it cannot be stored
 	} catch {}
 }
 

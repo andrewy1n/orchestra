@@ -25,6 +25,7 @@ def _loopback(host: str | None) -> bool:
         return True
     try:
         return host is not None and ipaddress.ip_address(host).is_loopback
+    # nosemgrep: orchestra.fail-loud-except -- a host that is not an IP address is not loopback, so deny
     except ValueError:
         return False
 
@@ -35,6 +36,7 @@ def authorize(request: Request, root: Path) -> bool:
     try:
         authority = urlsplit(f"//{host}")
         local_host = _loopback(authority.hostname)
+    # nosemgrep: orchestra.fail-loud-except -- an unparsable Host header is refused
     except ValueError:
         return False
     forwarded = any(name == "forwarded" or name.startswith("x-forwarded-") for name in headers)

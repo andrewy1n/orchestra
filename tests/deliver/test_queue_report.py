@@ -93,7 +93,7 @@ def test_report_parallel_peak(tmp_path: Path, end: int | None, status: str) -> N
     report = job.read_json_object(run_dir / "report.json")
     assert report is not None and (report["parallel"], report["peak_overlap"]) == (2, 2)
     markdown = (run_dir / "report.md").read_text()
-    assert "Parallel limit: 2." in markdown and "Peak overlap: 2." in markdown
+    assert "Limit on active phases: 2." in markdown and "Peak overlap: 2." in markdown
 
 
 def test_report_failure_keeps_the_result(tmp_path: Path) -> None:

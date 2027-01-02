@@ -555,7 +555,7 @@ def _run_main(world: World, argv: list[str]) -> Outcome:
                 code = main(argv)
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else str(exc.code)
-            except Exception:
+            except Exception:  # noqa: BLE001 -- the traceback is captured and asserted
                 code = "traceback"
                 err.write(traceback.format_exc())
     finally:

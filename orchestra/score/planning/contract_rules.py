@@ -83,6 +83,7 @@ def _shell_tokens(command: str) -> list[str] | None:
     lexer.whitespace_split = True
     try:
         return list(lexer)
+    # nosemgrep: orchestra.fail-loud-except -- None marks an unparsable command for the rule to judge
     except ValueError:
         return None
 

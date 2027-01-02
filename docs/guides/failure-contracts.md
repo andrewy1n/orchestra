@@ -238,23 +238,30 @@ original call error.
 A milestone step records an ordinary exception in its attempt counter and retries once.
 The second failure returns a stopped result with the step and error.
 A store lock returns a stopped result immediately.
-The terminal result carries the stop reason and phase for pollers.
+The terminal result carries the stop reason and phase for pollers, and the
+schedule fields with each phase stop.
 A poller can restart a crashed worker while it holds the milestone driver lock.
+After a shared cause, active phase threads end at their next step, sleep or
+claim wait, and the run waits at most `queue.shutdown_timeout_s` before it
+abandons them. An unexpected phase thread exception stops the other phases and
+the run raises that exception.
 
 ## Proof summary degrades when evidence is unreadable
 
 `proof_summary` returns a records-only audit, a change map from the given paths, and a Notice when the worktree is missing, the verification plan cannot load, or Git cannot read the diff.
+When Git cannot list the changed files or read the trust-surface diff, the summary states the cause.
 `GET /api/phase/review` keeps the rest of the response when the worktree is missing or the demo manifest is corrupt, and sets `demo_state` to `unavailable` for a corrupt manifest.
 
 ## Queue reports a failure and preserves pending work
 
 The queue records an item failure with its phase and detail and takes the
 next item. A shared blocker ends the run and returns the other running
-item to pending with an interrupted result and reason `queue-stopped`.
+items to pending with an interrupted result and reason `queue-stopped`.
 Items check for this stop between steps, around sleeps, and while waiting
-for an overlapping phase claim. Cancellation interrupts both running
-items and waits up to 30 seconds total for their threads before reporting
-`cancelled`. The poller with the driver lock restarts a worker that died
+for an overlapping phase claim. The active phase limit counts milestone
+phases and standalone phases as places shared by all items. Cancellation
+interrupts both running items and waits up to 30 seconds total for their
+threads before reporting `cancelled`. The poller with the driver lock restarts a worker that died
 without a result and charges each item that was running one crash. The
 queue runs serially while recovering charged items. Two crashes during
 an item stop that item. Repeated worker restarts without a finished item stop
@@ -313,7 +320,7 @@ A Ready landing checks that the retained tour digest matches the reviewed digest
 
 ## Missing tour job metadata is absent
 
-The optional tour script signature and reported defect files are read as empty metadata when absent or unreadable. A missing script signature still asks the tour job to write the script.
+An absent tour script signature or reported defect file is empty metadata. An existing file that is unreadable or malformed raises `TourEvidenceError` with the path. A missing script signature still asks the tour job to write the script.
 
 ## Tour failure goes back to the tour job
 

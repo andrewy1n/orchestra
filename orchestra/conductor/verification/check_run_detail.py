@@ -15,6 +15,7 @@ def plugin_body_lines(body: str, limit: int = DETAIL_LINE_LIMIT) -> tuple[str, .
     """Summary, counts and top items of a plugin JSON body; empty when the body is not one."""
     try:
         document: JsonValue = json.loads(body)
+    # nosemgrep: orchestra.fail-loud-except -- a body that is not a plugin JSON report has no detail lines
     except ValueError:
         return ()
     if not isinstance(document, dict):

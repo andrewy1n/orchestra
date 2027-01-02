@@ -33,12 +33,14 @@ def held_descriptor(directory: Path) -> int | None:
 def _holder(stat: os.stat_result) -> str:
     device = f"{os.major(stat.st_dev):02x}:{os.minor(stat.st_dev):02x}:{stat.st_ino}"
     locks: list[str] = []
+    # nosemgrep: orchestra.fail-loud-suppress -- the holder is optional detail in a lock error message
     with suppress(OSError):
         locks = Path("/proc/locks").read_text().splitlines()
     for line in locks:
         fields = line.split()
         if len(fields) >= 6 and fields[1] == "FLOCK" and fields[5] == device:
             pid = fields[4]
+            # nosemgrep: orchestra.fail-loud-suppress -- the command name is optional detail in a lock error message
             with suppress(OSError):
                 command = Path(f"/proc/{pid}/comm").read_text(errors="replace").strip()
                 return f" (held by PID {pid}, {command})"
@@ -72,6 +74,7 @@ def replica_lock(
         mode = fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH
         while True:
             try:
+                # nosemgrep: orchestra.fail-loud-suppress -- a held lock is retried until the deadline, which raises
                 with suppress(BlockingIOError):
                     fcntl.flock(fd, mode | fcntl.LOCK_NB)
                     break

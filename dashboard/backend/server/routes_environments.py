@@ -148,5 +148,6 @@ def _loopback(host: str | None) -> bool:
         return True
     try:
         return host is not None and ipaddress.ip_address(host).is_loopback
+    # nosemgrep: orchestra.fail-loud-except -- a host that is not an IP address is not loopback, so deny
     except ValueError:
         return False

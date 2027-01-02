@@ -143,8 +143,8 @@ class JobChannel:
                 conn, _addr = server.accept()
                 with conn:
                     self._handle(conn)
-            except OSError:
-                continue
+            except OSError as error:
+                print(f"warning: preview channel request failed: {error}", file=sys.stderr)
 
     def _handle(self, conn: socket.socket) -> None:
         conn.settimeout(_REQUEST_WAIT)
@@ -270,6 +270,7 @@ def main():
         conn.connect(SOCKET)
         try:
             conn.sendall((json.dumps(payload) + "\\n").encode("utf-8"))
+        # nosemgrep: orchestra.fail-loud-except -- the server replied and closed early; read the reply
         except BrokenPipeError:
             pass
         chunks = []

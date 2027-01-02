@@ -74,6 +74,7 @@ def _same_tree(left: Path, right: Path) -> bool:
     if left.is_file() and right.is_file():
         try:
             return left.read_bytes() == right.read_bytes()
+        # nosemgrep: orchestra.fail-loud-except -- an unreadable file does not match, so it is not trusted
         except OSError:
             return False
     if not (left.is_dir() and right.is_dir()):
@@ -370,6 +371,7 @@ class BaseAdapter:
                 return False
             try:
                 return destination.resolve() == source.resolve()
+            # nosemgrep: orchestra.fail-loud-except -- an unresolvable link does not match the source
             except OSError:
                 return False
         return _same_tree(destination, source)
@@ -393,6 +395,7 @@ class BaseAdapter:
             return False
         try:
             return destination.read_text(encoding="utf-8") == text
+        # nosemgrep: orchestra.fail-loud-except -- an unreadable file does not match, so it is not trusted
         except OSError:
             return False
 
@@ -428,10 +431,9 @@ class BaseAdapter:
         return set(self._marker_entries(marker))
 
     def _retired_skill_relative(self, destination: Path) -> str | None:
-        try:
-            return destination.relative_to(self.root).as_posix()
-        except ValueError:
+        if not destination.is_relative_to(self.root):
             return None
+        return destination.relative_to(self.root).as_posix()
 
     def _orchestra_owns_retired_skill(self, destination: Path, entries: set[str]) -> bool:
         relative = self._retired_skill_relative(destination)
@@ -440,6 +442,7 @@ class BaseAdapter:
         if destination.is_symlink():
             try:
                 resolved = destination.resolve()
+            # nosemgrep: orchestra.fail-loud-except -- an unresolvable link is not provably ours, so keep it
             except OSError:
                 return False
             source = (self.source_root / "skills" / destination.name).resolve()
@@ -449,6 +452,7 @@ class BaseAdapter:
             return False
         try:
             front = skill_frontmatter(skill.read_text(encoding="utf-8"))
+        # nosemgrep: orchestra.fail-loud-except -- an unreadable skill is not provably ours, so keep it
         except OSError:
             return False
         expected = RETIRED_FRONTMATTER.get(destination.name)
@@ -500,10 +504,8 @@ class BaseAdapter:
 
     def _retired_skill_label(self, destination: Path) -> str:
         for anchor in (self.root, self.base):
-            try:
+            if destination.is_relative_to(anchor):
                 return destination.relative_to(anchor).as_posix()
-            except ValueError:
-                continue
         return destination.as_posix()
 
     def read_marker(self) -> dict[str, object] | None:
@@ -511,6 +513,7 @@ class BaseAdapter:
             return None
         try:
             marker = json.loads(self.marker.read_text(encoding="utf-8"))
+        # nosemgrep: orchestra.fail-loud-except -- a damaged marker is not installed, so uninstall removes nothing
         except (OSError, json.JSONDecodeError):
             return None
         if not _is_string_object(marker) or marker.get("schema") != SCHEMA_VERSION:
@@ -542,6 +545,7 @@ class BaseAdapter:
                 return
             try:
                 current.rmdir()
+            # nosemgrep: orchestra.fail-loud-except -- rmdir fails on a directory that is not empty, so stop there
             except OSError:
                 return
             if current == self.root:

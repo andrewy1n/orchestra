@@ -15,6 +15,8 @@ from typing import TypeGuard
 
 _MODES = {"off": 0, "basic": 1, "standard": 2, "strict": 3, "recommended": 4, "all": 5}
 _SEVERITIES = {"none": 0, "off": 0, "information": 1, "warning": 2, "error": 3}
+# SIM105 rewrites try/except/pass into contextlib.suppress, so ignoring it hides nothing.
+_IGNORABLE_RULES = {"SIM105"}
 _MINIMUM_PYTHON = re.compile(r">=\s*(\d+\.\d+)")
 _SUPPRESSIONS = re.compile(
     r"#\s*(?:pyright:\s*(?:ignore(?!\[)|(?:basic|standard|off)\b|report[\w.]+\s*=\s*(?:false|off|none)\b)|(?:ruff:\s*)?noqa(?:\s*:\s*)?(?:\s+#.*)?$)",
@@ -203,7 +205,7 @@ def _compare_ruff(base_tools: dict[str, object], candidate_tools: dict[str, obje
         after_ignore = (_strings(candidate_lint.get("ignore")) or set()) | (
             _strings(candidate_lint.get("extend-ignore")) or set()
         )
-        if not after_ignore <= before_ignore:
+        if not after_ignore - _IGNORABLE_RULES <= before_ignore:
             failures.append("[tool.ruff.lint] adds ignored rules")
 
         before_length = base_ruff.get("line-length")
@@ -273,6 +275,7 @@ def has_unruled_suppression(line: str) -> bool:
 def unruled_suppression_lines(source: str, candidates: Collection[int]) -> list[int]:
     try:
         tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
+    # nosemgrep: orchestra.fail-loud-except -- untokenizable source has no comments; its syntax check fails
     except (tokenize.TokenError, SyntaxError):
         return []
     return sorted(

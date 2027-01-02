@@ -20,6 +20,12 @@
 			"tailwindDirectives": true
 		}
 	},
+	"overrides": [
+		{
+			"includes": ["src/**", "e2e/tour/**", "!**/*.test.ts", "!src/testing/**"],
+			"plugins": ["./lint/fail-loud.grit"]
+		}
+	],
 	"linter": {
 		"enabled": true,
 		"rules": {

@@ -47,6 +47,7 @@ ORCHESTRA_FLAGS: dict[str, tuple[str, ...]] = {
         "--cwd",
         "--exclude",
         "--foreground",
+        "--parallel",
         "--poll",
         "--prefer",
         "--runner",

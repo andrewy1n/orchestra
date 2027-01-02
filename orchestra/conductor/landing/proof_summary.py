@@ -135,8 +135,9 @@ def _build(
     parsed, review_notice = _review(index, phase)
     plan, plan_notice, plan_paths = _plan(records, phase, worktree, head, base, store)
     paths = changed_paths if changed_paths is not None else plan_paths
+    paths_notice = ""
     if not paths and worktree is not None:
-        paths = _git_paths(worktree, base, head)
+        paths, paths_notice = _git_paths(worktree, base, head)
     interfaces = ""
     if parsed is not None:
         interfaces = parsed["integration"].get("interfaces", "")
@@ -150,7 +151,7 @@ def _build(
         head=head,
         base=base,
         deviations=deviations,
-        notices=tuple(item for item in (plan_notice, review_notice) if item),
+        notices=tuple(item for item in (plan_notice, review_notice, paths_notice) if item),
     )
     audit = (
         _plan_audit(plan, head, base, parsed)
@@ -165,6 +166,7 @@ def _readable_worktree(worktree: Path | None) -> Path | None:
         return None
     try:
         return worktree if worktree.is_dir() else None
+    # nosemgrep: orchestra.fail-loud-except -- None makes the plan notice report the missing worktree
     except OSError:
         return None
 
@@ -354,19 +356,19 @@ def _trust_diff(
         return ()
     try:
         result = Git(worktree).run("diff", "--unified=0", f"{base}..{head}", "--", *paths)
-    except (OSError, ToolError, ValueError):
-        return ()
+    except (OSError, ToolError, ValueError) as error:
+        return (f"diff unavailable: {error}",)
     if result.returncode != 0:
-        return ()
+        return (f"diff unavailable: {result.stderr.strip()}",)
     lines = [line for line in result.stdout.splitlines() if line]
     return tuple(lines[:_DIFF_LINE_LIMIT])
 
 
-def _git_paths(worktree: Path, base: str, head: str) -> tuple[str, ...]:
+def _git_paths(worktree: Path, base: str, head: str) -> tuple[tuple[str, ...], str]:
     try:
-        return Git(worktree).changed_paths(base, head)
-    except (OSError, ToolError, ValueError):
-        return ()
+        return Git(worktree).changed_paths(base, head), ""
+    except (OSError, ToolError, ValueError) as error:
+        return (), f"Changed paths unavailable: {error}"
 
 
 def _change_map(paths: Sequence[str], interfaces: str) -> tuple[ChangeArea, ...]:
@@ -505,6 +507,7 @@ def _configured_checks(root: Path | None) -> tuple[tuple[str, str, str], ...]:
         return ()
     try:
         config = load_project_config(root)
+    # nosemgrep: orchestra.fail-loud-except -- the plan notice reports the config; list recorded check-runs
     except (OSError, ToolError, ValueError):
         return ()
     return tuple((check.id, check.dimension, check.kind) for check in config.checks.values())

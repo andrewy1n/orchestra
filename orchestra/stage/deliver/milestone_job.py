@@ -16,6 +16,7 @@ from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.milestone_runs import DRIVER_LOCK, WORKER_LOCK
 from orchestra.stage.deliver import job, milestone
+from orchestra.stage.deliver.milestone_schedule import parallel_limit
 from orchestra.stage.deliver.routing import NO_FLAGS, RunnerFlags
 from orchestra.tools import CliTool, pinned_code
 
@@ -28,6 +29,7 @@ class Request:
     store_root: Path
     store: Path | None
     flags: RunnerFlags
+    parallel: int = 1
 
 
 def _text(raw: JsonObject, key: str) -> str:
@@ -60,6 +62,7 @@ def request(directory: Path) -> Request:
         Path(_text(raw, "store_root")),
         Path(store) if store is not None else None,
         RunnerFlags(_runners(raw.get("prefer")), _runners(raw.get("exclude")), runner),
+        parallel_limit(raw.get("parallel", 1)),
     )
 
 
@@ -111,9 +114,11 @@ def start(
     slug: str,
     *,
     flags: RunnerFlags = NO_FLAGS,
+    parallel: int = 1,
 ) -> job.StartedDeliver:
     if flags.runner is not None and (flags.prefer or flags.exclude):
         raise ValueError("--runner cannot be used with --prefer or --exclude")
+    parallel_limit(parallel)
     milestone.validate_start(workspace, slug)
     directory = milestone.directory(repo, slug)
     driver_fd = _acquire(directory, slug)
@@ -133,6 +138,7 @@ def start(
                 "prefer": list(flags.prefer),
                 "exclude": list(flags.exclude),
                 "runner": flags.runner,
+                "parallel": parallel,
             },
         )
         milestone.reset_attempts(directory, user_start=True)
@@ -171,6 +177,7 @@ def run_foreground(
 def _restart(repo: Path, slug: str, directory: Path, run_dir: Path) -> None:
     try:
         driver_fd = _acquire(directory, slug)
+    # nosemgrep: orchestra.fail-loud-except -- a live driver holds the lock, so no restart
     except job.ActiveDeliver:
         return
     try:

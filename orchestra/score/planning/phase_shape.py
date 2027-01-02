@@ -217,6 +217,11 @@ def _share_witness(left: Sequence[str], right: Sequence[str]) -> str | None:
     return None
 
 
+def shared_files(left: Phase, right: Phase, records: Sequence[Record]) -> str | None:
+    """Return one shared file witness for two phases, or None when they do not overlap."""
+    return _share_witness(_effective_files(left, records), _effective_files(right, records))
+
+
 def _required_map(records: Sequence[Record]) -> dict[str, tuple[str, ...]]:
     from orchestra.score.planning.phase_contract import required_phase_slugs
 

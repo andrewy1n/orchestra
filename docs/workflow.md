@@ -125,9 +125,14 @@ A stopped run leaves the plan unwritten. The stop reasons are `open-decision`,
 
 `records-changed` means that a record the planner read changed, the base
 branch moved, or a record was added that belongs in the prompt: an
-architecture record, a standing constraint, or a phase of the same milestone.
-A phase outside the milestone does not stop the plan. `deliver milestone` and
-`deliver queue` then plan again, at most three times in total.
+architecture record, a standing constraint, or a new phase of the same
+milestone. A phase outside the milestone does not stop the plan. A change to
+`## Problem`, `## Approach`, `## Outcome` or the lifecycle state of another
+phase of the milestone does not stop it. A move of a `milestone/` base branch
+does not stop it when the new tip descends from the planned revision, changes
+no touchpoint, dependent, proof path or work-item touch, and passes the
+blueprint check at the new tip. `deliver milestone` and `deliver queue` then
+plan again, at most three times in total.
 
 ## Kinds
 

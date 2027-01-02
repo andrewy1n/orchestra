@@ -31,7 +31,7 @@ DEFAULT_AGENT_ADAPTER = "claude-cli"
 DEFAULT_FIX_RETRIES = 2
 DEFAULT_POLL_INTERVAL_SECONDS = 10
 DEFAULT_QUEUE_PARALLEL = 1
-MAX_PARALLEL = 2
+MAX_PARALLEL = 4
 StageName = Literal["task", "phase", "milestone"]
 PluginName = str
 TRIGGERS: tuple[str, ...] = (
@@ -257,7 +257,7 @@ QUEUE_FIELDS: tuple[SettingField, ...] = (
         DEFAULT_QUEUE_PARALLEL,
         None,
         _MACHINE_SOURCE,
-        "Queue items that may run at the same time.",
+        "Active phases that may run at the same time.",
     ),
 )
 

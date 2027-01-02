@@ -17,7 +17,7 @@ T = TypeVar("T")
 def _attempt(call: Callable[[], T]) -> tuple[T | None, Exception | None]:
     try:
         return call(), None
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the error is returned for the assertion
         return None, exc
 
 

@@ -148,12 +148,30 @@ def test_inherited_waits_ignore_machine_job_timeout(tmp_path: Path) -> None:
     assert updated.shutdown_timeout_s == 10
 
 
-@pytest.mark.parametrize("value", ["3", "0", '"2"'])
+@pytest.mark.parametrize("value", ["0", "5", '"2"'])
 def test_queue_parallel_rejects_invalid_values(tmp_path: Path, value: str) -> None:
     root = _repo(tmp_path)
     _global(f"[queue]\nparallel = {value}\n")
-    with pytest.raises(ProjectConfigError, match=r"queue\.parallel"):
+    with pytest.raises(ProjectConfigError, match=r"queue\.parallel.*1 to 4"):
         resolve_worktree(root, root)
+
+
+@pytest.mark.parametrize("parallel", [1, 2, 3, 4])
+def test_queue_parallel_accepts_range_in_every_scope(tmp_path: Path, parallel: int) -> None:
+    root = _repo(tmp_path, BASE + f"\n[queue]\nparallel = {parallel}\n")
+    assert resolve_worktree(root, root).queue_parallel == parallel
+    (root / "orchestra.toml").write_text(BASE, encoding="utf-8")
+    _global(f"[queue]\nparallel = {parallel}\n")
+    assert resolve_worktree(root, root).queue_parallel == parallel
+    (root / "orchestra.local.toml").write_text(
+        f"[queue]\nparallel = {parallel}\n", encoding="utf-8"
+    )
+    assert resolve_worktree(root, root).queue_parallel == parallel
+
+
+def test_queue_parallel_defaults_to_one(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    assert resolve_worktree(root, root).queue_parallel == 1
 
 
 def test_two_repositories_share_global_and_isolate_reset(tmp_path: Path) -> None:

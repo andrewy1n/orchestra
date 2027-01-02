@@ -163,6 +163,7 @@ def _checks_revision(project: Project, records: Sequence[Record], phase: Phase) 
         return landed_head(records, phase.subject)
     try:
         place = phase_place(phase, project.project_root)
+    # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no checked head
     except LandingPlaceError:
         return None
     if place.worktree.is_dir():

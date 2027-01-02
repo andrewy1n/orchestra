@@ -91,7 +91,7 @@ def run(directory: Path) -> int:
         }
         if root_text is not None:
             answer["root"] = root_text
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- written to the result for the parent
         answer = {
             "error": f"{type(error).__name__}: {error}",
             "run_s": time.monotonic() - started,

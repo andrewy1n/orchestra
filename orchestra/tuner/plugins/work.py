@@ -150,6 +150,7 @@ class RunnerReport:
     timed_out: bool = False
     cancelled: bool = False
     address: str | None = None
+    warnings: tuple[str, ...] = ()
 
     @property
     def reports(self) -> tuple[GroupReport, ...]:
@@ -162,6 +163,7 @@ class RunnerReport:
             "timed_out": self.timed_out,
             "cancelled": self.cancelled,
             "address": self.address,
+            "warnings": list(self.warnings),
         }
 
     @classmethod
@@ -183,6 +185,7 @@ class RunnerReport:
             timed_out=value.get("timed_out") is True,
             cancelled=value.get("cancelled") is True,
             address=address,
+            warnings=_strings(value.get("warnings", []), "warnings"),
         )
 
 

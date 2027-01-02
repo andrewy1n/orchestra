@@ -3,6 +3,8 @@
 - Use strict types. Give a one-line reason for any `any` or `@ts-ignore`.
 - Use one component per `.svelte` file. Put tests beside the source as `*.test.ts`.
 - Format with Biome.
+- Do not hide a failure in a `catch`. `npm run lint` rejects it. See
+  [Fail-loud lint rules](../../docs/testing.md#fail-loud-lint-rules).
 - Read [DESIGN.md](DESIGN.md) before you change what the dashboard shows. Show a mockup before you
   build a new page or make a large layout change.
 - Take colours, text sizes and corners from the tokens. `src/designRules.test.ts`,

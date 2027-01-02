@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT
 
 
@@ -85,6 +86,22 @@ def test_r8_unsorted_imports_fail() -> None:
 
 def test_r9_unformatted_file_fails() -> None:
     assert _ruff_rejects("value = [1,2,3]\n", "format --check", "Would reformat")
+
+
+@pytest.mark.parametrize(
+    ("handler", "code"),
+    [
+        ("except Exception:\n    value = 0\n", "BLE001"),
+        ("except OSError:\n    pass\n", None),
+        ("except Exception:  # noqa: BLE001 -- probe\n    pass\n", "S110"),
+    ],
+)
+def test_r10_fail_loud_rules(handler: str, code: str | None) -> None:
+    source = f"value = 1\ntry:\n    print(value)\n{handler}"
+    if code is None:
+        assert not _ruff_rejects(source, "check", "SIM105")
+    else:
+        assert _ruff_rejects(source, "check", code)
 
 
 def test_r11_basedpyright_baseline_is_removed() -> None:

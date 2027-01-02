@@ -61,8 +61,8 @@ files accept only `deliver.job_timeout_s`, `deliver.fix_retries`,
 `queue.parallel` and `[agents]`. The local file also accepts
 `dashboard.merge_users`. Machine files cannot set checks, levels, sandbox,
 builder checks, review or land policy. `queue.parallel` defaults to 1 and
-accepts 1 or 2; `deliver queue start` uses it when `--parallel` is omitted, and
-an explicit `--parallel` overrides it for that run.
+accepts 1 to 4; `deliver queue start` and `deliver milestone` use it when
+`--parallel` is omitted, and an explicit `--parallel` overrides it for that run.
 
 Settings activate at `phase-boundary` (`deliver.adapter`, `deliver.model`,
 `deliver.job_timeout_s`, `deliver.fix_retries`, `deliver.poll_interval_s`,

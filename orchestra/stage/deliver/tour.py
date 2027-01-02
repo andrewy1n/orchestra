@@ -33,14 +33,14 @@ def _signature(spec: TourSpec) -> str:
 
 
 def _read_object(path: Path) -> dict[str, object]:
-    if not path.is_file():
+    if not path.exists():
         return {}
     try:
         value: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    except (OSError, ValueError) as error:
+        raise TourEvidenceError(f"cannot read tour state {path}: {error}") from error
     if not is_string_mapping(value):
-        return {}
+        raise TourEvidenceError(f"cannot read tour state {path}: not a JSON object")
     return dict(value)
 
 
@@ -64,10 +64,16 @@ def _remember_script(log_dir: Path, worktree: Path, spec: TourSpec) -> None:
 
 
 def reported_defects(log_dir: Path, head: str) -> dict[str, str]:
-    stored = _read_object(log_dir / _DEFECTS).get(head)
-    if not is_string_mapping(stored):
+    path = log_dir / _DEFECTS
+    stored = _read_object(path).get(head)
+    if stored is None:
         return {}
-    return {key: item for key, item in stored.items() if isinstance(item, str)}
+    if not is_string_mapping(stored):
+        raise TourEvidenceError(f"cannot read tour state {path}: {head} is not a JSON object")
+    defects = {key: item for key, item in stored.items() if isinstance(item, str)}
+    if len(defects) != len(stored):
+        raise TourEvidenceError(f"cannot read tour state {path}: {head} holds a non-text defect")
+    return defects
 
 
 def _save_defects(log_dir: Path, head: str, defects: dict[str, str]) -> None:

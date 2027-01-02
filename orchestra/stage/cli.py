@@ -275,6 +275,7 @@ def _configure_deliver_milestone(parser: argparse.ArgumentParser) -> None:
     modes.add_argument("--poll", action="store_true", help="Report the latest run")
     modes.add_argument("--cancel", action="store_true", help="Stop the latest worker")
     modes.add_argument("--foreground", action="store_true", help="Run in this process")
+    parser.add_argument("--parallel", type=int, default=None, help="Maximum concurrent phases")
     parser.add_argument(
         "--wait", type=float, metavar="SECONDS", help="Wait for the worker when polling"
     )
@@ -291,10 +292,19 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
 
     if args.wait is not None and not args.poll:
         raise CommandError("--wait requires --poll")
+    if args.parallel is not None and (args.poll or args.cancel):
+        raise CommandError("--parallel cannot be used with --poll or --cancel")
     if (args.poll or args.cancel) and (args.runner or args.prefer or args.exclude):
         raise CommandError("runner flags require a start")
     if args.runner and (args.prefer or args.exclude):
         raise CommandError("--runner cannot be used with --prefer or --exclude")
+    if args.parallel is not None:
+        from orchestra.stage.deliver.milestone_schedule import parallel_limit
+
+        try:
+            parallel_limit(args.parallel)
+        except ValueError as error:
+            raise CommandError(f"{args.slug}: {error}") from error
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     try:
         repo = Git(start).primary_checkout()
@@ -309,6 +319,11 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
         else:
             workspace = resolve_for_command(start, Access.WRITE)
             flags = RunnerFlags(tuple(args.prefer), tuple(args.exclude), args.runner)
+            parallel = args.parallel
+            if parallel is None:
+                from orchestra.config.resolve import resolve_worktree
+
+                parallel = resolve_worktree(Git(start).root(), repo).queue_parallel
             if args.foreground:
                 milestone.validate_start(workspace, args.slug)
                 _, response = milestone_job.run_foreground(
@@ -323,10 +338,13 @@ def _deliver_milestone(args: argparse.Namespace) -> int:
                         render_brief=render_brief,
                         architecture_context=architecture_context,
                         flags=flags,
+                        parallel=parallel,
                     ),
                 )
             else:
-                worker = milestone_job.start(workspace, start, repo, args.slug, flags=flags)
+                worker = milestone_job.start(
+                    workspace, start, repo, args.slug, flags=flags, parallel=parallel
+                )
                 response = {
                     "state": "started",
                     "run_id": worker.run_id,
@@ -348,7 +366,7 @@ def _configure_queue(parser: argparse.ArgumentParser, *, operation: str) -> None
     if operation == "start":
         _configure_deliver_run(parser, positional=None)
         parser.add_argument("--until", required=True, help="Stop time with offset, or local HH:MM")
-        parser.add_argument("--parallel", type=int, default=None, help="Maximum concurrent items")
+        parser.add_argument("--parallel", type=int, default=None, help="Maximum active phases")
         return
     parser.add_argument("--cwd", help="Directory inside the repo (default: cwd)")
     if operation in ("add", "remove"):

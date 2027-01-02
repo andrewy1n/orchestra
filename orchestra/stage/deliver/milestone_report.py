@@ -17,6 +17,7 @@ from orchestra.score.planning.milestone import (
     section_entries,
 )
 from orchestra.score.planning.phase import Phase
+from orchestra.stage.deliver.milestone_schedule import ScheduleSummary
 from orchestra.tools import Git
 from orchestra.tools.github import GitHubPullRequestDetails
 from orchestra.tuner.catalog.scope import paths_in_scope
@@ -44,7 +45,14 @@ class CompletedPhase:
     commit: str
 
 
-def render(repo: Path, milestone: Record, completed: Sequence[CompletedPhase]) -> str:
+def render(
+    repo: Path,
+    milestone: Record,
+    completed: Sequence[CompletedPhase],
+    *,
+    schedule: ScheduleSummary | None = None,
+    chain: Sequence[str] = (),
+) -> str:
     config = load_project_config_at_revision(repo, "origin/main")
     git = Git(repo)
     phases: list[str] = []
@@ -75,13 +83,32 @@ def render(repo: Path, milestone: Record, completed: Sequence[CompletedPhase]) -
             milestone.get("body") or "", (item.phase.body for item in completed)
         )
     ]
-    sections = (
+    sections = [
         ("Phases", phases),
         ("Trust surface", trust),
         ("UI changes", ui),
         ("Deviations", deviations),
         ("Exit criteria", criteria),
-    )
+    ]
+    if schedule is not None and schedule.parallel > 1:
+        chain_text = " -> ".join(chain or (item.phase.subject for item in completed)) or "none"
+        waits = schedule.file_waits
+        ordered = [
+            *[item.phase.subject for item in completed],
+            *(
+                slug
+                for slug in sorted(waits)
+                if slug not in {item.phase.subject for item in completed}
+            ),
+        ]
+        wait_lines = [f"- {slug}: {waits.get(slug, 0.0):.2f} s" for slug in dict.fromkeys(ordered)]
+        schedule_lines = [
+            f"Longest chain: {chain_text}",
+            f"Peak active: {schedule.peak_active}",
+            "File waits:",
+            *wait_lines,
+        ]
+        sections.append(("Schedule", schedule_lines))
     return "\n\n".join(
         f"## {heading}\n\n" + "\n".join(lines or ["None."]) for heading, lines in sections
     )
