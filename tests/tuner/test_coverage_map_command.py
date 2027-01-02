@@ -100,6 +100,53 @@ def test_fetch_replaces_an_older_stored_map(
     assert json.loads((store / MAP_FILENAME).read_text(encoding="utf-8")) == VALID_MAP
 
 
+def _commits(root: Path, count: int) -> list[str]:
+    git = Git(root)
+    git.text("init", "-q")
+    identity = ("-c", "user.name=Map Test", "-c", "user.email=map@example.test")
+    made: list[str] = []
+    for number in range(count):
+        git.text(
+            *identity, "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", str(number)
+        )
+        made.append(git.head())
+    return made
+
+
+@pytest.mark.parametrize("stored_is_newer", [True, False])
+def test_fetch_keeps_the_map_built_at_the_later_commit(
+    tmp_path: Path, stub_gh: Path, monkeypatch: pytest.MonkeyPatch, stored_is_newer: bool
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    older, newer = _commits(root, 2)
+    store = tmp_path / "store"
+    store.mkdir()
+    stored, fetched = (newer, older) if stored_is_newer else (older, newer)
+    (store / MAP_FILENAME).write_text(json.dumps({**VALID_MAP, "commit": stored}))
+    monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, {**VALID_MAP, "commit": fetched})))
+
+    path = fetch_coverage_map(root, store, workflow="scheduled.yml", branch="main")
+
+    assert read_coverage_map(path).commit == newer
+
+
+def test_fetch_replaces_a_stored_map_whose_commit_is_not_in_the_clone(
+    tmp_path: Path, stub_gh: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    (fetched,) = _commits(root, 1)
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / MAP_FILENAME).write_text(json.dumps({**VALID_MAP, "commit": "b" * 40}))
+    monkeypatch.setenv("STUB_MAP", str(_artifact(tmp_path, {**VALID_MAP, "commit": fetched})))
+
+    path = fetch_coverage_map(root, store, workflow="scheduled.yml", branch="main")
+
+    assert read_coverage_map(path).commit == fetched
+
+
 def test_fetch_names_missing_gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     empty = tmp_path / "empty"
     empty.mkdir()
@@ -183,6 +230,7 @@ def test_fetch_command_reports_the_stored_path(
     assert code == 0
     report = json.loads(capsys.readouterr().out)
     assert report["op"] == "coverage-map-fetch"
+    assert report["commit"] == COMMIT
     assert read_coverage_map(Path(report["path"])).commit == COMMIT
 
 

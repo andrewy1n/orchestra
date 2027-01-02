@@ -886,7 +886,21 @@ path = "orchestra/stage/deliver/preflight.py"
 function = "_ensure_coverage_map"
 catches = ["CoverageMapFetchError", "OSError", "ToolError", "ValueError"]
 index = 0
-reason = "leaves the later task-close check to fail and name the fetch"
+reason = "adds the fetch failure to the refusal when the stored map stays unusable"
+
+[[handler]]
+path = "orchestra/stage/deliver/preflight.py"
+function = "_map_problem"
+catches = ["CoverageMapError"]
+index = 0
+reason = "returns the map problem so preflight can fetch a new map, then refuse with that problem"
+
+[[handler]]
+path = "orchestra/tuner/selection/coverage_map_fetch.py"
+function = "_stored_is_newer"
+catches = ["CoverageMapError"]
+index = 0
+reason = "lets a fetched map replace a missing or malformed stored map"
 
 [[handler]]
 path = "orchestra/conductor/agents/milestone_runs.py"

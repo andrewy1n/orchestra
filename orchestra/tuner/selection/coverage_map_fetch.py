@@ -6,10 +6,14 @@ import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from orchestra.tools import ToolError, ToolNotFoundError
+from orchestra.tools import Git, ToolError, ToolNotFoundError
 from orchestra.tools.errors import OrchestraError
 from orchestra.tools.github import GitHubGh
-from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
+from orchestra.tuner.selection.coverage_map import (
+    MAP_FILENAME,
+    CoverageMapError,
+    read_coverage_map,
+)
 
 ARTIFACT = "coverage-map"
 
@@ -35,10 +39,21 @@ def _download(client: GitHubGh, run: int, directory: Path) -> Path:
     return source
 
 
+def _stored_is_newer(root: Path, stored: Path, fetched_commit: str) -> bool:
+    try:
+        commit = read_coverage_map(stored).commit
+    except CoverageMapError:
+        return False
+    git = Git(root)
+    if commit == fetched_commit or None in (git.resolve(commit), git.resolve(fetched_commit)):
+        return False
+    return git.is_ancestor(fetched_commit, commit)
+
+
 def fetch_coverage_map(
     root: Path, store_dir: Path, *, workflow: str, branch: str, gh: GitHubGh | None = None
 ) -> Path:
-    """Download the newest map from the latest successful run of ``workflow`` on ``branch``."""
+    """Store the map from the latest successful run, unless the stored map is newer."""
     client = gh or GitHubGh(root)
     try:
         run = client.latest_successful_run(workflow, branch)
@@ -46,9 +61,11 @@ def fetch_coverage_map(
             raise CoverageMapFetchError("no-scheduled-run", f"{workflow} on {branch}")
         with TemporaryDirectory() as temp:
             source = _download(client, run, Path(temp))
-            read_coverage_map(source)
+            fetched = read_coverage_map(source)
             store_dir.mkdir(parents=True, exist_ok=True)
             destination = store_dir / MAP_FILENAME
+            if _stored_is_newer(root, destination, fetched.commit):
+                return destination
             staged = store_dir / f".{MAP_FILENAME}.tmp"
             shutil.copyfile(source, staged)
             staged.replace(destination)

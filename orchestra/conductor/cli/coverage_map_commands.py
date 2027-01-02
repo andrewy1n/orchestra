@@ -50,6 +50,7 @@ def _fetch(args: argparse.Namespace) -> int:
     from orchestra.canon.project import StoreBindingError
     from orchestra.canon.workspace import Access, data_dir
     from orchestra.config.project_config import load_project_config
+    from orchestra.tuner.selection.coverage_map import read_coverage_map
     from orchestra.tuner.selection.coverage_map_fetch import fetch_coverage_map
     from orchestra.tuner.selection.settings import base_branch, schedule_workflow
 
@@ -63,9 +64,10 @@ def _fetch(args: argparse.Namespace) -> int:
             workflow=schedule_workflow(config),
             branch=base_branch(config),
         )
+        commit = read_coverage_map(stored).commit
     except (OSError, RuntimeError, StoreBindingError, StoreError, ValueError) as error:
         raise CommandError(f"cannot fetch the coverage map: {error}") from error
-    emit_json({"ok": True, "op": "coverage-map-fetch", "path": str(stored)})
+    emit_json({"ok": True, "op": "coverage-map-fetch", "path": str(stored), "commit": commit})
     return 0
 
 
