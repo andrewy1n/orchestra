@@ -14,6 +14,7 @@ import {
 	setReviewState,
 	waitForPullRequests,
 } from "./blueprint-support.ts";
+import { waitForAll } from "./loaded.ts";
 import {
 	recordWalkthrough,
 	waitForLoaded,
@@ -141,16 +142,19 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				],
 			]) {
 				await page.goto(route);
+				await waitForAll(page);
 				await expect(page.locator(ready)).toBeVisible();
 				await capture(screen);
 			}
 			await page.goto(phaseUrl("bp-draft"));
+			await waitForAll(page);
 			await expect(page.locator("[data-phase-title]")).toBeVisible();
 			for (const tab of ["contract", "plan", "build", "review"]) {
 				await openTab(page, tab);
 				await capture(`phase-${tab}`);
 			}
 			await page.goto("/#/");
+			await waitForAll(page);
 			await expect(page.locator("[data-hub]")).toBeVisible();
 			await page.setViewportSize({ width, height: 900 });
 			await settle(page);
@@ -169,6 +173,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await expect(peek).toBeVisible();
 			await capture("work-environment", { fullPage: false });
 			await page.goto(`${phaseUrl("bp-build")}/tab/build`);
+			await waitForAll(page);
 			const environment = page.locator("[data-phase-environment]");
 			await expect(environment).toBeVisible();
 			await page.setViewportSize({ width, height: 900 });
@@ -183,6 +188,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await expect(environment).toBeFocused();
 			await capture("phase-environment", { fullPage: false });
 			await page.goto(`${phaseUrl("bp-build")}/tab/review`);
+			await waitForAll(page);
 			const launch = page.locator("[data-review-launch]");
 			await expect(launch).toBeVisible();
 			await page.setViewportSize({ width, height: 900 });
@@ -194,6 +200,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				await setReviewState(request, state);
 				await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/review`);
 				await page.reload();
+				await waitForAll(page);
 				await expect(
 					page
 						.locator(
@@ -228,6 +235,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 				await setLive(request, mode);
 				await page.goto(route);
 				await page.reload();
+				await waitForAll(page);
 				await expect(page.locator(ready).first()).toBeVisible();
 				await capture(screen);
 			}
@@ -238,13 +246,16 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await capture("phase-live-step", { fullPage: false });
 			await setLive(request);
 			await page.goto(phaseUrl("bp-done"));
+			await waitForAll(page);
 			await expect(page.locator("[data-phase-outcome]")).toBeVisible();
 			await capture("phase-done");
 			await page.goto("/#/ideas");
+			await waitForAll(page);
 			await page.locator('[data-item-row="work-walkthrough"] a.title').click();
 			await expect(page.locator("[data-idea-page]")).toBeVisible();
 			await capture("idea-detail");
 			await page.goto("/#/ideas");
+			await waitForAll(page);
 			await page.getByRole("button", { name: "New idea" }).click();
 			await expect(page.locator("[data-new-idea-form]")).toBeVisible();
 			await capture("idea-form");
@@ -252,6 +263,7 @@ test("capture the seeded dashboard", async ({ browser, request }, info) => {
 			await page.goto(
 				"/#/ideas/record-which-host-and-session-wrote-each-record",
 			);
+			await waitForAll(page);
 			await page.locator("[data-edit-idea]").click();
 			await expect(page.locator("[data-save-idea]")).toBeVisible();
 			await capture("idea-edit");
