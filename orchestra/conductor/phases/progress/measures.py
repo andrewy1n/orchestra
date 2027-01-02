@@ -12,6 +12,7 @@ from orchestra.canon.errors import RecordShapeError
 from orchestra.canon.types import Record
 from orchestra.conductor.agents.telemetry import (
     TelemetryError,
+    ensure_run_time,
     parse_timestamp,
     read_run_state,
     read_run_times,
@@ -123,15 +124,17 @@ def _changed_lines_value(phase: Phase, repo: Path, merged_head: str) -> str:
 
 def _delivery_time(phase: Phase, repo: Path, now: datetime) -> str:
     path = run_times_path(repo, phase.subject)
-    if not path.is_file():
-        return _not_measured("phase has no run time log")
     try:
+        state = read_run_state(repo, phase.subject)
+        if state is not None and state.status in ("done", "blocked", "failed"):
+            ensure_run_time(repo, phase.subject, state, match_started=True)
+        if not path.is_file():
+            return _not_measured("phase has no run time log")
         times = read_run_times(repo, phase.subject)
         total = sum(
             (parse_timestamp(item.ended_at) - parse_timestamp(item.started_at)).total_seconds()
             for item in times
         )
-        state = read_run_state(repo, phase.subject)
         if state is not None and state.status in ("running", "waiting", "stopped"):
             total += max(0.0, (now - parse_timestamp(state.started_at)).total_seconds())
         return f"{round(max(0.0, total))}s"

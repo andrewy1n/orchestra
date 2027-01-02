@@ -254,6 +254,64 @@ def test_opening_after_a_crashed_run_does_not_append_its_time_twice(tmp_path: Pa
     assert times[0] == interval
 
 
+def test_runs_with_the_same_timestamps_each_append_a_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    stamp = "2026-12-13T07:00:00Z"
+    monkeypatch.setattr("orchestra.stage.deliver.progress.now_text", lambda: stamp)
+    for _ in range(2):
+        progress = Progress(
+            repo / ".git" / "orchestra" / "deliver" / PHASE,
+            io.StringIO(),
+            repo=repo,
+            phase=PHASE,
+        )
+        progress.open_run(RunFlags())
+        progress.finish_run("done")
+
+    times = read_run_times(repo, PHASE)
+    assert [(item.started_at, item.ended_at) for item in times] == [
+        (stamp, stamp),
+        (stamp, stamp),
+    ]
+
+
+def test_opening_after_a_terminal_run_with_the_same_timestamp_appends_its_line(
+    tmp_path: Path,
+) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    stamp = "2026-12-13T07:00:00Z"
+    append_run_time(repo, PHASE, RunTime(started_at=stamp, ended_at=stamp, run_id="first"))
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status="done",
+            stage="finish",
+            started_at=stamp,
+            updated_at=stamp,
+            flags=RunFlags(),
+            run_id="second",
+        ),
+    )
+    progress = Progress(
+        repo / ".git" / "orchestra" / "deliver" / PHASE,
+        io.StringIO(),
+        repo=repo,
+        phase=PHASE,
+    )
+
+    progress.open_run(RunFlags())
+
+    times = read_run_times(repo, PHASE)
+    assert [(item.started_at, item.ended_at, item.run_id) for item in times] == [
+        (stamp, stamp, "first"),
+        (stamp, stamp, "second"),
+    ]
+
+
 def test_opening_after_a_recorded_terminal_run_with_a_later_update_keeps_one_line(
     tmp_path: Path,
 ) -> None:

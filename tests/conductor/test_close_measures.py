@@ -4,6 +4,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from canon_support import create
 from conductor_support import CLOSE_PHASE as PHASE
 from conductor_support import Landed, _git, make_landed
@@ -14,7 +15,9 @@ from orchestra.conductor.agents.telemetry import (
     RunFlags,
     RunState,
     RunTime,
+    StoredRunStatus,
     append_run_time,
+    read_run_times,
     run_times_path,
     write_run_state,
 )
@@ -229,6 +232,37 @@ def test_an_open_run_adds_its_time_until_close(tmp_path: Path) -> None:
     assert value.endswith("s")
     assert int(value[:-1]) >= 109
     assert int(value[:-1]) < 300
+
+
+@pytest.mark.parametrize("status", ["done", "blocked", "failed"])
+def test_close_records_a_terminal_run_missing_from_the_run_time_log(
+    tmp_path: Path, status: StoredRunStatus
+) -> None:
+    landed = make_landed(tmp_path)
+    started = "2026-12-13T07:00:00Z"
+    ended = "2026-12-13T07:05:00Z"
+    run_id = f"run-{status}"
+    write_run_state(
+        landed.repo,
+        RunState(
+            pid=os.getpid(),
+            phase=PHASE,
+            status=status,
+            stage="finish",
+            started_at=started,
+            updated_at=ended,
+            flags=RunFlags(),
+            run_id=run_id,
+        ),
+    )
+
+    result = landed.close(landed.states("MERGED"))
+
+    assert result.ready
+    assert _measure_lines(landed)["Delivery time"] == "300s"
+    assert read_run_times(landed.repo, PHASE) == [
+        RunTime(started_at=started, ended_at=ended, run_id=run_id)
+    ]
 
 
 def test_changed_lines_skip_binary_files(tmp_path: Path) -> None:

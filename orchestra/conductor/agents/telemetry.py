@@ -10,7 +10,7 @@ import fcntl
 import json
 import os
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -77,12 +77,14 @@ class RunState:
     waiting_until: str | None = None
     waiting_reason: str | None = None
     blocker: str | None = None
+    run_id: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
 class RunTime:
     started_at: str
     ended_at: str
+    run_id: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -255,6 +257,36 @@ def read_run_times(repo: Path, phase: str) -> list[RunTime]:
     return _read_jsonl(run_times_path(repo, phase), parse_run_time)
 
 
+def run_time_recorded(
+    times: Sequence[RunTime], state: RunState, *, match_started: bool = False
+) -> bool:
+    if state.run_id is not None:
+        return any(item.run_id == state.run_id for item in times)
+    return any(
+        item.started_at == state.started_at and (match_started or item.ended_at == state.updated_at)
+        for item in times
+    )
+
+
+def ensure_run_time(
+    repo: Path,
+    phase: str,
+    state: RunState,
+    *,
+    times: Sequence[RunTime] | None = None,
+    match_started: bool = False,
+) -> bool:
+    existing = read_run_times(repo, phase) if times is None else times
+    if run_time_recorded(existing, state, match_started=match_started):
+        return False
+    append_run_time(
+        repo,
+        phase,
+        RunTime(started_at=state.started_at, ended_at=state.updated_at, run_id=state.run_id),
+    )
+    return True
+
+
 def read_deliver_transcript(repo: Path, phase: str, name: str) -> str:
     """Read one bare `.transcript` or `.md` file inside the phase deliver directory."""
     return _transcript_path(repo, phase, name).read_text(encoding="utf-8")
@@ -321,6 +353,7 @@ def run_state_to_json(state: RunState) -> JsonObject:
     _put(entry, "waiting_until", state.waiting_until)
     _put(entry, "waiting_reason", state.waiting_reason)
     _put(entry, "blocker", state.blocker)
+    _put(entry, "run_id", state.run_id)
     return entry
 
 
@@ -340,11 +373,14 @@ def parse_run_state(entry: JsonObject) -> RunState:
         waiting_until=_optional_text(entry, "waiting_until"),
         waiting_reason=_optional_text(entry, "waiting_reason"),
         blocker=_optional_text(entry, "blocker"),
+        run_id=_optional_text(entry, "run_id"),
     )
 
 
 def run_time_to_json(run_time: RunTime) -> JsonObject:
-    return {"started_at": run_time.started_at, "ended_at": run_time.ended_at}
+    entry: JsonObject = {"started_at": run_time.started_at, "ended_at": run_time.ended_at}
+    _put(entry, "run_id", run_time.run_id)
+    return entry
 
 
 def parse_run_time(entry: JsonObject) -> RunTime:
@@ -352,7 +388,11 @@ def parse_run_time(entry: JsonObject) -> RunTime:
     ended = _required_text(entry, "ended_at")
     parse_timestamp(started)
     parse_timestamp(ended)
-    return RunTime(started_at=started, ended_at=ended)
+    return RunTime(
+        started_at=started,
+        ended_at=ended,
+        run_id=_optional_text(entry, "run_id"),
+    )
 
 
 def parse_timestamp(text: str) -> datetime:
