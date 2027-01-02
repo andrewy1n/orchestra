@@ -118,7 +118,24 @@ shared part to this table and to `src/gallery/Gallery.svelte`. A test compares t
 | Filter of a list, with counts                 | `FilterChips`                                                |
 | Action                                        | `Button` from `src/lib/components/ui/button`                 |
 | Tabs                                          | `Tabs` from `src/lib/components/ui/tabs`                     |
-| First load                                    | `LoadingSkeleton`                                            |
+| Server data that is not here yet              | `Loadable`                                                   |
+| Free text that is not here yet                | `LoadingLines`                                               |
+
+## Loading
+
+Every wait for server data looks the same. `Loadable` draws the real view with sample data and
+puts bones where its text, icons and shapes are, so no one draws a skeleton by hand. A graph,
+which is any `svg` larger than an icon, keeps its own shape and shows faintly.
+
+- The title, tabs, search and filters show at once and work. Keep them outside `Loadable`.
+- Only server data gets bones. A button or field inside a view stays as empty space.
+- The caller handles errors and empty results. `Loadable` handles only the wait.
+- The view takes its data from the snippet argument and has one root element.
+- Sample data is typed with the API types, in `src/lib/parts/loading/samples.ts`.
+- A part that fetches its own data calls `inSample()` and does not fetch for a sample.
+- A mark that shows a job at work, such as a spinner in a check row, is not a loading state.
+
+`src/loading.test.ts` checks that no source file has another loading message.
 
 ## Tokens
 
