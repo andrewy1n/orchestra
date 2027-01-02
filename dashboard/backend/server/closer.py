@@ -36,9 +36,9 @@ class MergedPhaseCloser:
         self._reported: set[str] = set()
 
     def start(self) -> None:
-        threading.Thread(target=self._run, name="close-merged", daemon=True).start()
+        threading.Thread(target=self._sweep_forever, name="close-merged", daemon=True).start()
 
-    def _run(self) -> None:
+    def _sweep_forever(self) -> None:
         while True:
             self.sweep()
             time.sleep(SWEEP_SECONDS)
