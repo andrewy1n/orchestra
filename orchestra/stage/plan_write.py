@@ -345,7 +345,7 @@ def _protected_outline(body: str) -> tuple[str, ...]:
                 protected.extend((previous, line))
             else:
                 protected.append(line)
-        elif not editable:
+        elif not editable and line.strip():
             protected.append(line)
         previous = line
     return tuple(protected)

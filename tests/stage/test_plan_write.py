@@ -386,6 +386,18 @@ def test_protected_outline(tmp_path: Path, old: str, new: str) -> None:
     assert project.records() == before
 
 
+def test_outline_may_change_blank_lines_around_protected_text(tmp_path: Path) -> None:
+    project, repo = world(tmp_path)
+    phase = phase_record(project)
+    body = phase.get("body", "") + "\n## Requires\n\nnone\n\n\n## Provides\n\nAPI\n"
+    project.supersede(phase["id"], body=body)
+    outline = body.replace("\n\n\n", "\n\n").replace("\n\np\n", "\n\nUpdated problem.\n")
+    answer = reply(outline=outline).replace("<<< BLUEPRINT >>>", "\n<<< BLUEPRINT >>>")
+    outcome = run(project, repo, scripted([answer, PASS]))
+    assert outcome.exit_code == 0
+    assert "Updated problem." in phase_record(project).get("body", "")
+
+
 @pytest.mark.parametrize("role", ["plan", "review"])
 @pytest.mark.parametrize("changed_path", ["changed", ".canon/ignored.db"])
 def test_job_changes_are_detected_and_removed(tmp_path: Path, role: str, changed_path: str) -> None:
