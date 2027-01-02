@@ -185,6 +185,31 @@ def test_cursor_parses_status_and_model_lines(
     assert found.models == ModelCatalog.available(("gpt-5", "sonnet-4"))
 
 
+def test_cursor_skips_the_heading_and_tip_around_the_model_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tree: Path
+) -> None:
+    _install(
+        tmp_path,
+        monkeypatch,
+        "cursor-agent",
+        {
+            "status --format json": _ok(json.dumps({"isAuthenticated": True})),
+            "models": _ok(
+                "Available models\n\n"
+                "auto - Auto (default)\n"
+                "gpt-5.3-codex-low - Codex 5.3 Low\n\n"
+                "Tip: use --model <id> (or /model <id> in interactive mode) to switch. "
+                "Parameterized models also accept quoted overrides, "
+                "e.g. --model 'claude-opus-4-8[context=1m,effort=high,fast=false]'.\n"
+            ),
+        },
+    )
+
+    found = CursorAdapter().discover(tree)
+
+    assert found.models == ModelCatalog.available(("auto", "gpt-5.3-codex-low"))
+
+
 def test_cursor_signed_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tree: Path) -> None:
     _install(
         tmp_path,
