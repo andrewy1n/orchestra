@@ -45,7 +45,10 @@ describe("part gallery", () => {
 
 	it("renders each phase state and need", async () => {
 		app = await mountApp(Gallery);
-		expect(document.querySelectorAll("[data-phase-card]")).toHaveLength(3);
+		const cards = [...document.querySelectorAll("[data-phase-card]")];
+		expect(
+			cards.filter((card) => !card.closest("[data-loading]")),
+		).toHaveLength(3);
 		expect(document.querySelectorAll("[data-needs]")).toHaveLength(2);
 		expect(document.querySelectorAll(".surface .surface")).toHaveLength(0);
 	});

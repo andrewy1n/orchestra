@@ -15,7 +15,8 @@
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
-  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import ModelName from "$lib/parts/ModelName.svelte";
   import Peek from "$lib/parts/Peek.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
@@ -73,6 +74,8 @@
     saveTheme(theme);
     applyTheme(theme);
   }
+
+  const pendingPhases = $state<(typeof phases)[number]["item"][] | null>(null);
 </script>
 
 <main class="page grid gap-10 px-4 py-8 sm:px-8" data-gallery>
@@ -249,8 +252,18 @@
     </div>
   </Sample>
 
-  <Sample title="LoadingSkeleton" use="The first load of a page.">
-    <LoadingSkeleton screen="work" />
+  <Sample title="Loadable" use="A view that waits for server data. It draws the view with sample data.">
+    <Loadable data={pendingPhases} sample={phases.map(({ item }) => item)} label="phases">
+      {#snippet children(items)}
+        <div class="grid gap-3">
+          {#each items.slice(0, 1) as item (item.subject)}<PhaseCard {item} />{/each}
+        </div>
+      {/snippet}
+    </Loadable>
+  </Sample>
+
+  <Sample title="LoadingLines" use="Text, a preview or a hover panel that waits for server data.">
+    <LoadingLines label="text" card />
   </Sample>
 
   <Sample title="Colour" use="Colour means progress, a block or a failure.">
