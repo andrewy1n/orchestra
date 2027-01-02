@@ -162,6 +162,10 @@ class MilestonePulls(Pull):
         pull.squash_merge(number, expected_head)
         self.commits[number] = pull.base_tip()
 
+    def pull_request_state(self, number: int) -> tuple[str, str]:
+        pull = self._pull(number)
+        return ("MERGED" if pull.merged else "OPEN"), pull.head
+
     def merge_commit_sha(self, number: int) -> str:
         return self.commits[number]
 

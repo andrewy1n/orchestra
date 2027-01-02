@@ -350,14 +350,14 @@ merge_timeout_s = 900         # default: deliver.job_timeout_s
 
 [queue]
 shutdown_timeout_s = 900      # default: deliver.job_timeout_s
-parallel = 1                  # 1 or 2
+parallel = 1                  # 1 to 4
 ```
 
 `land.merge_timeout_s` limits merge, sync and post-merge waits.
 `queue.shutdown_timeout_s` limits how long the queue waits for running items
 after a stop. Those waits inherit the project `deliver.job_timeout_s` and ignore
 a machine override of the job timeout unless the wait field itself is set.
-`queue.parallel` defaults to 1 and accepts 1 or 2. `queue.shutdown_timeout_s`
+`queue.parallel` defaults to 1 and accepts 1 to 4. `queue.shutdown_timeout_s`
 and `queue.parallel` activate at the next queue run. `deliver.job_timeout_s`
 still limits each agent job and the finish wait. Each timeout field is a
 positive integer when present. An unknown key in `[queue]` is a config error.
@@ -778,21 +778,60 @@ the blueprint changes or the contradiction is resolved.
 Run `orchestra deliver milestone <slug>` to start a detached worker. The command prints the run ID.
 Use `--foreground` to run in the calling process. Use `--poll` to read the latest result.
 Add `--wait <seconds>` to wait and restart a crashed worker. Use `--cancel` to stop the worker group.
+`--parallel <n>` accepts 1 to 4 active phases and cannot be used with `--poll` or
+`--cancel`. Without it the run uses `queue.parallel`. The detached worker keeps
+the limit in `request.json` and uses it again after a restart. A request without
+the value means 1. `--foreground` uses the same limit.
 
 The loop creates `milestone/<slug>` from `origin/main` when needed.
-It syncs, plans and delivers one phase at a time in ordinal order.
-A resume reads the current records, Git refs and pull requests.
-It reuses written plans and resumes incomplete delivery or close steps.
-Two step failures or three worker crashes stop the run.
+With a limit of 1 it syncs, plans and delivers phases one at a time in ordinal
+order. With a higher limit it starts each ready phase while a place is free.
+A phase is ready when each phase in its `## Requires` is done and, for a phase
+of this milestone, closed on the milestone branch. Phases with progress start
+first, then the others, each group in ordinal order. Before planning, overlapping
+files from the blueprint or `## Shape` make a ready phase wait without a place.
+After planning, phases take ordered claims on their planned files and release
+them when they close or stop. A phase stops with `plan-refused` when no phase
+is active, no phase stopped and no open phase can become ready.
 
 The loop sets the Landing base before planning.
 A phase with plans or work on another base stops with `base-mismatch`.
+A resume reads the current records, Git refs and pull requests.
+It reuses written plans and resumes incomplete delivery or close steps.
+A phase that merges changes a file that another active phase also changed makes
+that phase merge the new base and verify again at the new head. Phases merge,
+close and wait for their post-merge workflow one at a time.
+When no phase of the milestone is active, the run syncs from `main` before a
+phase without progress starts. With an active phase it skips that sync.
+Two step failures or three worker crashes stop the run.
+
+A phase stop does not stop independent phases, and a phase that requires the
+stopped phase does not start. Store locks, no runner, an open post-merge finding
+and the same environment failure in two phases of the run stop the whole run.
+After a shared cause, active phases end at their next step, sleep or claim wait,
+and the run waits at most `queue.shutdown_timeout_s` for them. After a stop time,
+no phase without progress starts and active phases finish. The result names the
+shared cause, else the first phase stop, else `stop-time`. Cancellation writes a
+`cancelled` result, waits at most 30 seconds for phase threads, and ends the
+worker process and its jobs. A SIGTERM stops the scheduler, waits at most 30
+seconds, and then writes the result.
+
 Each stop names a reason and phase.
 Planning stops give `plan-refused` or `plan-<reason>`.
 Sync stops give `sync-conflict`, `sync-failed` or `sync-stale`.
 Delivery stops give `phase-failed`, `migration`, `contract-deviation` or `needs-human`.
 An open post-merge finding gives `post-merge-failed`.
 Store locks and exhausted retries give `store-failure` and `crash-limit`.
+A repeated environment failure gives `environment-failure`.
+
+The milestone directory records `schedule.jsonl`: one line when a phase becomes
+active and one when it ends, with the time, phase, limit, number of active
+phases and, at the end, `file_wait_s`. The wait is the time the phase waited only
+for files before planning and at its claim. `result.json` carries `parallel`,
+`peak_active`, `longest_chain`, `file_waits` and `stops`. A log line that cannot
+be parsed raises an error that names the path. A logged run with a limit above 1
+adds a `## Schedule` section to the final pull request body with the chain, the
+peak and the file wait of each phase from the whole log.
 
 After the phases close and post-merge checks clear, the loop opens or updates one Ready pull request to `main`.
 Its body lists phase pull requests and merge commits, trust-surface changes, UI changes, deviations and exit criteria.
@@ -816,10 +855,14 @@ standalone phase, or `remove --finished` to clear completed and stopped items.
 Start the worker with `orchestra deliver queue start --until 06:00`. The
 time can be the next local occurrence of `HH:MM` or an ISO 8601 time with an
 offset. Start accepts the same runner flags as `deliver milestone`.
-The default is `queue.parallel`, which is one item at a time unless a project,
-global or local file sets it. Use `--parallel 2` to run two items in
-queue order for that start. Phases whose planned file patterns overlap wait for one
-another in claim order. The worker finishes work already in progress
+The default is `queue.parallel`, which is 1 unless a project, global or local
+file sets it. `--parallel <n>` accepts 1 to 4 for that start. The limit counts
+active phases across all items: each active phase of each milestone and each
+standalone phase takes one place from its planning step to its close or stop.
+A milestone without a free place waits and continues when any item frees a
+place. In a queue run the file claims cover all items, so phases whose planned
+file patterns overlap wait for one another in claim order. A limit of 1 keeps
+the serial item path. The worker finishes work already in progress
 and checks the deadline before starting the next item or a new phase,
 including after a phase waits for a file claim. A standalone item ends at
 a Ready pull request. The milestone ends at its Ready pull request to main.
@@ -832,11 +875,12 @@ signals the worker and returns interrupted items to pending.
 
 The queue continues after item failures. Store failures, unavailable runners,
 open post-merge findings, and a repeated environment failure stop the run.
-Poll returns the paths to the Markdown and JSON morning reports. Remove and
-add an item again to retry a stopped item.
+Poll returns the paths to the Markdown and JSON morning reports. The report
+calls the configured value the limit on active phases and keeps peak overlap as
+a measure of items. Remove and add an item again to retry a stopped item.
 
 For the overnight run, start with `--parallel 2` and the desired stop time.
 After the worker exits, use the paths from `poll` to open `report.md` or
 `report.json` and the adjacent `result.json`. Record the run ID, configured
-parallel limit, measured peak overlap, item outcomes, and final stop reason
-from those files in the phase outcome for exit criterion 4.
+limit on active phases, measured peak overlap, item outcomes, and final stop
+reason from those files in the phase outcome for exit criterion 4.

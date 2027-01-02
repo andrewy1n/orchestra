@@ -5,11 +5,10 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
 from functools import partial
 from pathlib import Path
 from queue import Empty, SimpleQueue
-from threading import Thread
+from threading import Condition, Thread
 from typing import Literal, TextIO
 
 from orchestra.canon.errors import StoreError
@@ -17,7 +16,6 @@ from orchestra.canon.job import refuse_job_write
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.agents.ledger import Clock
-from orchestra.conductor.agents.telemetry import read_events
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import (
@@ -43,6 +41,11 @@ from orchestra.stage.deliver import (
     queue_store,
 )
 from orchestra.stage.deliver.finish import ClientFor
+from orchestra.stage.deliver.milestone_schedule import (
+    Places,
+    environment_failure_signature,
+    parallel_limit,
+)
 from orchestra.stage.deliver.routing import (
     NO_FLAGS,
     AdapterFor,
@@ -63,12 +66,6 @@ _EXIT_CODES = {
 }
 
 
-def parallel_limit(value: object) -> int:
-    if type(value) is not int or not 1 <= value <= MAX_PARALLEL:
-        raise ValueError(f"--parallel must be between 1 and {MAX_PARALLEL}")
-    return value
-
-
 @dataclass(frozen=True)
 class Runner:
     workspace: Workspace
@@ -82,6 +79,8 @@ class Runner:
     client_for: ClientFor = github_client
     clock: Clock = time.time
     sleep: Sleep = time.sleep
+    places: Places | None = None
+    claims: queue_claims.Claims | None = None
 
     def item(
         self,
@@ -113,6 +112,10 @@ class Runner:
                         may_start_phase=may_start,
                         gate=gate,
                         cancelled=cancelled,
+                        parallel=self.places.limit if self.places is not None else 1,
+                        places=self.places,
+                        claims=self.claims,
+                        handle_interrupt=False,
                     ),
                 )
             except job.ActiveDeliver as error:
@@ -224,26 +227,9 @@ class Runner:
             pull = latest_pull_request(records, result.phase)
             if pull is not None:
                 fields["url"] = pull.url
-            phase = current_phase_model(result.phase, records)
-            if result.reason == "phase-failed" and phase is not None:
-                try:
-                    place = phase_place(phase, self.repo)
-                except LandingPlaceError:
-                    return fields
-                blocked = next(
-                    (
-                        event
-                        for event in reversed(read_events(place.repo, result.phase))
-                        if event.kind == "BLOCKED"
-                    ),
-                    None,
-                )
-                if (
-                    blocked is not None
-                    and blocked.owner == "environment"
-                    and datetime.fromisoformat(blocked.at).timestamp() >= started
-                ):
-                    fields["failure_signature"] = [blocked.fields.get("reason"), blocked.summary]
+            signature = environment_failure_signature(self.workspace, self.repo, result, started)
+            if signature is not None:
+                fields["failure_signature"] = signature
         return fields
 
 
@@ -398,8 +384,14 @@ def _item_thread(
     may_start: Callable[[], bool],
     claims: queue_claims.Claims,
     results: SimpleQueue[tuple[tuple[str, str], JsonObject | BaseException]],
+    condition: Condition,
 ) -> None:
     key = queue_store.key(item)
+
+    def report(payload: JsonObject | BaseException) -> None:
+        results.put((key, payload))
+        with condition:
+            condition.notify_all()
 
     def check_stop() -> None:
         if claims.stopped.is_set():
@@ -428,9 +420,9 @@ def _item_thread(
         result = local.item(root, kind, slug, may_start, gate, claims.stopped.is_set)
         outcome = local.outcome(result, run_id, started)
     except BaseException as error:
-        results.put((key, error))
+        report(error)
     else:
-        results.put((key, outcome))
+        report(outcome)
 
 
 def _interrupted_outcome(
@@ -453,6 +445,7 @@ def _interrupted_outcome(
 class Running:
     item: JsonObject
     thread: Thread
+    holds_place: bool = False
 
 
 def _parallel_loop(
@@ -463,9 +456,11 @@ def _parallel_loop(
     limit: int,
     may_start: Callable[[], bool],
     claims: queue_claims.Claims,
+    places: Places,
     active: dict[tuple[str, str], Running],
 ) -> tuple[str, str]:
     results: SimpleQueue[tuple[tuple[str, str], JsonObject | BaseException]] = SimpleQueue()
+    condition = places.condition
     timeout = resolve_worktree(runner.repo, runner.repo).shutdown_timeout_s
     opened = runner.workspace.opened
     workspace = (
@@ -473,11 +468,12 @@ def _parallel_loop(
         if opened is not None
         else runner.workspace
     )
-    worker = replace(runner, workspace=workspace)
+    worker = replace(runner, workspace=workspace, places=places, claims=claims)
     reason = detail = ""
     failure: BaseException | None = None
     stop_deadline: float | None = None
     serial = False
+    waiting_for: str | None = None
     run_id = run_dir.name
     while True:
         if not reason and failure is None and results.empty():
@@ -486,28 +482,85 @@ def _parallel_loop(
                 serial = any(
                     type(item["crashes"]) is int and item["crashes"] > 0 for item in pending
                 )
-            if pending and len(active) < (1 if serial else limit):
-                selected = _next(root, run_id, until, runner.clock)
-                if selected == "stop-time":
-                    reason, detail = "stop-time", "The queue stop time passed."
-                elif selected is not None:
-                    item, started = selected
-                    thread = Thread(
-                        target=_item_thread,
-                        args=(worker, root, run_id, item, started, may_start, claims, results),
-                        daemon=True,
-                    )
-                    active[queue_store.key(item)] = Running(item, thread)
-                    thread.start()
-                    continue
+            waiting_for = None
+            if pending:
+                kind, _ = queue_store.key(pending[0])
+                effective_limit = 1 if serial else limit
+                can_start = len(active) < effective_limit
+                if can_start and kind == "phase":
+                    can_start = places.active < places.limit
+                if can_start:
+                    reserved = False
+                    if kind == "phase":
+                        reserved = places.try_acquire()
+                        can_start = reserved
+                    if can_start:
+                        selected = _next(root, run_id, until, runner.clock)
+                        if selected == "stop-time":
+                            if reserved:
+                                places.release()
+                            reason, detail = "stop-time", "The queue stop time passed."
+                        elif selected is not None:
+                            item, started = selected
+                            thread = Thread(
+                                target=_item_thread,
+                                args=(
+                                    worker,
+                                    root,
+                                    run_id,
+                                    item,
+                                    started,
+                                    may_start,
+                                    claims,
+                                    results,
+                                    condition,
+                                ),
+                                daemon=True,
+                            )
+                            active[queue_store.key(item)] = Running(item, thread, reserved)
+                            thread.start()
+                            continue
+                        elif reserved:
+                            places.release()
+                    else:
+                        waiting_for = kind
+                else:
+                    waiting_for = kind
         if not active:
             break
         wait = None if stop_deadline is None else max(0.0, stop_deadline - time.monotonic())
+
+        def can_wake(
+            reason: str = reason,
+            failure: BaseException | None = failure,
+            waiting_for: str | None = waiting_for,
+            serial: bool = serial,
+        ) -> bool:
+            if not results.empty():
+                return True
+            if reason or failure is not None or waiting_for is None:
+                return False
+            effective_limit = 1 if serial else limit
+            if len(active) >= effective_limit:
+                return False
+            if waiting_for == "phase":
+                return places.active < places.limit
+            return True
+
+        with condition:
+            if not can_wake():
+                if wait is None:
+                    condition.wait_for(can_wake)
+                else:
+                    condition.wait_for(can_wake, timeout=wait)
         try:
-            key, outcome = results.get(timeout=wait)
+            key, outcome = results.get_nowait()
         except Empty:
             break
-        item = active.pop(key).item
+        running = active.pop(key)
+        if running.holds_place:
+            places.release()
+        item = running.item
         if isinstance(outcome, BaseException):
             if failure is None:
                 failure = outcome
@@ -543,7 +596,9 @@ def run(
     on_stop: Callable[[], object] = lambda: None,
 ) -> JsonObject:
     parallel_limit(parallel)
-    claims = queue_claims.Claims()
+    condition = Condition()
+    claims = queue_claims.Claims(condition)
+    places = Places(parallel, condition) if parallel > 1 else None
     active: dict[tuple[str, str], Running] = {}
     clock = runner.clock
 
@@ -558,8 +613,11 @@ def run(
             )
         refuse_job_write(runner.workspace.open().store_path)
         if parallel > 1:
+            assert places is not None
             runner.checked_records()
-            return _parallel_loop(root, run_dir, until, runner, parallel, may_start, claims, active)
+            return _parallel_loop(
+                root, run_dir, until, runner, parallel, may_start, claims, places, active
+            )
         while True:
             if not any(item["status"] == "pending" for item in queue_store.items(root)):
                 return "complete", ""

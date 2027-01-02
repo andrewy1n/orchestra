@@ -49,9 +49,9 @@ runpy.run_module(module, run_name="__main__")
     return monkeypatch
 
 
-@pytest.mark.parametrize("parallel", [0, 3])
+@pytest.mark.parametrize("parallel", [0, 5])
 def test_start_rejects_parallel_outside_range(tmp_path: Path, parallel: int) -> None:
-    with pytest.raises(ValueError, match="--parallel"):
+    with pytest.raises(ValueError, match=r"--parallel.*1 to 4"):
         queue_job.start(Workspace(tmp_path), tmp_path, tmp_path, "06:00", parallel=parallel)
 
 
@@ -75,7 +75,7 @@ def test_request_reads_parallel_and_defaults_for_old_runs(tmp_path: Path) -> Non
         queue_job.request(tmp_path)
 
 
-@pytest.mark.parametrize("parallel", [1, 2])
+@pytest.mark.parametrize("parallel", [1, 2, 3, 4])
 def test_worker_holds_driver_and_cancel_requeues_item(
     tmp_path: Path, detached: pytest.MonkeyPatch, parallel: int
 ) -> None:
