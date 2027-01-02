@@ -204,6 +204,40 @@ describe("run story", () => {
 		expect(calls.some((url) => url.includes("run=run-7&name=unit"))).toBe(true);
 	});
 
+	it("keeps a scrolled live chat in place while the run story updates", async () => {
+		await show(
+			story({
+				running: true,
+				steps: [storyStep({ id: "live", result: "running" })],
+			}),
+		);
+		q("[data-live-step] button")?.click();
+		await settle();
+		const box = document.querySelector<HTMLElement>(
+			"[data-step-dialog] section.box",
+		);
+		expect(box).not.toBeNull();
+		if (!box) return;
+		let top = 100;
+		Object.defineProperties(box, {
+			scrollHeight: { configurable: true, get: () => 1000 },
+			clientHeight: { configurable: true, get: () => 200 },
+			scrollTop: {
+				configurable: true,
+				get: () => top,
+				set: (value: number) => {
+					top = value;
+				},
+			},
+		});
+		box.dispatchEvent(new Event("scroll"));
+		flushSync();
+		expect(q("[data-step-dialog]")?.textContent).toContain("Follow live");
+		await vi.advanceTimersByTimeAsync(2_100);
+		await settle();
+		expect(top).toBe(100);
+	});
+
 	it("shows nothing for a phase that never ran", async () => {
 		await show(story());
 		expect(q("[data-run-story]")).toBeNull();
