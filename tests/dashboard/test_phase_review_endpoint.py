@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import git
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from dashboard.backend import review
 from dashboard.backend.server.app import create_app
@@ -54,31 +55,66 @@ def planned(review_project: Project) -> Project:
     return review_project
 
 
-def _media(project: Project, head: str) -> Path:
+def _media(project: Project, head: str, *, video: bool = True) -> Path:
     directory = phase_deliver_dir(project.project_root, PHASE) / "visual" / head
     directory.mkdir(parents=True)
-    (directory / "manifest.json").write_text(
-        json.dumps(
+    manifest: dict[str, object] = {
+        "revision": head,
+        "files": ["after.webp"] + (["walkthrough.webm"] if video else []),
+        "screens": [
             {
-                "revision": head,
-                "video": "walkthrough.webm",
-                "files": ["walkthrough.webm", "after.webp"],
-                "chapters": [{"screen": "work", "start": 0}],
-                "screens": [
-                    {
-                        "name": "work",
-                        "state": "new",
-                        "images": {
-                            "wide": {"before": None, "after": "after.webp"},
-                        },
-                    }
-                ],
+                "name": "work",
+                "state": "new",
+                "images": {
+                    "wide": {"before": None, "after": "after.webp"},
+                },
             }
-        )
-    )
-    (directory / "walkthrough.webm").write_bytes(b"0123456789")
+        ],
+    }
+    if video:
+        manifest["video"] = "walkthrough.webm"
+        manifest["chapters"] = [{"screen": "work", "start": 0}]
+        (directory / "walkthrough.webm").write_bytes(b"0123456789")
+    (directory / "manifest.json").write_text(json.dumps(manifest))
     (directory / "after.webp").write_bytes(b"image")
     (directory / "unlisted.webp").write_bytes(b"private")
+    return directory
+
+
+def _tour(
+    project: Project, head: str, *, sentence: str = "The review leads with the tour."
+) -> Path:
+    directory = phase_deliver_dir(project.project_root, PHASE) / "tour" / head
+    directory.mkdir(parents=True)
+    (directory / "tour.ts").write_text("// tour\n", encoding="utf-8")
+    (directory / "scenario.webm").write_bytes(b"0123456789")
+    images: list[dict[str, object]] = []
+    for width in (390, 1280):
+        before = f"scenario-review-{width}-before.png"
+        after = f"scenario-review-{width}.png"
+        Image.new("RGB", (width, 1), "blue").save(directory / before)
+        Image.new("RGB", (width, 1), "red").save(directory / after)
+        images.append({"name": "review", "width": width, "before": before, "after": after})
+    manifest = {
+        "revision": head,
+        "base": "b" * 40,
+        "digest": "sha256:tour",
+        "script": "tour.ts",
+        "scenarios": [
+            {
+                "id": "scenario",
+                "sentence": sentence,
+                "new": False,
+                "result": "passed",
+                "error": None,
+                "screenshot": None,
+                "clip": "scenario.webm",
+                "before_error": None,
+                "images": images,
+            }
+        ],
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return directory
 
 
@@ -89,6 +125,8 @@ def test_review_without_a_pull_request(planned: Project) -> None:
     assert response.json()["github_state"] == "no-pull-request"
     assert response.json()["review_state"] == "no-review"
     assert response.json()["media_state"] == "no-ui-change"
+    assert response.json()["tour_state"] == "no-tour"
+    assert response.json()["tour"] is None
     assert response.json()["request_state"] == "none"
     assert response.json()["merge_action"] is None
 
@@ -166,6 +204,73 @@ def test_review_media_scope_and_ranges(planned: Project) -> None:
     (directory / "after.webp").unlink()
     (directory / "after.webp").symlink_to(directory / "unlisted.webp")
     assert client.get(url, params={**params, "file": "after.webp"}).status_code == 404
+
+
+def test_review_returns_tour_state_and_serves_only_named_tour_files(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    directory = _tour(planned, head)
+    (directory / "unlisted.png").write_bytes(b"private")
+    client = TestClient(create_app(planned))
+
+    response = client.get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["tour_state"] == "available"
+    assert data["tour"]["revision"] == head
+    assert data["tour"]["scenarios"][0]["sentence"] == "The review leads with the tour."
+    assert data["tour"]["scenarios"][0]["clip"] == "scenario.webm"
+    assert data["tour"]["scenarios"][0]["images"][0]["after"] == "scenario-review-390.png"
+    url = "/api/phase/review/media"
+    params = {**PARAMS, "revision": head}
+    clip = client.get(url, params={**params, "file": "scenario.webm"})
+    assert clip.status_code == 200, clip.text
+    assert clip.headers["content-type"] == "video/webm"
+    assert clip.content == b"0123456789"
+    image = client.get(url, params={**params, "file": "scenario-review-390.png"})
+    assert image.status_code == 200, image.text
+    assert image.headers["content-type"] == "image/png"
+    assert client.get(url, params={**params, "file": "unlisted.png"}).status_code == 404
+    assert client.get(url, params={**params, "file": "../scenario.webm"}).status_code == 404
+
+
+def test_review_marks_a_corrupt_tour_manifest_unavailable(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    directory = phase_deliver_dir(planned.project_root, PHASE) / "tour" / head
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text("{", encoding="utf-8")
+
+    response = TestClient(create_app(planned)).get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["tour_state"] == "unavailable"
+    assert data["tour"] is None
+    assert data["github_state"] == "no-pull-request"
+    assert data["review_state"] == "no-review"
+
+
+def test_review_media_capture_without_a_video_serves_the_screens(planned: Project) -> None:
+    head = Git(_worktree(planned)).head()
+    _media(planned, head, video=False)
+    client = TestClient(create_app(planned))
+
+    response = client.get("/api/phase/review", params=PARAMS)
+
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["media_state"] == "available"
+    assert data["media"]["video"] is None
+    assert data["media"]["chapters"] == []
+    image = client.get(
+        "/api/phase/review/media", params={**PARAMS, "revision": head, "file": "after.webp"}
+    )
+    assert image.status_code == 200, image.text
+    missing = client.get(
+        "/api/phase/review/media",
+        params={**PARAMS, "revision": head, "file": "walkthrough.webm"},
+    )
+    assert missing.status_code == 404
 
 
 def test_review_refreshes_pending_checks_and_drops_unavailable_answers(

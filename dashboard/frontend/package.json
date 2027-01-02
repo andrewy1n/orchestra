@@ -12,6 +12,8 @@
 		"pree2e": "npm run prepare-e2e",
 		"precapture": "npm run prepare-e2e && node -e \"const fs = require('node:fs'); fs.rmSync('../../.suite/capture', { recursive: true, force: true }); fs.mkdirSync('../../.suite/capture', { recursive: true })\"",
 		"capture": "playwright test --config playwright.capture.config.ts",
+		"tour": "playwright test --config playwright.tour.config.ts",
+		"tour:example": "ORCHESTRA_TOUR_SCRIPT=e2e/tour/example.ts ORCHESTRA_TOUR_TREE=../.. ORCHESTRA_TOUR_OUT=../../.suite/tour-example npm run tour",
 		"e2e": "playwright test",
 		"check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json && npm run api-types:check",
 		"lint": "biome check --error-on-warnings .",

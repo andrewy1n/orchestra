@@ -14,6 +14,7 @@ from orchestra.conductor.landing import gate, land
 from orchestra.conductor.landing.github_pr import GitHubClient
 from orchestra.conductor.verification.evidence.head_evidence import EvidenceIndex
 from orchestra.conductor.verification.review.demo_evidence import DemoEvidenceError
+from orchestra.conductor.verification.review.tour_evidence import TourEvidenceError
 from orchestra.score.lookups import current_version
 from orchestra.score.planning.phase import Phase, current_phase_model
 from orchestra.score.planning.phase_contract import (
@@ -194,6 +195,20 @@ def _demo_seal_blocker(run: Run) -> str:
     return ""
 
 
+def _tour_seal_blocker(run: Run) -> str:
+    place = run.ready.place
+    records = run.project.records()
+    current = current_phase_model(run.phase, records)
+    if current is None:
+        raise JobFailed(f"phase {run.phase!r} not found")
+    reviewed, _ = gate.evidence_head(EvidenceIndex(records), current, place.worktree, place.base)
+    try:
+        land.verify_phase_tour_seal(records, run.phase, reviewed, run.progress.directory)
+    except TourEvidenceError as error:
+        return f"the tour seal does not hold: {error}"
+    return ""
+
+
 def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str | None) -> Delivered:
     run.progress.update_run(stage="finish")
     incoming = blocker
@@ -208,6 +223,8 @@ def finish(run: Run, workspace: Workspace, client_for: ClientFor, blocker: str |
             blocker = "the phase gate does not hold: " + "; ".join(gate.format_missing(missing))
     if not blocker:
         blocker = _demo_seal_blocker(run)
+    if not blocker:
+        blocker = _tour_seal_blocker(run)
     if not blocker:
         result = _land(run, workspace, client_for, "")
         if result.result == "pending":

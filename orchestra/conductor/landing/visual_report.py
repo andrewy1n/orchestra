@@ -14,7 +14,12 @@ from PIL import Image
 from orchestra.canon.payload_view import payload_field
 from orchestra.canon.project import Project
 from orchestra.canon.types import Record
-from orchestra.conductor.landing.visual_media import has_visual_media, save_visual_media
+from orchestra.conductor.landing.tour_media import TourManifest, read_tour_media
+from orchestra.conductor.landing.visual_media import (
+    has_visual_media,
+    retain_tour_media,
+    save_visual_media,
+)
 from orchestra.conductor.verification.review.review_brief import visual_applies
 from orchestra.conductor.verification.review.visual_evidence import (
     ImagePair,
@@ -93,12 +98,59 @@ def _digest_tag(digest: str) -> str:
     return f'<meta name="visual-digest" content="{digest}">'
 
 
-def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> bytes:
-    """Return one HTML document with WebP images and a WebM video as data URLs."""
+def _tour_tag(digest: str | None) -> str:
+    return "" if digest is None else f'<meta name="tour-digest" content="{html.escape(digest)}">'
+
+
+def _tour_html(tour: TourManifest) -> str:
+    root = tour.root
+    if root is None:
+        return ""
+    parts = ['<section class="tour" data-tour><h1>Tour</h1>']
+    for scenario in tour.scenarios:
+        parts.append(f'<article data-tour-scenario="{html.escape(scenario.id)}">')
+        parts.append(f"<h2>{html.escape(scenario.sentence)}</h2>")
+        if scenario.result == "failed":
+            detail = scenario.error or "The tour scenario failed."
+            parts.append(f"<p>{html.escape(detail)}</p>")
+        clip = base64.b64encode((root / scenario.clip).read_bytes()).decode("ascii")
+        parts.append(
+            f'<video controls src="data:video/webm;base64,{html.escape(clip, quote=True)}"'
+            f' aria-label="{html.escape(scenario.sentence, quote=True)}"></video>'
+        )
+        if scenario.screenshot is not None:
+            screenshot = html.escape(_webp_data(root / scenario.screenshot), quote=True)
+            parts.append(
+                f"<figure><figcaption>Failure</figcaption>"
+                f'<img alt="Failure {html.escape(scenario.id)}" src="{screenshot}"></figure>'
+            )
+        for image in scenario.images:
+            name = html.escape(f"{image.name}-{image.width}.png")
+            if image.before is None:
+                before = "<p>No before image for this image.</p>"
+            else:
+                source = html.escape(_webp_data(root / image.before), quote=True)
+                before = f'<img alt="Before {name}" src="{source}">'
+            after = html.escape(_webp_data(root / image.after), quote=True)
+            parts.append(
+                f"<figure><figcaption>Before</figcaption>{before}</figure>"
+                f'<figure><figcaption>After</figcaption><img alt="After {name}" src="{after}">'
+                "</figure>"
+            )
+        parts.append("</article>")
+    parts.append("</section>")
+    return "".join(parts)
+
+
+def build_visual_report(
+    phase: str, revision: str, evidence: VisualEvidence, tour: TourManifest | None = None
+) -> bytes:
+    """Return one HTML document with WebP images and WebM clips as data URLs."""
     title = html.escape(report_title(phase, revision))
     parts = [
         '<!doctype html><html><head><meta charset="utf-8">',
         _digest_tag(visual_digest(evidence)),
+        _tour_tag(tour.digest if tour is not None else None),
         f"<title>{title}</title>",
         "<style>body{font-family:sans-serif;margin:1rem}img,video{max-width:100%;height:auto}"
         "section{margin:1.5rem 0}figure{display:inline-block;margin:0 1rem 1rem 0}</style>",
@@ -109,6 +161,8 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
     ]
     if evidence.before_reason:
         parts.append(f"<p>{html.escape(evidence.before_reason)}</p>")
+    if tour is not None:
+        parts.append(_tour_html(tour))
     sections = {
         pair.after.name: _pair_html(pair, evidence.before_reason) for pair in evidence.pairs
     }
@@ -128,10 +182,11 @@ def build_visual_report(phase: str, revision: str, evidence: VisualEvidence) -> 
         parts.extend(_removed_html(path) for path in evidence.removed)
     if rest:
         parts.append(f"<h1>Unchanged screens</h1>{''.join(rest)}")
-    video = base64.b64encode(evidence.video.read_bytes()).decode("ascii")
-    parts.append(
-        f'<video controls src="data:video/webm;base64,{html.escape(video, quote=True)}"></video>'
-    )
+    if evidence.video is not None:
+        video = base64.b64encode(evidence.video.read_bytes()).decode("ascii")
+        parts.append(
+            f'<video controls src="data:video/webm;base64,{html.escape(video, quote=True)}"></video>'
+        )
     parts.append("</body></html>\n")
     return "".join(parts).encode()
 
@@ -166,6 +221,15 @@ def visual_report_section(record: Record, dashboard_url: str) -> str:
     )
 
 
+def _tour_for_report(log_dir: Path, revision: str, reviewed: str | None) -> TourManifest | None:
+    try:
+        if reviewed is not None and reviewed != revision:
+            retain_tour_media(log_dir, reviewed, revision)
+        return read_tour_media(log_dir, revision)
+    except (OSError, ValueError):
+        return None
+
+
 def publish_visual_report(
     project: Project,
     worktree: Path,
@@ -198,11 +262,16 @@ def publish_visual_report(
                 f"the review of {phase} at {reviewed[:12]} has no record of its images; "
                 f"run `orchestra deliver start {phase}`"
             )
+    tour = _tour_for_report(log_dir, revision, reviewed)
+    tour_digest = None if tour is None else tour.digest
     content = export(project, existing["id"], by_id=True).decode() if existing is not None else ""
     match = re.search(r'<meta name="visual-digest" content="([a-f0-9]{64})">', content)
+    tour_match = re.search(r'<meta name="tour-digest" content="([^"]+)">', content)
+    existing_tour = None if tour_match is None else html.unescape(tour_match[1])
     if (
         match is not None
         and expected in (None, match[1])
+        and existing_tour == tour_digest
         and has_visual_media(log_dir, revision, match[1])
     ):
         return existing
@@ -214,14 +283,14 @@ def publish_visual_report(
             f"run `orchestra deliver start {phase}`"
         )
     save_visual_media(log_dir, revision, evidence, digest)
-    if existing is not None and _digest_tag(digest) in content:
+    if existing is not None and _digest_tag(digest) in content and existing_tour == tour_digest:
         return existing
     current = project.find(ARTIFACT_TYPE, report_subject(phase))
     return publish(
         project,
         report_subject(phase),
         Path(f"{report_subject(phase)}.html"),
-        build_visual_report(phase, revision, evidence),
+        build_visual_report(phase, revision, evidence, tour=tour),
         title=report_title(phase, revision),
         phase=phase,
         supersedes=None if current is None else current["id"],

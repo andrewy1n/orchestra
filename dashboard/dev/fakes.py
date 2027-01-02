@@ -22,6 +22,7 @@ from dashboard.dev.seeds import (
     REVIEW_PUSHED,
     REVIEW_SCREENS,
     REVIEW_STATE,
+    REVIEW_TOUR_SCENARIOS,
     REVIEW_WIDTHS,
     SHIPPED_CHANGES,
     UI_DIFF,
@@ -35,7 +36,7 @@ def review_checks(state: str) -> list[JsonObject]:
     rows: list[JsonObject] = []
     for index, (name, seconds) in enumerate(sorted(REVIEW_CHECKS, key=lambda row: row[1])):
         started = REVIEW_PUSHED
-        done = state in ("ready", "noui", "single-demo", "merged", "unchecked") or (
+        done = state in ("ready", "noui", "single-demo", "tour", "merged", "unchecked") or (
             state in ("running", "auto") and index < 15
         )
         running = state in ("running", "auto") and 15 <= index < 19
@@ -103,10 +104,45 @@ def review_demos(head: str, *, single: bool) -> schemas.ReviewDemoManifest:
     )
 
 
+def review_tour(head: str) -> schemas.ReviewTourManifest:
+    scenarios = [
+        schemas.ReviewTourScenario(
+            id=identifier,
+            sentence=sentence,
+            new=False,
+            result="passed",
+            error=None,
+            screenshot=None,
+            clip=f"{identifier}.webm",
+            before_error=None,
+            images=[
+                schemas.ReviewTourImage(
+                    name=image_name,
+                    width=int(width),
+                    before=f"{identifier}-{image_name}-{width}-before.png",
+                    after=f"{identifier}-{image_name}-{width}.png",
+                )
+                for width in REVIEW_WIDTHS
+            ],
+        )
+        for identifier, sentence, image_name in REVIEW_TOUR_SCENARIOS
+    ]
+    return schemas.ReviewTourManifest(
+        revision=head,
+        base="b" * 40,
+        digest="e2e-tour",
+        script="tour.ts",
+        scenarios=scenarios,
+    )
+
+
 def review_response(
     state: str, number: int = 242, *, ui: bool = True
 ) -> schemas.PhaseReviewResponse:
     head = REVIEW_HEAD
+    tour_unavailable = state == "tour-unavailable"
+    if tour_unavailable:
+        state = "ready"
     draft = state == "draft"
     merged = state == "merged"
     running = state in ("running", "auto")
@@ -183,10 +219,11 @@ def review_response(
             ],
         }
     action: str | None = None
-    if state in ("ready", "noui", "single-demo", "running", "refused"):
+    if state in ("ready", "noui", "single-demo", "tour", "running", "refused"):
         action = "merge"
     elif state == "auto":
         action = "cancel"
+    tour = review_tour(head) if state == "tour" else None
     body: dict[str, object] = {
         "github_state": "available",
         "pull_request": {
@@ -222,7 +259,7 @@ def review_response(
         "merge_decision": {
             "head": head,
             "decision": "wait-for-human"
-            if state in ("ready", "noui", "single-demo", "auto", "refused")
+            if state in ("ready", "noui", "single-demo", "tour", "auto", "refused")
             else "blocked",
             "reasons": reasons,
             "pending_ci": running,
@@ -231,6 +268,7 @@ def review_response(
                 "ready",
                 "noui",
                 "single-demo",
+                "tour",
                 "running",
                 "auto",
                 "refused",
@@ -240,6 +278,12 @@ def review_response(
         "request_state": "requested" if state == "auto" else "none",
         "requested_head": head if state == "auto" else None,
         "merge_action": action,
+        "tour_state": "unavailable"
+        if tour_unavailable
+        else "available"
+        if tour is not None
+        else "no-tour",
+        "tour": None if tour is None else tour.model_dump(mode="json"),
     }
     if plain:
         body.update(

@@ -32,6 +32,7 @@
     verdictView,
   } from "./reviewModel";
   import ScreenPairs from "./ScreenPairs.svelte";
+  import TourStage from "./TourStage.svelte";
   import WalkthroughPlayer from "./WalkthroughPlayer.svelte";
 
   let {
@@ -160,6 +161,13 @@
         <ReviewLaunch {effort} {phase} />
       </div>
     {/if}
+    {#if data.tour_state === "available" && data.tour}
+      {#key data.tour.digest}
+        <TourStage tour={data.tour} {effort} {phase} />
+      {/key}
+    {:else if data.tour_state === "unavailable"}
+      <p class="empty-note" data-review-tour-unavailable>The tour is unavailable for this revision.</p>
+    {/if}
     {#if data.demo_state === "available" && data.demos}
       {#key data.demos.digest}
         <DemoStage demos={data.demos} />
@@ -168,11 +176,20 @@
       <p class="empty-note" data-review-demo-unavailable>Demos are unavailable for this revision.</p>
     {/if}
     {#if data.media_state === "available" && data.media}
-      <section class="section" data-review-ui-changes>
-        <SectionHeading title="UI changes" />
-        <WalkthroughPlayer media={data.media} {effort} {phase} />
-        <ScreenPairs media={data.media} {effort} {phase} />
-      </section>
+      {#if data.tour_state === "available" && data.tour}
+        <section class="section" data-review-other-screens>
+          <SectionHeading title="Other screens that changed" />
+          <ScreenPairs media={data.media} {effort} {phase} allowUnchanged={false} />
+        </section>
+      {:else}
+        <section class="section" data-review-ui-changes>
+          <SectionHeading title="UI changes" />
+          {#if data.media.video}
+            <WalkthroughPlayer media={data.media} {effort} {phase} />
+          {/if}
+          <ScreenPairs media={data.media} {effort} {phase} />
+        </section>
+      {/if}
     {:else if data.media_state === "unavailable"}
       <section class="media-note" data-review-media-unavailable>
         <SectionHeading title="UI changes" />

@@ -141,6 +141,18 @@ def test_the_outcome_job_falls_back_to_the_review_tier(
     assert role_route(agents, "outcome").tier == tier
 
 
+def test_agents_roles_accepts_tour(tmp_path: Path) -> None:
+    config = _agents(outcome=False).replace(
+        '[agents.roles]\nrepair = "mender"\nreview = "judge"\n',
+        '[agents.roles]\nrepair = "mender"\nreview = "judge"\ntour = "scribe"\n',
+    )
+    project, repo = make_world(tmp_path, config=config)
+
+    agents = preflight.prepare(project, repo, PHASE).agents
+
+    assert agents.roles["tour"] == "scribe"
+
+
 @pytest.mark.parametrize(("extra", "tier"), [('triage = "scribe"\n', "scribe"), ("", "judge")])
 def test_the_triage_job_takes_its_role_or_the_review_tier(
     tmp_path: Path, extra: str, tier: str
@@ -165,6 +177,19 @@ def test_the_plan_job_takes_its_role_or_the_review_tier(
 
     assert "plan" in READ_ONLY_ROLES
     assert role_route(agents, "plan").tier == tier
+
+
+@pytest.mark.parametrize(("extra", "tier"), [('tour = "scribe"\n', "scribe"), ("", "judge")])
+def test_the_tour_job_takes_its_role_or_the_review_tier(
+    tmp_path: Path, extra: str, tier: str
+) -> None:
+    config = _agents(outcome=False).replace("[agents.profiles", f"{extra}[agents.profiles")
+    project, repo = make_world(tmp_path, config=config)
+
+    agents = preflight.prepare(project, repo, PHASE).agents
+
+    assert "tour" not in READ_ONLY_ROLES
+    assert role_route(agents, "tour").tier == tier
 
 
 def test_inline_tasks_share_a_batch_job_only_when_their_routes_are_equal(tmp_path: Path) -> None:

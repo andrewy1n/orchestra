@@ -17,6 +17,7 @@ from orchestra.canon.project import open_store
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents.telemetry import phase_deliver_dir
 from orchestra.conductor.landing import land
+from orchestra.conductor.landing.tour_media import read_tour_media
 from orchestra.conductor.landing.visual_report import (
     find_visual_report,
     publish_visual_report,
@@ -90,7 +91,12 @@ class FakeGh:
 
 
 def _write_capture(
-    path: Path, revision: str, color: str = "red", *, screens: tuple[str, ...] = ("home",)
+    path: Path,
+    revision: str,
+    color: str = "red",
+    *,
+    screens: tuple[str, ...] = ("home",),
+    video: bool = True,
 ) -> None:
     path.mkdir(parents=True)
     images: list[str] = []
@@ -100,20 +106,55 @@ def _write_capture(
             with Image.new("RGB", (width, 1), color) as image:
                 image.save(path / name)
             images.append(name)
-    (path / "walkthrough.webm").write_bytes(b"webm-bytes")
-    (path / "manifest.json").write_text(
-        json.dumps(
+    manifest: dict[str, object] = {
+        "revision": revision,
+        "images": images,
+    }
+    if video:
+        (path / "walkthrough.webm").write_bytes(b"webm-bytes")
+        manifest["video"] = "walkthrough.webm"
+        manifest["chapters"] = [
+            {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
+        ]
+    (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def _write_tour(
+    log: Path, revision: str, *, sentence: str = "The review leads with the tour."
+) -> None:
+    directory = log / "tour" / revision
+    directory.mkdir(parents=True)
+    (directory / "tour.ts").write_text("// tour script\n", encoding="utf-8")
+    (directory / "scenario.webm").write_bytes(b"tour-clip")
+    images: list[dict[str, object]] = []
+    for width in (390, 1280):
+        before = f"scenario-review-{width}-before.png"
+        after = f"scenario-review-{width}.png"
+        with Image.new("RGB", (width, 1), "blue") as image:
+            image.save(directory / before)
+        with Image.new("RGB", (width, 1), "red") as image:
+            image.save(directory / after)
+        images.append({"name": "review", "width": width, "before": before, "after": after})
+    manifest = {
+        "revision": revision,
+        "base": "b" * 40,
+        "digest": f"tour-{revision}",
+        "script": "tour.ts",
+        "scenarios": [
             {
-                "revision": revision,
+                "id": "scenario",
+                "sentence": sentence,
+                "new": False,
+                "result": "passed",
+                "error": None,
+                "screenshot": None,
+                "clip": "scenario.webm",
+                "before_error": None,
                 "images": images,
-                "video": "walkthrough.webm",
-                "chapters": [
-                    {"screen": screen, "start": index * 2} for index, screen in enumerate(screens)
-                ],
             }
-        ),
-        encoding="utf-8",
-    )
+        ],
+    }
+    (directory / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
 def _prepare(phase: Phase, scope: str = "**") -> str:
@@ -440,6 +481,80 @@ def test_ready_landing_stops_when_the_report_cannot_be_built(phase: Phase) -> No
     (phase.repo / ".suite/capture/walkthrough.webm").unlink()
     with pytest.raises(VisualEvidenceError, match=r"walkthrough\.webm"):
         _land(phase, FakeGh())
+
+
+def test_the_report_leads_with_the_tour_before_the_other_screens(phase: Phase) -> None:
+    head = _prepare(phase)
+    _write_tour(phase_deliver_dir(phase.repo, PHASE), head)
+    revision_id = _publish(phase)
+
+    html = export(open_store(phase.store), revision_id, by_id=True).decode()
+
+    assert "The review leads with the tour." in html
+    assert html.count("data:video/webm;base64,") == 2
+    assert 'alt="Before review-1280.png"' in html
+    assert html.index("The review leads with the tour.") < html.index("<h2>home-390.png</h2>")
+
+
+def test_a_capture_without_video_leaves_video_out_of_report_and_media(phase: Phase) -> None:
+    head = _prepare(phase)
+    capture = phase.repo / ".suite/capture"
+    shutil.rmtree(capture)
+    _write_capture(capture, head, video=False)
+    revision_id = _publish(phase)
+
+    html = export(open_store(phase.store), revision_id, by_id=True).decode()
+    assert "data:video/webm" not in html
+    media = phase_deliver_dir(phase.repo, PHASE) / "visual" / head
+    manifest = json.loads((media / "manifest.json").read_text(encoding="utf-8"))
+    assert "video" not in manifest
+    assert "walkthrough.webm" not in manifest["files"]
+    assert not (media / "walkthrough.webm").exists()
+
+
+def test_republish_adds_a_tour_captured_after_the_first_report(phase: Phase) -> None:
+    head = _prepare(phase)
+    first = _publish(phase)
+    _write_tour(phase_deliver_dir(phase.repo, PHASE), head)
+
+    second = _publish(phase)
+
+    assert second != first
+    html = export(open_store(phase.store), second, by_id=True).decode()
+    assert "The review leads with the tour." in html
+
+
+def test_report_retains_the_reviewed_tour_for_the_landed_head(phase: Phase) -> None:
+    reviewed = _prepare(phase)
+    log = phase_deliver_dir(phase.repo, PHASE)
+    _write_tour(log, reviewed, sentence="The reviewed tour stays.")
+    git(phase.repo, "commit", "--allow-empty", "-qm", "landed head")
+    landed = Git(phase.repo).head()
+    assert landed != reviewed
+    capture = phase.repo / ".suite/capture"
+    shutil.rmtree(capture)
+    _write_capture(capture, landed)
+
+    revision_id = _publish(phase, reviewed=reviewed)
+
+    manifest = read_tour_media(log, landed)
+    assert manifest is not None and manifest.revision == landed
+    assert (log / "tour" / landed / "scenario.webm").read_bytes() == b"tour-clip"
+    html = export(open_store(phase.store), revision_id, by_id=True).decode()
+    assert "The reviewed tour stays." in html
+
+
+def test_a_corrupt_tour_is_left_out_of_the_report(phase: Phase) -> None:
+    head = _prepare(phase)
+    directory = phase_deliver_dir(phase.repo, PHASE) / "tour" / head
+    directory.mkdir(parents=True)
+    (directory / "manifest.json").write_text("{", encoding="utf-8")
+
+    revision_id = _publish(phase)
+
+    html = export(open_store(phase.store), revision_id, by_id=True).decode()
+    assert "The review leads with the tour." not in html
+    assert "data:image/webp;base64," in html
 
 
 def test_a_phase_without_visual_config_has_no_report(phase: Phase) -> None:

@@ -61,6 +61,9 @@ The brief holds:
 - Configured repository rules when present
 - A `## Visual evidence` section when the phase touches the UI scope: the
   path of each changed or new image after the change, with its before image
+- A `## Phase tour` section when the blueprint declares UI scenarios: the script
+  path, each scenario sentence, its before and after images, the error that
+  ended the merge-base run, and any reported UI defect
 - Linked repairs. Judge whether each regression test exercises the reported behavior.
 - Prior findings and the repair diff, on a repeat review
 
@@ -173,6 +176,7 @@ integration:
   conflicts: <conflicts or empty>
   visual: <only when the brief has Visual evidence: each screen file name and what you saw>
   demo: <only when the brief has Captured demonstrations: each scenario ID and what you saw>
+  tour: <only when the brief has Phase tour: each scenario ID and what you saw>
 ```
 
 Rules:
@@ -213,4 +217,11 @@ Rules:
   `demo:` line that names every listed scenario ID and states what you saw.
   Orchestra rejects a review that omits a listed scenario. Without that section,
   write no `demo:` line.
+- When `## Phase tour` is present, open every listed image with the Read tool or
+  Codex `view_image`. Compare each after image with its before image, and report a
+  visible change in the diff that no scenario shows as a finding. Write one `tour:`
+  line that names every listed scenario ID and states what you saw. Report each
+  reported UI defect as a blocking finding and name its scenario ID. Orchestra
+  rejects a review that omits a scenario, does not open an image, or passes with a
+  reported UI defect. Without that section, write no `tour:` line.
 - Do not invent check-run or store record IDs. Do not write records yourself.

@@ -16,9 +16,11 @@ export const REVIEW_STATES = [
 	"merged",
 	"noui",
 	"single-demo",
+	"tour",
 ] as const;
 export type ReviewState =
 	| (typeof REVIEW_STATES)[number]
+	| "tour-unavailable"
 	| "refused"
 	| "unchecked"
 	| "default";

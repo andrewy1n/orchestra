@@ -972,3 +972,102 @@ def test_unreadable_native_pin_stops_blueprint_check(project: Project) -> None:
     assert checked.code != 0
     assert pin in checked.err
     assert "missing content" in checked.err or "artifact revision" in checked.err
+
+
+V3_BODY = V2_BODY.replace("### Non-goals", "### Demonstrations\n\nnone\n\n### Non-goals")
+_UI_DEMONSTRATIONS = "### Demonstrations\n\n- UI `review`: The Review tab shows the new control\n\n"
+
+
+def _v3(project: Project, body: str = V3_BODY) -> None:
+    _blueprint(project, body, version=3, requirements=("R1",))
+    _item(project, requirements=("R1",))
+
+
+def _tour_config(repo: Project, *, scope: str, tour: bool) -> None:
+    config = (
+        PROJECT_CONFIG
+        + '[verify.test-impacted]\nbatches = [["tests/old"]]\n\n'
+        + "[checks.capture]\n"
+        + 'kind = "dynamic"\ncommand = "true"\n'
+        + f'scope = ["{scope}"]\n\n'
+        + "[review.visual]\n"
+        + 'check = "capture"\noutput_dir = ".suite/capture"\n'
+        + 'dashboard_url = "http://localhost:8765"\n'
+    )
+    if tour:
+        config += '\n[review.tour]\ncommand = "npm run tour"\nguide = "guide.md"\n'
+    path = repo.project_root / "orchestra.toml"
+    path.write_text(config, encoding="utf-8")
+    _git(repo.project_root, "add", "orchestra.toml")
+    _git(repo.project_root, "commit", "-qm", "Configure tour")
+    _git(repo.project_root, "update-ref", "refs/heads/main", "HEAD")
+
+
+def test_version_3_blueprint_requires_demonstrations(repo: Project) -> None:
+    _blueprint(repo, V2_BODY, version=3, requirements=("R1",))
+    _item(repo, requirements=("R1",))
+
+    assert "blueprint: missing section ### Demonstrations under ## Contract" in _problems(repo)
+
+
+def test_version_3_plain_none_passes_without_tour_config(repo: Project) -> None:
+    _v3(repo)
+
+    assert _problems(repo) == ()
+
+
+def test_version_3_plain_none_in_scope_names_a_touchpoint(repo: Project) -> None:
+    _tour_config(repo, scope="module.py", tour=True)
+    _v3(repo)
+
+    problems = _problems(repo)
+    assert len(problems) == 1
+    assert "module.py" in problems[0]
+    checked = _check(repo)
+    assert checked.code == 1
+    assert "module.py" in checked.out + checked.err
+
+
+def test_version_3_none_reason_passes_in_scope(repo: Project) -> None:
+    _tour_config(repo, scope="module.py", tour=True)
+    _v3(
+        repo,
+        V3_BODY.replace("### Demonstrations\n\nnone", "### Demonstrations\n\nnone: no UI change"),
+    )
+
+    assert _problems(repo) == ()
+
+
+def test_version_3_ui_scenarios_pass_with_tour_in_scope(repo: Project) -> None:
+    _tour_config(repo, scope="module.py", tour=True)
+    _v3(repo, V3_BODY.replace("### Demonstrations\n\nnone", _UI_DEMONSTRATIONS.rstrip()))
+
+    assert _problems(repo) == ()
+
+
+def test_version_3_ui_scenarios_without_tour_name_the_missing_table(repo: Project) -> None:
+    _tour_config(repo, scope="module.py", tour=False)
+    _v3(repo, V3_BODY.replace("### Demonstrations\n\nnone", _UI_DEMONSTRATIONS.rstrip()))
+
+    [problem] = _problems(repo)
+    assert "review.tour" in problem
+
+
+def test_version_3_plain_none_passes_with_tour_outside_the_scope(repo: Project) -> None:
+    _tour_config(repo, scope="ui/**", tour=True)
+    _v3(repo)
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_version_1_and_2_ignore_the_tour_scope_rule(repo: Project, version: int) -> None:
+    _tour_config(repo, scope="module.py", tour=True)
+    if version == 1:
+        _blueprint(repo, BODY, version=1, requirements=("R1", "R2"))
+        _item(repo, requirements=("R1", "R2"))
+    else:
+        _blueprint(repo, V2_BODY, version=2, requirements=("R1",))
+        _item(repo, requirements=("R1",))
+
+    assert _problems(repo) == ()

@@ -68,9 +68,13 @@ the phase is blocked or merged, or when GitHub data is unavailable. A merged pha
 that joins `main`, with the totals. The Review tab opens with a verdict heading. Below it, one ledger has a row
 for Checks, Review, Mergeable, Change, Landing and Phase app. Each row shows a word state and
 opens to its evidence; blocking findings start open. The Review row contains reviewer findings
-and other attention items. UI changes hold the walkthrough and the Before and After screens.
-Demos show a focused Before and After comparison inside one surface with a scenario rail for
-multiple scenarios. Wide stages show the panes side by side; narrow stages stack them.
+and other attention items. A retained tour leads the tab: its scenarios sit in a rail with the
+sentence as the title, and the selected scenario shows its clip and its Before and After images.
+The changed screens of the fixed capture follow under "Other screens that changed". Without a
+tour, UI changes hold the walkthrough and the Before and After screens; a capture without a video
+shows the screens and no walkthrough player. Demos show a focused Before and After comparison
+inside one surface with a scenario rail for multiple scenarios. Wide stages show the panes side
+by side; narrow stages stack them.
 The Change map summarizes affected areas, and the Gate receipt starts collapsed with check and
 proof details available on demand.
 

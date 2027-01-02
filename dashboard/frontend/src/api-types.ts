@@ -1873,6 +1873,13 @@ export interface components {
              * @enum {string}
              */
             review_state: "no-review" | "available" | "unavailable";
+            tour?: components["schemas"]["ReviewTourManifest"] | null;
+            /**
+             * Tour State
+             * @default no-tour
+             * @enum {string}
+             */
+            tour_state: "no-tour" | "available" | "unavailable";
         };
         /** PhaseSummary */
         PhaseSummary: {
@@ -2419,7 +2426,7 @@ export interface components {
         /** ReviewMedia */
         ReviewMedia: {
             /** Chapters */
-            chapters: components["schemas"]["ReviewChapter"][];
+            chapters?: components["schemas"]["ReviewChapter"][];
             /** Files */
             files: string[];
             /** Revision */
@@ -2427,7 +2434,7 @@ export interface components {
             /** Screens */
             screens: components["schemas"]["ReviewScreen"][];
             /** Video */
-            video: string;
+            video?: string | null;
         };
         /** ReviewMergeDecision */
         ReviewMergeDecision: {
@@ -2493,6 +2500,54 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "changed" | "unchanged";
+        };
+        /** ReviewTourImage */
+        ReviewTourImage: {
+            /** After */
+            after: string;
+            /** Before */
+            before?: string | null;
+            /** Name */
+            name: string;
+            /** Width */
+            width: number;
+        };
+        /** ReviewTourManifest */
+        ReviewTourManifest: {
+            /** Base */
+            base: string;
+            /** Digest */
+            digest: string;
+            /** Revision */
+            revision: string;
+            /** Scenarios */
+            scenarios?: components["schemas"]["ReviewTourScenario"][];
+            /** Script */
+            script: string;
+        };
+        /** ReviewTourScenario */
+        ReviewTourScenario: {
+            /** Before Error */
+            before_error?: string | null;
+            /** Clip */
+            clip: string;
+            /** Error */
+            error?: string | null;
+            /** Id */
+            id: string;
+            /** Images */
+            images?: components["schemas"]["ReviewTourImage"][];
+            /** New */
+            new: boolean;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "passed" | "failed";
+            /** Screenshot */
+            screenshot?: string | null;
+            /** Sentence */
+            sentence: string;
         };
         /** ReviewVerdict */
         ReviewVerdict: {
@@ -3269,6 +3324,9 @@ export type ReviewMergeDecision = components['schemas']['ReviewMergeDecision'];
 export type ReviewMergeReason = components['schemas']['ReviewMergeReason'];
 export type ReviewPullRequest = components['schemas']['ReviewPullRequest'];
 export type ReviewScreen = components['schemas']['ReviewScreen'];
+export type ReviewTourImage = components['schemas']['ReviewTourImage'];
+export type ReviewTourManifest = components['schemas']['ReviewTourManifest'];
+export type ReviewTourScenario = components['schemas']['ReviewTourScenario'];
 export type ReviewVerdict = components['schemas']['ReviewVerdict'];
 export type RunFlags = components['schemas']['RunFlags'];
 export type RunJob = components['schemas']['RunJob'];
@@ -4886,6 +4944,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "image/png": unknown;
                     "image/webp": unknown;
                     "video/webm": unknown;
                 };
@@ -4896,6 +4955,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "image/png": unknown;
                     "image/webp": unknown;
                     "video/webm": unknown;
                 };

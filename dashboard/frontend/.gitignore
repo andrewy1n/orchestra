@@ -12,6 +12,7 @@ dist
 dist-ssr
 test-results/
 playwright-report/
+e2e/tour/.tour-script-*.ts
 *.local
 
 # Editor directories and files

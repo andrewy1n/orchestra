@@ -91,6 +91,7 @@ test("a phone has a labelled bar at the bottom of the screen", async ({
 		await page.setViewportSize({ width, height: 760 });
 		await page.goto("/#/areas");
 		await expect(page.locator("main h1")).toBeVisible();
+		await expect(page.locator('main [role="status"]')).toHaveCount(0);
 		const bar = (await page
 			.getByRole("navigation", { name: "Sections" })
 			.boundingBox())!;

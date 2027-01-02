@@ -67,6 +67,7 @@ class _IntegrationBasis(TypedDict):
 class IntegrationFields(_IntegrationBasis, total=False):
     visual: str
     demo: str
+    tour: str
 
 
 class ParsedReviewerOutput(TypedDict):
@@ -155,7 +156,8 @@ _FENCE_LINE = re.compile(r"(?m)^[ \t]*```")
 
 _FIELD_LINE = re.compile(
     r"[ \t]*(?:-[ \t]+)?(?P<name>task|kind|expected|observed|severity|blocking|requirement|trigger"
-    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual|demo)"
+    r"|consequence|escape|follow_up|locations|interfaces|assumptions|invariants|conflicts|visual"
+    r"|demo|tour)"
     r":[ \t]*(?P<value>\S.*?)[ \t]*$"
 )
 _BLOCK_SCALAR = re.compile(r"[|>][+-]?")
@@ -523,6 +525,9 @@ def parse_reviewer_output(
         demo = re.search(r"(?im)^[ \t]*demo:[ \t]*(.*)$", block)
         if demo:
             integration["demo"] = demo.group(1).strip()
+        tour = re.search(r"(?im)^[ \t]*tour:[ \t]*(.*)$", block)
+        if tour:
+            integration["tour"] = tour.group(1).strip()
 
     classified, demoted = classify_findings(findings, rule_names=rule_names)
     if verdict in {"PASS", "NEEDS_WORK"}:
@@ -593,21 +598,35 @@ def _require_demo_line(demo: str, scenarios: Collection[str]) -> None:
         )
 
 
+def _require_tour_line(tour: str, scenarios: Collection[str]) -> None:
+    if not tour:
+        raise ValueError("reviewer integration tour must not be empty")
+    missing = _missing_names(tour, scenarios)
+    if missing:
+        raise ValueError(
+            "reviewer integration tour must name every listed scenario; "
+            f"missing: {', '.join(missing)}"
+        )
+
+
 def validate_reviewer_output(
     text: str,
     *,
     rule_names: Collection[str] | None = None,
     screens: Collection[str] | None = None,
     demos: Collection[str] | None = None,
+    tours: Collection[str] | None = None,
+    reported_defects: Collection[str] = (),
 ) -> ParsedReviewerOutput:
     """Require a complete, internally consistent host reviewer response.
 
     Raise `ReviewFormatError` when the response is not one. A visual review passes `screens`, possibly empty. It requires an `integration.visual`
     line that names each of them. A demonstration review passes `demos` and requires an
-    `integration.demo` line that names each scenario ID.
+    `integration.demo` line that names each scenario ID. A tour review passes `tours` and
+    requires an `integration.tour` line that names each scenario ID.
     """
     try:
-        return _validated(text, rule_names, screens, demos)
+        return _validated(text, rule_names, screens, demos, tours, reported_defects)
     except ValueError as error:
         raise ReviewFormatError(str(error)) from error
 
@@ -617,6 +636,8 @@ def _validated(
     rule_names: Collection[str] | None,
     screens: Collection[str] | None,
     demos: Collection[str] | None,
+    tours: Collection[str] | None,
+    reported_defects: Collection[str],
 ) -> ParsedReviewerOutput:
     raw = _plain_text(text)
     for section in ("verdict", "findings", "integration"):
@@ -654,6 +675,11 @@ def _validated(
         raise ValueError("reviewer integration must contain exactly one demo: field")
     if demos is not None:
         _require_demo_line(parsed["integration"].get("demo", ""), demos)
+    tour_lines = len(re.findall(r"(?im)^[ \t]*tour:", integration))
+    if tour_lines > 1 or (tours is not None and tour_lines != 1):
+        raise ValueError("reviewer integration must contain exactly one tour: field")
+    if tours is not None:
+        _require_tour_line(parsed["integration"].get("tour", ""), tours)
     for finding in parsed["findings"]:
         if "blocking" not in finding:
             raise ValueError("reviewer findings must include blocking: true or false")
@@ -672,6 +698,11 @@ def _validated(
             _validate_location(entry)
         if _must_block(finding):
             finding["blocking"] = True
+    if reported_defects and not any(finding.get("blocking") for finding in parsed["findings"]):
+        raise ValueError(
+            "reviewer must report a blocking finding for a reported UI defect: "
+            + ", ".join(sorted(reported_defects))
+        )
     parsed["verdict"] = derive_verdict(parsed["findings"])
     return _with_recorded_demotions(parsed, raw)
 
@@ -708,6 +739,8 @@ def render_reviewer_output(parsed: ParsedReviewerOutput) -> str:
         lines.append(f"  visual: {visual}")
     if demo := integration.get("demo"):
         lines.append(f"  demo: {demo}")
+    if tour := integration.get("tour"):
+        lines.append(f"  tour: {tour}")
     return "\n".join(lines) + "\n"
 
 

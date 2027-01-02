@@ -83,6 +83,21 @@ def _on_repair_line(location: str, lines: dict[str, list[range]]) -> bool:
     )
 
 
+def _mentions_any(finding: ReviewerFinding, identifiers: Collection[str]) -> bool:
+    fields = (
+        finding["task"],
+        finding["kind"],
+        finding["expected"],
+        finding["observed"],
+        finding.get("requirement") or "",
+        finding.get("trigger") or "",
+        finding.get("consequence") or "",
+        " ".join(finding.get("locations") or []),
+    )
+    text = "\n".join(fields)
+    return any(identifier in text for identifier in identifiers)
+
+
 def judge_review(
     project: Project,
     work: Path,
@@ -94,6 +109,8 @@ def judge_review(
     delta_only: bool = False,
     screens: Collection[str] | None = None,
     demos: Collection[str] | None = None,
+    tours: Collection[str] | None = None,
+    reported_defects: Collection[str] = (),
     images: Collection[str] | None = None,
     opened_paths: Collection[str] | None = None,
 ) -> tuple[str, dict[str, ReviewerFinding]]:
@@ -102,7 +119,14 @@ def judge_review(
     With `delta_only`, the changes after the passing review at `since` count as a repair diff.
     """
     rules = load_review_rules(work, load_project_config(work).review.rules)
-    parsed = validate_reviewer_output(text, rule_names=rules, screens=screens, demos=demos)
+    parsed = validate_reviewer_output(
+        text,
+        rule_names=rules,
+        screens=screens,
+        demos=demos,
+        tours=tours,
+        reported_defects=reported_defects,
+    )
     if images:
         _require_opened_images(images, opened_paths or (), work)
     prior = repeat_review.scoped_prior_review(project, work, phase, since, head=head)
@@ -123,8 +147,21 @@ def judge_review(
         if finding.get("blocking")
     }
     follow_ups: dict[str, ReviewerFinding] = {}
+    blocking_findings = [finding for finding in parsed["findings"] if finding.get("blocking")]
+    defect_findings = {
+        id(finding)
+        for finding in blocking_findings
+        if reported_defects
+        and (
+            _mentions_any(finding, reported_defects)
+            or finding["kind"] == "visual-defect"
+            or len(blocking_findings) == 1
+        )
+    }
     for finding in parsed["findings"]:
         if not finding.get("blocking"):
+            continue
+        if id(finding) in defect_findings:
             continue
         fingerprint = finding_fingerprint(finding)
         locations = finding.get("locations", [])

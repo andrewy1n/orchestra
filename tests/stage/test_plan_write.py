@@ -28,6 +28,8 @@ from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME, SCHEMA_VERSION
 from tests.conductor.test_blueprint_check import V2_BODY
 
+V3_BODY = V2_BODY.replace("### Non-goals", "### Demonstrations\n\nnone\n\n### Non-goals")
+
 PASS = '{"verdict":"PASS","gaps":[]}'
 GAPS = (
     '{"verdict":"NEEDS_WORK","gaps":['
@@ -62,7 +64,7 @@ plan = "writers"
 """
 
 
-def reply(*, body: str = V2_BODY, outline: str = "", gaps: str = "", size: str = "M") -> str:
+def reply(*, body: str = V3_BODY, outline: str = "", gaps: str = "", size: str = "M") -> str:
     sections = [f"<<< OUTLINE >>>\n{outline.rstrip(chr(10))}\n"] if outline else []
     sections.extend(
         [
@@ -157,7 +159,7 @@ def test_command_writes_one_checked_plan_and_can_run_again(
     blueprint = current_blueprint_record(records, PHASE)
     assert blueprint is not None
     assert blueprint["id"] == result["blueprint"]
-    assert blueprint["payload"]["template_version"] == 2
+    assert blueprint["payload"]["template_version"] == 3
     assert blueprint["payload"]["contract_sha256"] == result["contract_sha256"]
     items = live_work_items(PHASE, records)
     assert [item["id"] for item in items] == result["work_items"]
@@ -206,7 +208,7 @@ def test_reads_landing_base_and_shared_templates(tmp_path: Path) -> None:
         assert call.prompt.index(blueprint_brief()) < call.prompt.index(phase_outline_brief())
         assert call.prompt.index(phase_outline_brief()) < call.prompt.index("# Job instructions")
         assert "Never run canon or orchestra" in call.prompt
-        return reply(body=V2_BODY.replace("edit `module.py", "edit `only-at-base.py")).replace(
+        return reply(body=V3_BODY.replace("edit `module.py", "edit `only-at-base.py")).replace(
             '"module.py"', '"only-at-base.py"'
         )
 
@@ -277,7 +279,7 @@ def test_refusals_start_no_job(tmp_path: Path, scenario: str, message: str) -> N
         ([reply(size="wrong"), reply(), PASS], ["plan", "plan", "review"], "planned", None),
         (["cut"] * 3, ["plan"] * 3, "stopped", "invalid-answer"),
         (
-            [reply(body=V2_BODY.replace("### Risks", "### Missing"))] * 3,
+            [reply(body=V3_BODY.replace("### Risks", "### Missing"))] * 3,
             ["plan"] * 3,
             "stopped",
             "check-failed",

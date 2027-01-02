@@ -13,7 +13,7 @@
   let active = $state(0);
 
   const chapters = $derived(playableChapters(media));
-  const src = $derived(mediaUrl(effort, phase, media.revision, media.video));
+  const src = $derived(media.video ? mediaUrl(effort, phase, media.revision, media.video) : "");
   const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   function onTime(): void {

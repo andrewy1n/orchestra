@@ -19,7 +19,9 @@ import {
 	reviewCheck,
 	reviewDemos,
 	reviewFinding,
+	reviewMediaWithoutVideo,
 	reviewResponse,
+	reviewTour,
 } from "../../testing/reviewFixture";
 import { liveRun } from "../../testing/storyFixture";
 import type { DeepPartial, EffortView, Snapshot } from "../../types";
@@ -938,4 +940,120 @@ describe("pull request card and Review tab", () => {
 			).toBe(state === "unavailable");
 		},
 	);
+
+	it("R9 leads with the tour and puts the other changed screens after it", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({ tour_state: "available", tour: reviewTour() }),
+		);
+		const tour = document.querySelector("main [data-review-tour]");
+		const other = document.querySelector("main [data-review-other-screens]");
+		expect(tour).not.toBeNull();
+		expect(other).not.toBeNull();
+		expect(text("[data-review-tour] h3")).toBe(
+			"The Review tab leads with the scenario tour.",
+		);
+		expect(
+			[...document.querySelectorAll("main [data-tour-rail] button strong")].map(
+				(node) => node.textContent?.trim(),
+			),
+		).toEqual([
+			"The Review tab leads with the scenario tour.",
+			"The Review tab refuses a stale merge.",
+		]);
+		expect(text("[data-review-other-screens] h2").trim()).toBe(
+			"Other screens that changed",
+		);
+		expect(
+			(tour as Node).compareDocumentPosition(other as Node) &
+				Node.DOCUMENT_POSITION_FOLLOWING,
+		).toBeTruthy();
+		expect(document.querySelector("main [data-review-walkthrough]")).toBeNull();
+		expect(
+			document.querySelectorAll(
+				"main [data-review-other-screens] [data-screen]",
+			),
+		).toHaveLength(2);
+		expect(
+			document.querySelectorAll(
+				"main [data-review-other-screens] [data-show-unchanged]",
+			),
+		).toHaveLength(0);
+		const video = document.querySelector<HTMLVideoElement>(
+			"main [data-review-tour] [data-tour-clip]",
+		);
+		expect(video?.getAttribute("src")).toContain("review-tab.webm");
+		expect(
+			document.querySelectorAll("main [data-review-tour] [data-tour-image] img")
+				.length,
+		).toBeGreaterThan(0);
+		const rail = document.querySelectorAll<HTMLButtonElement>(
+			"main [data-tour-rail] button",
+		);
+		rail[1]?.click();
+		await settle();
+		expect(text("[data-review-tour] h3")).toBe(
+			"The Review tab refuses a stale merge.",
+		);
+		expect(
+			document
+				.querySelector("main [data-review-tour] [data-tour-clip]")
+				?.getAttribute("src"),
+		).toContain("refused-merge.webm");
+		expect(
+			document.querySelector(
+				'main [data-review-tour] [data-tour-image="refusal"]',
+			),
+		).not.toBeNull();
+	});
+
+	it("R8 shows the screens and no walkthrough player for a capture without a video", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({
+				media_state: "available",
+				media: reviewMediaWithoutVideo(),
+			}),
+		);
+		expect(document.querySelector("main [data-review-walkthrough]")).toBeNull();
+		expect(document.querySelector("main [data-review-screens]")).not.toBeNull();
+		expect(document.querySelector("main [data-review-tour]")).toBeNull();
+	});
+
+	it("R8 shows a tour and other screens without a walkthrough player when the capture has no video", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({
+				tour_state: "available",
+				tour: reviewTour(),
+				media_state: "available",
+				media: reviewMediaWithoutVideo(),
+			}),
+		);
+		expect(document.querySelector("main [data-review-tour]")).not.toBeNull();
+		expect(
+			document.querySelector("main [data-review-other-screens]"),
+		).not.toBeNull();
+		expect(document.querySelector("main [data-review-walkthrough]")).toBeNull();
+	});
+
+	it("R9 keeps the rest of the tab when the tour is unavailable", async () => {
+		await mountApp(
+			REVIEW_PAGE,
+			building(),
+			reviewResponse({ tour_state: "unavailable", tour: null }),
+		);
+		expect(text("[data-review-tour-unavailable]")).toContain(
+			"The tour is unavailable for this revision.",
+		);
+		expect(document.querySelector("main [data-review-tour]")).toBeNull();
+		expect(document.querySelector("main [data-review-ci]")).not.toBeNull();
+		expect(document.querySelector("main [data-review-screens]")).not.toBeNull();
+		expect(
+			document.querySelector("main [data-review-walkthrough]"),
+		).not.toBeNull();
+	});
 });
