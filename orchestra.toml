@@ -89,6 +89,12 @@ output_dir = ".suite/capture"
 runner_tag = "vision"
 dashboard_url = "http://localhost:8765"
 
+[review.tour]
+command = "npm run tour"
+guide = "dashboard/frontend/e2e/tour/guide.md"
+cwd = "dashboard/frontend"
+timeout = 900
+
 [base_capture]
 setup = 'ORCHESTRA_DEV_WORKTREE="$ORCHESTRA_BASE_CHECKOUT" uv run python -m dashboard.dev prepare-e2e'
 
