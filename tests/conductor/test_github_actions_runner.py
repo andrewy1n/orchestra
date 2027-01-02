@@ -210,13 +210,14 @@ def test_failed_dispatch_is_a_fault_and_deletes_the_branch(
     assert set(fake.remote_branches()) == {"main"}
 
 
+@pytest.mark.parametrize("fault_name", ["hide_run", "queued_run"])
 def test_a_run_that_does_not_start_before_the_limit_is_a_fault(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault_name: str
 ) -> None:
     fake = FakeActions(tmp_path / "actions")
     fake.install(monkeypatch)
     fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
-    fake.set_fault("hide_run", True)
+    fake.set_fault(fault_name, True)
     ticks = [0.0]
 
     def clock() -> float:
@@ -509,9 +510,10 @@ def test_hung_secrets_scan_is_bounded_by_the_check_timeout(
 ) -> None:
     fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
     fake.install(monkeypatch)
-    hang = [sys.executable, "-c", "import time; time.sleep(30)"]
+    finished = tmp_path / "scan-finished"
+    script = f"import time; time.sleep(10); open({str(finished)!r}, 'w').close()"
+    hang = [sys.executable, "-c", script]
     context = _runner_context(root, work, config=_config(secrets_scan=hang))
-    started = time.monotonic()
 
     driven = run_runner(
         GitHubActionsRunner(),
@@ -521,10 +523,81 @@ def test_hung_secrets_scan_is_bounded_by_the_check_timeout(
         timeout_s=0.5,
     )
 
-    assert time.monotonic() - started < 5.0
+    assert not finished.exists()
     assert driven.timed_out is True
     assert driven.report is None
     assert set(fake.remote_branches()) == {"main"}
+
+
+def _remote_hook(fake: FakeActions, name: str, *, on_delete: bool, seconds: int) -> None:
+    comparison = "=" if on_delete else "!="
+    hook = fake.remote / "hooks" / name
+    hook.write_text(
+        "#!/bin/sh\nwhile read old new ref; do\n"
+        f'  if [ "$new" {comparison} {"0" * 40} ]; then sleep {seconds}; fi\ndone\n',
+        encoding="utf-8",
+    )
+    hook.chmod(0o755)
+
+
+def test_push_that_times_out_after_the_remote_accepted_it_leaves_no_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    fake.install(monkeypatch)
+    _remote_hook(fake, "post-receive", on_delete=False, seconds=6)
+
+    fault = _run_fault(
+        tmp_path,
+        fake,
+        root,
+        work,
+        _runner_context(root, work),
+        runner=GitHubActionsRunner(call_timeout_s=3.0),
+    )
+
+    assert "timed out" in fault.cause_text
+    assert set(fake.remote_branches()) == {"main"}
+
+
+def test_slow_cleanup_of_old_branches_stops_at_the_check_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    fake.install(monkeypatch)
+    head = Git(root).head()
+    old = int(time.time()) - 7 * 3600
+    for index in range(8):
+        fake.create_remote_branch(f"orchestra-remote/{old}-{index}", head)
+    _remote_hook(fake, "pre-receive", on_delete=True, seconds=2)
+
+    driven = run_runner(
+        GitHubActionsRunner(),
+        _runner_context(root, work),
+        lambda: None,
+        runner_name="remote",
+        timeout_s=3.0,
+    )
+
+    assert driven.timed_out is True
+    assert any(name.startswith(f"orchestra-remote/{old}-") for name in fake.remote_branches())
+    assert fake.runs() == {}
+
+
+def test_run_time_covers_the_whole_remote_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    fake.install(monkeypatch)
+    scan = [sys.executable, "-c", "import time; time.sleep(3)"]
+
+    report = run_sync(
+        GitHubActionsRunner(),
+        _runner_context(root, work, config=_config(secrets_scan=scan)),
+        expect_slot=False,
+    )
+
+    assert report.run_s >= 3.0
 
 
 def test_timeout_cancels_the_remote_run_and_removes_the_branch(

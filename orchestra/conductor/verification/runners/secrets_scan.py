@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 
-from orchestra.tools import CliTool, Git
+from orchestra.tools import CliTool, Git, RunTimeout
 from orchestra.tools.errors import OrchestraError
 
 
@@ -17,7 +16,7 @@ class SecretsScanError(OrchestraError, RuntimeError):
 
 
 def run_secrets_scan(
-    git: Git,
+    git: Callable[[], Git],
     root: Path,
     revision: str,
     task_commit: str,
@@ -31,18 +30,18 @@ def run_secrets_scan(
     deadline = None if timeout_s is None else time.monotonic() + timeout_s
     argv = [part.replace("{root}", str(root)) for part in command]
     range_args = (revision, "--not", f"--remotes={remote}")
-    objects = git.rev_list_objects(*range_args)
-    types = git.object_types(tuple(dict.fromkeys(oid for oid, _path in objects)))
+    objects = git().rev_list_objects(*range_args)
+    types = git().object_types(tuple(dict.fromkeys(oid for oid, _path in objects)))
     blob_entries = [(oid, path) for oid, path in objects if path and types.get(oid) == "blob"]
-    contents = git.read_blobs(tuple(dict.fromkeys(oid for oid, _path in blob_entries)))
+    contents = git().read_blobs(tuple(dict.fromkeys(oid for oid, _path in blob_entries)))
     by_path: dict[str, list[bytes]] = {}
     for oid, path in blob_entries:
         content = contents.get(oid)
         if content is not None:
             by_path.setdefault(path, []).append(content)
-    messages = git.log_messages(*range_args)
+    messages = git().log_messages(*range_args)
     dotfiles = _root_dotfiles(git, task_commit)
-    tracked = set(git.tracked_paths(task_commit))
+    tracked = set(git().tracked_paths(task_commit))
     message_name = _unused_name("orchestra-commit-messages.txt", tracked)
     passes = max((len(versions) for versions in by_path.values()), default=0)
     if messages:
@@ -68,17 +67,14 @@ def run_secrets_scan(
                 result = CliTool(scan_root, timeout=remaining).capture_group(
                     argv, mirror=live_output
                 )
-            except TimeoutExpired as error:
+            except RunTimeout as error:
                 raise TimeoutError("secrets scan timed out") from error
             if result.returncode != 0:
                 raise SecretsScanError(f"secrets scan exited with code {result.returncode}")
 
 
-scan_secrets = run_secrets_scan
-
-
-def _root_dotfiles(git: Git, revision: str) -> dict[str, bytes]:
-    listing = git.ls_tree(revision)
+def _root_dotfiles(git: Callable[[], Git], revision: str) -> dict[str, bytes]:
+    listing = git().ls_tree(revision)
     found: list[tuple[str, str]] = []
     for entry in listing.split("\0"):
         if not entry:
@@ -90,7 +86,7 @@ def _root_dotfiles(git: Git, revision: str) -> dict[str, bytes]:
         if len(parts) != 3 or parts[1] != "blob":
             continue
         found.append((path, parts[2]))
-    contents = git.read_blobs(tuple(dict.fromkeys(oid for _path, oid in found)))
+    contents = git().read_blobs(tuple(dict.fromkeys(oid for _path, oid in found)))
     return {path: contents[oid] for path, oid in found if oid in contents}
 
 

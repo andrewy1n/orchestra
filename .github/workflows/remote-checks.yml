@@ -34,13 +34,13 @@ jobs:
           set -euo pipefail
           REQUEST_DIR="$RUNNER_TEMP/remote-check"
           mkdir -p "$REQUEST_DIR"
-          MESSAGE="$(git log -1 --format=%B)"
-          MESSAGE="$MESSAGE" GROUP="$GROUP" REQUEST_DIR="$REQUEST_DIR" WORKSPACE="$GITHUB_WORKSPACE" python3 - <<'PY'
+          git log -1 --format=%B > "$RUNNER_TEMP/commit-message.json"
+          MESSAGE_FILE="$RUNNER_TEMP/commit-message.json" GROUP="$GROUP" REQUEST_DIR="$REQUEST_DIR" WORKSPACE="$GITHUB_WORKSPACE" python3 - <<'PY'
           import json
           import os
           from pathlib import Path
 
-          commit = json.loads(os.environ["MESSAGE"])
+          commit = json.loads(Path(os.environ["MESSAGE_FILE"]).read_text(encoding="utf-8"))
           groups = commit["groups"]
           index = int(os.environ["GROUP"])
           parts = groups[index]

@@ -33,6 +33,8 @@ START_LIMIT_S = 300.0
 POLL_INTERVAL_S = 10.0
 MAX_POLL_FAILURES = 3
 CALL_TIMEOUT_S = 60.0
+CLEANUP_TIMEOUT_S = 15.0
+_WAITING_STATUSES = frozenset({"queued", "waiting", "pending", "requested"})
 DEFAULT_MAX_GROUPS = 8
 DEFAULT_WORKERS = 4
 DEFAULT_OVERHEAD_S = 90.0
@@ -192,6 +194,7 @@ class _RemoteHandle:
     directory: Path
     jobs: tuple[tuple[TestGroup, ...], ...] = ()
     selected_groups: tuple[TestGroup, ...] = ()
+    began_at: float = 0.0
     started_at: float = 0.0
     next_poll_at: float = 0.0
     poll_failures: int = 0
@@ -306,17 +309,20 @@ class GitHubActionsRunner:
         del admit
         config = parse_config(context.config)
         deadline = None if context.timeout_s <= 0 else time.monotonic() + context.timeout_s
-        git = self._git_client(context.root, timeout_s=self._call_timeout(deadline))
-        github = self._github_client(context.root, config, timeout_s=self._call_timeout(deadline))
+        began_at = self._clock()
+
+        def git() -> Git:
+            return self._git_client(context.root, timeout_s=self._call_timeout(deadline))
+
         directory = Path(tempfile.mkdtemp(prefix="orchestra-remote-"))
         branch: str | None = None
-        pushed = False
+        push_started = False
         try:
             self._cleanup_old_branches(git, config)
             self._check_deadline(deadline)
-            if _worktree_dirty(git):
+            if _worktree_dirty(git()):
                 raise RuntimeError("worktree has uncommitted or untracked changes")
-            task_commit = git.head()
+            task_commit = git().head()
             times = _read_times_or_default(_times_path(context))
             files = _work_files(context.work)
             seconds = _seconds(times, files)
@@ -333,10 +339,10 @@ class GitHubActionsRunner:
                 sort_keys=True,
                 separators=(",", ":"),
             )
-            tree = git.tree_of(task_commit)
-            commit = git.commit_tree(tree, task_commit, message)
+            tree = git().tree_of(task_commit)
+            commit = git().commit_tree(tree, task_commit, message)
             branch = _new_branch_name(self._wall_clock)
-            git.create_branch(branch, commit)
+            git().create_branch(branch, commit)
             run_secrets_scan(
                 git=git,
                 root=context.root,
@@ -348,9 +354,9 @@ class GitHubActionsRunner:
                 timeout_s=self._remaining_timeout(deadline),
             )
             self._check_deadline(deadline)
-            push_git = self._git_client(context.root, timeout_s=self._call_timeout(deadline))
+            push_git = git()
+            push_started = True
             push_git.push(config.remote, branch)
-            pushed = True
             self._check_deadline(deadline)
             dispatch_github = self._github_client(
                 context.root, config, timeout_s=self._call_timeout(deadline)
@@ -363,16 +369,17 @@ class GitHubActionsRunner:
             return _RemoteHandle(
                 context=context,
                 config=config,
-                git=git,
-                github=github,
+                git=self._git_client(context.root),
+                github=self._github_client(context.root, config),
                 branch=branch,
                 directory=directory,
                 jobs=jobs,
                 selected_groups=context.work.groups,
+                began_at=began_at,
                 started_at=self._clock(),
             )
         except BaseException:
-            self._cleanup_failed_start(git, github, config, branch, directory, pushed)
+            self._cleanup_failed_start(context.root, config, branch, directory, push_started)
             raise
 
     def poll(self, handle: object) -> bool:
@@ -408,6 +415,8 @@ class GitHubActionsRunner:
                 raise RuntimeError(f"remote run {handle.run_number} is missing")
             if run.url:
                 handle.run_url = run.url
+        if run.status in _WAITING_STATUSES and now - handle.started_at >= self._start_limit_s:
+            raise RuntimeError(f"remote run did not start within {int(self._start_limit_s)}s")
         if run.status != "completed":
             return False
         handle.run_finished = True
@@ -424,10 +433,10 @@ class GitHubActionsRunner:
             if handle.run_number is None:
                 raise RuntimeError("remote run has not started")
             results = self._download_results(handle)
-            groups, run_s = _combine_results(handle, results)
+            groups = _combine_results(handle, results)
             report = RunnerReport(
                 groups=groups,
-                run_s=run_s,
+                run_s=max(0.0, self._clock() - handle.began_at),
                 address=handle.run_url or None,
             )
             self._record_ci(handle, report)
@@ -485,42 +494,47 @@ class GitHubActionsRunner:
         except (OSError, ValueError):
             return
 
-    def _cleanup_old_branches(self, git: Git, config: GitHubActionsConfig) -> None:
+    def _cleanup_old_branches(self, git: Callable[[], Git], config: GitHubActionsConfig) -> None:
         now = self._wall_clock()
+        client = git()
         try:
-            remote_names = git.remote_branches(config.remote, BRANCH_PREFIX)
+            remote_names = client.remote_branches(config.remote, BRANCH_PREFIX)
         except (ToolError, OSError, ValueError):
             remote_names = ()
         for name in remote_names:
             if not _branch_is_old(name, now):
                 continue
+            client = git()
             try:
-                git.delete_remote_branch(config.remote, name)
+                client.delete_remote_branch(config.remote, name)
             except (ToolError, OSError, ValueError):
                 continue
+        client = git()
         try:
-            local_names = git.branches(BRANCH_PREFIX)
+            local_names = client.branches(BRANCH_PREFIX)
         except (ToolError, OSError, ValueError):
             local_names = ()
         for name in local_names:
             if not _branch_is_old(name, now):
                 continue
+            client = git()
             try:
-                git.delete_branch(name)
+                client.delete_branch(name)
             except (ToolError, OSError, ValueError):
                 continue
 
     def _cleanup_failed_start(
         self,
-        git: Git,
-        github: GitHubGh,
+        root: Path,
         config: GitHubActionsConfig,
         branch: str | None,
         directory: Path,
-        pushed: bool,
+        push_started: bool,
     ) -> None:
         if branch is not None:
-            if pushed:
+            git = self._git_client(root, timeout_s=CLEANUP_TIMEOUT_S)
+            if push_started:
+                github = self._github_client(root, config, timeout_s=CLEANUP_TIMEOUT_S)
                 self._cancel_branch_run_best_effort(github, config, branch)
                 with suppress(ToolError, OSError, ValueError):
                     git.delete_remote_branch(config.remote, branch)
@@ -649,7 +663,7 @@ def _read_result(target: Path, index: int) -> _JobResult:
 
 def _combine_results(
     handle: _RemoteHandle, results: Sequence[_JobResult]
-) -> tuple[tuple[GroupReport, ...], float]:
+) -> tuple[GroupReport, ...]:
     selected = handle.selected_groups
     file_group: dict[str, int] = {}
     for group_index, group in enumerate(selected):
@@ -700,8 +714,7 @@ def _combine_results(
             tuple(_replace_root(part.junit, remote_root, local_root) for part, remote_root in parts)
         )
         combined.append(GroupReport(group.files, exit_code, output, junit))
-    run_s = max((result.run_s for result in results), default=0.0)
-    return tuple(combined), run_s
+    return tuple(combined)
 
 
 def _replace_root(text: str, remote_root: str, local_root: str) -> str:
@@ -725,7 +738,3 @@ def _combine_junit(texts: Sequence[str]) -> str:
                 body = body[end + 2 :].lstrip()
         bodies.append(body)
     return "<testsuites>" + "".join(bodies) + "</testsuites>"
-
-
-plan_groups = plan_remote_jobs
-split_groups = plan_remote_jobs

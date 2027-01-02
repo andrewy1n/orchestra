@@ -1536,6 +1536,14 @@ reason = "returns the failed demonstration seal as a blocker so deliver lands a 
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"
 
 [[handler]]
+path = "orchestra/conductor/verification/runners/driver.py"
+function = "run_runner"
+catches = ["Exception"]
+index = 0
+reason = "reports a start that used the whole check time limit as a timeout, and raises any other start error as a runner fault"
+contract = "docs/guides/failure-contracts.md#Level runner records a crashed check as a failure"
+
+[[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
 function = "GitHubActionsRunner.estimate"
 catches = ["TypeError", "ValueError"]

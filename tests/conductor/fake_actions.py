@@ -318,6 +318,7 @@ def _run_list(state: dict[str, object], args: list[str]) -> int:
         if faults.get("hide_run"):
             sys.stdout.write("[]\n")
             return 0
+    queued = isinstance(faults, dict) and bool(faults.get("queued_run"))
     runs = state.get("runs", {})
     if not isinstance(runs, dict):
         return _error("missing runs")
@@ -332,8 +333,8 @@ def _run_list(state: dict[str, object], args: list[str]) -> int:
         rows.append(
             {
                 "databaseId": run.get("number"),
-                "status": run.get("status"),
-                "conclusion": run.get("conclusion"),
+                "status": "queued" if queued else run.get("status"),
+                "conclusion": None if queued else run.get("conclusion"),
                 "url": run.get("url"),
             }
         )

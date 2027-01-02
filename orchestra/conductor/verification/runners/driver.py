@@ -46,9 +46,6 @@ def run_runner(
             handle = adapter.start(replace(context, timeout_s=timeout_s), admit)
         except RunnerAdmissionError:
             raise
-        except TimeoutError:
-            elapsed = max(0.0, clock() - started - max(0.0, queue_s() - queue_before))
-            return DriverResult(None, True, elapsed)
         except Exception as error:
             queue_delta = max(0.0, queue_s() - queue_before)
             elapsed = max(0.0, clock() - started - queue_delta)

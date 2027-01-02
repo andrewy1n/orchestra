@@ -388,10 +388,10 @@ class Git(CliTool):
             tree,
             "-p",
             parent,
-            "-m",
-            message,
+            "-F",
+            "-",
         )
-        result = self.run(*args)
+        result = self.run(*args, input=message)
         if result.returncode != 0:
             raise self._failure(args, result)
         return result.stdout.strip()
