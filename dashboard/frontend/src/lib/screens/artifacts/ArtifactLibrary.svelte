@@ -2,6 +2,8 @@
   import LayoutGrid from "@lucide/svelte/icons/layout-grid";
   import List from "@lucide/svelte/icons/list";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { librarySample } from "$lib/parts/loading/samples";
   import { artifactPreview } from "$lib/state/artifacts.svelte";
   import { navigation } from "$lib/state/route.svelte";
   import type { ArtifactLibraryEntry, ArtifactLibraryResponse } from "../../../api-types";
@@ -21,8 +23,12 @@
       default: return [];
     }
   }))].sort());
-  const contexts = $derived(sharedTitleContext(entries ?? []));
-  const visible = $derived(filterLibrary(entries ?? [], filters));
+  function shown(list: ArtifactLibraryResponse) {
+    return {
+      contexts: sharedTitleContext(list),
+      visible: entries ? filterLibrary(list, filters) : list,
+    };
+  }
 
   function update(change: Partial<ReturnType<typeof libraryFilters>>, replace = false): void {
     const href = libraryHref({ ...libraryFilters(window.location.hash), ...change });
@@ -80,43 +86,48 @@
 
 {#if error}
   <p class="error-note" role="alert">Could not load artifacts. {error}</p>
-{:else if !entries}
-  <p role="status">Loading artifacts…</p>
-{:else if !visible.length}
-  <p>{entries.length ? "No artifacts match these filters." : "No artifacts have been published."}</p>
-{:else if filters.view === "gallery"}
-  <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,150px),1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-3.5">
-    {#each visible as entry (entry.subject)}
-      <article class="surface artifact-card">
-        <ArtifactThumb artifact={artifactPreview(entry.latest)} />
-        <div class="space-y-1 px-4.5 pt-3.5 pb-4">
-          {@render name(entry, "font-semibold after:absolute after:inset-0")}
-          {#if contexts.get(entry.subject)}<p class="text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</p>{/if}
-          <div class="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
-            <span class="uppercase">{entry.latest.format}</span>
-            <time datetime={entry.latest.recorded_at}>{recordedDate(entry.latest.recorded_at)}</time>
-          </div>
-        </div>
-      </article>
-    {/each}
-  </div>
 {:else}
-  <div class="surface overflow-hidden">
-    <table class="w-full table-fixed text-left">
-      <thead class="surface-band text-xs">
-        <tr><th class="w-1/2 p-2 sm:w-2/5">Title</th><th class="p-2">Format</th><th class="hidden p-2 sm:table-cell">Context</th><th class="p-2">Revisions</th><th class="hidden p-2 sm:table-cell">Updated</th></tr>
-      </thead>
-      <tbody>
-        {#each visible as entry (entry.subject)}
-          <tr>
-            <td class="p-2">{@render name(entry, "hover:underline")}{#if contexts.get(entry.subject)}<span class="block text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</span>{/if}</td>
-            <td class="whitespace-nowrap p-2 text-xs uppercase">{entry.latest.format}</td>
-            <td class="hidden p-2 text-xs sm:table-cell">{[...entry.efforts, ...entry.phases, ...entry.ideas].join(", ") || "Unlinked"}</td>
-            <td class="p-2">{entry.revision_count}</td>
-            <td class="hidden p-2 text-xs sm:table-cell">{recordedDate(entry.latest.recorded_at)}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+  <Loadable data={entries} sample={librarySample} label="artifacts">
+    {#snippet children(list)}
+      {@const { contexts, visible } = shown(list)}
+      {#if !visible.length}
+        <p>{list.length ? "No artifacts match these filters." : "No artifacts have been published."}</p>
+      {:else if filters.view === "gallery"}
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,150px),1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(220px,1fr))] md:gap-3.5">
+          {#each visible as entry (entry.subject)}
+            <article class="surface artifact-card">
+              <ArtifactThumb artifact={artifactPreview(entry.latest)} />
+              <div class="space-y-1 px-4.5 pt-3.5 pb-4">
+                {@render name(entry, "font-semibold after:absolute after:inset-0")}
+                {#if contexts.get(entry.subject)}<p class="text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</p>{/if}
+                <div class="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
+                  <span class="uppercase">{entry.latest.format}</span>
+                  <time datetime={entry.latest.recorded_at}>{recordedDate(entry.latest.recorded_at)}</time>
+                </div>
+              </div>
+            </article>
+          {/each}
+        </div>
+      {:else}
+        <div class="surface overflow-hidden">
+          <table class="w-full table-fixed text-left">
+            <thead class="surface-band text-xs">
+              <tr><th class="w-1/2 p-2 sm:w-2/5">Title</th><th class="p-2">Format</th><th class="hidden p-2 sm:table-cell">Context</th><th class="p-2">Revisions</th><th class="hidden p-2 sm:table-cell">Updated</th></tr>
+            </thead>
+            <tbody>
+              {#each visible as entry (entry.subject)}
+                <tr>
+                  <td class="p-2">{@render name(entry, "hover:underline")}{#if contexts.get(entry.subject)}<span class="block text-xs text-muted-foreground" data-artifact-context>{contexts.get(entry.subject)}</span>{/if}</td>
+                  <td class="whitespace-nowrap p-2 text-xs uppercase">{entry.latest.format}</td>
+                  <td class="hidden p-2 text-xs sm:table-cell">{[...entry.efforts, ...entry.phases, ...entry.ideas].join(", ") || "Unlinked"}</td>
+                  <td class="p-2">{entry.revision_count}</td>
+                  <td class="hidden p-2 text-xs sm:table-cell">{recordedDate(entry.latest.recorded_at)}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    {/snippet}
+  </Loadable>
 {/if}

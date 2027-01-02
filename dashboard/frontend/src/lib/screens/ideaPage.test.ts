@@ -62,6 +62,7 @@ async function render(detail: IdeaDetail | Response): Promise<HTMLElement> {
 	});
 	await vi.waitFor(() => {
 		flushSync();
+		expect(document.querySelector("[data-loading]")).toBeNull();
 		expect(
 			document.querySelector("[data-idea-page] h1, [role=alert]"),
 		).not.toBeNull();

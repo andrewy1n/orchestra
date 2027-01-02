@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import { bindArtifacts } from "$lib/state/artifacts.svelte";
   import ArtifactCompare from "./ArtifactCompare.svelte";
   import ArtifactLibrary from "./ArtifactLibrary.svelte";
@@ -30,7 +31,7 @@
       {:else if artifacts.history.error}
         <p role="alert" class="error-note">Could not load artifact "{route.subject}". {artifacts.history.error}</p>
       {:else if !history}
-        <p role="status">Loading artifact history…</p>
+        <LoadingLines label="artifact history" lines={4} card />
       {:else if !latest}
         <p role="alert" class="error-note">Artifact "{route.subject}" was not found.</p>
       {:else if route.kind === "revision"}
@@ -53,7 +54,7 @@
             <ArtifactCompare comparison={artifacts.comparison.data} {base} {head} {history} />
           {/key}
         {:else}
-          <p role="status">Loading comparison…</p>
+          <LoadingLines label="comparison" lines={4} card />
         {/if}
       {/if}
     </div>

@@ -4,6 +4,11 @@
 	margin-inline: auto;
 }
 
+.item-frame {
+	max-width: 65rem;
+	margin-inline: auto;
+}
+
 .empty-note {
 	padding: 14px 0;
 	color: var(--text-muted);

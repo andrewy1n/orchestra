@@ -8,6 +8,7 @@
   import ZoomIn from "@lucide/svelte/icons/zoom-in";
   import ZoomOut from "@lucide/svelte/icons/zoom-out";
   import { type Snippet, tick } from "svelte";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import type { RefContext } from "../../../links";
   import { currentTheme, observeTheme, type Theme } from "../../../theme";
   import ArtifactMarkdown from "./ArtifactMarkdown.svelte";
@@ -175,7 +176,7 @@
       </div>
     {/if}
   {:else}
-    <p class="m-0 p-2 text-sm" role="status">Loading preview</p>
+    <div class="p-2"><LoadingLines label="preview" lines={thumbnail ? 3 : 6} /></div>
   {/if}
 {/snippet}
 

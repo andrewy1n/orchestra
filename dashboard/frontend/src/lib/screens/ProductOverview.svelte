@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { productSample } from "$lib/parts/loading/samples";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { product } from "$lib/state/product.svelte";
@@ -28,30 +30,32 @@
   <section class="product-overview" data-product-overview>
     <p class="empty-note" role="alert" data-product-error>{product.error}</p>
   </section>
-{:else if product.overview}
-  <section class="product-overview" data-product-overview>
-    {#if product.overview.statement}
-      <div data-product-statement>
-        <p data-statement-purpose>{product.overview.statement.purpose}</p>
-      </div>
-    {:else}
-      <p class="empty-note" data-product-no-statement>No product statement recorded.</p>
-    {/if}
-    {#if product.overview.capabilities.length || product.overview.goals.length}
-      <details>
-        <summary>About the product</summary>
-        <div class="about">
-          {#if product.overview.statement}
-            <p data-statement-audience>{product.overview.statement.audience}</p>
-          {/if}
-          {@render entries("Capabilities", "capabilities", product.overview.capabilities)}
-          {@render entries("Goals", "goals", product.overview.goals)}
-        </div>
-      </details>
-    {/if}
-  </section>
 {:else}
-  <p class="empty-note" role="status">Loading product overview…</p>
+  <Loadable data={product.overview} sample={productSample} label="product overview">
+    {#snippet children(overview)}
+      <section class="product-overview" data-product-overview>
+        {#if overview.statement}
+          <div data-product-statement>
+            <p data-statement-purpose>{overview.statement.purpose}</p>
+          </div>
+        {:else}
+          <p class="empty-note" data-product-no-statement>No product statement recorded.</p>
+        {/if}
+        {#if overview.capabilities.length || overview.goals.length}
+          <details>
+            <summary>About the product</summary>
+            <div class="about">
+              {#if overview.statement}
+                <p data-statement-audience>{overview.statement.audience}</p>
+              {/if}
+              {@render entries("Capabilities", "capabilities", overview.capabilities)}
+              {@render entries("Goals", "goals", overview.goals)}
+            </div>
+          </details>
+        {/if}
+      </section>
+    {/snippet}
+  </Loadable>
 {/if}
 
 <style>

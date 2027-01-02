@@ -2,7 +2,10 @@
   import GitBranch from "@lucide/svelte/icons/git-branch";
   import { Button } from "$lib/components/ui/button/index.js";
   import CardRow from "$lib/parts/CardRow.svelte";
+  import Crumb from "$lib/parts/Crumb.svelte";
   import ItemPage from "$lib/parts/ItemPage.svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { repairSample } from "$lib/parts/loading/samples";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { polling } from "$lib/state/polling.svelte";
@@ -99,77 +102,80 @@
 
 {#if error}
   <article class="page" data-repair-page>
-    <nav class="crumb"><a href="#/repairs">Repairs</a></nav>
+    <Crumb href="#/repairs" label="Repairs" />
     <p class="error-note" role="alert">Repair unavailable. {error}</p>
   </article>
-{:else if !repair}
-  <article class="page" data-repair-page>
-    <p class="empty-note" role="status">Loading repair…</p>
-  </article>
 {:else}
-  {@const detail = repair}
-  {@const hasAction = Boolean(detail.sign_off_head || signedHead || detail.prompt)}
-  <ItemPage
-    listHref="#/repairs"
-    listLabel="Repairs"
-    title={detail.title}
-    facts={[
-      { label: "Stage", value: detail.stage_title },
-      { label: "Area", value: detail.area_title },
-      { label: "Age", value: relativeTime(detail.recorded_at) },
-      { label: "Source", value: detail.source },
-    ]}
-    action={hasAction ? action : undefined}
-    data-repair-page
-  >
-    <p class="next">{detail.sign_off_head ? "Check the evidence and sign off on the published fix." : detail.reason || labels[detail.stage]}</p>
-    <div class="pair">
-      <section><SectionHeading title="What happens" /><p>{detail.observed}</p></section>
-      <section><SectionHeading title="What should happen" /><p>{detail.expected}</p></section>
-    </div>
-    <section>
-      <SectionHeading title="Repro" />
-      {#if detail.repro}
-        <div class="surface term">
-          {#if detail.repro.command}<code>$ {detail.repro.command}</code>{/if}
-          <code class="repro-output">{detail.repro.output}</code>
-          <span class="muted">Recorded at {detail.repro.revision}</span>
-        </div>
-      {:else}
-        <p class="muted">No repro recorded.</p>
-      {/if}
-    </section>
-    {#if detail.cause}
-      <section><SectionHeading title="Cause" /><p>{detail.cause}</p></section>
-    {/if}
-    {#if detail.phase}
-      {@const phase = detail.phase}
-      <section>
-        <SectionHeading title="Phase" />
-        <div class="surface">
-          <CardRow tone={phase.state === "done" ? "done" : "now"} href={phase.href}>
-            {#snippet icon()}<GitBranch size={20} />{/snippet}
-            {#snippet title()}<b>{phase.title}</b>{/snippet}
-            {#snippet facts()}<span class="capitalize">{phase.state.replaceAll("_", " ")}</span>{/snippet}
-          </CardRow>
-        </div>
-      </section>
-    {/if}
-    <section>
-      <SectionHeading title="Proof" />
-      <p class="facts muted">
-        <span>{methods[detail.proof] ?? detail.proof}</span>
-        {#if detail.regression_test}<code>{detail.regression_test}</code>{/if}
-        {#if detail.sign_off_head && detail.phase}<a class="explorer-link" href={`${detail.phase.href}/tab/review`}>Review phase evidence</a>{/if}
-      </p>
-      <div class="pair runs">
-        {@render run("Before the fix", detail.before, true)}
-        {@render run("After the fix", detail.after, false)}
-      </div>
-    </section>
-  </ItemPage>
+  <div class="item-frame">
+    <Crumb href="#/repairs" label="Repairs" />
+    <Loadable data={repair} sample={repairSample} label="repair">
+      {#snippet children(detail)}
+        {@const hasAction = Boolean(detail.sign_off_head || signedHead || detail.prompt)}
+        <ItemPage
+          crumb={false}
+          listHref="#/repairs"
+          listLabel="Repairs"
+          title={detail.title}
+          facts={[
+            { label: "Stage", value: detail.stage_title },
+            { label: "Area", value: detail.area_title },
+            { label: "Age", value: relativeTime(detail.recorded_at) },
+            { label: "Source", value: detail.source },
+          ]}
+          action={hasAction ? action : undefined}
+          data-repair-page
+        >
+          <p class="next">{detail.sign_off_head ? "Check the evidence and sign off on the published fix." : detail.reason || labels[detail.stage]}</p>
+          <div class="pair">
+            <section><SectionHeading title="What happens" /><p>{detail.observed}</p></section>
+            <section><SectionHeading title="What should happen" /><p>{detail.expected}</p></section>
+          </div>
+          <section>
+            <SectionHeading title="Repro" />
+            {#if detail.repro}
+              <div class="surface term">
+                {#if detail.repro.command}<code>$ {detail.repro.command}</code>{/if}
+                <code class="repro-output">{detail.repro.output}</code>
+                <span class="muted">Recorded at {detail.repro.revision}</span>
+              </div>
+            {:else}
+              <p class="muted">No repro recorded.</p>
+            {/if}
+          </section>
+          {#if detail.cause}
+            <section><SectionHeading title="Cause" /><p>{detail.cause}</p></section>
+          {/if}
+          {#if detail.phase}
+            {@const phase = detail.phase}
+            <section>
+              <SectionHeading title="Phase" />
+              <div class="surface">
+                <CardRow tone={phase.state === "done" ? "done" : "now"} href={phase.href}>
+                  {#snippet icon()}<GitBranch size={20} />{/snippet}
+                  {#snippet title()}<b>{phase.title}</b>{/snippet}
+                  {#snippet facts()}<span class="capitalize">{phase.state.replaceAll("_", " ")}</span>{/snippet}
+                </CardRow>
+              </div>
+            </section>
+          {/if}
+          <section>
+            <SectionHeading title="Proof" />
+            <p class="facts muted">
+              <span>{methods[detail.proof] ?? detail.proof}</span>
+              {#if detail.regression_test}<code>{detail.regression_test}</code>{/if}
+              {#if detail.sign_off_head && detail.phase}<a class="explorer-link" href={`${detail.phase.href}/tab/review`}>Review phase evidence</a>{/if}
+            </p>
+            <div class="pair runs">
+              {@render run("Before the fix", detail.before, true)}
+              {@render run("After the fix", detail.after, false)}
+            </div>
+          </section>
+        </ItemPage>
 
-  {#snippet action()}{@render mainAction(detail)}{/snippet}
+        {#snippet action()}{@render mainAction(detail)}{/snippet}
+      {/snippet}
+    </Loadable>
+  </div>
 {/if}
 
 <style>

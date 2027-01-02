@@ -6,8 +6,11 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import AreaMenu, { type AreaOption } from "$lib/parts/AreaMenu.svelte";
   import CardRow from "$lib/parts/CardRow.svelte";
+  import Crumb from "$lib/parts/Crumb.svelte";
   import ItemPage from "$lib/parts/ItemPage.svelte";
   import Label from "$lib/parts/Label.svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { ideaSample } from "$lib/parts/loading/samples";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { getJson, postJson } from "../../api";
@@ -64,16 +67,14 @@
     return () => controller.abort();
   });
 
-  const sections = $derived(
-    idea
-      ? [
-          { name: "Problem", text: idea.problem },
-          { name: "Success", text: idea.success },
-          { name: "Question", text: idea.question },
-          { name: "Answer", text: idea.answer },
-        ]
-      : [],
-  );
+  function sectionsOf(detail: IdeaDetail) {
+    return [
+      { name: "Problem", text: detail.problem },
+      { name: "Success", text: detail.success },
+      { name: "Question", text: detail.question },
+      { name: "Answer", text: detail.answer },
+    ];
+  }
   const areaOptions = $derived<AreaOption[]>([
     { value: "", label: "Unassigned" },
     ...(idea?.areas ?? []).map((area) => ({ value: area.subject, label: area.title || area.subject })),
@@ -191,152 +192,155 @@
 
 {#if error && !editing}
   <article class="page" data-idea-page>
-    <nav class="crumb"><a href="#/ideas">Ideas</a></nav>
+    <Crumb href="#/ideas" label="Ideas" />
     <p class="error-note" role="alert">Idea unavailable. {error}</p>
   </article>
-{:else if !idea}
-  <article class="page" data-idea-page>
-    <p class="empty-note" role="status">Loading idea…</p>
-  </article>
 {:else}
-  {@const detail = idea}
-  <ItemPage
-    listHref="#/ideas"
-    listLabel="Ideas"
-    title={editing ? draftTitle : detail.title}
-    facts={[
-      { label: "Stage", value: editing ? ideaHintTitle(liveStage) : detail.stage_title },
-      { label: "Area", value: detail.area_title },
-      { label: "Age", value: relativeTime(detail.recorded_at) },
-    ]}
-    action={detail.action || editing ? mainAction : undefined}
-    more={detail.can_edit && !editing ? editControls : undefined}
-    lead={detail.labels.length ? labelRow : undefined}
-    heading={titleHeading}
-    areaControl={editing ? areaMenu : undefined}
-    data-idea-page
-    data-idea-stage={detail.stage}
-    data-idea-editing={editing}
-  >
-    {#if editing}
-      <section data-idea-section="problem">
-        <SectionHeading title="Problem" />
-        <textarea class="in" rows="1" name="problem" aria-label="Problem" placeholder="What is wrong or missing today?" bind:this={problemField} bind:value={draftProblem}></textarea>
-      </section>
-      <section data-idea-section="success">
-        <SectionHeading title="Success" />
-        <textarea class="in" rows="1" name="success" aria-label="Success" placeholder="What can you see or do when it is finished?" bind:this={successField} bind:value={draftSuccess}></textarea>
-      </section>
-      <section data-idea-section="question">
-        <SectionHeading title="Question" />
-        {#if detail.question_locked}
-          {#if detail.question}<div class="md text">{@html renderMarkdown(detail.question, null)}</div>{:else}<p class="muted">Not written yet</p>{/if}
-        {:else}
-          <textarea class="in" rows="1" name="question" aria-label="Question" placeholder="What must we find out first? Leave empty if nothing." bind:this={questionField} bind:value={draftQuestion}></textarea>
-        {/if}
-      </section>
-    {:else}
-      {#each sections as section (section.name)}
-        {@const editable = detail.can_edit && (section.name === "Problem" || section.name === "Success" || (section.name === "Question" && !detail.question_locked))}
-        {#if section.text}
-          <section data-idea-section={section.name.toLowerCase()}>
-            <SectionHeading title={section.name} />
-            {#if editable}
-              <button
-                type="button"
-                class="md text can hit"
-                onclick={() => onTextClick(section.name.toLowerCase() as "problem" | "success" | "question")}
-              >{section.text}</button>
-            {:else}
-              <div class="md text">{@html renderMarkdown(section.text, null)}</div>
-            {/if}
-          </section>
-        {:else if detail.missing.includes(section.name)}
-          <section data-idea-section={section.name.toLowerCase()} data-missing>
-            <SectionHeading title={section.name} />
-            {#if editable}
-              <button
-                type="button"
-                class="muted can hit"
-                onclick={() => onTextClick(section.name.toLowerCase() as "problem" | "success" | "question")}
-              >Not written yet. Add it before you promote this idea.</button>
-            {:else}
-              <p class="muted">Not written yet. Add it before you promote this idea.</p>
-            {/if}
-          </section>
-        {/if}
-      {/each}
-    {/if}
-    {#if detail.research.length || detail.stage === "research"}
-      <section data-idea-section="research">
-        <SectionHeading title="Research" />
-        {#each detail.research as pin (pin.revision)}
-          <div class="surface">
-            <CardRow tone="dim">
-              {#snippet icon()}<FileText size={20} />{/snippet}
-              {#snippet title()}<a class="explorer-link" href={pin.href}><b>{pin.title}</b></a>{/snippet}
-              {#snippet facts()}
-                <span>Revision {pin.ordinal} is pinned</span>
-                {#if pin.compare_href}<span>Revision {pin.newest_ordinal} is newer</span>{/if}
-              {/snippet}
-              {#snippet action()}
-                {#if pin.compare_href}<Button variant="outline" size="xs" href={pin.compare_href}>Compare</Button>{/if}
-              {/snippet}
-            </CardRow>
-          </div>
-        {:else}
-          <p class="muted">Not started. An agent session answers the question and attaches the result here.</p>
-        {/each}
-      </section>
-    {/if}
-    <LinkedArtifacts kind="idea" name={detail.subject} />
-    {#if detail.work}
-      {@const work = detail.work}
-      <section data-idea-section="work">
-        <SectionHeading title={work.kind === "milestone" ? "Milestone" : "Phase"} />
-        <div class="surface">
-          <CardRow tone={work.state === "delivered" ? "done" : "now"} href={work.href ?? undefined}>
-            {#snippet icon()}<GitBranch size={20} />{/snippet}
-            {#snippet title()}<b>{work.title}</b>{/snippet}
-            {#snippet facts()}<span class="capitalize">{work.state}</span>{/snippet}
-          </CardRow>
-        </div>
-      </section>
-    {/if}
-  </ItemPage>
+  <div class="item-frame">
+    <Crumb href="#/ideas" label="Ideas" />
+    <Loadable data={idea} sample={ideaSample} label="idea">
+      {#snippet children(detail)}
+        <ItemPage
+          crumb={false}
+          listHref="#/ideas"
+          listLabel="Ideas"
+          title={editing ? draftTitle : detail.title}
+          facts={[
+            { label: "Stage", value: editing ? ideaHintTitle(liveStage) : detail.stage_title },
+            { label: "Area", value: detail.area_title },
+            { label: "Age", value: relativeTime(detail.recorded_at) },
+          ]}
+          action={detail.action || editing ? mainAction : undefined}
+          more={detail.can_edit && !editing ? editControls : undefined}
+          lead={detail.labels.length ? labelRow : undefined}
+          heading={titleHeading}
+          areaControl={editing ? areaMenu : undefined}
+          data-idea-page
+          data-idea-stage={detail.stage}
+          data-idea-editing={editing}
+        >
+          {#if editing}
+            <section data-idea-section="problem">
+              <SectionHeading title="Problem" />
+              <textarea class="in" rows="1" name="problem" aria-label="Problem" placeholder="What is wrong or missing today?" bind:this={problemField} bind:value={draftProblem}></textarea>
+            </section>
+            <section data-idea-section="success">
+              <SectionHeading title="Success" />
+              <textarea class="in" rows="1" name="success" aria-label="Success" placeholder="What can you see or do when it is finished?" bind:this={successField} bind:value={draftSuccess}></textarea>
+            </section>
+            <section data-idea-section="question">
+              <SectionHeading title="Question" />
+              {#if detail.question_locked}
+                {#if detail.question}<div class="md text">{@html renderMarkdown(detail.question, null)}</div>{:else}<p class="muted">Not written yet</p>{/if}
+              {:else}
+                <textarea class="in" rows="1" name="question" aria-label="Question" placeholder="What must we find out first? Leave empty if nothing." bind:this={questionField} bind:value={draftQuestion}></textarea>
+              {/if}
+            </section>
+          {:else}
+            {#each sectionsOf(detail) as section (section.name)}
+              {@const editable = detail.can_edit && (section.name === "Problem" || section.name === "Success" || (section.name === "Question" && !detail.question_locked))}
+              {#if section.text}
+                <section data-idea-section={section.name.toLowerCase()}>
+                  <SectionHeading title={section.name} />
+                  {#if editable}
+                    <button
+                      type="button"
+                      class="md text can hit"
+                      onclick={() => onTextClick(section.name.toLowerCase() as "problem" | "success" | "question")}
+                    >{section.text}</button>
+                  {:else}
+                    <div class="md text">{@html renderMarkdown(section.text, null)}</div>
+                  {/if}
+                </section>
+              {:else if detail.missing.includes(section.name)}
+                <section data-idea-section={section.name.toLowerCase()} data-missing>
+                  <SectionHeading title={section.name} />
+                  {#if editable}
+                    <button
+                      type="button"
+                      class="muted can hit"
+                      onclick={() => onTextClick(section.name.toLowerCase() as "problem" | "success" | "question")}
+                    >Not written yet. Add it before you promote this idea.</button>
+                  {:else}
+                    <p class="muted">Not written yet. Add it before you promote this idea.</p>
+                  {/if}
+                </section>
+              {/if}
+            {/each}
+          {/if}
+          {#if detail.research.length || detail.stage === "research"}
+            <section data-idea-section="research">
+              <SectionHeading title="Research" />
+              {#each detail.research as pin (pin.revision)}
+                <div class="surface">
+                  <CardRow tone="dim">
+                    {#snippet icon()}<FileText size={20} />{/snippet}
+                    {#snippet title()}<a class="explorer-link" href={pin.href}><b>{pin.title}</b></a>{/snippet}
+                    {#snippet facts()}
+                      <span>Revision {pin.ordinal} is pinned</span>
+                      {#if pin.compare_href}<span>Revision {pin.newest_ordinal} is newer</span>{/if}
+                    {/snippet}
+                    {#snippet action()}
+                      {#if pin.compare_href}<Button variant="outline" size="xs" href={pin.compare_href}>Compare</Button>{/if}
+                    {/snippet}
+                  </CardRow>
+                </div>
+              {:else}
+                <p class="muted">Not started. An agent session answers the question and attaches the result here.</p>
+              {/each}
+            </section>
+          {/if}
+          <LinkedArtifacts kind="idea" name={detail.subject} />
+          {#if detail.work}
+            {@const work = detail.work}
+            <section data-idea-section="work">
+              <SectionHeading title={work.kind === "milestone" ? "Milestone" : "Phase"} />
+              <div class="surface">
+                <CardRow tone={work.state === "delivered" ? "done" : "now"} href={work.href ?? undefined}>
+                  {#snippet icon()}<GitBranch size={20} />{/snippet}
+                  {#snippet title()}<b>{work.title}</b>{/snippet}
+                  {#snippet facts()}<span class="capitalize">{work.state}</span>{/snippet}
+                </CardRow>
+              </div>
+            </section>
+          {/if}
+        </ItemPage>
 
-  {#snippet titleHeading()}
-    {#if editing}
-      <textarea class="in title" rows="1" name="title" aria-label="Title" bind:this={titleField} bind:value={draftTitle}></textarea>
-    {:else}
-      {#if detail.can_edit}
-        <h1><button type="button" class="can hit title-hit" onclick={() => onTextClick("title")}>{detail.title}</button></h1>
-      {:else}
-        <h1>{detail.title}</h1>
-      {/if}
-    {/if}
-  {/snippet}
-  {#snippet areaMenu()}
-    <AreaMenu label="Area" tone="plain" bind:value={draftArea} options={areaOptions} />
-  {/snippet}
-  {#snippet mainAction()}{@render main(detail)}{/snippet}
-  {#snippet editControls()}
-    <Button type="button" variant="ghost" size="sm" class="-ml-2 justify-start pointer-coarse:min-h-11" data-edit-idea onclick={() => void startEdit()}>
-      <PencilLine size={14} aria-hidden="true" />
-      Edit
-    </Button>
-    {#if detail.can_dismiss}
-      <DismissIdea
-        subject={detail.subject}
-        reasons={detail.dismiss_reasons}
-        replacementReasons={detail.replacement_reasons}
-        ondone={() => (refresh += 1)}
-      />
-    {/if}
-  {/snippet}
-  {#snippet labelRow()}
-    <div class="labels">{#each detail.labels as label (label)}<Label>{label}</Label>{/each}</div>
-  {/snippet}
+        {#snippet titleHeading()}
+          {#if editing}
+            <textarea class="in title" rows="1" name="title" aria-label="Title" bind:this={titleField} bind:value={draftTitle}></textarea>
+          {:else}
+            {#if detail.can_edit}
+              <h1><button type="button" class="can hit title-hit" onclick={() => onTextClick("title")}>{detail.title}</button></h1>
+            {:else}
+              <h1>{detail.title}</h1>
+            {/if}
+          {/if}
+        {/snippet}
+        {#snippet areaMenu()}
+          <AreaMenu label="Area" tone="plain" bind:value={draftArea} options={areaOptions} />
+        {/snippet}
+        {#snippet mainAction()}{@render main(detail)}{/snippet}
+        {#snippet editControls()}
+          <Button type="button" variant="ghost" size="sm" class="-ml-2 justify-start pointer-coarse:min-h-11" data-edit-idea onclick={() => void startEdit()}>
+            <PencilLine size={14} aria-hidden="true" />
+            Edit
+          </Button>
+          {#if detail.can_dismiss}
+            <DismissIdea
+              subject={detail.subject}
+              reasons={detail.dismiss_reasons}
+              replacementReasons={detail.replacement_reasons}
+              ondone={() => (refresh += 1)}
+            />
+          {/if}
+        {/snippet}
+        {#snippet labelRow()}
+          <div class="labels">{#each detail.labels as label (label)}<Label>{label}</Label>{/each}</div>
+        {/snippet}
+      {/snippet}
+    </Loadable>
+  </div>
 {/if}
 
 <style>
