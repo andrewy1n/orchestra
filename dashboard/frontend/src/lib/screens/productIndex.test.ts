@@ -126,6 +126,57 @@ describe("Areas directory", () => {
 		expect(document.querySelector("[data-effort-title]")).toBeNull();
 	});
 
+	it("keeps focus on an area link when the snapshot reclassifies it", async () => {
+		const working = snapshotOf([
+			effort({
+				effort: "invoicing",
+				area: "billing",
+				phases: [
+					{
+						subject: "work",
+						title: "Work",
+						ordinal: 1,
+						state: "in_progress",
+						done: 0,
+						total: 1,
+					},
+				],
+			}),
+		]);
+		let resolveSnapshot: ((value: Response) => void) | undefined;
+		const pendingSnapshot = new Promise<Response>((resolve) => {
+			resolveSnapshot = resolve;
+		});
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.includes("/api/areas")) return json(areas);
+				if (url.endsWith("/api/snapshot")) return pendingSnapshot;
+				return json(placed);
+			}),
+		);
+		window.location.hash = "#/areas";
+		const module = await import("../../App.svelte");
+		mounted = mount(module.default as Component, { target: document.body });
+		await settle();
+
+		const quiet = document.querySelector<HTMLElement>(
+			'[data-area-choice="billing"]',
+		);
+		expect(quiet?.classList.contains("quiet")).toBe(true);
+		quiet?.focus();
+		expect(document.activeElement).toBe(quiet);
+
+		resolveSnapshot?.(json(working));
+		await settle();
+		const active = document.querySelector<HTMLElement>(
+			'[data-area-choice="billing"]',
+		);
+		expect(active).not.toBe(quiet);
+		expect(document.activeElement).toBe(active);
+	});
+
 	it("opens the area detail screen without a rail", async () => {
 		await mountApp(placed);
 		window.location.hash = "#/area/ops";

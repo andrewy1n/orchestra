@@ -18,9 +18,35 @@
   const quiet = $derived(
     cards.filter((card) => card.active.length === 0 && card.planned.length === 0),
   );
+
+  let focusedArea = $state<HTMLElement | null>(null);
+
+  function rememberFocus(event: FocusEvent): void {
+    focusedArea =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-area-choice]")
+        : null;
+  }
+
+  $effect(() => {
+    void active;
+    void planned;
+    void quiet;
+    const focused = focusedArea;
+    if (!focused) return;
+    if (focused.isConnected && document.activeElement === focused) return;
+    focusedArea = null;
+    if (focused.isConnected || document.activeElement !== document.body) return;
+    const key = focused.dataset.areaChoice;
+    if (!key) return;
+    const next = [...document.querySelectorAll<HTMLElement>("[data-area-choice]")].find(
+      (element) => element.dataset.areaChoice === key,
+    );
+    next?.focus();
+  });
 </script>
 
-<section class="page overview" data-product-index>
+<section class="page overview" data-product-index onfocusin={rememberFocus}>
   <h1>Areas</h1>
   <ProductOverview />
   {#if areas.error}
