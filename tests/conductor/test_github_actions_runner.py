@@ -1033,17 +1033,17 @@ def test_a_long_check_routes_to_remote_while_a_busy_slot_holder_waits(
     fake.init_repo(root)
     fake.install(monkeypatch)
     holder, release = _hold_slot(tmp_path, lane)
-    try:
-        with ThreadPoolExecutor(max_workers=1) as threads:
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        try:
             future = threads.submit(run_trigger, root, "task-close", head, base="main")
             run = future.result(timeout=30)
-        (outcome,) = run.outcomes
-        assert outcome.status == "pass"
-        assert outcome.runner == "remote"
-        assert holder.poll() is None
-        output = json.loads(outcome.output_tail)
-        routing = {entry["runner"]: entry for entry in output["routing"]}
-        assert routing["remote"]["address"].startswith("https://github.com/")
-    finally:
-        _release_slot(holder, release)
+            (outcome,) = run.outcomes
+            assert outcome.status == "pass"
+            assert outcome.runner == "remote"
+            assert holder.poll() is None
+            output = json.loads(outcome.output_tail)
+            routing = {entry["runner"]: entry for entry in output["routing"]}
+            assert routing["remote"]["address"].startswith("https://github.com/")
+        finally:
+            _release_slot(holder, release)
     assert set(fake.remote_branches()) == {"main"}

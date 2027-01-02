@@ -213,16 +213,16 @@ def test_empty_selection_finishes_while_another_process_holds_the_slot(
 ) -> None:
     root, head, _map_path = _impacted_repo(tmp_path, changed="readme")
     holder, release = _hold_slot(tmp_path, lane)
-    try:
-        with ThreadPoolExecutor(max_workers=1) as threads:
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        try:
             future = threads.submit(run_trigger, root, "task-close", head, base="main")
             run = future.result(timeout=10)
-        (outcome,) = run.outcomes
-        assert outcome.status == "pass"
-        assert json.loads(outcome.output_tail)["files"] == []
-        assert holder.poll() is None
-    finally:
-        _release(holder, release)
+            (outcome,) = run.outcomes
+            assert outcome.status == "pass"
+            assert json.loads(outcome.output_tail)["files"] == []
+            assert holder.poll() is None
+        finally:
+            _release(holder, release)
 
 
 def test_selection_error_fails_before_the_slot_without_running_a_test(
@@ -231,18 +231,18 @@ def test_selection_error_fails_before_the_slot_without_running_a_test(
     root, head, map_path = _impacted_repo(tmp_path)
     map_path.unlink()
     holder, release = _hold_slot(tmp_path, lane)
-    try:
-        with ThreadPoolExecutor(max_workers=1) as threads:
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        try:
             future = threads.submit(run_trigger, root, "task-close", head, base="main")
             run = future.result(timeout=10)
-        (outcome,) = run.outcomes
-        assert outcome.status == "fail"
-        assert "CoverageMapError" in outcome.reason
-        assert str(map_path) in outcome.reason
-        assert not (root / "ran").exists()
-        assert holder.poll() is None
-    finally:
-        _release(holder, release)
+            (outcome,) = run.outcomes
+            assert outcome.status == "fail"
+            assert "CoverageMapError" in outcome.reason
+            assert str(map_path) in outcome.reason
+            assert not (root / "ran").exists()
+            assert holder.poll() is None
+        finally:
+            _release(holder, release)
 
 
 def test_failed_selection_runs_refresh_and_selects_again_before_the_slot(
@@ -304,23 +304,22 @@ def test_failed_selection_runs_refresh_and_selects_again_before_the_slot(
     original = map_path.read_text(encoding="utf-8")
     map_path.write_text("{", encoding="utf-8")
     holder, release = _hold_slot(root, lane)
-    try:
-        with ThreadPoolExecutor(max_workers=1) as threads:
+    with ThreadPoolExecutor(max_workers=1) as threads:
+        try:
             future = threads.submit(run_trigger, root, "task-close", head, base="main")
-            _wait_until(lambda: map_path.read_text(encoding="utf-8") != "{")
-            assert map_path.read_text(encoding="utf-8") == original
+            _wait_until(lambda: map_path.read_text(encoding="utf-8") == original)
             time.sleep(0.1)
             assert not future.done()
             assert not (root / "ran").exists()
             release.touch()
             run = future.result(timeout=15)
-        (outcome,) = run.outcomes
-        assert outcome.status == "pass"
-        assert (root / "ran").exists()
-    finally:
-        release.touch()
-        if holder.poll() is None:
-            _release(holder, release)
+            (outcome,) = run.outcomes
+            assert outcome.status == "pass"
+            assert (root / "ran").exists()
+        finally:
+            release.touch()
+            if holder.poll() is None:
+                _release(holder, release)
 
 
 def test_invalid_routing_refuses_the_run_before_a_test_starts(tmp_path: Path, lane: Path) -> None:
