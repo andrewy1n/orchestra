@@ -181,6 +181,7 @@ class TursoBackend(SqliteBackend):
         if not isinstance(connection, SyncConnection):
             raise StoreError(f"cannot sync {self.db_path}: connection has no sync support")
         for _ in range(attempts - 1):
+            # nosemgrep: orchestra.fail-loud-suppress -- an early attempt is retried; the last attempt raises
             with suppress(*self._db_errors):
                 connection.sync()
                 return

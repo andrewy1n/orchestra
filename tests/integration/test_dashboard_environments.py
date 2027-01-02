@@ -222,7 +222,7 @@ def test_stop_cancels_a_start(tmp_path: Path, state_home: Path) -> None:
         )
         try:
             started.append(runtime.up().state)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- the thread hands the error to the test
             started.append(str(error))
 
     thread = threading.Thread(target=start)

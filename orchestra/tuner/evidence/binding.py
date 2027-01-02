@@ -9,7 +9,6 @@ from orchestra.canon.types import JsonObject, OperationResult, Record
 from orchestra.tools.errors import OrchestraError
 from orchestra.tuner.authoring.observation import open_subject_store, store_usable
 from orchestra.tuner.evidence.verdict import run_verdict
-from orchestra.tuner.plugins.manifest import ManifestError
 
 _BIND_TYPE = "tuner:evidence-binding"
 _INACTIVE = frozenset({"retired", "superseded", "inactive", "unbound", "withdrawn"})
@@ -151,10 +150,7 @@ def recheck(cwd: Path | str, claim: str) -> JsonObject:
         head = payload.get("head_rev")
         if not isinstance(base, str) or not base or not isinstance(head, str) or not head:
             raise BindingError("binding missing pins")
-        try:
-            verdict = run_verdict(root, head, base, [claim])
-        except ManifestError:
-            raise
+        verdict = run_verdict(root, head, base, [claim])
         if verdict.get("result") != "pass":
             return verdict
     if verdict is None:

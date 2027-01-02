@@ -75,6 +75,7 @@ def _rich_prompts() -> _RichPrompts | None:
         return None
     try:
         module = importlib.import_module("questionary")
+    # nosemgrep: orchestra.fail-loud-except -- questionary is optional; plain prompts replace it
     except ImportError:
         return None
     if _module_is_rich(module):

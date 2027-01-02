@@ -27,6 +27,7 @@ STORE_ATTEMPTS = 5
 def retry_on_stale_store(attempt: Callable[[], _T]) -> _T:
     """Run `attempt` again from a new read of the store while another process keeps writing."""
     for _ in range(STORE_ATTEMPTS - 1):
+        # nosemgrep: orchestra.fail-loud-suppress -- a stale read is retried; the last attempt raises
         with suppress(StaleWriteError):
             return attempt()
         sleep(uniform(0.0, 0.5))

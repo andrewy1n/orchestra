@@ -168,7 +168,7 @@ def run(run_dir: Path, lifecycle_fd: int) -> int:
         reason = "completed"
     except _Cancelled:
         reason = "cancelled"
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- written to worker.log
         with (run_dir / "worker.log").open("a", encoding="utf-8") as log:
             log.write(f"{type(error).__name__}: {error}\n")
     finally:

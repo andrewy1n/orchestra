@@ -116,7 +116,7 @@ def _call(fn):
         return fn(), None
     except AssertionError:
         raise
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the error is returned for the assertion
         return None, exc
 
 
@@ -365,7 +365,7 @@ def test_store_client_no_canon_process(tmp_path: Path, monkeypatch) -> None:
         exercise()
     except AssertionError:
         raise
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 -- only the spawned commands are under test
         pass
     spawned_cli = [argv for argv in spawned if _is_canon_command(argv)]
     assert spawned_cli == [], spawned_cli

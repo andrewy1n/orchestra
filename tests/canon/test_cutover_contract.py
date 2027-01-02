@@ -110,7 +110,7 @@ def test_cutover_r9_worktree_reads_primary_global_database(
     primary_record = open_store(primary).get(EFFORT_ID)
     try:
         secondary_record = open_store(worktree).get(EFFORT_ID)
-    except Exception:
+    except Exception:  # noqa: BLE001 -- any open failure leaves no record to compare
         secondary_record = None
     assert secondary_record == primary_record
 

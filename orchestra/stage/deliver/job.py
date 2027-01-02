@@ -154,6 +154,7 @@ def start_for_merge(
             else:
                 try:
                     return start(workspace, start_dir, repo, phase)
+                # nosemgrep: orchestra.fail-loud-except -- retried until the deadline, which raises ActiveDeliver
                 except ActiveDeliver:
                     pass
         if time.monotonic() >= deadline:

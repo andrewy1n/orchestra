@@ -11,6 +11,7 @@
 
   let video: HTMLVideoElement | undefined = $state();
   let active = $state(0);
+  let playError = $state("");
 
   const chapters = $derived(playableChapters(media));
   const src = $derived(media.video ? mediaUrl(effort, phase, media.revision, media.video) : "");
@@ -27,7 +28,11 @@
   function play(start: number): void {
     if (!video) return;
     video.currentTime = start + 0.05;
-    video.play().catch(() => undefined);
+    playError = "";
+    video.play().catch((cause: unknown) => {
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
+      playError = `The video cannot play: ${cause instanceof Error ? cause.message : String(cause)}`;
+    });
   }
 </script>
 
@@ -43,6 +48,9 @@
     aria-label="Walkthrough of the changed screens"
     ontimeupdate={onTime}
   ></video>
+  {#if playError}
+    <p class="error-note" role="alert">{playError}</p>
+  {/if}
   {#if chapters.length}
     <fieldset class="chap">
       <legend class="sr-only">Chapters</legend>

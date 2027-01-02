@@ -304,7 +304,7 @@ def _prepare_rule(plugin_id: str, plugin: object, distribution: str) -> _RulePlu
         return _RulePlugin(plugin_id, plugin, copy_inputs, 0, False, None)
     try:
         parameters = inspect.signature(plugin).parameters
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- kept on the plugin and reported by rule_errors
         return _RulePlugin(plugin_id, plugin, copy_inputs, 0, False, exc)
     positional_count = sum(
         param.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
@@ -335,7 +335,8 @@ def _rule_plugins() -> tuple[_RulePlugin, ...]:
 def supports_incremental_rules() -> bool:
     try:
         return all(not rule.copy_inputs for rule in _rule_plugins())
-    except Exception:
+    # nosemgrep: orchestra.fail-loud-except -- rule_errors reports the plugin load failure
+    except Exception:  # noqa: BLE001 -- rule_errors reports the plugin load failure
         # A plugin load failure produces a record-local error in rule_errors.
         return False
 
@@ -368,7 +369,7 @@ def rule_errors(
     label = record.get("id", "<record>")
     try:
         plugins = _rule_plugins()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- returned as a validation error line
         return [f"{label}: rule plugins failed to load: {exc}"]
 
     resolvers: dict[bool, tuple[SubjectResolver, RuleReferrers]] = {}
@@ -412,7 +413,7 @@ def rule_errors(
             else:
                 raise TypeError("a rule must return a sequence of error strings")
             errors.extend(f"{label}: {message}" for message in messages)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- recorded as a validation error naming the plugin
             errors.append(
                 f"{label}: rule plugin {prepared.plugin_id!r} raised {type(exc).__name__}: {exc}"
             )

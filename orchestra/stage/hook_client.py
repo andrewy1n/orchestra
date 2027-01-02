@@ -88,8 +88,10 @@ def exchange(path: Path, payload: dict[str, object], timeout: float) -> dict[str
     try:
         try:
             connection.connect(str(path))
+        # nosemgrep: orchestra.fail-loud-except -- None means no server listens; the caller starts one
         except FileNotFoundError:
             return None
+        # nosemgrep: orchestra.fail-loud-except -- None means no server listens; the caller starts one
         except ConnectionRefusedError:
             return None
         connection.sendall(json.dumps(payload).encode() + b"\n")

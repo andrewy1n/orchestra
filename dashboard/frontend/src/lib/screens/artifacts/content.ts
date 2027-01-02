@@ -91,6 +91,7 @@ export async function loadContent(
 	}
 	const response = await fetch(path, { signal, redirect: "error" });
 	if (!response.ok) {
+		// biome-ignore lint/plugin: the error below names the request and its status
 		const body: unknown = await response.json().catch(() => null);
 		const detail =
 			body &&

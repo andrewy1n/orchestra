@@ -212,6 +212,7 @@ def declared_record_types(target: Project) -> frozenset[str] | None:
 def _read_declared_types(target: Project) -> frozenset[str] | None:
     try:
         return frozenset(target.schemas().types)
+    # nosemgrep: orchestra.fail-loud-except -- unknown types: the record list read raises its own error
     except (StoreError, OSError, ValueError):
         return None
 

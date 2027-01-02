@@ -119,6 +119,7 @@ def _verifies(
 def _principals(allowlist_bytes: bytes) -> list[str]:
     try:
         text = allowlist_bytes.decode("utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- an undecodable allowlist verifies nothing, which fails closed
     except UnicodeDecodeError:
         return []
     principals: list[str] = []

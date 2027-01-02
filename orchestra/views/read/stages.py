@@ -103,8 +103,10 @@ def refs_fingerprint(
         try:
             phase = read_phase(record)
             place = phase_place(phase, target.project_root)
+        # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no refs to watch
         except LandingPlaceError:
             continue
+        # nosemgrep: orchestra.fail-loud-except -- the cache token skips it; the read itself reports the error
         except _READ_ERRORS:
             continue
         refs.add((place.repo, f"refs/heads/{place.branch}"))

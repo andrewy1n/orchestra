@@ -44,7 +44,7 @@ def _failed_imports(statements: list[str]) -> list[str]:
     for statement in statements:
         try:
             exec(statement, {})
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- the failure is collected and asserted
             failures.append(f"{statement}: {type(exc).__name__}: {exc}")
     return failures
 

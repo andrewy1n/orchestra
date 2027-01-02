@@ -14,6 +14,7 @@ def _parse(ts: JsonValue) -> datetime | None:
         return None
     try:
         return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    # nosemgrep: orchestra.fail-loud-except -- a malformed transcript timestamp counts as absent
     except (ValueError, AttributeError):
         return None
 

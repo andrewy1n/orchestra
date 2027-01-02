@@ -9,6 +9,7 @@ export function recordVisit(now = Date.now()): number | null {
 		const stored = Number(localStorage.getItem(key));
 		localStorage.setItem(key, String(now));
 		return stored > 0 ? stored : null;
+		// biome-ignore lint/plugin: blocked storage means no recorded visit
 	} catch {
 		return null;
 	}

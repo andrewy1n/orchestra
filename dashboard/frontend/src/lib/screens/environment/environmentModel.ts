@@ -62,22 +62,18 @@ export function taskEnvironment(
 }
 
 export function loopbackPreview(url: string | null | undefined): string {
-	if (!url) return "";
-	try {
-		const parsed = new URL(url);
-		if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
-		if (
-			parsed.hostname !== "localhost" &&
-			parsed.hostname !== "127.0.0.1" &&
-			parsed.hostname !== "[::1]" &&
-			parsed.hostname !== "::1"
-		) {
-			return "";
-		}
-		return url;
-	} catch {
+	if (!url || !URL.canParse(url)) return "";
+	const parsed = new URL(url);
+	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+	if (
+		parsed.hostname !== "localhost" &&
+		parsed.hostname !== "127.0.0.1" &&
+		parsed.hostname !== "[::1]" &&
+		parsed.hostname !== "::1"
+	) {
 		return "";
 	}
+	return url;
 }
 
 export function healthSummary(row: EnvironmentRow | null): string {

@@ -485,7 +485,7 @@ def test_start_deletes_only_old_temporary_branches_and_collect_deletes_its_own(
 
 
 def test_branch_delete_failure_keeps_the_verdict_and_a_later_start_deletes_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = FakeActions(tmp_path / "actions")
     fake.install(monkeypatch)
@@ -504,6 +504,7 @@ def test_branch_delete_failure_keeps_the_verdict_and_a_later_start_deletes_it(
     assert report.groups[0].exit_code == 0
     left = [name for name in fake.remote_branches() if name.startswith("orchestra-remote/")]
     assert len(left) == 1
+    assert f"cannot delete branch {left[0]}" in capsys.readouterr().err
     hook.unlink()
     later = time.time() + 7 * 3600
     run_sync(
@@ -905,16 +906,39 @@ def test_remote_verdict_stays_when_times_cannot_be_stored(
     fake = FakeActions(tmp_path / "actions")
     fake.install(monkeypatch)
     fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
-    broken_times = tmp_path / "times-dir"
-    broken_times.mkdir()
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o500)
+    times_path = locked / "times.json"
 
-    report = run_sync(
-        GitHubActionsRunner(),
-        _runner_context(root, work, times_path=broken_times),
-        expect_slot=False,
-    )
+    try:
+        report = run_sync(
+            GitHubActionsRunner(),
+            _runner_context(root, work, times_path=times_path),
+            expect_slot=False,
+        )
+    finally:
+        locked.chmod(0o700)
 
     assert report.groups[0].exit_code == 0
+    (warning,) = report.warnings
+    assert f"test times not recorded in {times_path}" in warning
+
+
+def test_start_with_an_unreadable_times_file_is_a_fault_that_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeActions(tmp_path / "actions")
+    fake.install(monkeypatch)
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    times_path = tmp_path / "times.json"
+    times_path.write_text("{", encoding="utf-8")
+    context = _runner_context(root, work, times_path=times_path)
+
+    fault = _run_fault(tmp_path, fake, root, work, context)
+
+    assert str(times_path) in fault.cause_text
+    assert set(fake.remote_branches()) == {"main"}
 
 
 def _hold_slot(tmp_path: Path, lane: Path) -> tuple[subprocess.Popen[str], Path]:

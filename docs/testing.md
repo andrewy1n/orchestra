@@ -252,6 +252,35 @@ The contract is:
   shape, or broad error names its heading in
   [failure contracts](guides/failure-contracts.md).
 
+### Fail-loud lint rules
+
+CI rejects a handler that hides a failure. Fix the handler first: raise an error
+that names the path or cause, or record the failure where the operator sees it.
+
+| Check | Rejects |
+| --- | --- |
+| Ruff `BLE001`, `S110`, `S112`, `TRY002`, `TRY201`, `TRY203`, `TRY400`, `TRY401` | blind excepts, silent `pass` or `continue`, weak raise and log forms |
+| Semgrep `orchestra.fail-loud-except` | a handler in `orchestra/`, `dashboard/` or `installer/` that only passes, continues or returns a placeholder |
+| Semgrep `orchestra.fail-loud-suppress` | `contextlib.suppress` in the same folders |
+| Biome plugin [`fail-loud.grit`](../dashboard/frontend/lint/fail-loud.grit) | a frontend `catch` that is empty or only returns a placeholder |
+
+A placeholder is `None`, `False`, `0`, an empty value, an empty constructor or a
+name that says default, fallback or empty. Ruff ignores `SIM105`, which rewrites
+`try`/`except`/`pass` into `contextlib.suppress`.
+
+When the product contract defines the substitute, suppress the rule and give the
+reason. A suppression without a reason fails.
+
+- Python: `# nosemgrep: orchestra.fail-loud-except -- <reason>` on the `except`
+  line or the line above it. For Ruff, `# noqa: BLE001 -- <reason>`.
+  [`check_suppression_reasons.py`](../scripts/check_suppression_reasons.py)
+  checks both.
+- Frontend: `// biome-ignore lint/plugin: <reason>` on the last line of the `try`
+  block, or above the statement that calls `.catch`. Biome requires the reason.
+
+These checks read syntax. They do not find a default that a handler assigns and
+the code returns later.
+
 Session baseline files are optional. If a baseline write fails, the hook
 reports the failure on stderr and continues with the handoff. Without a
 baseline, the session-end hook checks all store errors. Session start saves the

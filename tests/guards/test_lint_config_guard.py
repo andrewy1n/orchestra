@@ -430,3 +430,20 @@ def test_nested_basedpyright_baseline_fails(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "nested/.basedpyright/baseline.json is not allowed" in result.stdout
+
+
+def test_ignoring_the_suppress_rewrite_rule_is_not_weaker(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _replace(root, 'ignore = ["E501"]', 'ignore = ["E501", "SIM105"]')
+
+    assert _check(root).returncode == 0
+
+
+def test_ignoring_a_fail_loud_rule_is_weaker(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _replace(root, 'ignore = ["E501"]', 'ignore = ["E501", "SIM105", "BLE001"]')
+
+    result = _check(root)
+
+    assert result.returncode == 1
+    assert "adds ignored rules" in result.stdout

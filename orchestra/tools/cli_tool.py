@@ -96,6 +96,7 @@ class ProcessLock:
 def _process_stat(pid: int) -> tuple[str, int] | None:
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- no /proc entry means no process to describe
     except OSError:
         return None
     close = text.rfind(")")
@@ -106,6 +107,7 @@ def _process_stat(pid: int) -> tuple[str, int] | None:
         return None
     try:
         return fields[0], int(fields[19])
+    # nosemgrep: orchestra.fail-loud-except -- an unparsable stat line identifies no process
     except ValueError:
         return None
 
@@ -124,6 +126,7 @@ def process_alive(pid: int) -> bool:
 def process_group_id(pid: int) -> int | None:
     try:
         return os.getpgid(pid)
+    # nosemgrep: orchestra.fail-loud-except -- a process that cannot be inspected has no group to report
     except OSError:
         return None
 
@@ -131,6 +134,7 @@ def process_group_id(pid: int) -> int | None:
 def process_marker(pid: int) -> str | None:
     try:
         environ = Path(f"/proc/{pid}/environ").read_bytes()
+    # nosemgrep: orchestra.fail-loud-except -- an unreadable environ carries no owner marker
     except OSError:
         return None
     prefix = f"{OWNER_ENV}=".encode()
@@ -159,6 +163,7 @@ def process_parent(pid: int) -> tuple[int, int] | None:
     """Return the parent pid and start time of a live process."""
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    # nosemgrep: orchestra.fail-loud-except -- no /proc entry means no live process
     except OSError:
         return None
     close = text.rfind(")")
@@ -169,6 +174,7 @@ def process_parent(pid: int) -> tuple[int, int] | None:
         return None
     try:
         return int(fields[1]), int(fields[19])
+    # nosemgrep: orchestra.fail-loud-except -- an unparsable stat line identifies no process
     except ValueError:
         return None
 
@@ -197,6 +203,7 @@ def process_ownership_supported() -> bool:
         return False
     try:
         Path("/proc/self/environ").read_bytes()
+    # nosemgrep: orchestra.fail-loud-except -- an unreadable environ means ownership is unsupported
     except OSError:
         return False
     return True
@@ -234,6 +241,7 @@ def try_signal_owned_process(identity: ProcessIdentity, signum: int) -> str | No
         return f"refusing to signal pid {identity.pid} without a matching owner identity"
     try:
         os.kill(identity.pid, signum)
+    # nosemgrep: orchestra.fail-loud-except -- the process already exited, which is the goal
     except ProcessLookupError:
         return None
     except OSError as error:
@@ -257,6 +265,7 @@ def signal_owned_group(identity: ProcessIdentity, signum: int) -> None:
         )
     try:
         os.killpg(identity.pgid, signum)
+    # nosemgrep: orchestra.fail-loud-except -- the group already exited, which is the goal
     except ProcessLookupError:
         return
     except OSError as error:
@@ -274,6 +283,7 @@ def try_signal_owned_group(identity: ProcessIdentity, signum: int) -> str | None
         return f"refusing to signal pid {identity.pid} without a matching owner identity"
     try:
         os.killpg(identity.pgid, signum)
+    # nosemgrep: orchestra.fail-loud-except -- the group already exited, which is the goal
     except ProcessLookupError:
         return None
     except OSError as error:
@@ -286,6 +296,7 @@ def loopback_tcp_ready(port: int, timeout: float = 0.2) -> bool:
     sock.settimeout(timeout)
     try:
         return sock.connect_ex(("127.0.0.1", port)) == 0
+    # nosemgrep: orchestra.fail-loud-except -- a readiness probe: a socket error means not ready
     except OSError:
         return False
     finally:
@@ -301,6 +312,7 @@ def loopback_http_ready(port: int, path: str, timeout: float = 0.3) -> bool:
         request = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
         sock.sendall(request.encode("ascii"))
         data = sock.recv(64)
+    # nosemgrep: orchestra.fail-loud-except -- a readiness probe: a socket error means not ready
     except OSError:
         return False
     finally:
@@ -320,8 +332,10 @@ def reap_process(pid: int) -> None:
 def _reap(pid: int) -> None:
     try:
         os.waitpid(pid, os.WNOHANG)
+    # nosemgrep: orchestra.fail-loud-except -- no child to reap
     except ChildProcessError:
         return
+    # nosemgrep: orchestra.fail-loud-except -- reaping is best effort; the process already exited
     except OSError:
         return
 
@@ -368,6 +382,7 @@ class ProcessHandle:
     def pid_exists(pid: int) -> bool:
         try:
             os.kill(pid, 0)
+        # nosemgrep: orchestra.fail-loud-except -- ESRCH is the answer: the process is gone
         except ProcessLookupError:
             return False
         return True
@@ -382,6 +397,7 @@ class ProcessHandle:
             raise ToolError("process-group inspection requires a Unix host", [], None, "")
         try:
             os.killpg(self._process.pid, 0)
+        # nosemgrep: orchestra.fail-loud-except -- ESRCH is the answer: the group is gone
         except ProcessLookupError:
             return False
         except PermissionError:
@@ -416,6 +432,7 @@ class ProcessHandle:
             raise ToolError("process-group signals require a Unix host", [], None, "")
         try:
             os.killpg(self._process.pid, signum)
+        # nosemgrep: orchestra.fail-loud-except -- the group already exited, which is the goal
         except ProcessLookupError:
             return
         except OSError as error:
@@ -453,6 +470,7 @@ def _tree(rows: Mapping[int, _ProcessRow], root: int | None) -> set[int]:
 
 
 def _send(pid: int, signum: int) -> None:
+    # nosemgrep: orchestra.fail-loud-suppress -- the process is gone or is no longer ours
     with suppress(ProcessLookupError, PermissionError):
         os.kill(pid, signum)
 
@@ -561,6 +579,7 @@ def read_json(text: str) -> JsonValue:
     """Return None for text that is not JSON."""
     try:
         return json.loads(text)
+    # nosemgrep: orchestra.fail-loud-except -- read_json returns None for text that is not JSON
     except json.JSONDecodeError:
         return None
 
@@ -836,6 +855,7 @@ class CliTool:
             return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr)
         except BaseException:
             if process is not None:
+                # nosemgrep: orchestra.fail-loud-suppress -- the group already exited; the first error is raised
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
             raise
@@ -878,6 +898,7 @@ class CliTool:
                         raise subprocess.TimeoutExpired(list(argv), self._timeout or 0.0)
                 process.wait(left())
             except BaseException:
+                # nosemgrep: orchestra.fail-loud-suppress -- the group already exited; the first error is raised
                 with suppress(ProcessLookupError):
                     os.killpg(process.pid, signal.SIGKILL)
                 for pump in pumps:
@@ -981,6 +1002,7 @@ def _stop_tree(root: int | None, marker: str, cwd: Path, *, isolated: bool) -> N
     table = _ProcessTable(cwd, timeout=_TABLE_TIMEOUT_S)
     frozen: set[int] = set()
     try:
+        # nosemgrep: orchestra.fail-loud-suppress -- the finally block still kills the frozen and root processes
         with suppress(ToolError):
             for _ in range(_TREE_READS):
                 found = _tree(table.rows(marker), root) - frozen
@@ -994,6 +1016,7 @@ def _stop_tree(root: int | None, marker: str, cwd: Path, *, isolated: bool) -> N
             _send(pid, signal.SIGKILL)
         if root is not None:
             if isolated:
+                # nosemgrep: orchestra.fail-loud-suppress -- the group is gone or is no longer ours
                 with suppress(ProcessLookupError, PermissionError):
                     os.killpg(root, signal.SIGKILL)
             else:
