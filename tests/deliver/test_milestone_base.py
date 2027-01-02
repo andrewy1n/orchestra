@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from orchestra.conductor.phases.progress.close import pending_close
 from orchestra.stage.deliver import preflight
 from orchestra.stage.ingest import Ingested
 from orchestra.tools import Git
+from orchestra.tools.git import GitResult
 from tests.deliver.test_merge_loop_ci import (
     MILESTONE,
     behave,
@@ -111,6 +113,60 @@ def test_a_branch_missing_on_origin_is_refused(world: tuple[Path, Path]) -> None
     assert problem is not None
     assert MILESTONE in problem
     assert tip(repo, MILESTONE) == before
+
+
+def test_two_updates_of_the_milestone_branch_at_the_same_time_succeed(
+    world: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, origin = world
+    remote_tip = advance(origin, MILESTONE, "remote work")
+    original = Git.run
+    entered = threading.Event()
+    release = threading.Event()
+    second = threading.Event()
+    guard = threading.Lock()
+    active = 0
+    maximum = 0
+
+    def run(self: Git, *args: str, input: str | None = None) -> GitResult:
+        nonlocal active, maximum
+        if args and args[0] == "fetch":
+            with guard:
+                active += 1
+                maximum = max(maximum, active)
+                first = active == 1
+            if first:
+                entered.set()
+                release.wait(2)
+            else:
+                second.set()
+            try:
+                return original(self, *args, input=input)
+            finally:
+                with guard:
+                    active -= 1
+        return original(self, *args, input=input)
+
+    monkeypatch.setattr(Git, "run", run)
+    results: list[str | None] = []
+
+    def update() -> None:
+        results.append(update_milestone_branch(repo, MILESTONE))
+
+    first = threading.Thread(target=update)
+    second_thread = threading.Thread(target=update)
+    first.start()
+    assert entered.wait(2)
+    second_thread.start()
+    second.wait(0.5)
+    release.set()
+    first.join(timeout=10)
+    second_thread.join(timeout=10)
+    assert not first.is_alive()
+    assert not second_thread.is_alive()
+    assert results == [None, None]
+    assert maximum == 1
+    assert tip(repo, MILESTONE) == remote_tip
 
 
 def test_another_branch_name_is_not_touched(world: tuple[Path, Path]) -> None:

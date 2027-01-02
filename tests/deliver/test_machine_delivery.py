@@ -172,9 +172,9 @@ def test_queue_start_resolves_parallel(
             "--until",
             "2099-01-01T00:00:00+00:00",
             "--parallel",
-            "3",
+            "5",
         ]
     )
     captured = capsys.readouterr()
     assert code == 2
-    assert "--parallel" in captured.err
+    assert "--parallel" in captured.err and "1 to 4" in captured.err

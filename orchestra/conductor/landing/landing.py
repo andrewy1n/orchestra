@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -325,14 +326,14 @@ def update_milestone_branch(repo: Path, branch: str) -> str | None:
     """
     if not is_milestone_branch(branch):
         return None
-    result = Git(repo).run(
-        "fetch", "--no-tags", "origin", f"refs/heads/{branch}:refs/heads/{branch}"
-    )
-    if result.returncode == 0:
-        git = Git(repo)
-        if (tip := git.branch_tip(branch)) is not None:
-            keep_milestone_tip(git, branch, tip)
-        return None
+    git = Git(repo)
+    with (git.common_dir() / "orchestra-milestone.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        result = git.run("fetch", "--no-tags", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
+        if result.returncode == 0:
+            if (tip := git.branch_tip(branch)) is not None:
+                keep_milestone_tip(git, branch, tip)
+            return None
     detail = result.stderr.strip() or result.stdout.strip()
     return f"cannot update local branch {branch} from origin: {detail}"
 

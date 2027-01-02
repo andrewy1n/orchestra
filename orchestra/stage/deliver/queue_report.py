@@ -102,7 +102,7 @@ def write(
     lines = [
         f"# Queue run {run_dir.name}",
         "",
-        f"Parallel limit: {parallel}.",
+        f"Limit on active phases: {parallel}.",
         f"Peak overlap: {peak}.",
         f"Stop time: {_time(until)}.",
         f"End time: {_time(end)}." if end is not None else "The run is in progress.",

@@ -1,10 +1,10 @@
 from pathlib import Path
 
 import pytest
-from canon_support import create, make_project
 
 from orchestra.canon.errors import StoreError
 from orchestra.canon.project import Project
+from tests.canon_support import create, make_project
 
 
 def seed(tmp_path: Path) -> Project:

@@ -1364,6 +1364,78 @@ reason = "returns a structured terminal result with the phase and stop reason"
 contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
 
 [[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_serial"
+catches = ["Stopped"]
+index = 0
+reason = "returns the structured terminal result for the serial milestone path"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel.phase_thread"
+catches = ["Stopped"]
+index = 0
+reason = "passes a phase stop result to the scheduler"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel.phase_thread"
+catches = ["BaseException"]
+index = 0
+reason = "passes a phase thread error to the scheduler to stop other phases and raise it"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel"
+catches = ["Stopped"]
+index = 0
+reason = "handles a stopped close check as a shared cause or terminal stop"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel"
+catches = ["Stopped"]
+index = 1
+reason = "records a phase stop or shared cause during pre-activation checks"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel"
+catches = ["Stopped"]
+index = 2
+reason = "ends the run when sync stops before a phase starts"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel"
+catches = ["Stopped"]
+index = 3
+reason = "returns a stopped result when the final pull request step stops"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run.run_parallel"
+catches = ["KeyboardInterrupt"]
+index = 0
+reason = "stops active phase threads and waits at most 30 seconds before cancel or re-raise"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone.py"
+function = "run"
+catches = ["KeyboardInterrupt"]
+index = 0
+reason = "returns a cancelled result for a foreground serial run"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
 path = "orchestra/stage/deliver/milestone_job.py"
 function = "_restart"
 catches = ["ActiveDeliver"]
@@ -1377,6 +1449,30 @@ function = "cancel"
 catches = ["ProcessLookupError"]
 index = 0
 reason = "reports completion when the worker process group has already exited"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone_schedule.py"
+function = "environment_failure_signature"
+catches = ["LandingPlaceError"]
+index = 0
+reason = "keeps the stopped phase result when the missing Landing section prevents reading its signature"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone_worker.py"
+function = "run"
+catches = ["KeyboardInterrupt"]
+index = 0
+reason = "writes the cancelled result after SIGTERM stops the milestone scheduler"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
+path = "orchestra/stage/deliver/milestone_worker.py"
+function = "_stop_jobs"
+catches = ["OSError"]
+index = 0
+reason = "ignores a job process that exited before the worker stops it"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
 
 [[handler]]
 path = "orchestra/stage/deliver/queue_job.py"
@@ -1466,13 +1562,7 @@ index = 0
 reason = "hands worker exceptions to the scheduler for queue stop and crash handling"
 contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
 
-[[handler]]
-path = "orchestra/stage/deliver/queue_run.py"
-function = "Runner.outcome"
-catches = ["LandingPlaceError"]
-index = 0
-reason = "keeps the stopped item result when the missing Landing section prevents a delivery event"
-contract = "docs/guides/failure-contracts.md#Queue reports a failure and preserves pending work"
+
 
 [[handler]]
 path = "orchestra/conductor/landing/proof_summary.py"
