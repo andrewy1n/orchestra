@@ -54,6 +54,26 @@ prefer_remote_within = "5m"
     assert routing.prefer_remote_within_s == 300
 
 
+def test_a_pool_names_several_defined_runners_in_order(tmp_path: Path) -> None:
+    routing = _load(
+        tmp_path,
+        """
+[verification.runners.first]
+adapter = "local"
+
+[verification.runners.second]
+adapter = "local"
+
+[verification.routing]
+pool = ["second", "local", "first"]
+policy = "fastest"
+""",
+    )
+
+    assert routing.pool == ("second", "local", "first")
+    assert routing.runners["second"].name == "second"
+
+
 def test_local_values_win_and_the_merged_tables_are_checked_once(tmp_path: Path) -> None:
     routing = _load(
         tmp_path,
@@ -117,7 +137,11 @@ prefer_remote_within = "2m"
         ),
         (
             '[verification.routing]\npool = ["local", "local"]\n',
-            r"verification\.routing\.pool names more than one runner",
+            r"verification\.routing\.pool names a runner more than once: local",
+        ),
+        (
+            '[verification.routing]\npolicy = "preference"\nprefer_remote_within = "5m"\n',
+            r"verification\.routing\.prefer_remote_within is valid only with the policy fastest",
         ),
         (
             '[verification.routing]\npolicy = "random"\n',
@@ -148,6 +172,55 @@ prefer_remote_within = "2m"
 def test_invalid_routing_fails_with_the_full_key(
     tmp_path: Path, tracked: str, message: str
 ) -> None:
+    with pytest.raises(ProjectConfigError, match=message):
+        _load(tmp_path, tracked)
+
+
+def test_github_actions_runner_config_uses_the_check_runner_shape(tmp_path: Path) -> None:
+    routing = _load(
+        tmp_path,
+        """
+[verification.runners.remote]
+adapter = "github-actions"
+[verification.runners.remote.config]
+workflow = ".github/workflows/remote-checks.yml"
+secrets_scan = ["uvx", "semgrep@1.186.0", "scan", "{root}/.semgrep/vendor/secrets.yml"]
+remote = "origin"
+max_groups = 4
+workers = 2
+overhead_s = 45
+""",
+    )
+
+    assert routing.runners["remote"].adapter == "github-actions"
+    assert routing.runners["remote"].config["workflow"] == ".github/workflows/remote-checks.yml"
+    assert routing.runners["remote"].config["max_groups"] == 4
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        (
+            'secrets_scan = ["true"]\n',
+            r"verification\.runners\.remote\.config.*missing required fields: workflow",
+        ),
+        (
+            'workflow = "w"\nsecrets_scan = "true"\n',
+            r"verification\.runners\.remote\.config\.secrets_scan.*invalid type",
+        ),
+        (
+            'workflow = "w"\nsecrets_scan = ["true"]\nextra = 1\n',
+            r"verification\.runners\.remote\.config.*unknown fields: extra",
+        ),
+    ],
+)
+def test_invalid_github_actions_runner_config_names_the_full_key(
+    tmp_path: Path, config: str, message: str
+) -> None:
+    tracked = (
+        '[verification.runners.remote]\nadapter = "github-actions"\n'
+        f"[verification.runners.remote.config]\n{config}"
+    )
     with pytest.raises(ProjectConfigError, match=message):
         _load(tmp_path, tracked)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
@@ -11,8 +12,14 @@ from itertools import combinations
 from orchestra.canon.sections import body_sections, body_subsections
 from orchestra.canon.types import Record
 from orchestra.score.planning.blueprint import parse_demonstrations, requirement_entries
-from orchestra.score.planning.touches import TouchPattern, overlap, validate_touches
+from orchestra.score.planning.touches import (
+    TouchPattern,
+    overlap,
+    pattern_for,
+    validate_touches,
+)
 from orchestra.score.planning.work_item import WorkItem, read_work_item
+from orchestra.tools.path_pattern import DEFAULT_TEST_PATHS
 
 CONTRACT_LINES = ("Pre", "Post", "On-violation")
 
@@ -50,8 +57,14 @@ CONTROLLED_LANGUAGE: dict[str, tuple[str, str]] = {
 _NONE = "none"
 _MARKER = re.compile(r"^[-*][ \t]+(Pre|Post|On-violation):[ \t]*(.*)$")
 _BACKTICKED = re.compile(r"`([^`\n]+)`")
-_TEST_REFERENCE = re.compile(r"(tests/\S+?\.py)(?:::\S+)?")
-_COMMAND_REFERENCE = re.compile(r"(?:uv|uvx|pytest|orchestra|canon|npm)(?: |\Z)")
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+
+@dataclass(frozen=True)
+class ProofForms:
+    test_paths: tuple[str, ...] = DEFAULT_TEST_PATHS
+    check_ids: frozenset[str] = frozenset()
+    programs: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -62,6 +75,53 @@ class RepoFacts:
     directories: frozenset[str]
     batch_directories: tuple[str, ...] | None
     config_problem: str | None = None
+    proof_forms: ProofForms | None = None
+
+
+def _shell_tokens(command: str) -> list[str] | None:
+    lexer = shlex.shlex(command, posix=True, punctuation_chars="&")
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return None
+
+
+def _command_parts(command: str) -> list[list[str]] | None:
+    tokens = _shell_tokens(command)
+    if tokens is None:
+        return None
+    parts: list[list[str]] = [[]]
+    for token in tokens:
+        if token == "&&":
+            parts.append([])
+        else:
+            parts[-1].append(token)
+    return parts
+
+
+def _part_program(part: Sequence[str]) -> str | None:
+    index = 0
+    while index < len(part) and _ASSIGNMENT.match(part[index]) is not None:
+        index += 1
+    if index >= len(part):
+        return None
+    word = part[index]
+    if word == "cd":
+        return None
+    return word
+
+
+def command_programs(command: str) -> tuple[str, ...]:
+    parts = _command_parts(command)
+    if parts is None:
+        return ()
+    return tuple(word for part in parts if (word := _part_program(part)) is not None)
+
+
+def _command_program(command: str) -> str | None:
+    programs = command_programs(command)
+    return programs[0] if programs else None
 
 
 def contract_rule_problems(
@@ -74,14 +134,17 @@ def contract_rule_problems(
     plan = body_subsections(sections.get("Implementation Plan", ""))
     touchpoints, touchpoint_problems = parse_touchpoints(plan.get("Touchpoints", ""))
     problems = _contract_line_problems(parts.get("Requirements", ""))
-    problems.extend(
-        _proof_problems(
-            parts.get("Requirements", ""),
-            parts.get("Proof intent", ""),
-            touchpoints,
-            facts,
+    if facts is not None and facts.proof_forms is not None:
+        problems.extend(
+            _proof_problems(
+                parts.get("Requirements", ""),
+                parts.get("Proof intent", ""),
+                touchpoints,
+                facts,
+            )
         )
-    )
+    if facts is not None and facts.proof_forms is None and facts.config_problem is not None:
+        problems.insert(0, facts.config_problem)
     if facts is not None:
         _check_touchpoint_paths(touchpoints, facts, touchpoint_problems)
     problems.extend(touchpoint_problems)
@@ -215,12 +278,13 @@ def _proof_problems(
     requirements: str,
     proof_intent: str,
     touchpoints: Sequence[tuple[str, str, str]],
-    facts: RepoFacts | None,
+    facts: RepoFacts,
 ) -> list[str]:
+    forms = facts.proof_forms
+    if forms is None:
+        return []
     proofs = requirement_entries(proof_intent, nested_only=True)
-    new_paths = {path for _, kind, path in touchpoints if kind == "new"}
-    if facts is not None:
-        new_paths = set(_valid_new_paths(touchpoints, facts))
+    new_paths = set(_valid_new_paths(touchpoints, facts))
     new_directories = tuple(path for path in new_paths if path.endswith("/"))
     problems: list[str] = []
     for requirement, entry in requirement_entries(requirements, nested_only=True).items():
@@ -241,30 +305,72 @@ def _proof_problems(
                 )
                 continue
             spans = _code_spans(text)
-            tests = [
-                match
-                for _, _, code in spans
-                if (match := _TEST_REFERENCE.fullmatch(code)) is not None
-            ]
-            if not tests and not any(_COMMAND_REFERENCE.match(code) for _, _, code in spans):
-                problems.append(
-                    f"blueprint: {requirement} Proof intent {name}: names no test file "
-                    "under tests/ and no backticked command"
-                )
-            if facts is None:
-                continue
-            for test in tests:
-                path = test[1]
+            tests: list[tuple[str, str]] = []
+            accepted = False
+            for _, _, code in spans:
+                if code in forms.check_ids:
+                    accepted = True
+                    continue
+                if (test := _proof_test_file(code, forms)) is not None:
+                    accepted = True
+                    tests.append(test)
+                    continue
+                program = _command_program(code)
+                if program is not None and program in forms.programs:
+                    accepted = True
+            if not accepted:
+                problems.append(_proof_refusal(requirement, name, spans, forms))
+            for code, path in tests:
                 if (
                     path not in facts.files
                     and path not in new_paths
                     and not _under_new_directory(path, new_directories)
                 ):
                     problems.append(
-                        f"blueprint: {requirement} Proof intent {name}: test file {test[0]} "
+                        f"blueprint: {requirement} Proof intent {name}: test file {code} "
                         f"is not at merge base {facts.merge_base[:12]} and is not a new touchpoint"
                     )
     return problems
+
+
+def _proof_test_file(code: str, forms: ProofForms) -> tuple[str, str] | None:
+    if any(char.isspace() for char in code):
+        return None
+    if "::" in code:
+        path, _, node = code.partition("::")
+        if not node:
+            return None
+    else:
+        path = code
+    if not path:
+        return None
+    literal = pattern_for(path)
+    if not any(overlap(literal, pattern_for(pattern)) is not None for pattern in forms.test_paths):
+        return None
+    return code, path
+
+
+def _proof_refusal(
+    requirement: str,
+    name: str,
+    spans: Sequence[tuple[int, int, str]],
+    forms: ProofForms,
+) -> str:
+    if spans:
+        listed = ", ".join(f"`{code}`" for _, _, code in spans)
+        subject = f"code spans {listed} match no proof form"
+    else:
+        subject = "the line has no code span"
+    patterns = ", ".join(forms.test_paths)
+    if forms.programs:
+        programs = f"allowed programs: {', '.join(sorted(forms.programs))}"
+    else:
+        programs = "no check runs a command"
+    return (
+        f"blueprint: {requirement} Proof intent {name}: {subject}; "
+        f"test path patterns: {patterns}; {programs}; "
+        "a check ID from [checks] is also allowed"
+    )
 
 
 def _language_problems(contract: str) -> list[str]:
@@ -402,7 +508,11 @@ def _check_touchpoint_paths(
         ):
             continue
         if facts.batch_directories is None:
-            if facts.config_problem is not None and facts.config_problem not in problems:
+            if (
+                facts.proof_forms is not None
+                and facts.config_problem is not None
+                and facts.config_problem not in problems
+            ):
                 problems.insert(0, facts.config_problem)
             continue
         if not _in_batch(path, facts.batch_directories):

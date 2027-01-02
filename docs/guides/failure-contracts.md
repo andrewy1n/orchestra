@@ -139,8 +139,13 @@ The worker records `error_kind = "store-locked"` for a store lock error and `err
 
 For a blueprint at `template_version` 2 or later, a failed git read makes `blueprint_problems` return one problem.
 The problem names the base ref and the error. The other rules still run, and the check does not look up test files.
-When a `new` test file touchpoint needs batch membership, a bad `[verify.test-impacted]` config is one problem that names the working-tree `orchestra.toml` and the error. Path checks still use the merge-base tree.
+When the working-tree `orchestra.toml` is missing, malformed or invalid, `blueprint_problems` returns one problem that names the file and the error, for each blueprint at version 2 or later. The version 3 tour rule uses the same load. The check judges no proof form and uses no default patterns or programs; the missing-line, touchpoint and dependent rules still run.
+When a loaded config has no `[verify.test-impacted]` table, proof forms are still judged. A `new` test file touchpoint reports the missing batch table as one problem that names the working-tree `orchestra.toml` and the error. Path checks still use the merge-base tree.
 `deliver` preflight catches only artifact, close and record-shape errors, so a returned problem refuses the phase with the cause.
+
+## Invalid verification test paths fail config loading
+
+`[verification].test_paths` in `orchestra.toml` is validated at load time. A value that is not a non-empty list of strings, or a pattern that work-item `touches` refuses, raises `ProjectConfigError` that names `verification.test_paths`. The default is `["tests/**/*.py"]`.
 
 ## Hook server returns a failed stop as a reply
 

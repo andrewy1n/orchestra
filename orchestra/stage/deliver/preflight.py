@@ -54,7 +54,12 @@ from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
 from orchestra.tools.sandbox import probe_sandbox
 from orchestra.tuner.meta.runner import meta_runner
-from orchestra.tuner.selection.coverage_map import MAP_FILENAME, read_coverage_map
+from orchestra.tuner.selection.coverage_map import (
+    MAP_FILENAME,
+    CoverageMapError,
+    read_coverage_map,
+    require_fresh,
+)
 from orchestra.tuner.selection.coverage_map_fetch import CoverageMapFetchError, fetch_coverage_map
 from orchestra.tuner.selection.settings import (
     PLUGIN_ID,
@@ -184,34 +189,35 @@ def _route_problem(
     return f"task {item.subject}: no runner of its route meets {' and '.join(wanted)}"
 
 
-def _map_is_fresh(worktree: Path, commit: str, base: str, max_days: int) -> bool:
-    git = Git(worktree)
-    tip = git.resolve(base)
+def _map_problem(worktree: Path, path: Path, base: str, max_days: int) -> str | None:
+    tip = Git(worktree).resolve(base)
     if tip is None:
-        return False
-    built = int(git.text("show", "-s", "--format=%ct", commit).strip())
-    tip_time = int(git.text("show", "-s", "--format=%ct", tip).strip())
-    return (tip_time - built) / 86400 <= max_days
+        return f"[verify.test-impacted].base {base} does not resolve in {worktree}"
+    try:
+        require_fresh(worktree, path, read_coverage_map(path), base, tip, max_days)
+    except CoverageMapError as error:
+        return str(error)
+    return None
 
 
 def _ensure_coverage_map(project: Project, worktree: Path) -> None:
-    """Fetch the coverage map when it is missing or stale. A failed fetch leaves task close to report it."""
     from orchestra.canon.workspace import data_dir
 
     config = load_project_config(worktree)
-    if config.ci.workflows.get("schedule") is None and PLUGIN_ID not in config.verify_config:
+    if all(check.plugin != PLUGIN_ID for check in config.checks.values()):
         return
-    workflow = schedule_workflow(config)
     base = base_branch(config)
+    max_days = max_map_age_days(config)
     path = data_dir(project) / MAP_FILENAME
-    if path.is_file():
-        coverage = read_coverage_map(path)
-        if _map_is_fresh(worktree, coverage.commit, base, max_map_age_days(config)):
-            return
-    try:
-        fetch_coverage_map(worktree, path.parent, workflow=workflow, branch=base)
-    except (CoverageMapFetchError, OSError, ToolError, ValueError):
+    if _map_problem(worktree, path, base, max_days) is None:
         return
+    fetch_problem = ""
+    try:
+        fetch_coverage_map(worktree, path.parent, workflow=schedule_workflow(config), branch=base)
+    except (CoverageMapFetchError, OSError, ToolError, ValueError) as error:
+        fetch_problem = f"\nthe automatic fetch failed: {error}"
+    if problem := _map_problem(worktree, path, base, max_days):
+        raise Refused(f"{problem}{fetch_problem}")
 
 
 def _proof_runner_problem(place: LandingPlace) -> str | None:

@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.canon.workspace import Access, Workspace, data_dir
 from orchestra.config.project_config import ProjectConfig
-from orchestra.tools import CliTool, Git, ToolError, pinned_code, pytest_output, run_subprocess
+from orchestra.tools import CliTool, Git, pinned_code, pytest_output, run_subprocess
 from orchestra.tuner.evidence.digests import POLICY_FILES, definition_digest
 from orchestra.tuner.meta.diff import ChangedFile, changed_files
 from orchestra.tuner.meta.output import outcome
@@ -34,9 +34,9 @@ from orchestra.tuner.plugins.work import (
 from orchestra.tuner.selection.coverage_map import (
     MAP_FILENAME,
     CoverageMap,
-    CoverageMapError,
     can_load_tests,
     read_coverage_map,
+    require_fresh,
 )
 from orchestra.tuner.selection.durations import (
     TIMES_FILENAME,
@@ -56,7 +56,6 @@ from orchestra.tuner.selection.settings import (
     validate,
 )
 
-_SECONDS_PER_DAY = 86400
 _TAIL_LINES = 40
 _SUMMARY_IDS = 10
 _COLLECTION_ERROR = re.compile(r"^ERROR (\S+\.py)\b", re.MULTILINE)
@@ -226,7 +225,7 @@ def _choose(config: ProjectConfig, context: PluginContext, map_path: Path) -> _P
     base_tip = _resolve_base(root, base)
     coverage = read_coverage_map(map_path)
     phase_changes = _phase_changes(root, phase_branch, base)
-    _require_fresh(root, map_path, coverage, base, base_tip, max_map_age_days(config))
+    require_fresh(root, map_path, coverage, base, base_tip, max_map_age_days(config))
     merge_base = git.merge_base(phase_branch, head)
     definition = definition_digest(root, config.checks.get(PLUGIN_ID), head)
     earlier, carried = _usable_earlier(context.earlier_result, git, head, merge_base, definition)
@@ -285,29 +284,6 @@ def _resolve_base(root: Path, base: str) -> str:
     if tip is None:
         raise ValueError(f"[verify.test-impacted].base {base} does not resolve in {root}")
     return tip
-
-
-def _require_fresh(
-    root: Path, map_path: Path, coverage: CoverageMap, base: str, base_tip: str, max_days: int
-) -> None:
-    """Fail when ``base`` has moved on more than ``max_days`` past the map's commit."""
-    git = Git(root)
-    try:
-        built = int(git.text("show", "-s", "--format=%ct", coverage.commit).strip())
-    except ToolError as error:
-        raise CoverageMapError(
-            f"coverage map {map_path} was built at {coverage.commit}, which is not in this "
-            f"clone; fetch {base}"
-        ) from error
-    tip = int(git.text("show", "-s", "--format=%ct", base_tip).strip())
-    behind_days = (tip - built) / _SECONDS_PER_DAY
-    if behind_days > max_days:
-        raise CoverageMapError(
-            f"coverage map {map_path} is {behind_days:.0f} days behind {base} "
-            f"(limit {max_days}); run `orchestra coverage-map fetch`. If the map stays old, "
-            f"the scheduled workflow is failing: fix it, or run "
-            f"`orchestra coverage-map build --out {map_path}`"
-        )
 
 
 def _phase_changes(root: Path, phase_branch: str, base: str) -> tuple[ChangedFile, ...]:

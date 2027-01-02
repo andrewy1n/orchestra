@@ -14,8 +14,12 @@
     if (box) box.scrollTop = box.scrollHeight;
   }
 
+  let seenKey: string | undefined;
+
   $effect(() => {
-    resetKey;
+    const key = resetKey;
+    if (key === seenKey) return;
+    seenKey = key;
     untrack(() => {
       following = active;
       if (active) toEnd();

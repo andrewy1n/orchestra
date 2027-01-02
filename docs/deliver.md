@@ -7,7 +7,8 @@ Python loop owns the workflow. Agent CLI jobs do only the build, fix,
 resolve, repair, review and outcome work, under your login for that CLI.
 
 It refuses a phase with no active blueprint, no work item, a failing
-`blueprint check` or no `## Landing` section. A refusal writes no record.
+`blueprint check`, no `## Landing` section or a coverage map that stays stale after a
+fetch. A refusal writes no record.
 
 | Exit code | Result |
 |---|---|
@@ -247,10 +248,15 @@ A job that cannot run a check finishes the change and names the command in its r
 `test-impacted` runs through a check runner configured in `[verification.runners]` and
 routed by `[verification.routing]`. Both tables merge from `orchestra.toml` and the
 primary checkout's untracked `orchestra.local.toml`, and machine values win. Without
-either table the built-in `local` runner is the pool. `deliver start` validates the
-merged runner and routing tables during preflight and refuses an unknown adapter, an
-invalid adapter config, an unknown key, an undefined pool name, an invalid policy, an
-invalid duration, or a pool of more than one runner. See
+either table the built-in `local` runner is the pool. A pool names one or more runners.
+`deliver start` validates the merged runner and routing tables during preflight and
+refuses an unknown adapter, an invalid adapter config, an unknown key, an undefined pool
+name, a runner named twice in the pool, an invalid policy, an invalid duration, or
+`prefer_remote_within` with the policy `preference`. The built-in `github-actions` adapter
+runs selected tests on GitHub Actions through `.github/workflows/remote-checks.yml`. It
+pushes a temporary branch and commit that become public to repository readers, then
+deletes the branch after the run. Reinstall Orchestra after an update because plugin ids
+and config shapes come from installed metadata. See
 [Check runners](verification.md#check-runners).
 
 ## Sandboxing and write checks
@@ -380,6 +386,9 @@ earlier rounds. When a review reply has an invalid format, the driver runs one m
 
 When a repair job changes no code, the driver runs the failed checks once more at
 the same head. A second failure stops the repair.
+
+For a review finding, the repair brief asks the job to name the broken rule, fix every instance in
+its lane and report the places it checked.
 
 Only the failure of a blocking check enters a repair round. A `surface` or `advise`
 failure is reported.

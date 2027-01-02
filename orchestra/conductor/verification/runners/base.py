@@ -29,6 +29,7 @@ class RunnerEstimate:
     queue_s: float | None = None
     run_s: float | None = None
     reason: str = ""
+    remote: bool = False
 
     @property
     def available(self) -> bool:
@@ -60,6 +61,10 @@ class RunnerFault(OrchestraError, RuntimeError):
         self.cause = cause
         message = _cause_text(cause)
         super().__init__(f"runner {runner} failed: {message}")
+
+    @property
+    def cause_text(self) -> str:
+        return _cause_text(self.cause)
 
 
 class RunnerAdmissionError(OrchestraError, RuntimeError):

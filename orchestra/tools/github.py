@@ -44,6 +44,14 @@ class GitHubRun:
     number: int
     status: str
     conclusion: str | None = None
+    url: str = ""
+
+
+@dataclass(frozen=True)
+class GitHubJob:
+    name: str
+    status: str
+    conclusion: str | None = None
 
 
 @dataclass(frozen=True)
@@ -181,8 +189,9 @@ class GitHubGh(CliTool):
         adapter_config: Mapping[str, object] | None = None,
         *,
         run: RunFn = run_subprocess,
+        timeout: float | None = 30.0,
     ) -> None:
-        super().__init__(root, run=run)
+        super().__init__(root, run=run, timeout=timeout)
         self.root = root
         self.remote = remote
         repository = (adapter_config or {}).get("repository")
@@ -519,24 +528,83 @@ class GitHubGh(CliTool):
             "databaseId,status,conclusion",
             *self._repository_flags(),
         )
+        return self._runs(data, len_limit=True)
+
+    def branch_runs(self, workflow: str, branch: str) -> tuple[GitHubRun, ...]:
+        data = self._json(
+            "run",
+            "list",
+            "--workflow",
+            workflow,
+            "--branch",
+            branch,
+            "--limit",
+            str(_LIST_LIMIT),
+            "--json",
+            "databaseId,status,conclusion,url",
+            *self._repository_flags(),
+        )
+        return self._runs(data, len_limit=False)
+
+    def _runs(self, data: JsonValue, *, len_limit: bool) -> tuple[GitHubRun, ...]:
         if not isinstance(data, list):
             raise GitHubError("gh run list returned an unexpected shape")
-        if len(data) >= _LIST_LIMIT:
+        if len_limit and len(data) >= _LIST_LIMIT:
             raise GitHubError(f"gh run list reached its limit of {_LIST_LIMIT} runs")
         runs: list[GitHubRun] = []
         for item in data:
             number = item.get("databaseId") if isinstance(item, dict) else None
             status = item.get("status") if isinstance(item, dict) else None
             conclusion = item.get("conclusion") if isinstance(item, dict) else None
+            url = item.get("url") if isinstance(item, dict) else None
             if (
                 isinstance(number, bool)
                 or not isinstance(number, int)
                 or not isinstance(status, str)
                 or (conclusion is not None and not isinstance(conclusion, str))
+                or (url is not None and not isinstance(url, str))
             ):
                 raise GitHubError("gh run list returned an unexpected shape")
-            runs.append(GitHubRun(number, status, conclusion or None))
+            runs.append(GitHubRun(number, status, conclusion or None, url or ""))
         return tuple(runs)
+
+    def dispatch_workflow(
+        self, workflow: str, ref: str, inputs: Mapping[str, str] | None = None
+    ) -> None:
+        args = ["workflow", "run", workflow, "--ref", ref]
+        for key, value in sorted((inputs or {}).items()):
+            args.extend(["-f", f"{key}={value}"])
+        args.extend(self._repository_flags())
+        self._text(*args)
+
+    def cancel_run(self, run_number: int) -> None:
+        self._text("run", "cancel", str(run_number), *self._repository_flags())
+
+    def run_jobs(self, run_number: int) -> tuple[GitHubJob, ...]:
+        repository = self._repository or "{owner}/{repo}"
+        data = self._json(
+            "api",
+            f"repos/{repository}/actions/runs/{run_number}/jobs?per_page={_LIST_LIMIT}",
+        )
+        total = data.get("total_count") if isinstance(data, dict) else None
+        items = data.get("jobs") if isinstance(data, dict) else None
+        if not isinstance(total, int) or not isinstance(items, list):
+            raise GitHubError("gh api returned an unexpected job list")
+        if total != len(items):
+            raise GitHubError(f"gh api returned {len(items)} of {total} jobs")
+        jobs: list[GitHubJob] = []
+        for item in items:
+            name = item.get("name") if isinstance(item, dict) else None
+            status = item.get("status") if isinstance(item, dict) else None
+            conclusion = item.get("conclusion") if isinstance(item, dict) else None
+            if (
+                not isinstance(name, str)
+                or not isinstance(status, str)
+                or (conclusion is not None and not isinstance(conclusion, str))
+            ):
+                raise GitHubError("gh api returned an unexpected job list")
+            jobs.append(GitHubJob(name, status, conclusion or None))
+        return tuple(jobs)
 
     def latest_successful_run(self, workflow: str, branch: str) -> int | None:
         data = self._json(

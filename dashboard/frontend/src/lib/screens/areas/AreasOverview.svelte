@@ -13,12 +13,7 @@
   import PlannedArea from "./PlannedArea.svelte";
   import QuietArea from "./QuietArea.svelte";
 
-  const sample = { items: areasSample, efforts: [effortSample] };
-  const answered = $derived(
-    areas.loaded ? { items: areas.items, efforts: polling.snapshot?.efforts ?? [] } : null,
-  );
-
-  function board({ items, efforts }: { items: AreaView[]; efforts: EffortView[] }) {
+  function board(items: AreaView[], efforts: EffortView[]) {
     const grouped = groupByArea(efforts, items);
     const cards = areaCards(grouped.groups, grouped.unplaced);
     return {
@@ -28,9 +23,38 @@
       quiet: cards.filter((card) => card.active.length === 0 && card.planned.length === 0),
     };
   }
+
+  const sample = board(areasSample, [effortSample]);
+  const answered = $derived(
+    areas.loaded ? board(areas.items, polling.snapshot?.efforts ?? []) : null,
+  );
+
+  let focusedArea = $state<HTMLElement | null>(null);
+
+  function rememberFocus(event: FocusEvent): void {
+    focusedArea =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>("[data-area-choice]")
+        : null;
+  }
+
+  $effect(() => {
+    void answered;
+    const focused = focusedArea;
+    if (!focused) return;
+    if (focused.isConnected && document.activeElement === focused) return;
+    focusedArea = null;
+    if (focused.isConnected || document.activeElement !== document.body) return;
+    const key = focused.dataset.areaChoice;
+    if (!key) return;
+    const next = [...document.querySelectorAll<HTMLElement>("[data-area-choice]")].find(
+      (element) => element.dataset.areaChoice === key,
+    );
+    next?.focus();
+  });
 </script>
 
-<section class="page overview" data-product-index>
+<section class="page overview" data-product-index onfocusin={rememberFocus}>
   <h1>Areas</h1>
   <ProductOverview />
   {#if areas.error}
@@ -39,8 +63,7 @@
     <p class="error-note" role="alert">{polling.error}</p>
   {/if}
   <Loadable data={answered} {sample} label="areas">
-    {#snippet children(data)}
-      {@const { cards, active, planned, quiet } = board(data)}
+    {#snippet children({ cards, active, planned, quiet })}
       <div class="board">
         {#if !cards.length && !areas.error}
           <p class="empty-note">No areas recorded.</p>

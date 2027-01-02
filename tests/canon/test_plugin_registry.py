@@ -128,6 +128,72 @@ def test_resolve_requires_an_api_version_marker(monkeypatch: pytest.MonkeyPatch)
         extensions.resolve_plugin("tuner.verify", "plugin")
 
 
+def test_scoped_config_shape_wins_and_plain_declaration_still_loads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+
+    def encoded(schema: object) -> str:
+        import json
+
+        raw = json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    scoped_shape = {"type": "object", "required": ["workflow"], "additionalProperties": False}
+    plugin = _entry_point("shared", "plugin:Plugin", "plugin")
+    plugin.dist.entry_points = (
+        SimpleNamespace(name="v2", value="module:obj", group=extensions.PLUGIN_API_GROUP),
+        SimpleNamespace(
+            name=f"tuner.verify.shared__{encoded(scoped_shape)}",
+            value="plugin:Plugin",
+            group=extensions.PLUGIN_CONFIG_GROUP,
+        ),
+        SimpleNamespace(
+            name="shared__{}",
+            value="plugin:Plugin",
+            group=extensions.PLUGIN_CONFIG_GROUP,
+        ),
+    )
+    _install_entries(
+        monkeypatch,
+        {
+            "orchestra.tuner.verify": (plugin,),
+        },
+    )
+
+    shape = extensions.resolve_plugin("tuner.verify", "shared").descriptor.config_shape
+    assert shape == scoped_shape
+
+
+def test_github_actions_plugins_load_with_their_own_scoped_shapes() -> None:
+    evidence = extensions.resolve_plugin("conductor.merge_evidence", "github-actions")
+    runner = extensions.resolve_plugin("conductor.check_runner", "github-actions")
+    assert evidence.descriptor.config_shape != runner.descriptor.config_shape
+    extensions.validate_plugin_config(
+        "github-actions", evidence.descriptor.config_shape, {}, key="merge_evidence.config"
+    )
+    with pytest.raises(extensions.PluginCatalogError, match=r"merge_evidence\.config"):
+        extensions.validate_plugin_config(
+            "github-actions",
+            evidence.descriptor.config_shape,
+            {"workflow": "w"},
+            key="merge_evidence.config",
+        )
+    extensions.validate_plugin_config(
+        "github-actions",
+        runner.descriptor.config_shape,
+        {"workflow": "w", "secrets_scan": ["true"]},
+        key="verification.runners.remote.config",
+    )
+    with pytest.raises(extensions.PluginCatalogError, match="missing required fields"):
+        extensions.validate_plugin_config(
+            "github-actions",
+            runner.descriptor.config_shape,
+            {"workflow": "w"},
+            key="verification.runners.remote.config",
+        )
+
+
 def test_plugin_config_shape_checks_required_fields_and_types(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

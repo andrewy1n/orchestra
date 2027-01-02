@@ -29,7 +29,7 @@ v2 = "acme_orchestra.verify:Technique"
 "acme-ideas__<base64url-schema>" = "acme_orchestra.ideas:Source"
 ```
 
-Declare one `plugin_config` entry for every plugin id in the distribution. Encode its JSON object schema as unpadded URL-safe base64 in the entry name after `<plugin-id>__`. Orchestra checks `properties`, `required`, and `additionalProperties` against the matching table in `orchestra.toml`. The entry-point value must reference a Python object. Orchestra reads the API version from the `v2` entry name and rejects missing or unsupported versions.
+Declare one `plugin_config` entry for every plugin id in the distribution. Encode its JSON object schema as unpadded URL-safe base64 in the entry name after `<plugin-id>__`. Orchestra checks `properties`, `required`, and `additionalProperties` against the matching table in `orchestra.toml`. The entry-point value must reference a Python object. Orchestra reads the API version from the `v2` entry name and rejects missing or unsupported versions. When one plugin id is registered in more than one scope with different shapes, name its scoped shape `<scope>.<plugin-id>__<base64url-schema>`. Orchestra uses that key for the scope before a plain `<plugin-id>__<base64url-schema>` entry. The built-in `github-actions` id does this for `conductor.merge_evidence` and `conductor.check_runner`. A plugin that declares its shape by id alone loads as before. Reinstall the distribution after changing entry points or config shapes.
 
 Generate the encoded config name with Python:
 
@@ -286,17 +286,22 @@ Register a class in `orchestra.conductor.check_runner` that implements `CheckRun
 `start`, `poll`, `collect`, and `cancel`.
 
 `estimate` receives a `RunnerContext` and returns a `RunnerEstimate` with the predicted
-queue and run seconds, or an unavailable reason. `start` receives the context and an
-`admit` callback, calls it before the host slot can be used, and returns an adapter handle.
-`poll` returns whether the handle finished. `collect` returns a `RunnerReport` with one
-`GroupReport` for each group that ran: its files, exit code, output, and JUnit report.
+queue and run seconds, or an unavailable reason. It sets `remote = true` for a remote
+runner; the default is false. `start` receives the context and an `admit` callback,
+calls it before the host slot can be used, and returns an adapter handle. A remote runner
+does not take the host slot. `poll` returns whether the handle finished. `collect`
+returns a `RunnerReport` with one `GroupReport` for each group that ran: its files, exit
+code, output, and JUnit report. Its optional `address` is the address of the remote run.
 `cancel` stops the handle. The check owns the slot and cancels a handle that did not
 finish.
 
 The adapter id is the `adapter` of an `[verification.runners.<name>]` table. Set the
 route in `[verification.routing]`. The built-in `local` adapter runs the test groups in
-one worker process. See [Check runners](verification.md#check-runners) for the config keys
-and the recorded timing fields.
+one worker process. The built-in `github-actions` adapter runs them on GitHub Actions
+through `.github/workflows/remote-checks.yml`, with the `workflow` and `secrets_scan` config
+keys. See [Check runners](verification.md#check-runners) for the config keys, what becomes
+public, the cleanup rule and the recorded timing and routing fields. Reinstall Orchestra
+after an update that adds or changes an entry point or config shape.
 
 ## Agent adapter plugins
 

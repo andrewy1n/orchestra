@@ -4,17 +4,56 @@ import pytest
 
 from orchestra.score.planning.contract_rules import (
     CONTROLLED_LANGUAGE,
+    ProofForms,
     RepoFacts,
+    command_programs,
     contract_rule_problems,
 )
 
+PROOF_FORMS = ProofForms(
+    test_paths=("tests/**/*.py",),
+    check_ids=frozenset({"unit", "review"}),
+    programs=frozenset({"npm", "uv"}),
+)
 FACTS = RepoFacts(
     base="main",
     merge_base="a" * 40,
     files=frozenset({"tests/score/test_old.py", "a.py"}),
     directories=frozenset({"tests/", "tests/score/"}),
     batch_directories=("tests/score",),
+    proof_forms=PROOF_FORMS,
 )
+
+
+def _facts(
+    *,
+    files: frozenset[str] = FACTS.files,
+    directories: frozenset[str] = FACTS.directories,
+    proof_forms: ProofForms = PROOF_FORMS,
+) -> RepoFacts:
+    return RepoFacts(
+        FACTS.base,
+        FACTS.merge_base,
+        files,
+        directories,
+        FACTS.batch_directories,
+        proof_forms=proof_forms,
+    )
+
+
+def _refusal(
+    requirement: str = "R1",
+    name: str = "Post",
+    spans: str = "the line has no code span",
+    *,
+    patterns: str = "tests/**/*.py",
+    programs: str = "allowed programs: npm, uv",
+) -> str:
+    return (
+        f"blueprint: {requirement} Proof intent {name}: {spans}; "
+        f"test path patterns: {patterns}; {programs}; "
+        "a check ID from [checks] is also allowed"
+    )
 
 
 def _body(
@@ -99,9 +138,7 @@ def test_a_proof_line_with_no_test_file_or_command_is_refused() -> None:
         "- R1: tests.\n  - Post: it works.\n  - On-violation: `tests/score/test_old.py::test_x`."
     )
 
-    assert contract_rule_problems(_body(proof=proof), FACTS) == [
-        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
-    ]
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [_refusal()]
 
 
 def test_an_absent_test_file_is_named_with_the_merge_base() -> None:
@@ -126,8 +163,9 @@ def test_a_parent_segment_does_not_sit_under_a_new_directory() -> None:
     touchpoints = "- edit `a.py`\n- new `tests/fresh/`"
 
     assert contract_rule_problems(_body(proof=proof, touchpoints=touchpoints), FACTS) == [
-        "blueprint: R1 Proof intent Post: test file tests/fresh/../missing.py "
-        f"is not at merge base {'a' * 12} and is not a new touchpoint"
+        _refusal(
+            spans="code spans `tests/fresh/../missing.py` match no proof form",
+        )
     ]
 
 
@@ -156,16 +194,14 @@ def test_a_command_span_split_across_proof_lines_is_not_a_proof() -> None:
         "  - On-violation: `uv run pytest tests/score` fails."
     )
 
-    assert contract_rule_problems(_body(proof=proof), FACTS) == [
-        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
-    ]
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [_refusal()]
 
 
 def test_a_command_span_on_an_indented_proof_continuation_passes() -> None:
     proof = (
         "- R1: tests.\n"
         "  - Post:\n"
-        "    `pytest tests/score`\n"
+        "    `uv run pytest tests/score`\n"
         "  - On-violation: `uv run pytest tests/score` fails."
     )
 
@@ -364,8 +400,10 @@ def test_a_document_reference_is_not_a_command(reference: str) -> None:
     body = _body().replace("`uv run pytest tests/score`", reference)
 
     assert contract_rule_problems(body, FACTS) == [
-        "blueprint: R1 Proof intent On-violation: names no test file "
-        "under tests/ and no backticked command"
+        _refusal(
+            name="On-violation",
+            spans=f"code spans {reference} match no proof form",
+        )
     ]
 
 
@@ -383,34 +421,34 @@ def test_a_test_path_with_whitespace_is_not_a_proof_reference() -> None:
     body = _body().replace("`uv run pytest tests/score`", "`tests/score/test missing.py`")
 
     assert contract_rule_problems(body, FACTS) == [
-        "blueprint: R1 Proof intent On-violation: names no test file "
-        "under tests/ and no backticked command"
+        _refusal(
+            name="On-violation",
+            spans="code spans `tests/score/test missing.py` match no proof form",
+        )
     ]
 
 
 def test_a_bare_test_path_outside_a_span_is_not_a_proof_reference() -> None:
     body = _body().replace("`uv run pytest tests/score`", "tests/score/test_old.py")
 
-    assert contract_rule_problems(body, FACTS) == [
-        "blueprint: R1 Proof intent On-violation: names no test file "
-        "under tests/ and no backticked command"
-    ]
+    assert contract_rule_problems(body, FACTS) == [_refusal(name="On-violation")]
 
 
-@pytest.mark.parametrize("word", ["uv", "uvx", "pytest", "orchestra", "canon", "npm"])
-def test_each_listed_command_word_is_a_proof_reference(word: str) -> None:
+@pytest.mark.parametrize("word", ["uv", "npm"])
+def test_each_configured_command_program_is_a_proof_reference(word: str) -> None:
     body = _body().replace("`uv run pytest tests/score`", f"`{word} run x`")
 
     assert contract_rule_problems(body, FACTS) == []
 
 
-@pytest.mark.parametrize("span", ["`uvicorn app`", "`make test`", "`./run.sh`"])
+@pytest.mark.parametrize(
+    "span", ["`uvicorn app`", "`make test`", "`./run.sh`", "`uvx ruff`", "`orchestra x`"]
+)
 def test_a_span_that_starts_with_an_unlisted_word_is_not_a_command(span: str) -> None:
     body = _body().replace("`uv run pytest tests/score`", span)
 
     assert contract_rule_problems(body, FACTS) == [
-        "blueprint: R1 Proof intent On-violation: names no test file "
-        "under tests/ and no backticked command"
+        _refusal(name="On-violation", spans=f"code spans {span} match no proof form")
     ]
 
 
@@ -470,12 +508,12 @@ def test_a_longer_filename_does_not_match_a_test_file_prefix() -> None:
     )
 
     assert contract_rule_problems(_body(proof=proof), FACTS) == [
-        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command"
+        _refusal(spans="code spans `tests/score/test_old.py.bak` match no proof form")
     ]
 
 
 def test_a_single_word_backticked_command_is_a_proof() -> None:
-    proof = "- R1: tests.\n  - Post: `pytest` passes.\n  - On-violation: `pytest` fails."
+    proof = "- R1: tests.\n  - Post: `npm` passes.\n  - On-violation: `npm` fails."
 
     assert contract_rule_problems(_body(proof=proof), FACTS) == []
 
@@ -521,6 +559,7 @@ def test_a_dot_batch_target_covers_a_new_test_file() -> None:
         files=FACTS.files,
         directories=FACTS.directories,
         batch_directories=(".",),
+        proof_forms=PROOF_FORMS,
     )
 
     assert contract_rule_problems(_body(touchpoints="- new `tests/score/test_new.py`"), facts) == []
@@ -569,3 +608,164 @@ def test_a_dependent_directory_without_a_trailing_slash_exists() -> None:
     )
 
     assert contract_rule_problems(body, FACTS) == []
+
+
+def test_a_custom_test_path_pattern_accepts_a_matching_test_file() -> None:
+    facts = _facts(
+        files=frozenset({"src/foo.test.ts", "a.py"}),
+        proof_forms=ProofForms(test_paths=("src/**/*.test.ts",)),
+    )
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `src/foo.test.ts` passes.\n"
+        "  - On-violation: `src/foo.test.ts::case` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), facts) == []
+
+
+def test_a_default_test_path_accepts_a_node_and_a_file_under_a_new_directory() -> None:
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/fresh/test_deep.py::test_case` passes.\n"
+        "  - On-violation: `tests/score/test_old.py` fails."
+    )
+
+    assert (
+        contract_rule_problems(_body(proof=proof, touchpoints="- new `tests/fresh/`"), FACTS) == []
+    )
+
+
+def test_a_path_outside_the_configured_test_patterns_is_refused() -> None:
+    facts = _facts(
+        proof_forms=ProofForms(
+            test_paths=("src/**/*.test.ts",),
+            check_ids=PROOF_FORMS.check_ids,
+            programs=PROOF_FORMS.programs,
+        )
+    )
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `tests/score/test_old.py` passes.\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), facts) == [
+        _refusal(
+            spans="code spans `tests/score/test_old.py` match no proof form",
+            patterns="src/**/*.test.ts",
+        )
+    ]
+
+
+def test_go_test_proof_matches_a_go_test_check() -> None:
+    facts = _facts(
+        proof_forms=ProofForms(
+            programs=frozenset(command_programs("go test ./...")),
+        )
+    )
+    body = _body().replace("`uv run pytest tests/score`", "`go test ./pkg/...`")
+
+    assert contract_rule_problems(body, facts) == []
+
+
+def test_command_programs_reads_parts_and_skips_cd_and_assignments() -> None:
+    assert command_programs("go test ./... && cd web && FOO=bar pnpm test") == ("go", "pnpm")
+    assert command_programs("cd web && pnpm test") == ("pnpm",)
+    assert command_programs("FOO=1 BAR=2 go test ./...") == ("go",)
+    assert command_programs('echo "a && b" && go test') == ("echo", "go")
+    assert command_programs('x "unbalanced') == ()
+
+
+def test_a_proof_command_reads_assignment_and_cd_parts_like_a_check() -> None:
+    facts = _facts(
+        proof_forms=ProofForms(programs=frozenset(command_programs("cd web && pnpm test")))
+    )
+    for command in ("pnpm test -- x", "cd web && pnpm test -- x", "FOO=1 pnpm test"):
+        body = _body().replace("`uv run pytest tests/score`", f"`{command}`")
+        assert contract_rule_problems(body, facts) == []
+
+
+def test_a_command_with_an_unlisted_program_or_broken_quotes_is_refused() -> None:
+    facts = _facts(proof_forms=ProofForms(programs=frozenset({"go"})))
+    for command in ("cargo test", 'npm "test'):
+        body = _body().replace("`uv run pytest tests/score`", f"`{command}`")
+        assert contract_rule_problems(body, facts) == [
+            _refusal(
+                name="On-violation",
+                spans=f"code spans `{command}` match no proof form",
+                programs="allowed programs: go",
+            )
+        ]
+
+
+def test_pytest_is_refused_when_no_check_uses_it() -> None:
+    facts = _facts(proof_forms=ProofForms(programs=frozenset()))
+    body = _body().replace("`uv run pytest tests/score`", "`pytest tests/score`")
+
+    assert contract_rule_problems(body, facts) == [
+        _refusal(
+            name="On-violation",
+            spans="code spans `pytest tests/score` match no proof form",
+            programs="no check runs a command",
+        )
+    ]
+
+
+def test_a_check_id_is_a_proof_and_an_unknown_id_is_refused() -> None:
+    wide = _facts(
+        proof_forms=ProofForms(
+            test_paths=("**",),
+            check_ids=frozenset({"unit"}),
+            programs=frozenset({"uv"}),
+        )
+    )
+    accepted = _body().replace("`uv run pytest tests/score`", "`unit`")
+    assert contract_rule_problems(accepted, wide) == []
+    facts = _facts(
+        proof_forms=ProofForms(
+            check_ids=frozenset({"unit"}),
+            programs=frozenset({"uv"}),
+        )
+    )
+    refused = _body().replace("`uv run pytest tests/score`", "`other`")
+    assert contract_rule_problems(refused, facts) == [
+        _refusal(
+            name="On-violation",
+            spans="code spans `other` match no proof form",
+            programs="allowed programs: uv",
+        )
+    ]
+
+
+def test_refusal_text_names_every_code_span_patterns_and_sorted_programs() -> None:
+    facts = _facts(
+        proof_forms=ProofForms(
+            test_paths=("src/**/*.test.ts", "tests/**/*.py"),
+            check_ids=frozenset({"unit"}),
+            programs=frozenset({"uv", "npm"}),
+        )
+    )
+    proof = (
+        "- R1: tests.\n"
+        "  - Post: `README.md` and `make test` fail.\n"
+        "  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), facts) == [
+        "blueprint: R1 Proof intent Post: code spans `README.md`, `make test` match no "
+        "proof form; test path patterns: src/**/*.test.ts, tests/**/*.py; "
+        "allowed programs: npm, uv; a check ID from [checks] is also allowed"
+    ]
+
+
+def test_refusal_for_a_line_without_a_code_span_names_the_allowed_forms() -> None:
+    proof = (
+        "- R1: tests.\n  - Post: it works.\n  - On-violation: `uv run pytest tests/score` fails."
+    )
+
+    assert contract_rule_problems(_body(proof=proof), FACTS) == [
+        "blueprint: R1 Proof intent Post: the line has no code span; "
+        "test path patterns: tests/**/*.py; allowed programs: npm, uv; "
+        "a check ID from [checks] is also allowed"
+    ]

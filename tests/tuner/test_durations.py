@@ -9,12 +9,14 @@ import pytest
 
 from orchestra.tuner.selection.durations import (
     DEFAULT_SECONDS,
+    REMOTE_FACTOR,
     TIMES_FILENAME,
     estimate_seconds,
     junit_node_id,
     parse_duration_log,
     read_test_times,
     record_junit_reports,
+    record_junit_text_reports,
 )
 from orchestra.tuner.selection.durations import (
     TestTimes as Times,
@@ -141,6 +143,61 @@ def test_local_junit_update_replaces_local_seconds_and_keeps_ci(tmp_path: Path) 
     assert updated.local == {"tests/test_app.py": 4.0, "tests/test_old.py": 3.0}
     assert updated.ci == {"tests/test_app.py": 8.0}
     assert read_test_times(times_path).local["tests/test_app.py"] == 4.0
+
+
+def test_remote_seconds_prefer_ci_when_not_below_local_then_scale_local_then_default() -> None:
+    times = Times(
+        local={"tests/ci_high.py": 10.0, "tests/ci_low.py": 10.0, "tests/local.py": 4.0},
+        ci={
+            "tests/ci_high.py": 12.0,
+            "tests/ci_low.py": 5.0,
+            "tests/only_ci.py": 7.0,
+        },
+    )
+
+    assert times.remote_seconds_of("tests/ci_high.py") == 12.0
+    assert times.remote_seconds_of("tests/ci_low.py") == REMOTE_FACTOR * 10.0
+    assert times.remote_seconds_of("tests/local.py") == REMOTE_FACTOR * 4.0
+    assert times.remote_seconds_of("tests/only_ci.py") == 7.0
+    assert times.remote_seconds_of("tests/unknown.py") == DEFAULT_SECONDS
+    assert times.remote_seconds_for(["tests/ci_high.py", "tests/unknown.py"]) == 13.0
+
+
+def test_ci_junit_update_replaces_ci_seconds_and_keeps_local_and_speed(tmp_path: Path) -> None:
+    times_path = tmp_path / TIMES_FILENAME
+    times_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "local": {"tests/test_app.py": 9.0},
+                "ci": {"tests/test_old.py": 3.0},
+                "speed_samples": [1.5],
+            }
+        ),
+        encoding="utf-8",
+    )
+    text = (
+        "<testsuites>"
+        '<testsuite><testcase classname="tests.test_app" name="test_one" time="2.5"/>'
+        "</testsuite>"
+        '<testsuite><testcase classname="tests.test_other" name="test_two" time="1.5"/>'
+        "</testsuite></testsuites>"
+    )
+
+    updated = record_junit_text_reports(
+        times_path,
+        [(text, ["tests/test_app.py", "tests/test_other.py"])],
+        target="ci",
+    )
+
+    assert updated.local == {"tests/test_app.py": 9.0}
+    assert updated.ci == {
+        "tests/test_old.py": 3.0,
+        "tests/test_app.py": 2.5,
+        "tests/test_other.py": 1.5,
+    }
+    assert updated.speed_samples == (1.5,)
+    assert read_test_times(times_path) == updated
 
 
 def test_junit_node_id_matches_the_impacted_rule() -> None:

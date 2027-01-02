@@ -23,6 +23,15 @@ so coverage never records the link. Selected files run in separate `pytest -n au
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process.
 
+### Blueprint proofs
+
+For a blueprint at `template_version` 2 or later, each `### Proof intent` line names
+a test file, a check ID from `[checks]`, or a command whose program a configured
+check uses. `[verification].test_paths` holds the repository-relative patterns that
+match a test file proof. Its default is `["tests/**/*.py"]`. The patterns use the
+same language as work-item `touches`. A value that is not a non-empty list of valid
+patterns raises `ProjectConfigError` that names `verification.test_paths`.
+
 ### Selection rules
 
 `test-impacted` never runs the full suite. A test path in the map that no longer
@@ -113,9 +122,10 @@ uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
 successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
 `deliver` fetches that map at the start of a phase when the stored map is missing
-or stale. A failed fetch leaves the later task-close check to fail and name the fetch. It
+or stale. It refuses to start when the map is still missing or stale after the fetch. Fetch
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
-Fetch refuses a malformed map.
+Fetch refuses a malformed map. It keeps the stored map when that map's commit is a
+descendant of the fetched map's commit.
 
 `test-times.json` sits beside the coverage map and stores local and CI seconds for each
 test file separately, plus machine speed samples. A local `test-impacted` run replaces
@@ -142,41 +152,126 @@ stopped also appends its JUnit seconds and one speed sample.
 `test-impacted` selects its tests before it takes the host slot. It then runs the selected
 groups through a check runner plugin in the `conductor.check_runner` scope. A runner
 implements `estimate`, `start`, `poll`, `collect`, and `cancel`. A failed test is a runner
-report. A runner fault fails the check and its reason names the runner and the cause.
+report. A runner fault in estimate, start, poll or collect drops that runner for the
+attempt; the router estimates the other runners again and starts the next one. When every
+runner in the pool faults, the check fails and its reason names each runner and its
+cause. A timeout of the check is final. After a runner returns a test report, later
+attempts of that check use only that runner. All runners of one attempt share the check
+time limit.
 
 Configure runners and the route in `[verification.runners]` and `[verification.routing]`.
 Both tables merge from `orchestra.toml` and `orchestra.local.toml`, and the machine values
-win. Without either table the pool is the built-in `local` runner.
+win. Without either table the pool is the built-in `local` runner. A machine-local file
+can set both tables; the docs show both for `orchestra.local.toml`:
 
 ```toml
-[verification.runners.mine]
-adapter = "local"
-config = {}
+[verification.runners.remote]
+adapter = "github-actions"
+[verification.runners.remote.config]
+workflow = ".github/workflows/remote-checks.yml"
+secrets_scan = [
+  "uvx", "semgrep@1.186.0", "scan", "--metrics=off", "--disable-version-check",
+  "--error", "--strict", "--config", "{root}/.semgrep/vendor/secrets.yml",
+  "--max-target-bytes", "0", ".",
+]
+overhead_s = 90
+workers = 4
+max_groups = 8
 
 [verification.routing]
-pool = ["mine"]
+pool = ["local", "remote"]
 policy = "fastest"
 prefer_remote_within = "5m"
 ```
 
 Each runner table has the required text `adapter` and an optional `config` table that the
 adapter's plugin config shape checks. The name `local` always selects the built-in
-`local` adapter. `[verification.routing]` takes `pool`, a list of runner names with
-default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
+`local` adapter. The built-in `github-actions` adapter runs the selected test groups on
+GitHub Actions. `[verification.routing]` takes `pool`, an ordered list of runner names
+with default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
 `"preference"`; and `prefer_remote_within`, a positive integer with `s`, `m`, `h` or `d`
-and no default. Until a router exists, a pool with more than one runner is refused. An
-unknown adapter, an invalid adapter config, an unknown key, an undefined pool name, an
-invalid policy or an invalid duration raises `ProjectConfigError` with the full key name.
-`deliver start` refuses it. Each run that selects `test-impacted`, at task close, at phase
-verification, or from `orchestra levels run`, refuses it before a test runs.
+and no default. `prefer_remote_within` is valid only with the policy `fastest`.
+
+The `github-actions` adapter config has the required text `workflow` and the required
+`secrets_scan` argument list. It also takes these optional keys:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `remote` | `origin` | Git remote for the temporary branch |
+| `repository` | none | GitHub `owner/repository`, passed as `gh -R` |
+| `max_groups` | `8` | Maximum number of GitHub Actions jobs |
+| `workers` | `4` | Pytest worker count used by the estimate |
+| `overhead_s` | `90` | Fixed remote overhead in seconds |
+
+`secrets_scan` runs before each push with `{root}` replaced by the worktree. The adapter
+exports every file version and every commit message that the push adds to the remote,
+including a version that a later commit removed, into passes outside the repository. Each
+pass also gets the root dotfiles of the task commit, and the first pass gets the commit
+messages in a text file. Each pass runs the scan command in its export directory. A
+nonzero scan exit, a scan that cannot run, or an empty list is a runner fault. The cause
+names the exit code and holds no scan output; the output goes to the live check log only.
+Use Semgrep with the blocking `.semgrep/vendor/secrets.yml` rules as shown above; the
+rules catch known secret patterns only.
+
+The adapter makes one extra commit on top of the task commit with the same tree, whose
+message holds the job groups as JSON, and points the temporary branch
+`orchestra-remote/<unix time>-<random>` at it. It dispatches
+`.github/workflows/remote-checks.yml` at that branch with the group numbers. The run is
+public to everyone who can read the repository. The temporary commit stays readable by
+its hash after the branch is removed. The workflow checks out the branch, moves to the
+parent task commit so tests see the task commit as `HEAD`, and each job uploads its
+result artifact. The workflow token reads only repository contents, runs with no secret
+and writes no Actions cache.
+
+The adapter polls GitHub every ten seconds, accepts a few failed requests in a row, and
+treats a run that does not start within five minutes as a fault. A failed push, failed
+dispatch, cancelled run, failed job, exit code of 128 or more from a remote group, and a
+missing or incomplete result are runner faults that name the cause. A remote result keeps
+its verdict when its times cannot be stored.
+
+Each start deletes temporary branches of this adapter older than six hours. After success,
+test failure, fault, timeout or cancel, the adapter deletes its own branch; cancel,
+timeout and a fault also cancel a run that has not finished. It never deletes another
+branch. A branch that cannot be deleted does not change the check result, and a later
+start deletes it.
+
+The remote estimate makes no network call. It is `overhead_s` plus the slowest group
+time, where a group time is the sum of its file seconds divided by `workers`. A file uses
+its CI seconds when they are at least its local seconds, then 2.5 times its local
+seconds, then one second. The group count is the predicted test time divided by one
+minute, rounded up, at most `max_groups`, and no more than the selected file count. Files
+go to the group with the least time, longest file first. The workflow keeps each selected
+group's pytest options, including `--confcutdir` and `-n auto`. A complete remote run
+replaces the CI seconds of each file named by its JUnit reports and leaves local seconds
+and machine speed as they are. A malformed times file makes the estimate unavailable with
+a reason that names the file.
+
+Reinstall Orchestra after an update: plugin ids, entry points and config shapes are read
+from installed distribution metadata. An older installed Orchestra rejects
+`orchestra.local.toml` with the `github-actions` adapter or a pool of two runners.
+
+`fastest` chooses the smallest sum of predicted queue and run time. With
+`prefer_remote_within`, a remote runner also wins when its predicted finish is at most
+that much later than the best finish; when several remote runners are inside that limit,
+the one with the earliest predicted finish wins. `preference` chooses the first runner in
+pool order that has an estimate. A tie keeps pool order. A runner without an estimate
+comes after each runner that has one, in pool order. An unknown adapter, an invalid
+adapter config, an unknown key, an undefined pool name, a runner named twice in the pool,
+an invalid policy, an invalid duration, or `prefer_remote_within` with `preference`
+raises `ProjectConfigError` with the full key name. `deliver start` refuses it. Each run
+that selects `test-impacted`, at task close, at phase verification, or from
+`orchestra levels run`, refuses it before a test runs.
 
 A routed `test-impacted` check-run stores `runner`, `predicted_queue_s`,
-`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`. The estimate uses the
-local seconds first, then CI seconds, then one second, divided by the worker count and
-multiplied by machine speed. Its queue wait is the queue forecast and zero while a parent
-process holds the slot. If the estimate is unavailable, both predicted fields are omitted
-and the check output names the reason. Any other check that waited for the slot stores
-`queue_s`.
+`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`; these describe the runner
+that gave the report. The estimate uses the local seconds first, then CI seconds, then
+one second, divided by the worker count and multiplied by machine speed. Its queue wait
+is the queue forecast and zero while a parent process holds the slot. The check output
+holds a `routing` list with one entry for each runner that was considered: `runner`, its
+`predicted_queue_s` and `predicted_run_s` or `reason` for no estimate, and `fault` when
+it faulted. The entry that ran also holds `address` for a remote run. If the chosen
+runner has no estimate, both predicted fields are omitted and `estimate_error` names the
+reason. Any other check that waited for the slot stores `queue_s`.
 
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass

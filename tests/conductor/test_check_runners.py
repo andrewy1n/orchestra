@@ -24,6 +24,7 @@ from check_runner_support import (
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.workspace import data_dir
 from orchestra.conductor.verification.levels import budget, run_trigger
+from orchestra.conductor.verification.runners.github_actions import GitHubActionsRunner
 from orchestra.conductor.verification.runners.local import LocalRunner
 from orchestra.config.project_config import ProjectConfigError
 from orchestra.tools import Git
@@ -195,6 +196,12 @@ def test_local_runner_is_registered_in_the_check_runner_scope() -> None:
 
 def test_local_runner_passes_the_contract(tmp_path: Path) -> None:
     run_contract(LocalRunner(), tmp_path / "contract-local")
+
+
+def test_github_actions_runner_is_registered_in_the_check_runner_scope() -> None:
+    factory = resolve_plugin("conductor.check_runner", "github-actions").load()
+    assert callable(factory)
+    assert isinstance(factory(), GitHubActionsRunner)
 
 
 def test_a_test_only_runner_passes_the_same_contract(tmp_path: Path) -> None:
