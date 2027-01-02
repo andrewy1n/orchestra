@@ -256,6 +256,7 @@ def environment_failure_signature(
         return None
     try:
         place = phase_place(phase, repo)
+    # nosemgrep: orchestra.fail-loud-except -- a phase with no Landing section has no place to read BLOCKED events from
     except LandingPlaceError:
         return None
     blocked = next(

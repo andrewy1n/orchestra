@@ -1,4 +1,4 @@
-# ruff: noqa: E722, ERA001, F821, F841
+# ruff: noqa: E722, ERA001, F821, F841, SIM105
 
 import contextlib
 from contextlib import suppress

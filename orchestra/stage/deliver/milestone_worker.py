@@ -30,6 +30,7 @@ def _stop_jobs() -> None:
         try:
             if os.getpgid(pid) == root:
                 os.kill(pid, signal.SIGKILL)
+        # nosemgrep: orchestra.fail-loud-except -- a job process that exited before the worker stops it is already gone
         except OSError:
             continue
 
