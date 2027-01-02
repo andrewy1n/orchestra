@@ -24,6 +24,7 @@ from orchestra.tools.queue_wait import WAIT_DIR, anyone_waits, create_lanes
 from orchestra.tools.sandbox import SandboxPolicy, attempt_sandboxed
 
 _DETAIL_LIMIT = 2000
+_CURSOR_NOTICE = re.compile(r"Available models|Tip: .*")
 _MODEL_ID = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._/@:+-]*[A-Za-z0-9])?$")
 _DIAGNOSTIC_PREFIXES = (
     "error",
@@ -110,7 +111,7 @@ def listed_model_catalog(
     for raw in stdout.splitlines():
         line = raw.translate(_ZERO_WIDTH) if strip_zero_width else raw
         stripped = line.strip()
-        if not stripped:
+        if not stripped or (cursor and _CURSOR_NOTICE.fullmatch(stripped)):
             continue
         model_id = _listed_model_id(line, cursor=cursor)
         lowered = stripped.lower()
