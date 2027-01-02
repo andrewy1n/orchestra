@@ -95,28 +95,39 @@ def longest_chain(phases: Sequence[Phase]) -> tuple[str, ...]:
     ordered = sorted(phases, key=lambda phase: (phase.ordinal, phase.subject))
     by_slug = {phase.subject: phase for phase in ordered}
     ordinal = {phase.subject: phase.ordinal for phase in ordered}
+
+    def better(candidate: tuple[str, ...], current: tuple[str, ...]) -> bool:
+        if len(candidate) != len(current):
+            return len(candidate) > len(current)
+        return tuple(ordinal[item] for item in candidate) < tuple(ordinal[item] for item in current)
+
     paths: dict[str, tuple[str, ...]] = {}
-    for phase in ordered:
-        best: tuple[str, ...] = (phase.subject,)
-        for required in required_phase_slugs(phase):
-            if required not in by_slug:
+
+    def chain_for(slug: str, visiting: set[str]) -> tuple[str, ...]:
+        cached = paths.get(slug)
+        if cached is not None:
+            return cached
+        if slug in visiting:
+            return (slug,)
+        visiting.add(slug)
+        best: tuple[str, ...] = (slug,)
+        for required in required_phase_slugs(by_slug[slug]):
+            if required not in by_slug or required == slug:
                 continue
-            prefix = paths.get(required, (required,))
-            candidate = (*prefix, phase.subject)
-            if len(candidate) > len(best) or (
-                len(candidate) == len(best)
-                and tuple(ordinal[item] for item in candidate)
-                < tuple(ordinal[item] for item in best)
-            ):
+            prefix = chain_for(required, visiting)
+            if slug in prefix:
+                continue
+            candidate = (*prefix, slug)
+            if better(candidate, best):
                 best = candidate
-        paths[phase.subject] = best
+        visiting.remove(slug)
+        paths[slug] = best
+        return best
+
     winner: tuple[str, ...] = ()
     for phase in ordered:
-        candidate = paths[phase.subject]
-        if len(candidate) > len(winner) or (
-            len(candidate) == len(winner)
-            and tuple(ordinal[item] for item in candidate) < tuple(ordinal[item] for item in winner)
-        ):
+        candidate = chain_for(phase.subject, set())
+        if better(candidate, winner):
             winner = candidate
     return winner
 
@@ -180,12 +191,14 @@ def read_log(path: Path) -> list[JsonObject]:
             raise ValueError(f"{path}: invalid schedule line {number}: {error}") from error
         if not isinstance(value, dict):
             raise ValueError(f"{path}: schedule line {number} is not a JSON object")
+        event = value.get("event")
         if (
-            not isinstance(value.get("event"), str)
+            event not in ("active", "end")
             or not isinstance(value.get("phase"), str)
             or type(value.get("limit")) is not int
             or type(value.get("active")) is not int
             or not isinstance(value.get("time"), (int, float))
+            or isinstance(value.get("time"), bool)
         ):
             raise ValueError(f"{path}: schedule line {number} is missing fields")
         if value.get("event") == "end":

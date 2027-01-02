@@ -1467,6 +1467,14 @@ reason = "writes the cancelled result after SIGTERM stops the milestone schedule
 contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
 
 [[handler]]
+path = "orchestra/stage/deliver/milestone_worker.py"
+function = "_stop_jobs"
+catches = ["OSError"]
+index = 0
+reason = "ignores a job process that exited before the worker stops it"
+contract = "docs/guides/failure-contracts.md#Milestone records a failed step"
+
+[[handler]]
 path = "orchestra/stage/deliver/queue_job.py"
 function = "_restart"
 catches = ["ActiveDeliver"]

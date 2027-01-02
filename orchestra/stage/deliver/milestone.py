@@ -147,7 +147,7 @@ def set_landing_base(project: Project, phase: Phase, branch: str) -> None:
         phase.record["id"],
         record_type="score:phase",
         expected_revision=phase.record["revision"],
-        body=phase.body[:start] + wrapped + branch + phase.body[end:],
+        body=phase.body[:start] + wrapped + branch + wrapped + phase.body[end:],
     )
 
 
@@ -703,7 +703,8 @@ def run(
             nonlocal shared_cause, stop_deadline
             if shared_cause is None:
                 shared_cause = (reason, phase, detail)
-            stop_deadline = time.monotonic() + shutdown_timeout
+            if stop_deadline is None:
+                stop_deadline = time.monotonic() + shutdown_timeout
             notify_stop()
             shared_claims.stop()
 
@@ -905,6 +906,7 @@ def run(
 
             with condition:
                 if wake():
+                    changed.clear()
                     return
                 if deadline is None:
                     condition.wait_for(wake)
@@ -1152,6 +1154,7 @@ def run(
                                 )
                             else:
                                 lowest = ready[0]
+                                record_stop("stop-time", lowest.subject, stop_time_detail)
                                 terminal = MilestoneResult(
                                     "stopped", "stop-time", lowest.subject, stop_time_detail
                                 )
@@ -1167,6 +1170,7 @@ def run(
                                     schedulable_open,
                                     key=lambda phase: (phase.ordinal, phase.subject),
                                 )[0]
+                                record_stop("stop-time", lowest.subject, stop_time_detail)
                                 terminal = MilestoneResult(
                                     "stopped", "stop-time", lowest.subject, stop_time_detail
                                 )
@@ -1183,6 +1187,7 @@ def run(
                                 if required
                                 else f"phase {lowest.subject} cannot become ready"
                             )
+                            record_stop("plan-refused", lowest.subject, detail)
                             terminal = MilestoneResult(
                                 "stopped", "plan-refused", lowest.subject, detail
                             )
@@ -1262,7 +1267,14 @@ def run(
             steps.event(f"{terminal.phase}: {terminal.reason}: {terminal.detail}")
             return stats.apply(terminal)
         if stop_time:
+            record_stop("stop-time", slug, stop_time_detail)
             result = MilestoneResult("stopped", "stop-time", slug, stop_time_detail)
+            steps.event(f"{result.phase}: {result.reason}: {result.detail}")
+            return stats.apply(result)
+        if stopping():
+            detail = "The milestone stopped." if local_stop.is_set() else "The queue stopped."
+            record_stop("queue-stopped", slug, detail)
+            result = MilestoneResult("stopped", "queue-stopped", slug, detail)
             steps.event(f"{result.phase}: {result.reason}: {result.detail}")
             return stats.apply(result)
         # All phases closed but no result was returned above.
@@ -1298,5 +1310,6 @@ def run(
         steps.event(f"{result.phase}: {result.reason}: {result.detail}")
         if result.phase and not stats.stops:
             stats.add_stop(result.reason, result.phase, result.detail)
-    reset_attempts(run_directory)
+    with state_lock:
+        reset_attempts(run_directory)
     return stats.apply(result)

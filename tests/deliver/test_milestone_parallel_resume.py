@@ -30,7 +30,9 @@ TARGETS = {PHASE: "base.txt", SECOND: "module.py", "third": "third.txt"}
 
 
 def three_phase_world(tmp_path: Path) -> tuple:
-    project, repo, origin = world(tmp_path, second=True)
+    project, repo, origin = world(
+        tmp_path, second=True, config="\n[queue]\nshutdown_timeout_s = 60\n"
+    )
     (repo / "third.txt").write_text("third\n")
     git(repo, "add", "third.txt")
     git(repo, "commit", "-qm", "Add third file")

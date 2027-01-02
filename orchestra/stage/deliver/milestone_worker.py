@@ -16,6 +16,24 @@ from orchestra.tools import CliTool
 from orchestra.views.cli import architecture_context, render_brief
 
 
+def _stop_jobs() -> None:
+    root = os.getpid()
+    proc = Path("/proc")
+    if os.getpgrp() != root or not proc.is_dir():
+        return
+    for entry in proc.iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == root:
+            continue
+        try:
+            if os.getpgid(pid) == root:
+                os.kill(pid, signal.SIGKILL)
+        except OSError:
+            continue
+
+
 def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
     request = milestone_job.request(run_dir)
     started = time.monotonic()
@@ -52,10 +70,12 @@ def run(run_dir: Path, driver_fd: int, worker_fd: int) -> int:
                 "stopped", "cancelled", request.slug, "The worker received a cancel signal."
             )
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        _stop_jobs()
         job.write_json(
             run_dir / "result.json", result.to_json(run_dir.name, time.monotonic() - started)
         )
     finally:
+        _stop_jobs()
         os.close(driver_fd)
         os.close(worker_fd)
     return 0
