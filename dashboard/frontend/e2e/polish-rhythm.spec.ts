@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 
@@ -13,6 +14,7 @@ const BLOCKS = [
 async function openPhase(page: Page, theme: "light" | "dark") {
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto(PHASE_URL);
+	await waitForPage(page, "phase");
 	await expect(page.locator("[data-phase-state]")).toBeVisible();
 	if (theme === "dark") {
 		await page.locator(".theme-switch").click();

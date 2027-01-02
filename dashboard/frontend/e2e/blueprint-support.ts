@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 export const EFFORT = "e2e-bp";
 export const CSP =
@@ -78,6 +79,7 @@ export async function openPhase(
 ): Promise<void> {
 	await waitForPullRequests(request);
 	await page.goto(phaseUrl(phase));
+	await waitForPage(page, "phase");
 	await expect(page.locator("[data-phase-title]")).toBeVisible();
 }
 

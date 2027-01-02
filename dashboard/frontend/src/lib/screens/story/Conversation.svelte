@@ -4,6 +4,7 @@
   import Terminal from "@lucide/svelte/icons/terminal";
   import Wrench from "@lucide/svelte/icons/wrench";
   import DiffSize from "$lib/parts/DiffSize.svelte";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import Status from "$lib/parts/Status.svelte";
   import type { ConversationFeed } from "$lib/state/conversation.svelte";
   import type { ConversationEntry } from "../../../api-types";
@@ -38,7 +39,7 @@
 {:else if feed.status === "absent"}
   <p class="quiet" data-conversation-absent>No conversation was saved for this step.</p>
 {:else if feed.status === "loading"}
-  <p class="quiet">Loading the conversation…</p>
+  <LoadingLines label="conversation" lines={4} />
 {:else}
   <ol class="talk" data-conversation>
     {#each shown as block (block.key)}

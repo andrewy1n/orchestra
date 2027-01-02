@@ -2,6 +2,7 @@
   import Boxes from "@lucide/svelte/icons/boxes";
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import { Button } from "$lib/components/ui/button/index.js";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import Status from "$lib/parts/Status.svelte";
   import {
     environments,
@@ -24,7 +25,7 @@
   const row = $derived(environments.phaseRow(effort, phaseName));
   const summary = $derived(
     environments.status === "loading"
-      ? "Loading environment…"
+      ? ""
       : environments.status === "error"
         ? environments.error || "Environment unavailable"
         : healthSummary(row),
@@ -111,7 +112,7 @@
   {#if environments.status === "error" && !row}
     <p class="error-note" role="alert" data-environment-error>{environments.error}</p>
   {:else if environments.status === "loading" && !row}
-    <p class="empty-note" role="status">Loading environment…</p>
+    <div class="env-body"><LoadingLines label="environment" lines={3} /></div>
   {:else if !row}
     <p class="empty-note" data-environment-missing>Environment data is missing.</p>
   {:else}

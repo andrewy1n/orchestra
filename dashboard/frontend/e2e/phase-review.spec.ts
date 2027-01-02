@@ -11,6 +11,7 @@ import {
 	type Theme,
 	useTheme,
 } from "./blueprint-support.ts";
+import { waitForPage } from "./loaded.ts";
 
 interface ReviewCase {
 	state: ReviewState;
@@ -94,6 +95,7 @@ const CASES: ReviewCase[] = [
 
 async function openReview(page: Page, tab = "review"): Promise<void> {
 	await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/${tab}`);
+	await waitForPage(page, "phase");
 	await expect(page.locator("[data-phase-pr]")).toHaveAttribute(
 		"data-pr-kind",
 		"full",
@@ -198,6 +200,7 @@ test("@r9 the tabs read Overview, Review, Contract and Plan", async ({
 test("@r9 a proof link opens the Review tab", async ({ page, request }) => {
 	await setReviewState(request, "ready");
 	await page.goto(`${phaseUrl(REVIEW_PHASE)}/tab/proof`);
+	await waitForPage(page, "phase");
 	await expect(page.locator('[data-phase-tab="review"]')).toHaveAttribute(
 		"aria-selected",
 		"true",
@@ -285,6 +288,7 @@ test("@r9 a phase without a pull request shows no control", async ({
 	page,
 }) => {
 	await page.goto(`/#/phase/${EFFORT}/bp-planned`);
+	await waitForPage(page, "phase");
 	await expect(card(page)).toContainText("No pull request yet");
 	await expect(control(page)).toHaveCount(0);
 	await openTab(page, "review");
@@ -515,6 +519,7 @@ test("@r9 the Review tab keeps the landed summary and a collapsed gate receipt",
 	page,
 }) => {
 	await page.goto(`/#/phase/${EFFORT}/bp-merged/tab/review`);
+	await waitForPage(page, "phase");
 	await expect(page.locator("[data-gate-receipt] > summary")).toContainText(
 		"Gate receipt",
 	);

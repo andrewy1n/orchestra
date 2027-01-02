@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase";
 const MIN_CONTRAST = 3;
@@ -27,6 +28,7 @@ const TARGETS = {
 
 async function openPhase(page: Page, theme: Theme) {
 	await page.goto(PHASE_URL);
+	await waitForPage(page, "phase");
 	await expect(page.locator("[data-phase-tab]").first()).toBeVisible();
 	if (theme === "dark") {
 		await page.locator(".theme-switch").click();

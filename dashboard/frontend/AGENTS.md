@@ -9,8 +9,10 @@
   `src/typeScale.test.ts` and `src/separators.test.ts` check the source.
 - Do not join text with dots and do not put a status dot beside a word, in the UI or in mockups.
 - Run `npm run lint`, `npm run check`, and `npm test` here before closing frontend work.
-- Add new dashboard screens to `e2e/design-rules.spec.ts` and to the seeded capture in
-  `e2e/screens.capture.ts`.
+- Add new dashboard screens to `e2e/design-rules.spec.ts`, to `e2e/loading.spec.ts` and to the
+  seeded capture in `e2e/screens.capture.ts`.
+- A loading view draws the real parts with sample data. In a browser test, wait until no
+  `[data-loading]` element is left before you read or measure a page.
 - Seed each pull request state of the Review tab in `e2e/serve.py` (`REVIEW_STATES`). Switch the
   state of `bp-build` with `setReviewState` from `e2e/blueprint-support.ts`, and reset it to
   `default` in the same test. Keep the state logic of the card and the tab in `reviewModel.ts`

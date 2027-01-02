@@ -4,7 +4,8 @@ import Check from "@lucide/svelte/icons/check";
 import Search from "@lucide/svelte/icons/search";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, it } from "vitest";
-import ItemList, { type ListGroup } from "./ItemList.svelte";
+import ItemList from "./ItemList.svelte";
+import type { ListGroup } from "./itemList";
 
 let mounted: ReturnType<typeof mount> | undefined;
 

@@ -24,6 +24,8 @@ ALLOWED = (
     "root: HTMLElement = document.documentElement,",
     'frame.setAttribute("aria-hidden", "true")',
     '{ attributes: true, attributeFilter: ["data-theme"] }',
+    "document.createRange()",
+    "document.fonts?.ready",
 )
 FORBIDDEN = re.compile(
     r"\{@html\b"
@@ -117,6 +119,8 @@ def test_artifact_preview_does_not_insert_live_markup() -> None:
         'el.setAttributeNS(null, "onload", body);',
         "el.attributes.setNamedItem(attr);",
         "const root = document.documentElement;",
+        "document.createRange().createContextualFragment(body);",
+        "document.fonts.ownerDocument;",
     ],
 )
 def test_guard_rejects_markup_paths(source: str) -> None:
@@ -124,5 +128,5 @@ def test_guard_rejects_markup_paths(source: str) -> None:
 
 
 @pytest.mark.parametrize("source", ALLOWED)
-def test_guard_allows_the_sandboxed_frame_calls(source: str) -> None:
+def test_guard_allows_the_listed_calls(source: str) -> None:
     assert not _violations(source)

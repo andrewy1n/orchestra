@@ -6,6 +6,7 @@ import {
 	test,
 } from "@playwright/test";
 import type { IdeasResponse } from "../src/api-types.js";
+import { waitForPage } from "./loaded.ts";
 
 const READY = "record-which-host-and-session-wrote-each-record";
 const UNASSIGNED = "show-task-details-when-you-hover-the-task-graph";
@@ -193,6 +194,7 @@ test("the area menu opens, moves, chooses and closes from the keyboard", async (
 	page,
 }) => {
 	await page.goto("/#/ideas");
+	await waitForPage(page, "ideas");
 	const area = page.getByRole("button", { name: /^Area:/ });
 	await area.focus();
 	await page.keyboard.press("Enter");

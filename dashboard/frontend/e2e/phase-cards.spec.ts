@@ -2,6 +2,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { expect, type Page, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 import { allocateLoopbackPort } from "./port.ts";
 
 const SEED_SERVER = `
@@ -80,6 +81,7 @@ async function openWork(page: Page, theme = "light") {
 		window.localStorage.setItem("theme", stored);
 	}, theme);
 	await page.goto(`${origin}/#/`);
+	await waitForPage(page, "work");
 	await expect(
 		page.locator("[data-hub] [data-phase-card]").first(),
 	).toBeVisible();

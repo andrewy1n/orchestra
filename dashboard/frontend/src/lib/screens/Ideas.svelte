@@ -5,8 +5,9 @@
   import Microscope from "@lucide/svelte/icons/microscope";
   import PencilLine from "@lucide/svelte/icons/pencil-line";
   import X from "@lucide/svelte/icons/x";
-  import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
-  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import ItemList from "$lib/parts/ItemList.svelte";
+  import type { ListGroup } from "$lib/parts/itemList";
+  import { listSample } from "$lib/parts/loading/samples";
   import type { IdeaDetail } from "../../api-types";
   import { ideaHref, readIdeaFilters } from "../../ideas";
   import { ideas, reloadIdeas } from "../state/ideas.svelte";
@@ -48,16 +49,12 @@
     <h1>Ideas</h1>
     <p class="error-note" role="alert">Ideas unavailable. {ideas.error}</p>
   </section>
-{:else if !ideas.data}
-  <section class="page" data-ideas-index>
-    <h1>Ideas</h1>
-    <LoadingSkeleton screen="ideas" />
-  </section>
 {:else}
   <ItemList
     title="Ideas"
     noun="ideas"
-    {groups}
+    groups={ideas.data ? groups : null}
+    sample={listSample}
     {areas}
     initialArea={readIdeaFilters(navigation.route).area}
     action={newIdea}

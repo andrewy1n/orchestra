@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { effortSample } from "$lib/parts/loading/samples";
   import AreasExplorer from "$lib/screens/AreasExplorer.svelte";
   import Artifacts from "$lib/screens/artifacts/Artifacts.svelte";
   import CommandPalette from "$lib/screens/CommandPalette.svelte";
@@ -122,10 +124,10 @@
       <MilestonePage />
     {:else if polling.error}
       <p class="error-note" role="alert">{polling.error}</p>
-    {:else if polling.loading}
-      <p class="empty-note" role="status">Loading…</p>
-    {:else if effort}
-      <Home {effort} />
+    {:else if polling.loading || effort}
+      <Loadable data={effort} sample={effortSample} label="effort">
+        {#snippet children(view)}<Home effort={view} />{/snippet}
+      </Loadable>
     {:else if navigation.route.name === "effort"}
       <p class="empty-note">No effort named {effortName(navigation.route)}.</p>
     {:else}

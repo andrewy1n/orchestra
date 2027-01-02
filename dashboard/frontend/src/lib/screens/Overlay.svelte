@@ -2,6 +2,7 @@
   import { Button } from "$lib/components/ui/button/index.js";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import Label from "$lib/parts/Label.svelte";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { inspector } from "$lib/state/inspector.svelte";
@@ -50,7 +51,7 @@
       </header>
       <div class="detail-body min-h-0 flex-1 overflow-y-auto">
         {#if overlay.detailLoading}
-          <p class="empty-note">Loading…</p>
+          <LoadingLines label="detail" lines={4} />
         {:else if overlay.detailError}
           <p class="error-note">{overlay.detailError}</p>
         {:else if overlay.detailPayload && view}

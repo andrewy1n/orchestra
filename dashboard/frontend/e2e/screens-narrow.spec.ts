@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
+import { waitForAll } from "./loaded.ts";
 
 test.afterEach(async ({ page }) => {
 	await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -18,6 +19,7 @@ async function open(page: Page, url: string) {
 	await page.goto(url);
 	await page.waitForSelector(".main > *");
 	await page.waitForLoadState("networkidle");
+	await waitForAll(page);
 }
 
 const overflow = (page: Page) =>

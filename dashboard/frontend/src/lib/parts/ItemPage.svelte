@@ -7,8 +7,8 @@
 </script>
 
 <script lang="ts">
-  import ChevronLeft from "@lucide/svelte/icons/chevron-left";
   import type { Snippet } from "svelte";
+  import Crumb from "./Crumb.svelte";
 
   let {
     listHref,
@@ -21,6 +21,7 @@
     heading,
     areaControl,
     children,
+    crumb = true,
     ...rest
   }: {
     listHref: string;
@@ -33,12 +34,13 @@
     heading?: Snippet;
     areaControl?: Snippet;
     children: Snippet;
+    crumb?: boolean;
     [key: `data-${string}`]: string | boolean;
   } = $props();
 </script>
 
 <article class="page item-page" {...rest}>
-  <nav class="crumb" aria-label="Breadcrumb"><a href={listHref}><ChevronLeft size={14} aria-hidden="true" />{listLabel}</a></nav>
+  {#if crumb}<div class="trail"><Crumb href={listHref} label={listLabel} /></div>{/if}
   <header class="head">
     {#if heading}{@render heading()}{:else}<h1>{title}</h1>{/if}
     {@render lead?.()}
@@ -73,21 +75,8 @@
     margin-inline: auto;
   }
 
-  .crumb {
+  .trail {
     grid-area: crumb;
-    margin-bottom: 14px;
-    font-size: var(--text-xs);
-  }
-
-  .crumb a {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    color: var(--text-muted);
-  }
-
-  .crumb a:hover {
-    color: var(--ink);
   }
 
   .head {
@@ -180,12 +169,6 @@
 
     .facts {
       grid-template-columns: 1fr 1fr;
-    }
-  }
-
-  @media (pointer: coarse) {
-    .crumb a {
-      min-height: 44px;
     }
   }
 </style>

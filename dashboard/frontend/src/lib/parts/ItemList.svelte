@@ -1,40 +1,19 @@
-<script lang="ts" module>
-  import type Check from "@lucide/svelte/icons/check";
-
-  export interface ListRow {
-    key: string;
-    href: string;
-    title: string;
-    line: string;
-    link: { href: string; title: string } | null;
-    area: string;
-    areaTitle: string;
-    recordedAt: string;
-  }
-
-  export interface ListGroup {
-    id: string;
-    title: string;
-    open: boolean;
-    tone: "now" | "done" | "dim";
-    icon: typeof Check;
-    rows: ListRow[];
-  }
-</script>
-
 <script lang="ts">
   import SearchIcon from "@lucide/svelte/icons/search";
   import type { Snippet } from "svelte";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { relativeTime } from "../../hubText";
   import AreaMenu, { type AreaOption } from "./AreaMenu.svelte";
+  import type { ListGroup } from "./itemList";
   import Label from "./Label.svelte";
+  import Loadable from "./loading/Loadable.svelte";
   import SectionHeading from "./SectionHeading.svelte";
 
   let {
     title,
     noun,
     groups,
+    sample = [],
     areas = [],
     initialArea = null,
     action,
@@ -42,7 +21,8 @@
   }: {
     title: string;
     noun: string;
-    groups: ListGroup[];
+    groups: ListGroup[] | null;
+    sample?: ListGroup[];
     areas?: AreaOption[];
     initialArea?: string | null;
     action?: Snippet;
@@ -60,7 +40,7 @@
     area = initialArea === null ? EVERY : initialArea === "" ? NONE : `area:${initialArea}`;
   });
 
-  const rows = $derived(groups.flatMap((group) => group.rows));
+  const rows = $derived((groups ?? []).flatMap((group) => group.rows));
   const options = $derived.by((): AreaOption[] => {
     const known = new Map<string, string>();
     for (const option of areas) known.set(option.value, option.label);
@@ -71,12 +51,12 @@
   });
 
   const counts = $derived({
-    open: groups.filter((group) => group.open).reduce((sum, group) => sum + group.rows.length, 0),
-    closed: groups.filter((group) => !group.open).reduce((sum, group) => sum + group.rows.length, 0),
+    open: (groups ?? []).filter((group) => group.open).reduce((sum, group) => sum + group.rows.length, 0),
+    closed: (groups ?? []).filter((group) => !group.open).reduce((sum, group) => sum + group.rows.length, 0),
   });
   const needle = $derived(query.trim().toLowerCase());
   const filtered = $derived(
-    groups
+    (groups ?? [])
       .filter((group) => group.open === (tab === "open"))
       .map((group) => ({
         ...group,
@@ -98,8 +78,8 @@
   <Tabs.Root bind:value={tab} class="gap-0">
     <div class="bar">
       <Tabs.List variant="line" aria-label={`State of the ${noun}`}>
-        <Tabs.Trigger value="open" data-filter="open">Open <span class="count">{counts.open}</span></Tabs.Trigger>
-        <Tabs.Trigger value="closed" data-filter="closed">Closed <span class="count">{counts.closed}</span></Tabs.Trigger>
+        <Tabs.Trigger value="open" data-filter="open">Open {#if groups}<span class="count">{counts.open}</span>{/if}</Tabs.Trigger>
+        <Tabs.Trigger value="closed" data-filter="closed">Closed {#if groups}<span class="count">{counts.closed}</span>{/if}</Tabs.Trigger>
       </Tabs.List>
       <label class="find">
         <SearchIcon size={14} aria-hidden="true" />
@@ -109,7 +89,10 @@
     </div>
   </Tabs.Root>
 
-  {#each filtered as group (group.id)}
+  <Loadable data={groups ? filtered : null} {sample} label={noun}>
+    {#snippet children(shown)}
+  <div class="groups">
+  {#each shown as group (group.id)}
     {@const Icon = group.icon}
     <section class="group" aria-label={group.title} data-group={group.id}>
       <div class="group-head">
@@ -135,6 +118,9 @@
   {:else}
     <p class="empty-note">{narrowed ? `No ${noun} match these filters.` : `No ${tab} ${noun}.`}</p>
   {/each}
+  </div>
+    {/snippet}
+  </Loadable>
 </section>
 
 <style>
@@ -190,6 +176,11 @@
     background: none;
     color: var(--ink);
     font-size: var(--text-sm);
+  }
+
+  .groups {
+    display: grid;
+    gap: 22px;
   }
 
   .group {

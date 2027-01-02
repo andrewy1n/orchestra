@@ -1,8 +1,10 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 async function openRuns(page: Page): Promise<void> {
 	await page.goto("/#/runs");
+	await waitForPage(page, "runs");
 	await expect(page.locator("[data-run-card]")).toBeVisible();
 }
 

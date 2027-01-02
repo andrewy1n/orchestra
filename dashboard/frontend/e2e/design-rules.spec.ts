@@ -67,6 +67,7 @@ for (const [name, route, ready] of PAGES) {
 		page,
 	}) => {
 		await page.goto(route);
+		await expect(page.locator("[data-loading]")).toHaveCount(0);
 		await expect(page.locator(ready).first()).toBeVisible();
 		await expectSeparateSurfaces(page, {
 			allowMilestonePhaseCard: name === "Work",

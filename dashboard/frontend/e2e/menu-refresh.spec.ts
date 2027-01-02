@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 test("a data refresh keeps the focus in the open phase menu", async ({
 	page,
@@ -25,6 +26,7 @@ test("a data refresh keeps the focus in the open phase menu", async ({
 		await route.fulfill({ json: { ...body, token: `refresh-${served}` } });
 	});
 	await page.goto("/#/phase/e2e-bp/bp-done");
+	await waitForPage(page, "menu");
 	await page.locator("[data-siblings]").focus();
 	await page.keyboard.press("Enter");
 	await expect(

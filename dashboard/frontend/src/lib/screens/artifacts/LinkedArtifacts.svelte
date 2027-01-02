@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inSample } from "$lib/parts/loading/scope";
   import SectionHeading from "$lib/parts/SectionHeading.svelte";
   import { artifactLibrary } from "$lib/state/artifacts.svelte";
   import { artifactHref } from "../../../router";
@@ -6,7 +7,8 @@
 
   let { kind, name }: { kind: "effort" | "idea"; name: string } = $props();
 
-  const library = artifactLibrary(() => name !== "");
+  const sample = inSample();
+  const library = artifactLibrary(() => !sample && name !== "");
   const linked = $derived(linkedArtifacts(library.data ?? [], kind, name));
 </script>
 
