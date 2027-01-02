@@ -446,7 +446,9 @@ def test_snapshot_changes(tmp_path: Path, changed: str) -> None:
         if changed == "phase":
             project.supersede(phase["id"], body=outline.replace("\n\np\n", "\n\nOther problem.\n"))
         if changed == "later":
-            project.supersede(later["id"], body=outline.replace("\n\np\n", "\n\nLater problem.\n"))
+            project.supersede(
+                later["id"], body=outline.replace("## Provides\n\nnone", "## Provides\n\nAPI")
+            )
         if changed == "base":
             git(repo, "commit", "--allow-empty", "-qm", "Move main")
         if changed in {"new-phase", "unrelated-phase"}:

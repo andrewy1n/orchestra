@@ -19,12 +19,16 @@ from orchestra.canon.payload_view import payload_items
 from orchestra.canon.project import Project
 from orchestra.canon.record import base_record, normalize_body
 from orchestra.canon.schema import SchemaSet
-from orchestra.canon.sections import body_section, body_subsections
+from orchestra.canon.sections import body_section, body_sections, body_subsections
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.canon.validation import ValidationError, validate_record
 from orchestra.composer.records import ARCHITECTURE_DECISION, AREA, COMPONENT, IDEA, INTERFACE
 from orchestra.conductor.agents.ledger import Clock, Ledger, ledger_path
-from orchestra.conductor.landing.landing import phase_place, update_milestone_branch
+from orchestra.conductor.landing.landing import (
+    is_milestone_branch,
+    phase_place,
+    update_milestone_branch,
+)
 from orchestra.conductor.phases.progress.blueprint_check import blueprint_problems
 from orchestra.conductor.phases.progress.close import CloseError
 from orchestra.config.resolve import resolve_worktree
@@ -44,6 +48,7 @@ from orchestra.score.planning.blueprint import (
     current_blueprint_record,
     read_blueprint,
 )
+from orchestra.score.planning.contract_rules import parse_touchpoints
 from orchestra.score.planning.idea_origin import (
     NewerRevision,
     OriginIdea,
@@ -67,6 +72,7 @@ from orchestra.score.planning.templates import (
     latest_template_version,
     phase_outline_brief,
 )
+from orchestra.score.planning.touches import TouchPattern, overlap, pattern_for, validate_touches
 from orchestra.score.planning.work_item import WORK_ITEM_TYPE, read_work_item
 from orchestra.stage import plan_answer, plan_review
 from orchestra.stage.deliver.context import JobLoop
@@ -86,6 +92,7 @@ from orchestra.stage.plan_review import named_artifacts
 from orchestra.tools.cli_tool import ProcessLock
 from orchestra.tools.errors import OrchestraError, ToolError
 from orchestra.tools.git import Git
+from orchestra.tools.path_pattern import invalid_pattern
 from orchestra.tuner.evidence.ingest import retry_on_stale_store
 
 ROUNDS = 3
@@ -97,6 +104,8 @@ CONTEXT_TYPES = frozenset(
 )
 _HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]+|$)")
 _SETEXT = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+_SIBLING_IGNORED_SECTIONS = frozenset({"Problem", "Approach", "Outcome"})
+_BACKTICKED = re.compile(r"`([^`\n]+)`")
 StopReason = Literal[
     "open-decision",
     "contract-change",
@@ -148,6 +157,7 @@ class _PlanningRecords:
     required: tuple[Phase, ...]
     repairs: tuple[Repair, ...]
     repair_evidence: tuple[Record, ...]
+    siblings: tuple[Phase, ...]
     ideas: tuple[OriginIdea, ...] = ()
     pins: tuple[str, ...] = ()
     artifacts: tuple[PinnedArtifact, ...] = ()
@@ -165,6 +175,17 @@ class _PlanningRecords:
             *(idea.record for idea in self.ideas),
         ]
 
+    def sibling_phases(self) -> tuple[Phase, ...]:
+        required = {phase.subject for phase in self.required}
+        return tuple(
+            phase
+            for phase in self.siblings
+            if phase.subject != self.phase.subject and phase.subject not in required
+        )
+
+    def sibling_subjects(self) -> frozenset[str]:
+        return frozenset(phase.subject for phase in self.sibling_phases())
+
     def concerns(self, record: Record) -> bool:
         """Report whether an added record would change what the planner reads."""
         if record["record_type"] in CONTEXT_TYPES:
@@ -181,6 +202,8 @@ class _PlanningRecords:
         if record["record_type"] == MILESTONE_TYPE:
             return record["subject"] == milestone
         if record["record_type"] != PHASE_TYPE:
+            return False
+        if record["subject"] in self.sibling_subjects():
             return False
         subjects = {phase.subject for phase in (self.phase, *self.required)}
         return record["subject"] in subjects or (
@@ -204,6 +227,7 @@ def _gather(project: Project, phase: Phase, records: Sequence[Record]) -> _Plann
     milestone = None
     earlier: list[Phase] = []
     later: list[Phase] = []
+    siblings: list[Phase] = []
     if phase.milestone is not None:
         milestone = current_milestone(phase.milestone, records)
         if milestone is None:
@@ -211,6 +235,8 @@ def _gather(project: Project, phase: Phase, records: Sequence[Record]) -> _Plann
         for other in sorted(phases.values(), key=lambda model: model.ordinal):
             if other.milestone != phase.milestone:
                 continue
+            if other.subject != phase.subject:
+                siblings.append(other)
             if other.ordinal > phase.ordinal and not is_inactive(other.record["lifecycle_state"]):
                 later.append(other)
             if other.ordinal < phase.ordinal and other.record["lifecycle_state"] == "done":
@@ -236,6 +262,7 @@ def _gather(project: Project, phase: Phase, records: Sequence[Record]) -> _Plann
         tuple(required),
         repairs,
         linked_repair_evidence(repairs, records),
+        tuple(siblings),
         ideas,
         pins,
         artifacts,
@@ -524,6 +551,115 @@ def _rounds(
     raise _Stopped(reason, "\n".join(problems), problems)
 
 
+def _sibling_outline(body: str) -> str:
+    kept: list[str] = []
+    ignored = False
+    for line in body.splitlines():
+        match = re.match(r"^##[ \t]+(.+?)[ \t]*$", line)
+        if match is not None:
+            ignored = match.group(1) in _SIBLING_IGNORED_SECTIONS
+        if not ignored:
+            kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def _phase_signature(record: Record) -> tuple[str, int, str | None, str]:
+    phase = read_phase(record)
+    return (phase.title, phase.ordinal, phase.milestone, _sibling_outline(phase.body))
+
+
+def _declaration_pattern(declaration: str) -> TouchPattern:
+    return pattern_for(declaration + "**" if declaration.endswith("/") else declaration)
+
+
+def _candidate_patterns(candidate: _Candidate) -> tuple[TouchPattern, ...]:
+    raw = candidate.blueprint.get("body")
+    body = raw if isinstance(raw, str) else ""
+    sections = body_sections(body)
+    plan = body_subsections(sections.get("Implementation Plan", ""))
+    touchpoints, problems = parse_touchpoints(plan.get("Touchpoints", ""))
+    if problems:
+        return (pattern_for("**"),)
+    patterns: list[TouchPattern] = []
+    for _, kind, path in touchpoints:
+        patterns.append(_declaration_pattern(path))
+        if kind == "edit" and not path.endswith("/"):
+            patterns.append(pattern_for(path + "/**"))
+    for path in _BACKTICKED.findall(plan.get("Dependents", "")):
+        declaration = path + "**" if path.endswith("/") else path
+        if invalid_pattern(declaration) is not None:
+            return (pattern_for("**"),)
+        patterns.append(_declaration_pattern(path))
+    proof = body_subsections(sections.get("Contract", "")).get("Proof intent", "")
+    for code in _BACKTICKED.findall(proof):
+        if any(char.isspace() for char in code):
+            continue
+        path = code.partition("::")[0]
+        declaration = path + "**" if path.endswith("/") else path
+        if not path or invalid_pattern(declaration) is not None:
+            continue
+        patterns.append(_declaration_pattern(path))
+    for item in candidate.items:
+        validation = validate_touches(item)
+        if validation.issues:
+            return (pattern_for("**"),)
+        patterns.extend(validation.patterns)
+    return tuple(dict.fromkeys(patterns))
+
+
+def _accepted_tip(
+    git: Git,
+    base: str,
+    revision: str,
+    tip: str | None,
+    candidate: _Candidate,
+) -> str | None:
+    if not is_milestone_branch(base) or tip is None:
+        return None
+    if not git.is_ancestor(revision, tip):
+        return None
+    changed = git.changed_paths(revision, tip)
+    if not changed:
+        return tip
+    patterns = _candidate_patterns(candidate)
+    if any(
+        overlap(pattern_for(path), pattern) is not None for path in changed for pattern in patterns
+    ):
+        return None
+    return tip
+
+
+def _check_new_tip(
+    project: Project,
+    current: Sequence[Record],
+    inputs: _PlanningRecords,
+    candidate: _Candidate,
+    tree: Path,
+    tip: str,
+) -> None:
+    Git(tree).text("checkout", "--detach", "--force", tip)
+    proposed = [
+        *(record for record in current if record["id"] != inputs.phase.id),
+        candidate.phase,
+        candidate.blueprint,
+        *candidate.items,
+    ]
+    try:
+        problems = blueprint_problems(
+            proposed, inputs.phase.subject, tree, project=project, base_revision=tip
+        )
+    except (ArtifactError, CloseError, StoreError, ToolError, ValueError) as error:
+        raise _Stopped(
+            "records-changed", f"blueprint check failed at base {tip}: {error}"
+        ) from error
+    if problems:
+        raise _Stopped(
+            "records-changed",
+            f"blueprint check failed at base {tip}: " + "\n".join(problems),
+            problems,
+        )
+
+
 def _assert_current(
     original: Sequence[Record],
     current: Sequence[Record],
@@ -532,11 +668,24 @@ def _assert_current(
     git: Git,
     base: str,
     revision: str,
-) -> None:
+    tree: Path,
+    project: Project,
+) -> str:
     before = {record["id"] for record in original}
     after = {record["id"]: record["revision"] for record in current}
+    current_by_subject = current_phases(current)
+    siblings = inputs.sibling_subjects()
     used = inputs.used()
-    changed = {record["id"] for record in used if after.get(record["id"]) != record["revision"]}
+    changed: set[str] = set()
+    for phase in inputs.sibling_phases():
+        sibling = current_by_subject.get(phase.subject)
+        if sibling is None or _phase_signature(sibling) != _phase_signature(phase.record):
+            changed.add(sibling["id"] if sibling is not None else phase.id)
+    for record in used:
+        if record["record_type"] == PHASE_TYPE and record["subject"] in siblings:
+            continue
+        if after.get(record["id"]) != record["revision"]:
+            changed.add(record["id"])
     changed.update(
         record["id"] for record in current if record["id"] not in before and inputs.concerns(record)
     )
@@ -549,10 +698,19 @@ def _assert_current(
     used_again = subjects & _live_slugs(current)
     if used_again:
         changed.update(used_again)
-    if git.branch_tip(base) != revision:
-        changed.add(base)
+    accepted = revision
+    tip = git.branch_tip(base)
+    if tip != revision:
+        moved = _accepted_tip(git, base, revision, tip, candidate)
+        if moved is None:
+            changed.add(base)
+        else:
+            accepted = moved
     if changed:
         raise _Stopped("records-changed", "planning inputs changed: " + ", ".join(sorted(changed)))
+    if accepted != revision:
+        _check_new_tip(project, current, inputs, candidate, tree, accepted)
+    return accepted
 
 
 def _write(
@@ -563,21 +721,24 @@ def _write(
     git: Git,
     base: str,
     revision: str,
+    tree: Path,
 ) -> JsonObject:
-    def attempt() -> tuple[Record, ...]:
+    def attempt() -> tuple[tuple[Record, ...], str]:
         token = project.change_token()
         current = project.records()
-        _assert_current(original, current, inputs, candidate, git, base, revision)
+        accepted = _assert_current(
+            original, current, inputs, candidate, git, base, revision, tree, project
+        )
 
         def operations() -> Iterator[JsonObject]:
             yield from candidate.operations(inputs.phase)
-            if git.branch_tip(base) != revision:
+            if git.branch_tip(base) != accepted:
                 raise _Stopped("records-changed", f"base branch {base} changed")
 
-        return project.apply_at_snapshot(operations(), token)
+        return project.apply_at_snapshot(operations(), token), accepted
 
     try:
-        written = retry_on_stale_store(attempt)
+        written, accepted = retry_on_stale_store(attempt)
     except StaleWriteError as error:
         raise _Stopped("records-changed", str(error)) from error
     except (StoreError, ValidationError) as error:
@@ -594,6 +755,7 @@ def _write(
         "work_items": [item["id"] for item in items],
         "contract_sha256": read_blueprint(candidate.blueprint).contract_sha256,
         "shape_warnings": _shape_warning_rows(project.records(), inputs.phase.subject),
+        "revision": accepted,
     }
 
 
@@ -649,7 +811,7 @@ def _plan(
         for gap, answer in zip(gaps, candidate.gaps, strict=True)
     ]
     return {
-        **_write(project, records, inputs, candidate, git, base, revision),
+        **_write(project, records, inputs, candidate, git, base, revision, tree),
         "gaps": answers,
         "review_failure": failure,
         "newer_revisions": _newer(records, inputs.ideas, ()),
