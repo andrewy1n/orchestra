@@ -275,6 +275,28 @@ index = 0
 reason = "appends a refusal naming the branch that cannot be checked and continues"
 
 [[handler]]
+path = "orchestra/conductor/phases/progress/measures.py"
+function = "_changed_lines"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "returns not measured with the reason when Git cannot count the changed lines"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/measures.py"
+function = "_delivery_time"
+catches = ["OSError", "TelemetryError", "ValueError"]
+index = 0
+reason = "returns not measured with the reason when the run time log cannot be read"
+
+[[handler]]
+path = "orchestra/conductor/phases/progress/measures.py"
+function = "_repair_rounds"
+catches = ["RecordShapeError"]
+index = 0
+reason = "returns not measured with the reason when a repair pass record cannot be read"
+contract = "docs/guides/failure-contracts.md#Close measures report an unreadable value as not measured"
+
+[[handler]]
 path = "orchestra/conductor/phases/progress/phase_progress.py"
 function = "_progress_of"
 catches = ["_UNAVAILABLE"]

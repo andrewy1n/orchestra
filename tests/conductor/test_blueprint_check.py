@@ -1205,3 +1205,213 @@ def test_version_1_and_2_ignore_the_tour_scope_rule(repo: Project, version: int)
         _item(repo, requirements=("R1",))
 
     assert _problems(repo) == ()
+
+
+V4_BODY = V3_BODY.replace("### Non-goals", "### States and failures\n\nnone\n\n### Non-goals")
+
+
+def _v4(repo: Project, body: str = V4_BODY) -> None:
+    _blueprint(repo, body, version=4, requirements=("R1",))
+    _item(repo, requirements=("R1",))
+
+
+def _states(states: str) -> str:
+    return V4_BODY.replace(
+        "### States and failures\n\nnone", f"### States and failures\n\n{states}"
+    )
+
+
+@pytest.mark.parametrize("states", ["none", "- A cancelled request leaves a partial row."])
+def test_version_4_accepts_none_and_a_list_of_failures(repo: Project, states: str) -> None:
+    _v4(repo, _states(states) if states != "none" else V4_BODY)
+
+    assert _problems(repo) == ()
+
+
+def test_version_4_accepts_a_table_with_a_risk_and_an_escaped_pipe(repo: Project) -> None:
+    table = "\n".join(
+        [
+            "```mermaid",
+            "flowchart TD",
+            "  A --> B",
+            "```",
+            "",
+            "| State | Handling | Proof |",
+            "| --- | --- | --- |",
+            "| Interrupted | [risk] Resume from the saved point \\| keep the lock: `tests/old/test_module.py` | none |",
+            "| Retried | Use the same attempt key | `tests/old/test_module.py` |",
+        ]
+    )
+    _v4(repo, _states(table))
+
+    assert _problems(repo) == ()
+
+
+def test_version_4_accepts_a_new_touchpoint_as_a_risk_proof(repo: Project) -> None:
+    table = "\n".join(
+        [
+            "| State | Proof |",
+            "| --- | --- |",
+            "| Invalid | [risk] `tests/old/test_new.py` |",
+        ]
+    )
+    _v4(repo, _states(table))
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (V3_BODY, "missing section ### States and failures under ## Contract"),
+        (
+            V4_BODY.replace("### States and failures\n\nnone", "### States and failures\n"),
+            "missing section ### States and failures under ## Contract",
+        ),
+        (
+            _states("Only prose describes the failure."),
+            "### States and failures",
+        ),
+        (
+            _states("```mermaid\nflowchart TD\n```"),
+            "### States and failures",
+        ),
+    ],
+)
+def test_version_4_names_a_missing_empty_or_prose_section(
+    repo: Project, body: str, message: str
+) -> None:
+    _v4(repo, body)
+
+    problems = _problems(repo)
+
+    assert any(message in problem for problem in problems)
+
+
+@pytest.mark.parametrize(
+    ("table", "row_text"),
+    [
+        ("| State |\n| --- |\n| [risk] Invalid |", "[risk] Invalid"),
+        (
+            "| State | Proof |\n| [risk] Invalid | `tests/old/test_module.py` |",
+            "[risk] Invalid",
+        ),
+        ("| State | Proof |\n| --- | --- |", "State"),
+        (
+            "| State | Proof |\n| --- | --- |\n| [risk] Invalid | `tests/old/test_module.py` | extra |",
+            "[risk] Invalid",
+        ),
+        (
+            "| State | Proof |\n| --- | --- |\n| [risk] Invalid | |",
+            "[risk] Invalid",
+        ),
+        (
+            "| State | Effect |\n| --- | --- |\n| Bad | Returns an error |",
+            "Bad",
+        ),
+        (
+            "| State | Proof |\n| --- | --- |\n| [risk] Invalid | no code span here |",
+            "[risk] Invalid",
+        ),
+        (
+            "| State | Proof |\n| --- | --- |\n| Invalid | [risk] `tests/old/test_gone.py` |",
+            "Invalid",
+        ),
+    ],
+)
+def test_version_4_table_problem_names_the_section_and_row(
+    repo: Project, table: str, row_text: str
+) -> None:
+    _v4(repo, _states(table))
+
+    problems = _problems(repo)
+
+    assert any("### States and failures" in problem and row_text in problem for problem in problems)
+
+
+def test_version_4_reports_a_test_file_absent_at_the_merge_base(repo: Project) -> None:
+    table = "\n".join(
+        [
+            "| State | Proof |",
+            "| --- | --- |",
+            "| Invalid | [risk] `tests/old/test_gone.py` |",
+        ]
+    )
+    _v4(repo, _states(table))
+
+    problems = _problems(repo)
+
+    assert any("tests/old/test_gone.py" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("proof", ["`tests/old/test_module.py`", "`unit`", "`uv run pytest -q`"])
+def test_version_4_accepts_each_proof_form_in_every_risky_cell(repo: Project, proof: str) -> None:
+    _v4(
+        repo,
+        _states(
+            "| State | Cancel | Crash |\n| --- | --- | --- |\n"
+            f"| Running | [risk] Stops: {proof} | [risk] Resumes: {proof} |"
+        ),
+    )
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "| Running | [risk] Stops: `tests/old/test_module.py` | [risk] Resumes |",
+        "| `tests/old/test_module.py` | [risk] Resumes | Cannot happen |",
+    ],
+)
+def test_version_4_refuses_a_risky_cell_whose_proof_is_in_another_cell(
+    repo: Project, row: str
+) -> None:
+    _v4(repo, _states(f"| State | Cancel | Crash |\n| --- | --- | --- |\n{row}"))
+
+    (problem,) = _problems(repo)
+
+    assert "### States and failures" in problem
+    assert 'risky cell "[risk] Resumes" has no proof' in problem
+
+
+@pytest.mark.parametrize(("version", "body"), [(2, V2_BODY), (3, V3_BODY)])
+def test_versions_1_to_3_keep_their_rules_without_the_version_4_section(
+    repo: Project, version: int, body: str
+) -> None:
+    _blueprint(repo, body, version=version, requirements=("R1",))
+    _item(repo, requirements=("R1",))
+
+    assert _problems(repo) == ()
+
+
+def test_blueprint_check_reports_shape_warnings_with_reasons(repo: Project) -> None:
+    phase = repo.resolve("score:phase", PHASE)
+    shape = (
+        "## Shape\n\n- Risk: first risk\n- Risk: second risk\n- Size: 3500\n- Files: `module.py`"
+    )
+    repo.update(phase["id"], body=f"{phase.get('body') or ''}\n\n{shape}\n")
+    body = V4_BODY.replace(
+        "### Local decisions\n\n- none",
+        "### Local decisions\n\n- Keep `several-risks`: both risks share one fix",
+    )
+    _blueprint(repo, body, version=4, requirements=("R1",))
+    _item(repo, requirements=("R1",), touches=("module.py",))
+
+    notices = blueprint_notices(list(repo.records()), PHASE, repo.project_root)
+
+    several = next(notice for notice in notices if "several-risks" in notice)
+    assert "reason: both risks share one fix" in several
+    size = next(notice for notice in notices if "size-outside-target" in notice)
+    assert "no reason in ### Local decisions" in size
+    checked = _check(repo)
+    assert checked.code == 0, checked.err
+    assert "several-risks" in checked.out
+    assert "size-outside-target" in checked.out
+
+
+def test_blueprint_check_uses_blueprint_touchpoints_for_shape_warnings(repo: Project) -> None:
+    _blueprint(repo, V4_BODY, version=4, requirements=("R1",))
+    _item(repo, requirements=("R1",), touches=("module.py",))
+    notices = blueprint_notices(list(repo.records()), PHASE, repo.project_root)
+    assert not any("files-shared" in notice for notice in notices)

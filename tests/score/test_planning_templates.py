@@ -81,7 +81,7 @@ def test_blueprint_versions_have_distinct_heading_trees() -> None:
         "Local decisions",
         "Risks and open questions",
     )
-    assert latest_template_version() == 3
+    assert latest_template_version() == 4
     assert parent_sections(blueprint_at(2)) == {
         "Contract": ("Requirements", "Proof intent", "Non-goals"),
         "Implementation Plan": (
@@ -92,11 +92,27 @@ def test_blueprint_versions_have_distinct_heading_trees() -> None:
             "Open questions",
         ),
     }
+    assert parent_sections(blueprint_at(3)) == {
+        "Contract": ("Requirements", "Proof intent", "Demonstrations", "Non-goals"),
+        "Implementation Plan": (
+            "Touchpoints",
+            "Dependents",
+            "Local decisions",
+            "Risks",
+            "Open questions",
+        ),
+    }
     assert (
-        parent_sections(blueprint_at(3))
+        parent_sections(blueprint_at(4))
         == BLUEPRINT_SECTIONS
         == {
-            "Contract": ("Requirements", "Proof intent", "Demonstrations", "Non-goals"),
+            "Contract": (
+                "Requirements",
+                "Proof intent",
+                "Demonstrations",
+                "States and failures",
+                "Non-goals",
+            ),
             "Implementation Plan": (
                 "Touchpoints",
                 "Dependents",
@@ -106,7 +122,7 @@ def test_blueprint_versions_have_distinct_heading_trees() -> None:
             ),
         }
     )
-    for version in (1, 2, 3):
+    for version in (1, 2, 3, 4):
         assert childless_sections(blueprint_at(version)) == (ARCHITECTURE_SECTION,)
         assert schema_section_names(blueprint_at(version)) == schema_section_names(BLUEPRINT)
 
@@ -166,12 +182,12 @@ def test_init_and_align_briefs_render_the_outline_and_artifact() -> None:
 
 def test_plan_brief_renders_the_blueprint_and_work_item_trees() -> None:
     brief = render_skill_brief("plan")
-    for template in (blueprint_at(3), WORK_ITEM):
+    for template in (blueprint_at(4), WORK_ITEM):
         for heading in template.headings:
             assert f"## {heading.name}" in brief
             for child in heading.children:
                 assert f"### {child.name}" in brief
-    assert "`template_version` to the latest supported version (3)" in brief
+    assert "`template_version` to the latest supported version (4)" in brief
     assert f"```markdown\n{blueprint_scaffold()}```" in brief
     assert "orchestra plan scaffold" in brief
     assert "orchestra artifact publish" in brief
@@ -229,7 +245,7 @@ def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
             "effort": "ef",
             "domain": "general",
             "requirements": ["R1"],
-            "template_version": 3,
+            "template_version": 4,
             "contract_sha256": compute_contract_sha256(sections["Contract"]),
         },
         body,
@@ -250,13 +266,14 @@ def test_version_2_scaffold_has_the_template_shape_and_only_content_problems(
     )
 
     problems = blueprint_problems(project.records(), "ph", project.project_root)
-    assert _template_problems(body, 3) == []
+    assert _template_problems(body, 4) == []
     content = (
         "Proof intent",
         "touchpoint",
         "### Dependents",
         "touches",
         "### Demonstrations",
+        "### States and failures",
     )
     assert [problem for problem in problems if not any(word in problem for word in content)] == [
         problem for problem in problems if problem.startswith("blueprint: cannot read repository")
@@ -295,9 +312,9 @@ def test_scaffold_command_copies_current_requires_and_passes_the_section_check(
     assert code == 0, captured.err
     assert captured.out == blueprint_scaffold(requires="Copied phase context.")
     assert "Superseded requirement." not in captured.out
-    assert _template_problems(captured.out, 3) == []
+    assert _template_problems(captured.out, 4) == []
     sections = body_sections(captured.out)
-    for heading in blueprint_at(3).headings:
+    for heading in blueprint_at(4).headings:
         assert heading.name in sections
         assert set(body_subsections(sections[heading.name])) == {
             child.name for child in heading.children
@@ -326,7 +343,7 @@ def test_scaffold_command_keeps_the_placeholder_without_requires(
 
     assert code == 0, captured.err
     assert captured.out == blueprint_scaffold()
-    assert _template_problems(captured.out, 3) == []
+    assert _template_problems(captured.out, 4) == []
 
 
 def test_scaffold_command_names_a_missing_phase(
@@ -388,7 +405,7 @@ def test_first_plan_and_requested_full_replan_use_latest_template(
         _phase_body(None),
     )
     assert _run_scaffold(project, "ph") == 0
-    assert capsys.readouterr().out == blueprint_scaffold(version=3)
+    assert capsys.readouterr().out == blueprint_scaffold(version=4)
 
     body = blueprint_scaffold(version=1)
     first = project.create(
@@ -413,4 +430,4 @@ def test_first_plan_and_requested_full_replan_use_latest_template(
 
     root = str(project.project_root)
     assert main(["plan", "scaffold", "ph", "--full-replan", "--cwd", root, "--store", root]) == 0
-    assert capsys.readouterr().out == blueprint_scaffold(version=3)
+    assert capsys.readouterr().out == blueprint_scaffold(version=4)

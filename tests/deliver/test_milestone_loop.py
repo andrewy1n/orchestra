@@ -16,6 +16,7 @@ from orchestra.canon.errors import StoreLockError
 from orchestra.canon.project import Project
 from orchestra.canon.workspace import Workspace, data_dir
 from orchestra.conductor.agents import AgentResult
+from orchestra.conductor.agents.telemetry import read_run_times
 from orchestra.conductor.landing.merge_evidence import POST_MERGE_BASIS, EvidenceError
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.stage import deliver, plan_write
@@ -467,6 +468,38 @@ def test_changed_planning_inputs_plan_again_within_a_limit(
     assert adapter.roles().count("plan") == min(changes + 1, 3)
     if result == "stopped":
         assert outcome.reason == "plan-records-changed"
+
+
+def test_a_kept_shape_warning_does_not_stop_a_milestone_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, repo, origin = world(tmp_path)
+    client = MilestonePulls(repo, origin)
+    install_evidence(monkeypatch, client)
+    adapter = runner()
+    normal = adapter.behave
+
+    def answer(call: Call) -> str | AgentResult | None:
+        result = normal(call)
+        if call.role == "plan" and isinstance(result, str):
+            return result.replace(
+                "### Local decisions\n\n- none",
+                "### Local decisions\n\n- Keep `shape-missing`: the next phase adds shape",
+            )
+        return result
+
+    adapter.behave = answer
+    outcome = drive(repo, client, adapter)
+
+    assert outcome.result == "ready", outcome
+    report = json.loads(
+        (repo / ".git" / "orchestra" / "plan-write" / PHASE / "report.json").read_text()
+    )
+    assert report["result"] == "planned"
+    warning = next(row for row in report["shape_warnings"] if row["id"] == "shape-missing")
+    assert warning["reason"] == "the next phase adds shape"
+    assert adapter.roles().count("plan") == 1
+    assert len(read_run_times(repo, PHASE)) >= 1
 
 
 @pytest.mark.parametrize(

@@ -49,6 +49,33 @@ phase slug, a colon, and the exact Provides entry for each dependency. Use
 after writing it. Earlier phases are done or live in the same effort with a
 lower ordinal.
 
+A milestone is one outcome, a phase is one proof and a work item is the context
+of one agent. Split work into phases only when the parts can run in parallel, or
+when a risky part must be proven first. Parts can run in parallel when they share
+no files and no undecided design. Give each phase one major risk and target 1,000
+to 3,000 changed lines. A size outside the target is a sign to check the split,
+not a reason to split. Start a milestone with a foundation phase when later phases
+need shared types, configuration or API.
+
+The optional `## Shape` section of a phase outline records one or more
+`- Risk: <text>` lines, one `- Size: <changed lines>` line with a positive whole
+number, and one `- Files:` line with backticked touch patterns. `check-outline`
+reports shape problems and emits shape warnings as `warning: <id>: <message>`
+lines without changing a zero exit code. `blueprint check` and `plan write`
+report the same warnings, using the blueprint `### Touchpoints` as the planned
+files when a blueprint exists. Keep a warning with a line
+``- Keep `<id>`: <reason>`` in `### Local decisions`. `plan write` cannot add or
+change `## Shape`.
+
+Blueprint template version 4 adds `### States and failures` inside
+`## Contract`. It holds `none`, a list of failures, or Markdown state tables.
+A table has at least two columns, a separator row, at least one state row, the
+same cell count in each row and no empty cell. Each risky cell starts with
+`[risk]` and names its own proof, inside that cell, that `### Proof intent` accepts. A risky cell is for
+an interrupted, cancelled, retried, resumed, stale or invalid state that the
+phase must handle. Ask which callers see a new error and whether the phase adds
+an entry to a protected guard list.
+
 Outcomes have Landed, Deviations, Provides, Deferred, and Met exit criteria.
 Tag deviations with `[plan]`, `[code]`, `[env]`, or `[scope]`. Repeat each
 Provides entry word for word with `- confirmed: <entry>` or

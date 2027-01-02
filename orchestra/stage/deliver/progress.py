@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -29,9 +30,12 @@ from orchestra.conductor.agents.telemetry import (
     TelemetryError,
     append_event,
     append_job,
+    ensure_run_time,
     event_to_json,
     job_to_json,
     phase_deliver_dir,
+    read_run_state,
+    read_run_times,
     write_run_state,
 )
 from orchestra.stage.deliver.evidence import StopReason, stop_owner
@@ -96,6 +100,7 @@ class Progress:
         self._stream: TextIO = stream
         self._lock: threading.Lock = threading.Lock()
         self._state: RunState | None = None
+        self._recorded: bool = False
 
     def open_run(self, flags: RunFlags, *, stage: str = "start", pid: int | None = None) -> None:
         now = now_text()
@@ -107,9 +112,26 @@ class Progress:
             started_at=now,
             updated_at=now,
             flags=flags,
+            run_id=uuid.uuid4().hex,
         )
         with self._lock:
+            previous = read_run_state(self.repo, self.phase)
+            times = read_run_times(self.repo, self.phase)
+            if previous is not None and previous.status in (
+                "stopped",
+                "done",
+                "blocked",
+                "failed",
+            ):
+                ensure_run_time(
+                    self.repo,
+                    self.phase,
+                    previous,
+                    times=times,
+                    match_started=True,
+                )
             self._state = state
+            self._recorded = False
             write_run_state(self.repo, state)
 
     def update_run(
@@ -153,6 +175,14 @@ class Progress:
             )
             self._state = updated
             write_run_state(self.repo, updated)
+            if updated.status in ("done", "blocked", "failed") and not self._recorded:
+                ensure_run_time(
+                    self.repo,
+                    self.phase,
+                    updated,
+                    match_started=False,
+                )
+                self._recorded = True
 
     def finish_run(self, status: StoredRunStatus, blocker: str | None = None) -> None:
         self.update_run(

@@ -38,8 +38,7 @@ canon list --type composer:idea --where payload.status=promoted --state active -
    reports a newer revision, which the plan does not use.
 
 2. When the phase outline no longer matches the code or an earlier Outcome,
-   supersede it. Keep its `## Landing` section. When it has no Landing
-   section, use `align` to add one.
+   supersede it. Keep its `## Landing` section; use `align` if it is missing.
 
 ```bash
 canon supersede --type score:phase --id <phase-id> \
@@ -48,20 +47,21 @@ canon supersede --type score:phase --id <phase-id> \
 
 3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
    For a first plan, use the latest `template_version` in the template.
-   For a narrow replan, keep the active blueprint's version and change only
-   the affected parts. When the user
-   asks for a full replan to move versions, pass `--full-replan` to scaffold
-   and set `template_version` to the latest in the supersede. Follow the generated
-   blueprint template in `orchestra workflow brief --skill plan`.
-   Version 3 requires `### Demonstrations` inside `## Contract`. Write `none` when
-   the phase shows nothing to observe. With `[review.tour]` and a touchpoint in the
-   scope of `review.visual.check`, write 1 to 6 UI scenarios (``- UI `id`: <screen
-   change>``, with `new` after `UI` for a new screen) or `none: <reason>`. UI
-   scenarios need `[review.tour]`. For behavior outside a UI, write one
-   ``- Probe: `path.py` `` line and 1 to 20 ``- `id`: <result>`` lines.
-   Versions 2 and 3 use nested contract and proof lines, `edit` and `new`
-   touchpoints, `### Dependents`, and `none` under `### Open questions`. Each proof
-   names a test file matching `[verification] test_paths` (default `tests/**/*.py`, optional `::node`), a check ID from `[checks]`, or a backticked command whose program a configured check uses; `On-violation` proof is optional when requirement says `On-violation: none`.
+   For a narrow replan, keep the active blueprint's version and change only the
+   affected parts. To move versions with a full replan, pass `--full-replan` to
+   scaffold and set `template_version` to the latest in the supersede. Follow the
+   generated blueprint template in `orchestra workflow brief --skill plan`.
+   Version 4 requires `### States and failures` inside `## Contract`: `none`, a
+   list of failures, or state tables. A risky cell starts `[risk]`, is a cell for
+   an interrupted, cancelled, retried, resumed, stale or invalid state, and names
+   its own proof. Ask which callers see a new error and whether the phase adds an entry
+   to a protected guard list. Keep a reason as ``- Keep `<id>`: <reason>``.
+   Version 3 needs `### Demonstrations`; version 2 needs nested contract and
+   proof lines, `edit`/`new` touchpoints and `### Dependents`. Each proof names
+   a test file matching `[verification] test_paths`, a check ID from `[checks]`,
+   or a backticked command whose program a configured check uses; `On-violation`
+   is optional for none. Shape rules are in the brief: one major risk, 1,000 to 3,000
+   lines, a foundation phase for shared types, config and API.
    Decide the work items before you create the blueprint. Start with one for the
    whole phase. Split it only for a reason that the template allows, and write
    that reason in `### Local decisions`.
@@ -83,7 +83,7 @@ orchestra artifact export --id <revision-id> --output <file>
 orchestra blueprint-hash <blueprint-body.md> --artifact-id <revision-id>
 canon create --type score:blueprint \
   --subject "<phase-slug>" \
-  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"artifact_pins":["<revision-id>"],"template_version":3,"contract_sha256":"sha256:<hex>"}' \
+  --payload '{"phase":"<phase-slug>","effort":"<effort-slug>","domain":"general","requirements":["R1"],"artifact_pins":["<revision-id>"],"template_version":4,"contract_sha256":"sha256:<hex>"}' \
   --body-file "<blueprint-body.md>"
 ```
 

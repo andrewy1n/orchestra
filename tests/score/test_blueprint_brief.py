@@ -302,9 +302,13 @@ def test_plan_brief_explains_version_2_rules_and_skill_uses_version_2() -> None:
     assert "When two items have overlapping paths, order them with `depends_on`" in brief
     assert "Version 3 requires `### Demonstrations` inside `## Contract`" in brief
     assert "UI lines need `[review.tour]`" in brief
+    assert "Version 4 requires `### States and failures` inside `## Contract`" in brief
+    assert "interrupted, cancelled, retried, resumed, stale or invalid state" in brief
+    assert "which callers see a new error" in brief
+    assert "protected guard list" in brief
 
     skill = (REPO / "skills/plan/SKILL.md").read_text(encoding="utf-8")
-    assert '"template_version":3,' in skill
+    assert '"template_version":4,' in skill
     assert '"touches":["<repo-relative-path>"]' in skill
     assert "orchestra artifact publish" in skill
     assert "orchestra artifact associate" in skill
@@ -384,6 +388,25 @@ def test_blueprint_brief_grounds_scope_contract_plan_architecture_and_checklist(
     assert "Commit changes inside the assigned worktree" in checklist
     for heading in ("## Orientation", "## Work Item", "## Acceptance Criteria", "## Findings"):
         assert heading not in text
+
+
+def test_render_brief_contains_the_version_4_states_section(tmp_path: Path) -> None:
+    _write_artifact(tmp_path)
+    records = _records(root=tmp_path)
+    blueprint = next(record for record in records if record["record_type"] == BLUEPRINT_TYPE)
+    contract = f"{CONTRACT}\n\n### States and failures\n\nnone"
+    body = blueprint.get("body")
+    assert isinstance(body, str)
+    blueprint["body"] = body.replace(CONTRACT, contract)
+    blueprint["payload"]["template_version"] = 4
+    blueprint["payload"]["contract_sha256"] = compute_blueprint_contract_sha256(
+        tmp_path, contract, [ARTIFACT]
+    )
+
+    text = render_brief(SUBJECT, records, root=tmp_path)
+
+    assert "### States and failures" in text
+    assert "none" in _section(text, "Locked Contract")
 
 
 def test_render_brief_requires_root_to_verify_blueprint(tmp_path: Path) -> None:

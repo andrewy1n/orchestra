@@ -15,9 +15,11 @@ from orchestra.conductor.agents.telemetry import (
     RunFlags,
     RunState,
     RunStatus,
+    RunTime,
     TelemetryError,
     append_event,
     append_job,
+    append_run_time,
     deliver_root,
     events_path,
     jobs_path,
@@ -27,7 +29,9 @@ from orchestra.conductor.agents.telemetry import (
     read_events,
     read_jobs,
     read_run_state,
+    read_run_times,
     run_state_path,
+    run_times_path,
     write_run_state,
 )
 from orchestra.tools.git import Git
@@ -98,6 +102,57 @@ def test_phase_logs_live_under_the_git_common_dir(tmp_path: Path) -> None:
 def test_a_phase_name_cannot_escape_the_deliver_directory(tmp_path: Path) -> None:
     with pytest.raises(TelemetryError, match="single directory name"):
         phase_deliver_dir(tmp_path, "../other")
+
+
+def test_run_times_round_trip_in_the_phase_deliver_directory(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    first = RunTime(started_at=STARTED, ended_at=UPDATED)
+    second = RunTime(started_at=UPDATED, ended_at="2026-12-13T07:02:00Z")
+
+    assert run_times_path(repo, PHASE) == phase_deliver_dir(repo, PHASE) / "run-times.jsonl"
+    assert read_run_times(repo, PHASE) == []
+    append_run_time(repo, PHASE, first)
+    append_run_time(repo, PHASE, second)
+
+    assert read_run_times(repo, PHASE) == [first, second]
+
+
+def test_a_malformed_run_time_line_names_the_path(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+    path = run_times_path(repo, PHASE)
+    path.parent.mkdir(parents=True)
+    path.write_text('{"started_at": "bad"}\n', encoding="utf-8")
+
+    with pytest.raises(TelemetryError, match=r"run-times\.jsonl:1") as raised:
+        read_run_times(repo, PHASE)
+    assert str(path) in str(raised.value)
+
+    with pytest.raises(TelemetryError, match=r"run-times\.jsonl:1") as appended:
+        append_run_time(repo, PHASE, RunTime(started_at=STARTED, ended_at=UPDATED))
+    assert str(path) in str(appended.value)
+
+
+@pytest.mark.parametrize(
+    ("started", "ended"),
+    [
+        ("not-a-timestamp", UPDATED),
+        (STARTED, "2026-12-13T07:01:00+02:00"),
+        ("2026-12-13T07:00:00", UPDATED),
+    ],
+)
+def test_a_run_time_timestamp_must_be_iso_8601_utc(
+    tmp_path: Path, started: str, ended: str
+) -> None:
+    repo = _repo(tmp_path)
+    path = run_times_path(repo, PHASE)
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        json.dumps({"started_at": started, "ended_at": ended}) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(TelemetryError, match=r"run-times\.jsonl:1"):
+        read_run_times(repo, PHASE)
 
 
 def test_run_json_replaces_a_complete_temp_file(

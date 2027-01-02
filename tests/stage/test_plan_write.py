@@ -29,6 +29,7 @@ from orchestra.tuner.selection.coverage_map import MAP_FILENAME, SCHEMA_VERSION
 from tests.conductor.test_blueprint_check import V2_BODY
 
 V3_BODY = V2_BODY.replace("### Non-goals", "### Demonstrations\n\nnone\n\n### Non-goals")
+V4_BODY = V3_BODY.replace("### Non-goals", "### States and failures\n\nnone\n\n### Non-goals")
 
 PASS = '{"verdict":"PASS","gaps":[]}'
 GAPS = (
@@ -64,7 +65,7 @@ plan = "writers"
 """
 
 
-def reply(*, body: str = V3_BODY, outline: str = "", gaps: str = "", size: str = "M") -> str:
+def reply(*, body: str = V4_BODY, outline: str = "", gaps: str = "", size: str = "M") -> str:
     sections = [f"<<< OUTLINE >>>\n{outline.rstrip(chr(10))}\n"] if outline else []
     sections.extend(
         [
@@ -159,7 +160,7 @@ def test_command_writes_one_checked_plan_and_can_run_again(
     blueprint = current_blueprint_record(records, PHASE)
     assert blueprint is not None
     assert blueprint["id"] == result["blueprint"]
-    assert blueprint["payload"]["template_version"] == 3
+    assert blueprint["payload"]["template_version"] == 4
     assert blueprint["payload"]["contract_sha256"] == result["contract_sha256"]
     items = live_work_items(PHASE, records)
     assert [item["id"] for item in items] == result["work_items"]
@@ -208,7 +209,7 @@ def test_reads_landing_base_and_shared_templates(tmp_path: Path) -> None:
         assert call.prompt.index(blueprint_brief()) < call.prompt.index(phase_outline_brief())
         assert call.prompt.index(phase_outline_brief()) < call.prompt.index("# Job instructions")
         assert "Never run canon or orchestra" in call.prompt
-        return reply(body=V3_BODY.replace("edit `module.py", "edit `only-at-base.py")).replace(
+        return reply(body=V4_BODY.replace("edit `module.py", "edit `only-at-base.py")).replace(
             '"module.py"', '"only-at-base.py"'
         )
 
@@ -279,7 +280,7 @@ def test_refusals_start_no_job(tmp_path: Path, scenario: str, message: str) -> N
         ([reply(size="wrong"), reply(), PASS], ["plan", "plan", "review"], "planned", None),
         (["cut"] * 3, ["plan"] * 3, "stopped", "invalid-answer"),
         (
-            [reply(body=V3_BODY.replace("### Risks", "### Missing"))] * 3,
+            [reply(body=V4_BODY.replace("### Risks", "### Missing"))] * 3,
             ["plan"] * 3,
             "stopped",
             "check-failed",
@@ -573,6 +574,80 @@ def test_unrelated_write_between_check_and_transaction_retries(
     monkeypatch.setattr(Project, "apply_at_snapshot", race)
     assert run(project, repo, scripted([reply(), PASS])).result == "planned"
     assert len(set(tokens)) == 2
+
+
+def _with_shape(project: Project, shape: str) -> str:
+    record = phase_record(project)
+    body = f"{record.get('body') or ''}\n\n{shape}\n"
+    project.update(record["id"], body=body)
+    return body
+
+
+def test_shape_warnings_are_in_the_prompt_and_result_without_an_extra_round(
+    tmp_path: Path,
+) -> None:
+    project, repo = world(tmp_path)
+    _with_shape(
+        project,
+        "## Shape\n\n- Risk: first risk\n- Risk: second risk\n- Size: 3500\n- Files: `module.py`",
+    )
+    blueprint = V4_BODY.replace(
+        "### Local decisions\n\n- none",
+        "### Local decisions\n\n- Keep `several-risks`: both risks share one fix",
+    )
+    runner = scripted([reply(body=blueprint), PASS])
+
+    outcome = run(project, repo, runner)
+
+    assert outcome.result == "planned"
+    assert [call.role for call in runner.calls] == ["plan", "review"]
+    prompt = runner.calls[0].prompt
+    assert "several-risks" in prompt
+    assert "size-outside-target" in prompt
+    assert "cannot add or change `## Shape`" in prompt
+    warnings = outcome.fields["shape_warnings"]
+    assert isinstance(warnings, list)
+    rows = {row["id"]: row for row in warnings if isinstance(row, dict)}
+    assert rows["several-risks"]["reason"] == "both risks share one fix"
+    assert "message" in rows["several-risks"]
+    assert rows["size-outside-target"]["reason"] is None
+
+
+@pytest.mark.parametrize("change", ["change", "add"])
+def test_plan_write_stops_for_a_shape_change_as_a_contract_change(
+    tmp_path: Path, change: str
+) -> None:
+    project, repo = world(tmp_path)
+    shape = "## Shape\n\n- Risk: first risk\n- Size: 1500\n- Files: `module.py`"
+    body = _with_shape(project, shape)
+    if change == "change":
+        outline = body.replace("- Risk: first risk", "- Risk: changed risk")
+    else:
+        record = project.resolve("score:phase", PHASE)
+        project.update(record["id"], body=body.replace(shape, ""))
+        outline = body
+    before = project.records()
+    runner = scripted([reply(outline=outline)])
+
+    outcome = run(project, repo, runner)
+
+    assert outcome.result == "stopped"
+    assert outcome.fields["reason"] == "contract-change"
+    assert [call.role for call in runner.calls] == ["plan"]
+    assert project.records() == before
+
+
+def test_an_already_planned_result_reports_shape_warnings(tmp_path: Path) -> None:
+    project, repo = world(tmp_path)
+    _with_shape(
+        project, "## Shape\n\n- Risk: first\n- Risk: second\n- Size: 1500\n- Files: `module.py`"
+    )
+    assert run(project, repo, scripted([reply(), PASS])).result == "planned"
+    result = run(project, repo, scripted([]))
+    assert result.result == "already-planned"
+    rows = result.fields["shape_warnings"]
+    assert isinstance(rows, list)
+    assert any(isinstance(row, dict) and row["id"] == "several-risks" for row in rows)
 
 
 def test_documentation() -> None:

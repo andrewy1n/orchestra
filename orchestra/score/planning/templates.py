@@ -50,6 +50,10 @@ PHASE_OUTLINE = Template(
             schema_required=True,
         ),
         Heading(
+            "Shape",
+            placeholder="- Risk: <one major risk>\n- Size: <changed lines>\n- Files: `<touch pattern>`",
+        ),
+        Heading(
             "Requires",
             placeholder="- `<phase-slug>`: <exact Provides entry, or write none for the section>",
         ),
@@ -201,7 +205,69 @@ BLUEPRINT_V3 = Template(
     )
 )
 
-_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2, 3: BLUEPRINT_V3}
+BLUEPRINT_V4 = Template(
+    (
+        Heading(
+            "Contract",
+            schema_required=True,
+            children=(
+                Heading(
+                    "Requirements",
+                    placeholder=(
+                        "- **R1:** <requirement>\n"
+                        "  - Pre: <precondition, or none>\n"
+                        "  - Post: <postcondition>\n"
+                        "  - On-violation: <failure behavior, or none>"
+                    ),
+                ),
+                Heading(
+                    "Proof intent",
+                    placeholder=(
+                        "- R1: <proof summary>\n"
+                        "  - Post: <test file matching [verification] test_paths (optional"
+                        " ::node), check ID from [checks], or command whose program a check"
+                        " uses>\n"
+                        "  - On-violation: <test file matching [verification] test_paths"
+                        " (optional ::node), check ID from [checks], or command whose program a"
+                        " check uses if failure behavior applies>"
+                    ),
+                ),
+                Heading(
+                    "Demonstrations",
+                    placeholder=(
+                        "none, or:\n"
+                        "- Probe: `path/to/probe.py`\n"
+                        "- `scenario-id`: <observed result>\n"
+                        "- UI `scenario-id`: <visible screen change>\n"
+                        "- UI new `scenario-id`: <new screen>"
+                    ),
+                ),
+                Heading(
+                    "States and failures",
+                    placeholder=(
+                        "none, a list of failures, or Markdown tables whose risky cells start"
+                        " with [risk] and each name their own proof"
+                    ),
+                ),
+                Heading("Non-goals", placeholder="- <what the phase does not do>"),
+            ),
+        ),
+        Heading(
+            "Implementation Plan",
+            schema_required=True,
+            children=(
+                Heading("Touchpoints", placeholder="- edit `<existing path>`\n- new `<new path>`"),
+                Heading("Dependents", placeholder="- <dependent path or guard, or none>"),
+                Heading("Local decisions", placeholder="- <decision and reason>"),
+                Heading("Risks", placeholder="- <risk, or none>"),
+                Heading("Open questions", placeholder="none"),
+            ),
+        ),
+        Heading(ARCHITECTURE_SECTION, placeholder="none"),
+    )
+)
+
+_BLUEPRINT_TEMPLATES = {1: BLUEPRINT, 2: BLUEPRINT_V2, 3: BLUEPRINT_V3, 4: BLUEPRINT_V4}
 
 
 WORK_ITEM = Template(
@@ -285,6 +351,19 @@ def phase_outline_brief() -> str:
         f"Optional headings: {optional}. "
         "Phase `## Outcome` stays the delivery result that `close` reads. "
         "It is not an outline heading.\n\n"
+        "A milestone is one outcome, a phase is one proof and a work item is the "
+        "context of one agent. Split work into phases only for two reasons: the parts "
+        "can run in parallel, or a risky part must be proven first. Parts can run in "
+        "parallel when they share no files and no undecided design. Keep other work in "
+        "one phase, because each extra phase in a row repeats the verification cost. "
+        "Give each phase one major risk. Target 1,000 to 3,000 changed lines per phase. "
+        "A size outside the target is a sign to check the split, not a reason to split. Start "
+        "a milestone with a foundation phase when later phases need shared types, "
+        "config and API.\n\n"
+        "Write the optional `## Shape` section after `## Approach` with one or more "
+        "`- Risk: <text>` lines, one `- Size: <changed lines>` line with a positive "
+        "whole number, and one `- Files:` line with one or more backticked touch "
+        "patterns. The target Size is 1,000 to 3,000 changed lines.\n\n"
         f"```markdown\n{body}\n```"
     )
 
@@ -332,6 +411,20 @@ def blueprint_brief() -> str:
         "``- `scenario-id`: Description``. Use unique lowercase scenario IDs matching "
         "`^[a-z0-9][a-z0-9_-]*$`. The probe path must be listed in Touchpoints or exist "
         "at the merge base.\n\n"
+        "Version 4 requires `### States and failures` inside `## Contract`. Write `none`, "
+        "a list of failures, or one or more Markdown tables with an optional list. Each "
+        "table has at least two columns, a separator row, at least one state row, the "
+        "same number of cells in every row and no empty cell. A risky cell starts with "
+        "`[risk]`. Each risky cell names its own proof, inside that cell, in a form "
+        "that `### Proof intent` accepts. Each table has at least one risky cell. A fenced block is "
+        "ignored. Write a state table when the phase must handle a state that changes "
+        "more than once or a failure path. A risky cell is a cell for an interrupted, "
+        "cancelled, retried, resumed, stale or invalid state that the phase must "
+        "handle. Ask which callers see a new error and whether the phase adds an entry "
+        "to a protected guard list.\n\n"
+        "`plan` cannot add or change the phase outline's `## Shape` section. Keep a "
+        "shape warning with a line ``- Keep `<id>`: <reason>`` in `### Local decisions`, "
+        "for example ``- Keep `several-risks`: both failures are one risk``.\n\n"
         "In `### Touchpoints`, use `edit` for an existing path and `new` for a new path. "
         "Put each repo-relative path in backticks. In `### Dependents`, name the paths and "
         "guards the phase must keep working, or write `none`. Resolve all open questions "

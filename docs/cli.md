@@ -21,16 +21,16 @@ subcommands and shells to `canon` for store reads/writes:
 | `deliver` | `run` builds, verifies and lands a planned phase. `respond` handles external review comments on its pull request. `milestone` runs or resumes a milestone. [`queue`](deliver.md#deliver-queue) runs an ordered list of aligned items. |
 | `settings` | `describe`, `validate`, `preview`, `apply`, `reset` and `providers` for scoped settings from `orchestra.toml`, `~/.canon/config.toml` and `orchestra.local.toml`. `providers` lists discovered agent providers. Writes no store records. The settings API cannot change `dashboard.merge_users`. |
 | `artifact` | `publish`, `associate`, `list`, `history` and `export` planning artifacts in the bound store. |
-| `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Version 3 adds `### Demonstrations` under `## Contract`; with `[review.tour]` and a touchpoint in the `review.visual.check` scope it needs UI scenarios or `none: <reason>`, and UI scenarios need `[review.tour]`. Writes no records. |
+| `blueprint check` | Check a phase blueprint and its work items against the rules for its `template_version`. Version 2 adds nested contract and proof lines, `edit` and `new` touchpoints, `### Dependents`, `none` under `### Open questions`, and work-item `touches` with `depends_on` for overlaps. Version 3 adds `### Demonstrations` under `## Contract`; with `[review.tour]` and a touchpoint in the `review.visual.check` scope it needs UI scenarios or `none: <reason>`, and UI scenarios need `[review.tour]`. Version 4 adds `### States and failures` under `## Contract`: `none`, a list of failures, or state tables whose `[risk]` cells each name their own proof. It also reports shape warnings with their stated reasons. Writes no records. |
 | `blueprint-hash` | Print `contract_sha256` for a blueprint body. Pass `--artifact-id` for revision pins. |
-| `plan scaffold` | Print the blueprint skeleton for a phase. It uses version 3 for a first plan. |
+| `plan scaffold` | Print the blueprint skeleton for a phase. It uses version 4 for a first plan. |
 | `plan migrate-artifacts` | Inventory historical artifact pins, or import them after a backup with `--apply`. |
 | `levels` | Run, start, poll, collect, cancel, and record the checks bound to a trigger, run one level by name, check CI parity, and propose a starting catalog. |
 | `gate` | Check that work-items are done and each blocking verification-plan obligation holds at `--cwd`'s HEAD when given; exit 1 and name each missing term. |
 | `idea` | `open` an idea from a title, `research` pins the artifact revisions that answer its question, `answer` stores the answer and closes it, `promote` links a ready idea to one phase or milestone, and `dismiss` closes it with a reason. See [Workflow](workflow.md#parked-ideas). |
 | `repair` | Open, reproduce, approve, sign off, and resolve repair records. Also plan, start, and end delivery fix rounds. |
 | `land` | Run the phase gate (or publish a `--draft` PR with blockers), push the phase branch, open a PR with the proof packet and stabilize log, and wait for GitHub checks. |
-| `close` | After the pull request merges, close the phase and remove its worktrees and branches. |
+| `close` | After the pull request merges, close the phase, record its `### Measures`, and remove its worktrees and branches. |
 | `store` | Resolve the bound store and run `canon` through it. |
 | `project` | `add`, `list` and `remove` the projects that the dashboard can switch between. |
 | `dev` | `up`, `status`, `logs`, `reset`, `down` and `doctor` for named worktree services. `--json` prints machine output. `--cwd` selects the worktree. |
