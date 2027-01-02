@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from pathlib import Path
+from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 
 from orchestra.tools import CliTool, Git
@@ -22,9 +24,11 @@ def run_secrets_scan(
     remote: str,
     command: Sequence[str],
     live_output: Path | None = None,
+    timeout_s: float | None = None,
 ) -> None:
     if not command or any(not part for part in command):
         raise SecretsScanError("secrets_scan command is empty")
+    deadline = None if timeout_s is None else time.monotonic() + timeout_s
     argv = [part.replace("{root}", str(root)) for part in command]
     range_args = (revision, "--not", f"--remotes={remote}")
     objects = git.rev_list_objects(*range_args)
@@ -57,7 +61,15 @@ def run_secrets_scan(
                     _write(target, content)
             if index == 0 and messages:
                 _write(scan_root / message_name, "\n".join(messages).encode("utf-8"))
-            result = CliTool(scan_root, timeout=None).capture_group(argv, mirror=live_output)
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise TimeoutError("secrets scan timed out")
+            try:
+                result = CliTool(scan_root, timeout=remaining).capture_group(
+                    argv, mirror=live_output
+                )
+            except TimeoutExpired as error:
+                raise TimeoutError("secrets scan timed out") from error
             if result.returncode != 0:
                 raise SecretsScanError(f"secrets scan exited with code {result.returncode}")
 

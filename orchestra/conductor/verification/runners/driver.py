@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from orchestra.conductor.verification.runners.base import (
     CheckRunner,
@@ -40,19 +40,31 @@ def run_runner(
     queue_before = queue_s()
     started = clock()
     handle: object | None = None
-    try:
-        handle = adapter.start(context, admit)
-    except RunnerAdmissionError:
-        raise
-    except Exception as error:
-        raise RunnerFault(runner_name, error) from error
-    start_wall = clock() - started
-    queue_delta = max(0.0, queue_s() - queue_before)
-    active = max(0.0, start_wall - queue_delta)
-    deadline = clock() + max(0.0, timeout_s - active)
     finished = False
     try:
+        try:
+            handle = adapter.start(replace(context, timeout_s=timeout_s), admit)
+        except RunnerAdmissionError:
+            raise
+        except TimeoutError:
+            elapsed = max(0.0, clock() - started - max(0.0, queue_s() - queue_before))
+            return DriverResult(None, True, elapsed)
+        except Exception as error:
+            queue_delta = max(0.0, queue_s() - queue_before)
+            elapsed = max(0.0, clock() - started - queue_delta)
+            if elapsed >= timeout_s:
+                return DriverResult(None, True, elapsed)
+            raise RunnerFault(runner_name, error) from error
+        start_wall = clock() - started
+        queue_delta = max(0.0, queue_s() - queue_before)
+        active = max(0.0, start_wall - queue_delta)
+        if active >= timeout_s:
+            return DriverResult(None, True, active)
+        deadline = started + timeout_s + queue_delta
         while True:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                return DriverResult(None, True, max(0.0, clock() - started - queue_delta))
             try:
                 done = adapter.poll(handle)
             except RunnerAdmissionError:
@@ -60,6 +72,9 @@ def run_runner(
             except Exception as error:
                 raise RunnerFault(runner_name, error) from error
             if done:
+                remaining = deadline - clock()
+                if remaining <= 0:
+                    return DriverResult(None, True, max(0.0, clock() - started - queue_delta))
                 try:
                     report = adapter.collect(handle)
                 except RunnerAdmissionError:
@@ -70,9 +85,6 @@ def run_runner(
                 if report.timed_out:
                     return DriverResult(report, True, report.run_s)
                 return DriverResult(report, False, report.run_s)
-            remaining = deadline - clock()
-            if remaining <= 0:
-                return DriverResult(None, True, clock() - started - queue_delta)
             sleep(min(_POLL_S, remaining))
     finally:
         if handle is not None and not finished:

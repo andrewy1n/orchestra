@@ -232,12 +232,30 @@ class GitHubActionsRunner:
         self._max_poll_failures = max_poll_failures
         self._call_timeout_s = call_timeout_s
 
-    def _git_client(self, root: Path) -> Git:
+    def _remaining_timeout(self, deadline: float | None) -> float | None:
+        if deadline is None:
+            return None
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("github-actions start timed out")
+        return remaining
+
+    def _call_timeout(self, deadline: float | None) -> float:
+        remaining = self._remaining_timeout(deadline)
+        return self._call_timeout_s if remaining is None else min(self._call_timeout_s, remaining)
+
+    def _check_deadline(self, deadline: float | None) -> None:
+        if deadline is not None and time.monotonic() >= deadline:
+            raise TimeoutError("github-actions start timed out")
+
+    def _git_client(self, root: Path, *, timeout_s: float | None = None) -> Git:
         if self._git is Git:
-            return Git(root, timeout=self._call_timeout_s)
+            return Git(root, timeout=self._call_timeout_s if timeout_s is None else timeout_s)
         return self._git(root)
 
-    def _github_client(self, root: Path, config: GitHubActionsConfig) -> GitHubGh:
+    def _github_client(
+        self, root: Path, config: GitHubActionsConfig, *, timeout_s: float | None = None
+    ) -> GitHubGh:
         if self._github is GitHubGh:
             adapter_config: Mapping[str, object] | None = (
                 None if config.repository is None else {"repository": config.repository}
@@ -246,7 +264,7 @@ class GitHubActionsRunner:
                 root,
                 remote=config.remote,
                 adapter_config=adapter_config,
-                timeout=self._call_timeout_s,
+                timeout=self._call_timeout_s if timeout_s is None else timeout_s,
             )
         return self._github(root)
 
@@ -287,13 +305,15 @@ class GitHubActionsRunner:
     def start(self, context: RunnerContext, admit: Callable[[], None]) -> object:
         del admit
         config = parse_config(context.config)
-        git = self._git_client(context.root)
-        github = self._github_client(context.root, config)
+        deadline = None if context.timeout_s <= 0 else time.monotonic() + context.timeout_s
+        git = self._git_client(context.root, timeout_s=self._call_timeout(deadline))
+        github = self._github_client(context.root, config, timeout_s=self._call_timeout(deadline))
         directory = Path(tempfile.mkdtemp(prefix="orchestra-remote-"))
         branch: str | None = None
         pushed = False
         try:
             self._cleanup_old_branches(git, config)
+            self._check_deadline(deadline)
             if _worktree_dirty(git):
                 raise RuntimeError("worktree has uncommitted or untracked changes")
             task_commit = git.head()
@@ -325,10 +345,17 @@ class GitHubActionsRunner:
                 remote=config.remote,
                 command=config.secrets_scan,
                 live_output=context.live_output,
+                timeout_s=self._remaining_timeout(deadline),
             )
-            git.push(config.remote, branch)
+            self._check_deadline(deadline)
+            push_git = self._git_client(context.root, timeout_s=self._call_timeout(deadline))
+            push_git.push(config.remote, branch)
             pushed = True
-            github.dispatch_workflow(
+            self._check_deadline(deadline)
+            dispatch_github = self._github_client(
+                context.root, config, timeout_s=self._call_timeout(deadline)
+            )
+            dispatch_github.dispatch_workflow(
                 config.workflow,
                 branch,
                 {"groups": json.dumps(list(range(len(jobs))))},
@@ -492,11 +519,11 @@ class GitHubActionsRunner:
         directory: Path,
         pushed: bool,
     ) -> None:
-        del pushed
         if branch is not None:
-            self._cancel_branch_run_best_effort(github, config, branch)
-            with suppress(ToolError, OSError, ValueError):
-                git.delete_remote_branch(config.remote, branch)
+            if pushed:
+                self._cancel_branch_run_best_effort(github, config, branch)
+                with suppress(ToolError, OSError, ValueError):
+                    git.delete_remote_branch(config.remote, branch)
             with suppress(ToolError, OSError, ValueError):
                 git.delete_branch(branch)
         shutil.rmtree(directory, ignore_errors=True)

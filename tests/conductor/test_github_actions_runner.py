@@ -504,6 +504,29 @@ def test_branch_delete_failure_keeps_the_verdict_and_a_later_start_deletes_it(
     assert not any(name.startswith("orchestra-remote/") for name in fake.remote_branches())
 
 
+def test_hung_secrets_scan_is_bounded_by_the_check_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake, root, work = _remote_repo(tmp_path, {"test_a.py": "def test_a():\n    assert True\n"})
+    fake.install(monkeypatch)
+    hang = [sys.executable, "-c", "import time; time.sleep(30)"]
+    context = _runner_context(root, work, config=_config(secrets_scan=hang))
+    started = time.monotonic()
+
+    driven = run_runner(
+        GitHubActionsRunner(),
+        context,
+        lambda: None,
+        runner_name="remote",
+        timeout_s=0.5,
+    )
+
+    assert time.monotonic() - started < 5.0
+    assert driven.timed_out is True
+    assert driven.report is None
+    assert set(fake.remote_branches()) == {"main"}
+
+
 def test_timeout_cancels_the_remote_run_and_removes_the_branch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
