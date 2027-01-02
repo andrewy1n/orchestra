@@ -35,6 +35,7 @@ from orchestra.conductor.agents.telemetry import (
     job_to_json,
     phase_deliver_dir,
     read_run_state,
+    read_run_times,
     write_run_state,
 )
 from orchestra.stage.deliver.evidence import StopReason, stop_owner
@@ -114,12 +115,14 @@ class Progress:
         )
         with self._lock:
             previous = read_run_state(self.repo, self.phase)
-            if previous is not None and previous.status == "stopped":
-                append_run_time(
-                    self.repo,
-                    self.phase,
-                    RunTime(started_at=previous.started_at, ended_at=previous.updated_at),
-                )
+            times = read_run_times(self.repo, self.phase)
+            if previous is not None and previous.status in (
+                "stopped",
+                "done",
+                "blocked",
+                "failed",
+            ):
+                self._record_missing_time(previous, times, by_start=True)
             self._state = state
             self._recorded = False
             write_run_state(self.repo, state)
@@ -166,12 +169,22 @@ class Progress:
             self._state = updated
             write_run_state(self.repo, updated)
             if updated.status in ("done", "blocked", "failed") and not self._recorded:
-                append_run_time(
-                    self.repo,
-                    self.phase,
-                    RunTime(started_at=updated.started_at, ended_at=updated.updated_at),
+                self._record_missing_time(
+                    updated, read_run_times(self.repo, self.phase), by_start=False
                 )
                 self._recorded = True
+
+    def _record_missing_time(
+        self, state: RunState, times: list[RunTime], *, by_start: bool
+    ) -> None:
+        interval = RunTime(started_at=state.started_at, ended_at=state.updated_at)
+        recorded = (
+            any(item.started_at == state.started_at for item in times)
+            if by_start
+            else interval in times
+        )
+        if not recorded:
+            append_run_time(self.repo, self.phase, interval)
 
     def finish_run(self, status: StoredRunStatus, blocker: str | None = None) -> None:
         self.update_run(

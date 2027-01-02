@@ -178,11 +178,13 @@ def deliver(
             flags=flags,
             refresh_settings=refresh_settings,
         )
+        opened = False
         try:
             leftovers = recover_job_environments()
             run.progress.open_run(
                 RunFlags(prefer=flags.prefer, exclude=flags.exclude, runner=flags.runner)
             )
+            opened = True
             if leftovers:
                 run.progress.event("preview orphan recovery failed: " + "; ".join(leftovers))
             delivered = _landed(run)
@@ -213,7 +215,8 @@ def deliver(
         except (Exception, KeyboardInterrupt) as error:
             reason = f"{type(error).__name__}: {error}"
             run.progress.detail("the run stopped", reason)
-            run.progress.finish_run("failed", reason)
+            if opened:
+                run.progress.finish_run("failed", reason)
             raise
 
 

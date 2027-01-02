@@ -35,12 +35,16 @@ from orchestra.conductor.agents.telemetry import (
     JobStartEntry,
     RunFlags,
     RunState,
+    RunStatus,
+    RunTime,
     TelemetryError,
+    append_run_time,
     read_events,
     read_jobs,
     read_run_state,
     read_run_times,
     run_state_path,
+    run_times_path,
     write_run_state,
 )
 from orchestra.stage.deliver import deliver
@@ -181,6 +185,131 @@ def test_opening_after_a_killed_run_appends_the_killed_run_first(tmp_path: Path)
     assert times[0].ended_at == updated
     progress.finish_run("done")
     assert len(read_run_times(repo, PHASE)) == 2
+
+
+@pytest.mark.parametrize("status", ["done", "blocked", "failed"])
+def test_opening_after_a_terminal_run_appends_its_missing_time(
+    tmp_path: Path, status: RunStatus
+) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    started = "2026-12-13T07:00:00Z"
+    updated = "2026-12-13T07:05:00Z"
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status=status,
+            stage="finish",
+            started_at=started,
+            updated_at=updated,
+            flags=RunFlags(),
+        ),
+    )
+    progress = Progress(
+        repo / ".git" / "orchestra" / "deliver" / PHASE,
+        io.StringIO(),
+        repo=repo,
+        phase=PHASE,
+    )
+
+    progress.open_run(RunFlags())
+
+    assert read_run_times(repo, PHASE) == [RunTime(started_at=started, ended_at=updated)]
+    progress.finish_run("done")
+    assert len(read_run_times(repo, PHASE)) == 2
+
+
+def test_opening_after_a_crashed_run_does_not_append_its_time_twice(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    started = "2026-12-13T07:00:00Z"
+    updated = "2026-12-13T07:05:00Z"
+    interval = RunTime(started_at=started, ended_at=updated)
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status="running",
+            stage="build",
+            started_at=started,
+            updated_at=updated,
+            flags=RunFlags(),
+        ),
+    )
+    append_run_time(repo, PHASE, interval)
+    progress = Progress(
+        repo / ".git" / "orchestra" / "deliver" / PHASE,
+        io.StringIO(),
+        repo=repo,
+        phase=PHASE,
+    )
+
+    progress.open_run(RunFlags())
+
+    assert read_run_times(repo, PHASE) == [interval]
+    progress.finish_run("done")
+    times = read_run_times(repo, PHASE)
+    assert len(times) == 2
+    assert times[0] == interval
+
+
+def test_opening_after_a_recorded_terminal_run_with_a_later_update_keeps_one_line(
+    tmp_path: Path,
+) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    started = "2026-12-13T07:00:00Z"
+    ended = "2026-12-13T07:05:00Z"
+    updated = "2026-12-13T07:06:00Z"
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status="done",
+            stage="finish",
+            started_at=started,
+            updated_at=updated,
+            flags=RunFlags(),
+        ),
+    )
+    append_run_time(repo, PHASE, RunTime(started_at=started, ended_at=ended))
+    progress = Progress(
+        repo / ".git" / "orchestra" / "deliver" / PHASE,
+        io.StringIO(),
+        repo=repo,
+        phase=PHASE,
+    )
+
+    progress.open_run(RunFlags())
+
+    assert read_run_times(repo, PHASE) == [RunTime(started_at=started, ended_at=ended)]
+
+
+def test_restart_after_a_crashed_run_reports_a_malformed_run_time_log(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status="running",
+            stage="build",
+            started_at="2026-12-13T07:00:00Z",
+            updated_at="2026-12-13T07:05:00Z",
+            flags=RunFlags(),
+        ),
+    )
+    path = run_times_path(repo, PHASE)
+    path.write_text("{broken\n", encoding="utf-8")
+
+    with pytest.raises(TelemetryError, match=r"run-times\.jsonl:1") as raised:
+        _run(repo, FakeRunner(_behave))
+
+    assert str(path) in str(raised.value)
+    assert "run is not open" not in str(raised.value)
+    state = read_run_state(repo, PHASE)
+    assert state is not None and state.status == "stopped"
 
 
 def test_deliver_run_writes_the_log_the_events_and_tagged_job_starts(tmp_path: Path) -> None:
