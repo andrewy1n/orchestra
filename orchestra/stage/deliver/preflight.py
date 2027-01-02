@@ -33,6 +33,7 @@ from orchestra.config.project_config import (
     load_project_config_at_revision,
 )
 from orchestra.config.resolve import ResolvedSettings
+from orchestra.config.runner_config import load_check_routing
 from orchestra.score.lookups import live_work_items
 from orchestra.score.planning.artifacts import ArtifactError
 from orchestra.score.planning.blueprint import (
@@ -275,6 +276,7 @@ def prepare(
     check_flags(place, flags, phase=slug, refresh_settings=refresh_settings)
     _check_repairs(records, phase, place)
     _prepare_worktree(place)
+    load_check_routing(place.worktree, place.repo)
     _ensure_coverage_map(project, place.worktree)
     try:
         problems = blueprint_problems(records, slug, place.worktree, project=project)

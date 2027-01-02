@@ -114,6 +114,43 @@ class MilestoneRow:
     origins: tuple[PhaseOrigin, ...] = ()
 
 
+@dataclass(frozen=True)
+class MilestoneDeliveryPhase:
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+
+
+@dataclass(frozen=True)
+class MilestoneDelivery:
+    slug: str
+    title: str
+    effort: str
+    state: Literal["running", "stopped"]
+    detail: str
+    phases: tuple[MilestoneDeliveryPhase, ...]
+
+
+@dataclass(frozen=True)
+class PlannedMilestonePhase:
+    subject: str
+    title: str
+    ordinal: int
+    state: str
+    plan_ready: bool
+
+
+@dataclass(frozen=True)
+class PlannedMilestone:
+    slug: str
+    title: str
+    effort: str
+    goal: str
+    updated_at: datetime
+    phases: tuple[PlannedMilestonePhase, ...]
+
+
 def _texts_for(phases: list[Record], spec: Record | None, phase: str) -> dict[str, str]:
     return dict(phase_requirements([*phases, *([spec] if spec is not None else [])], phase))
 

@@ -6,6 +6,7 @@ import type {
 	PhaseResponse,
 	Progress,
 } from "../src/api-types.js";
+import { expectNoHorizontalScroll } from "./blueprint-support.ts";
 
 const progress: Progress = {
 	weight: "light",
@@ -103,6 +104,8 @@ const hub: HubResponse = {
 	work_next: [],
 	needs_you: [],
 	active_phases: [first, waiting],
+	milestone_deliveries: [],
+	planned_milestones: [],
 	generated_at: "2026-01-01T00:00:00+00:00",
 	sync_error: "",
 };
@@ -528,3 +531,19 @@ for (const width of [390, 1280]) {
 		});
 	}
 }
+
+test("the seeded Work screen shows a milestone delivery and a planned milestone", async ({
+	page,
+}) => {
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto("/#/");
+		const delivery = page.locator('[data-milestone="checkout-rebuild"]');
+		await expect(delivery).toHaveAttribute("data-state", "running");
+		await expect(delivery).toContainText("1 of 3 phases done");
+		await expect(delivery.locator("[data-phase-card]")).toHaveCount(1);
+		const planned = page.locator('[data-planned-milestone="saved-carts"]');
+		await expect(planned).toContainText("1 of 2 plans ready");
+		await expectNoHorizontalScroll(page);
+	}
+});

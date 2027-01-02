@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -34,7 +33,6 @@ from orchestra.score.planning.blueprint import compute_contract_sha256
 from orchestra.score.planning.work_item import read_work_item
 from orchestra.tuner.selection import impacted
 from orchestra.tuner.selection.coverage_map import MAP_FILENAME
-from orchestra.tuner.selection.impacted import RunResult
 
 PHASE = "ph"
 EFFORT = "ef"
@@ -82,19 +80,30 @@ def _git(root: Path, *args: str) -> str:
     return Git(root).text(*args)
 
 
+_LOG_ARGS = "import json,sys; open('runner-calls.jsonl','a').write(json.dumps(sys.argv[1:])+'\\n')"
+
+
+def _meta_runner(fail: bool) -> str:
+    body = _LOG_ARGS
+    if fail:
+        body += "; print('FAILED tests/test_app.py::test_app'); print('assert False'); sys.exit(1)"
+    runner = ["python", "-c", body, "{tests}", "--junitxml={report}"]
+    return "\n[verify.meta]\nrunner = " + json.dumps(runner) + "\n"
+
+
+def _runner_calls(tree: Path) -> list[list[str]]:
+    path = tree / "runner-calls.jsonl"
+    if not path.is_file():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
 def test_a_failing_selected_test_blocks_task_close(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("CANON_STORE", raising=False)
     monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
-    project, tree, revision = _task(tmp_path)
-    calls: list[list[str]] = []
-
-    def fail(_root: Path, argv: Sequence[str], *, mirror: Path | None = None) -> RunResult:
-        calls.append(list(argv))
-        return RunResult(1, "FAILED tests/test_app.py::test_app\nassert False\n", "")
-
-    monkeypatch.setattr(impacted, "run_argv", fail)
+    project, tree, revision = _task(tmp_path, _CONFIG + _meta_runner(fail=True))
 
     reasons = run_task_checks(
         project,
@@ -106,6 +115,7 @@ def test_a_failing_selected_test_blocks_task_close(
         work_item=read_work_item(project.resolve("score:work-item", "a")),
     )
 
+    calls = _runner_calls(tree)
     assert any(reason.startswith("task check test-impacted: fail") for reason in reasons)
     assert any("FAILED tests/test_app.py::test_app" in reason for reason in reasons)
     assert any("selected: impacted tests exited 1" in reason for reason in reasons)
@@ -303,6 +313,7 @@ trigger = "phase-verify"
 budget = 60
 checks = ["test-impacted"]
 """
+    + _meta_runner(fail=False)
 )
 
 
@@ -351,13 +362,6 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
 ) -> None:
     monkeypatch.delenv("CANON_STORE", raising=False)
     monkeypatch.delenv("ORCHESTRA_STORE", raising=False)
-    calls: list[list[str]] = []
-
-    def passing(_root: Path, argv: Sequence[str], *, mirror: Path | None = None) -> RunResult:
-        calls.append(list(argv))
-        return RunResult(0)
-
-    monkeypatch.setattr(impacted, "run_argv", passing)
     project, task_tree, _ = _task(tmp_path, _REUSE_CONFIG)
     evidence = tmp_path.parent / f"{tmp_path.name}-evidence.json"
     evidence.write_text(
@@ -375,6 +379,7 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
     landed = land_task.land(project, tmp_path, "a", evidence)
     closure = task_close.close(project, landed, frozenset({"R1"}))
     assert closure.state == "done", closure.reasons
+    calls = _runner_calls(task_tree)
     assert len(calls) == 1
     (closed,) = read_check_runs(project.list(CHECK_RUN_TYPE))
     phase_tree = tmp_path / ".worktrees" / PHASE
@@ -388,7 +393,7 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
     assert same.status == "pass"
     assert same.reused_from == closed.id
     assert same.output_tail == closed.record.get("body")
-    assert len(calls) == 1
+    assert len(_runner_calls(task_tree) + _runner_calls(phase_tree)) == 1
 
     (phase_tree / "tests" / "test_later.py").write_text("def test_later():\n    pass\n")
     _git(phase_tree, "add", "tests/test_later.py")
@@ -396,6 +401,7 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
 
     repaired = _verify_phase(project, phase_tree)
 
+    calls = _runner_calls(task_tree) + _runner_calls(phase_tree)
     assert repaired.reused_from is None
     assert len(calls) == 2
     assert [arg for arg in calls[1] if arg.endswith(".py")] == ["tests/test_later.py"]
@@ -407,6 +413,7 @@ def test_phase_verification_reuses_the_task_close_result_for_the_same_code(
 
     merged = _verify_phase(project, phase_tree)
 
+    calls = _runner_calls(task_tree) + _runner_calls(phase_tree)
     assert merged.reused_from is None
     assert len(calls) == 3
     assert "earlier" not in _output(merged)

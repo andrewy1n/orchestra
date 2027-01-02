@@ -18,13 +18,21 @@ from typing import ClassVar
 from orchestra.canon.extensions import resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.config.project_config import CheckSpec, ProjectConfig
+from orchestra.config.runner_config import CheckRouting
 from orchestra.tools import CliTool, pinned_code
 from orchestra.tools.errors import OrchestraError
-from orchestra.tuner.plugins.api import BuiltinPlugin, EarlierResult, PluginContext
+from orchestra.tuner.plugins.api import (
+    BuiltinPlugin,
+    EarlierResult,
+    PluginContext,
+    RunnerStepsPlugin,
+)
 from orchestra.tuner.plugins.technique import TechniqueResult, validate_technique_result
+from orchestra.tuner.plugins.work import RunnerReport, TestWork
 
 _WORKER = "orchestra.conductor.verification.levels.plugin_worker"
 _WORKER_MARGIN_SECONDS = 60
+_PACKAGE_ROOT = Path(__file__).resolve().parents[4]
 
 
 class PluginTimeout(BaseException):
@@ -44,6 +52,7 @@ class PluginRun:
     phase: str = ""
     earlier: EarlierResult | None = None
     live_output: Path | None = None
+    routing: CheckRouting | None = None
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,7 @@ class PluginRequest:
     phase: str
     earlier: EarlierResult | None = None
     live_output: Path | None = None
+    step: str = "run"
 
     def to_json(self) -> JsonObject:
         return {
@@ -77,6 +87,7 @@ class PluginRequest:
                 "output": self.earlier.output,
             },
             "live_output": None if self.live_output is None else str(self.live_output),
+            "step": self.step,
         }
 
 
@@ -114,6 +125,9 @@ def request_from_json(text: str) -> PluginRequest:
         raise PluginProcessError("plugin request has an invalid earlier")
 
     live_output = optional("live_output")
+    step = optional("step") or "run"
+    if step not in ("run", "select"):
+        raise PluginProcessError(f"plugin request has an invalid step: {step}")
     return PluginRequest(
         Path(required("root")),
         required("check_id"),
@@ -125,14 +139,17 @@ def request_from_json(text: str) -> PluginRequest:
         required("phase"),
         earlier_result(),
         None if live_output is None else Path(live_output),
+        step,
     )
 
 
 @contextmanager
-def _deadline(seconds: int) -> Generator[None]:
+def _deadline(seconds: float) -> Generator[None]:
     def expire(signum: int, frame: FrameType | None) -> None:
         raise PluginTimeout
 
+    if seconds <= 0:
+        raise PluginTimeout
     previous = signal.signal(signal.SIGALRM, expire)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
@@ -160,9 +177,7 @@ def _context(root: Path, revision: str, invocation: PluginRun) -> PluginContext:
     return context
 
 
-def invoke(
-    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
-) -> TechniqueResult:
+def _prepare_plugin(check: CheckSpec, plugin_id: str, invocation: PluginRun) -> BuiltinPlugin:
     factory = resolve_plugin("tuner.verify", plugin_id).load()
     if not callable(factory):
         raise ValueError(f"plugin {plugin_id} is not constructible")
@@ -177,18 +192,74 @@ def invoke(
             f"plugin check {check.id} needs the phase kind and domain; run it with --phase "
             "for a phase that has an effort and a blueprint"
         )
+    return plugin
+
+
+def invoke(
+    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
+) -> TechniqueResult:
+    plugin = _prepare_plugin(check, plugin_id, invocation)
     context = _context(root, revision, invocation)
     with _deadline(check.timeout):
         return validate_technique_result(plugin, plugin.run(invocation.config, context))
+
+
+def invoke_select(
+    root: Path,
+    check: CheckSpec,
+    plugin_id: str,
+    revision: str,
+    invocation: PluginRun,
+    timeout: float,
+) -> TestWork:
+    plugin = _prepare_plugin(check, plugin_id, invocation)
+    if not isinstance(plugin, RunnerStepsPlugin):
+        raise ValueError(f"plugin {plugin_id} has no select and conclude steps")
+    context = _context(root, revision, invocation)
+    with _deadline(timeout):
+        return plugin.select(invocation.config, context)
+
+
+def invoke_conclude(
+    root: Path,
+    check: CheckSpec,
+    plugin_id: str,
+    revision: str,
+    invocation: PluginRun,
+    work: TestWork,
+    report: RunnerReport,
+) -> TechniqueResult:
+    plugin = _prepare_plugin(check, plugin_id, invocation)
+    if not isinstance(plugin, RunnerStepsPlugin):
+        raise ValueError(f"plugin {plugin_id} has no select and conclude steps")
+    context = _context(root, revision, invocation)
+    result = plugin.conclude(invocation.config, context, work, report)
+    return validate_technique_result(plugin, result)
+
+
+def plugin_has_runner_steps(plugin_id: str) -> bool:
+    factory = resolve_plugin("tuner.verify", plugin_id).load()
+    if not callable(factory):
+        return False
+    return callable(getattr(factory, "select", None)) and callable(
+        getattr(factory, "conclude", None)
+    )
 
 
 class _PluginProcess(CliTool):
     executable: ClassVar[str] = sys.executable
 
 
-def _invoke_in_process(
-    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
-) -> TechniqueResult:
+def _worker_answer(
+    root: Path,
+    check: CheckSpec,
+    plugin_id: str,
+    revision: str,
+    invocation: PluginRun,
+    *,
+    step: str,
+    timeout: float,
+) -> dict[str, JsonValue]:
     request = PluginRequest(
         root.resolve(),
         check.id,
@@ -200,14 +271,13 @@ def _invoke_in_process(
         invocation.phase,
         invocation.earlier,
         invocation.live_output,
+        step,
     )
     with TemporaryDirectory(prefix="orchestra-plugin-") as scratch:
         directory = Path(scratch)
         (directory / "request.json").write_text(json.dumps(request.to_json()), encoding="utf-8")
-        argv = pinned_code.module_argv(pinned_code.pinned_path(), _WORKER, [scratch])
-        tool = _PluginProcess(
-            root, timeout=check.timeout + _WORKER_MARGIN_SECONDS, env=dict(os.environ)
-        )
+        argv = pinned_code.module_argv(_PACKAGE_ROOT, _WORKER, [scratch])
+        tool = _PluginProcess(root, timeout=timeout + _WORKER_MARGIN_SECONDS, env=dict(os.environ))
         attempt = tool.attempt_tree(argv[1:], None)
         if attempt.timed_out:
             raise PluginTimeout
@@ -225,6 +295,21 @@ def _invoke_in_process(
     error = answer.get("error")
     if isinstance(error, str):
         raise PluginProcessError(error)
+    return answer
+
+
+def _invoke_in_process(
+    root: Path, check: CheckSpec, plugin_id: str, revision: str, invocation: PluginRun
+) -> TechniqueResult:
+    answer = _worker_answer(
+        root,
+        check,
+        plugin_id,
+        revision,
+        invocation,
+        step="run",
+        timeout=check.timeout,
+    )
     verdict, output = answer.get("verdict"), answer.get("output")
     if verdict not in ("pass", "fail", "error", "skip") or not isinstance(output, dict):
         raise PluginProcessError("plugin result has no verdict or output")
@@ -241,3 +326,27 @@ def run_plugin(
     if threading.current_thread() is threading.main_thread():
         return invoke(root, check, plugin_id, revision, invocation)
     return _invoke_in_process(root, check, plugin_id, revision, invocation)
+
+
+def run_plugin_select(
+    root: Path,
+    check: CheckSpec,
+    plugin_id: str,
+    revision: str,
+    invocation: PluginRun,
+    timeout: float,
+) -> TestWork:
+    if threading.current_thread() is threading.main_thread():
+        return invoke_select(root, check, plugin_id, revision, invocation, timeout)
+    answer = _worker_answer(
+        root,
+        check,
+        plugin_id,
+        revision,
+        invocation,
+        step="select",
+        timeout=timeout,
+    )
+    if "work" not in answer:
+        raise PluginProcessError("plugin result has no selected work")
+    return TestWork.from_json(answer["work"])

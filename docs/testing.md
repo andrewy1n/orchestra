@@ -84,6 +84,20 @@ runs](../tests/worker_budget.py) use the same OS lock on
 directory. The directory can persist. **Do not delete it** to clear a queue.
 The kernel releases the lock when the owner exits.
 
+A process that waits for a lane or holds it publishes a queue entry below the lane
+when the lane is writable. The entry is a directory with a held OS lock and a JSON
+file. A live entry names its check and, when known, its predicted time. The queue
+forecast for a new arrival is the time left of the live holder plus the predicted
+time of each live earlier waiter. An entry with no prediction counts the median of
+its name's last ten hold times, or 120 seconds. An overdue holder counts 10 percent
+of the time it has held the lane. A locked lane with no entry counts as a holder
+with the default time. A dead entry counts zero. An unreadable entry or an entry
+that cannot be written never stops or delays a run; the OS lock alone decides who
+runs. A sandboxed job that cannot write the lane publishes no entry, and others
+count it as a holder with the default time. The last ten hold times per name sit in
+the lane and are written by the holder. A local check runner publishes the predicted
+run time of its check in the entry, and its queue wait is the forecast at that time.
+
 A direct `pytest -n auto` run is small when it names 1 to 10 test files or test
 nodes and no directory. A small run uses the small lane, `small/` inside the lock
 directory. It does not wait for the host lane. It gets at most 2 workers. One

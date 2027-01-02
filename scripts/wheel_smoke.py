@@ -31,6 +31,7 @@ _PLUGIN_GROUPS = (
     "orchestra.conductor.land",
     "orchestra.conductor.merge_evidence",
     "orchestra.conductor.agent",
+    "orchestra.conductor.check_runner",
     "orchestra.plugin_api",
 )
 _LOAD_ENTRY_POINTS = (

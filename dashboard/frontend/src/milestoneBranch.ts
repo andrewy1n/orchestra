@@ -1,12 +1,22 @@
-import type { PhaseRow } from "./types";
+import type { PullRequest } from "./api-types";
 
 export type StopState = "done" | "now" | "planned";
+
+/** The phase fields a branch drawing needs. */
+export interface BranchPhase {
+	subject: string;
+	title: string;
+	ordinal: number;
+	state: string;
+	pull_request?: Pick<PullRequest, "number" | "state"> | null;
+	milestone_title?: string;
+}
 
 export interface PhaseStop {
 	kind: "phase";
 	key: string;
 	state: StopState;
-	phase: PhaseRow;
+	phase: BranchPhase;
 	note: string;
 }
 
@@ -14,26 +24,28 @@ export interface FoldStop {
 	kind: "fold";
 	key: "earlier" | "later";
 	state: StopState;
-	phases: PhaseRow[];
+	phases: BranchPhase[];
 }
 
 export type BranchStop = PhaseStop | FoldStop;
 
 const RANK: Record<StopState, number> = { done: 0, now: 1, planned: 2 };
 
-export function stopState(phase: PhaseRow): StopState {
+export function stopState(phase: Pick<BranchPhase, "state">): StopState {
 	if (phase.state === "done") return "done";
 	return phase.state === "planned" ? "planned" : "now";
 }
 
 /** Phases in the order of the work: done, then in progress, then planned. */
-export function orderedPhases(phases: PhaseRow[]): PhaseRow[] {
+export function orderedPhases<T extends Pick<BranchPhase, "state" | "ordinal">>(
+	phases: T[],
+): T[] {
 	return phases.toSorted(
 		(a, b) => RANK[stopState(a)] - RANK[stopState(b)] || a.ordinal - b.ordinal,
 	);
 }
 
-function stopNote(phase: PhaseRow, state: StopState): string {
+function stopNote(phase: BranchPhase, state: StopState): string {
 	if (state === "done") return "";
 	if (state === "planned") return "Planned";
 	const pull = phase.pull_request;
@@ -42,7 +54,7 @@ function stopNote(phase: PhaseRow, state: StopState): string {
 	return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-function phaseStop(phase: PhaseRow): PhaseStop {
+function phaseStop(phase: BranchPhase): PhaseStop {
 	const state = stopState(phase);
 	return {
 		kind: "phase",
@@ -58,7 +70,7 @@ function phaseStop(phase: PhaseRow): PhaseStop {
  * `foldDone` folds every done phase when there is open work.
  */
 export function branchStops(
-	phases: PhaseRow[],
+	phases: BranchPhase[],
 	limit: number,
 	foldDone = false,
 ): BranchStop[] {

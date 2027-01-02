@@ -60,6 +60,10 @@ class CheckRun:
     record: Record
     replay_revision: str | None = None
     repair: str | None = None
+    predicted_queue_s: float | None = None
+    predicted_run_s: float | None = None
+    queue_s: float | None = None
+    run_s: float | None = None
 
     @property
     def check_name(self) -> str:
@@ -163,6 +167,10 @@ def _read_check_run(record: Record) -> CheckRun:
         flaky=optional_bool(record, payload, "flaky"),
         owner=_optional_owner(record, payload),
         replay_revision=optional_blank_text(record, payload, "replay_revision"),
+        predicted_queue_s=_optional_number(record, payload, "predicted_queue_s"),
+        predicted_run_s=_optional_number(record, payload, "predicted_run_s"),
+        queue_s=_optional_number(record, payload, "queue_s"),
+        run_s=_optional_number(record, payload, "run_s"),
         recorded_at=record["recorded_at"],
         write_order=record.get("derived", {}).get("write_order", 0),
         record=record,

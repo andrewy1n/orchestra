@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from dashboard.backend.server.app import create_app
 from dashboard.backend.server.pull_requests import PullRequestCache
 from dashboard.dev.fakes import fake_phase_review, fake_start_merge
+from dashboard.dev.live import hold_milestone_runs
 from dashboard.dev.store import fake_bin, open_preview_store, project_root
 from orchestra.canon.project import Project
 
@@ -44,7 +45,7 @@ def create_preview_app() -> FastAPI:
     bin_dir = fake_bin(data)
     if bin_dir.is_dir():
         os.environ["PATH"] = os.pathsep.join([str(bin_dir), os.environ.get("PATH", "")])
-    _ = project_root(data)
+    hold_milestone_runs(project_root(data))
     install_fakes()
     return create_fixture_app(project)
 

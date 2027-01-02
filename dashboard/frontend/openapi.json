@@ -2192,11 +2192,25 @@
             "title": "Generated At",
             "type": "string"
           },
+          "milestone_deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneDelivery"
+            },
+            "title": "Milestone Deliveries",
+            "type": "array"
+          },
           "needs_you": {
             "items": {
               "$ref": "#/components/schemas/NeedsYouItem"
             },
             "title": "Needs You",
+            "type": "array"
+          },
+          "planned_milestones": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedMilestone"
+            },
+            "title": "Planned Milestones",
             "type": "array"
           },
           "sync_error": {
@@ -2216,6 +2230,8 @@
           "work_next",
           "needs_you",
           "active_phases",
+          "milestone_deliveries",
+          "planned_milestones",
           "generated_at"
         ],
         "title": "HubResponse",
@@ -2880,6 +2896,79 @@
           "doing"
         ],
         "title": "LiveStep",
+        "type": "object"
+      },
+      "MilestoneDelivery": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/MilestoneDeliveryPhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "effort",
+          "state",
+          "detail",
+          "phases"
+        ],
+        "title": "MilestoneDelivery",
+        "type": "object"
+      },
+      "MilestoneDeliveryPhase": {
+        "properties": {
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "ordinal",
+          "state"
+        ],
+        "title": "MilestoneDeliveryPhase",
         "type": "object"
       },
       "MilestonePhase": {
@@ -3865,6 +3954,80 @@
           "in_progress"
         ],
         "title": "PhaseSummary",
+        "type": "object"
+      },
+      "PlannedMilestone": {
+        "properties": {
+          "effort": {
+            "title": "Effort",
+            "type": "string"
+          },
+          "goal": {
+            "title": "Goal",
+            "type": "string"
+          },
+          "phases": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedMilestonePhase"
+            },
+            "title": "Phases",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "title",
+          "effort",
+          "goal",
+          "updated_at",
+          "phases"
+        ],
+        "title": "PlannedMilestone",
+        "type": "object"
+      },
+      "PlannedMilestonePhase": {
+        "properties": {
+          "ordinal": {
+            "title": "Ordinal",
+            "type": "integer"
+          },
+          "plan_ready": {
+            "title": "Plan Ready",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "title",
+          "ordinal",
+          "state",
+          "plan_ready"
+        ],
+        "title": "PlannedMilestonePhase",
         "type": "object"
       },
       "PreviewRequirement": {

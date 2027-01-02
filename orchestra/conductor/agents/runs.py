@@ -13,6 +13,7 @@ from typing import Literal
 
 from orchestra.canon.errors import StoreLockError
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.agents.milestone_runs import milestone_runs_fingerprint
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     TelemetryError,
@@ -171,6 +172,9 @@ def runs_fingerprint(repo: Path) -> str:
         ended = (directory / "result.json").is_file()
         alive = started and not ended and _worker_alive(directory)
         lines.append(f"{directory.name}:{started}:{ended}:{alive}")
+    milestone = milestone_runs_fingerprint(repo)
+    if milestone:
+        lines.append(milestone)
     return "\n".join(lines)
 
 

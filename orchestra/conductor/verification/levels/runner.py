@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import time
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Protocol, runtime_checkable
 
 from orchestra.canon.check_run import CheckRun, read_check_runs
 from orchestra.canon.errors import StoreError
+from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue, Record
 from orchestra.conductor.verification.check import parse_failing_node_ids
 from orchestra.conductor.verification.levels import base_run, budget
@@ -20,7 +22,10 @@ from orchestra.conductor.verification.levels.plugin_run import (
     PluginProcessError,
     PluginRun,
     PluginTimeout,
+    invoke_conclude,
+    plugin_has_runner_steps,
     run_plugin,
+    run_plugin_select,
 )
 from orchestra.conductor.verification.levels.progress import CheckWatch
 from orchestra.conductor.verification.levels.sarif_check import (
@@ -29,11 +34,23 @@ from orchestra.conductor.verification.levels.sarif_check import (
     judge_sarif,
 )
 from orchestra.conductor.verification.phase_diff import Unavailable
+from orchestra.conductor.verification.runners import (
+    CheckRunner,
+    RunnerAdmissionError,
+    RunnerContext,
+    RunnerFault,
+    run_runner,
+)
 from orchestra.config.project_config import (
     DEFAULT_GATE,
     CheckSpec,
     LevelSpec,
     load_project_config,
+)
+from orchestra.config.runner_config import (
+    CheckRouting,
+    CheckRunnerSpec,
+    load_check_routing,
 )
 from orchestra.score.lookups import corrected_ids
 from orchestra.tools import CliTool, Git, RunTimeout, pinned_code, pytest_output
@@ -45,6 +62,8 @@ from orchestra.tuner.evidence.levels import TIMEOUT_EXIT_CODE, FailureOwner
 from orchestra.tuner.evidence.reuse import find_reusable
 from orchestra.tuner.meta.output import dump_json
 from orchestra.tuner.plugins.api import EarlierResult
+from orchestra.tuner.plugins.technique import TechniqueResult
+from orchestra.tuner.plugins.work import RunnerReport
 
 PASS = "pass"
 FAIL = "fail"
@@ -108,6 +127,10 @@ class CheckOutcome:
     owner: FailureOwner | None = None
     failing_node_ids: tuple[str, ...] = ()
     replay_revision: str | None = None
+    runner: str | None = None
+    predicted_queue_s: float | None = None
+    predicted_run_s: float | None = None
+    run_s: float | None = None
 
 
 class ReuseLookupError(OrchestraError, RuntimeError):
@@ -139,6 +162,10 @@ class TriggerRun:
         return any(o.gate == "block" and o.status not in (PASS, SKIP) for o in self.outcomes)
 
 
+def _uses_check_runner(check: CheckSpec) -> bool:
+    return check.plugin is not None and plugin_has_runner_steps(check.plugin)
+
+
 def _shell(
     command: str,
     *,
@@ -162,6 +189,10 @@ class _AttemptState:
     verdicts: list[SarifVerdict]
     node_ids: list[str]
     messages: dict[str, str]
+    runner: str | None = None
+    predicted_queue_s: float | None = None
+    predicted_run_s: float | None = None
+    run_s: float | None = None
 
     @classmethod
     def fresh(cls, root: Path) -> _AttemptState:
@@ -173,6 +204,34 @@ class _AttemptState:
             node_ids=[],
             messages={},
         )
+
+
+def _valid_seconds(value: float) -> bool:
+    return math.isfinite(value) and value >= 0
+
+
+def _load_runner(spec: CheckRunnerSpec) -> CheckRunner:
+    try:
+        registration = resolve_plugin(
+            "conductor.check_runner",
+            spec.adapter,
+            key=f"verification.runners.{spec.name}.adapter",
+        )
+    except PluginCatalogError as exc:
+        raise RunnerFault(spec.name, exc) from exc
+    try:
+        factory = registration.load()
+    except (ImportError, AttributeError) as error:
+        raise RunnerFault(spec.name, error) from error
+    if not callable(factory):
+        raise RunnerFault(spec.name, f"adapter {spec.adapter!r} is not constructible")
+    adapter = factory()
+    if not isinstance(adapter, CheckRunner):
+        raise RunnerFault(
+            spec.name,
+            f"adapter {spec.adapter!r} has no estimate, start, poll, collect or cancel method",
+        )
+    return adapter
 
 
 class _CheckExecution:
@@ -211,22 +270,29 @@ class _CheckExecution:
         self.narrowed = False
         self.cwd = root / self.check.cwd if self.check.cwd else root
         self._attempt = _AttemptState.fresh(root)
+        self._lease: ExitStack | None = None
+        self._admitted = False
+        self._runner_steps: bool | None = None
+        self._attempt_predicted_run_s: float | None = None
 
-    @contextmanager
-    def _admission(self) -> Generator[None]:
-        if self.check.kind != "dynamic" or self.edited is not None:
-            yield
+    def _ensure_admission(self, predicted_s: float | None = None) -> None:
+        if self._admitted:
             return
-        with budget.verification_slot(self.check.id, self.on_queue) as waited:
-            self.queue_s = waited
-            self.started += waited
-            settings = budget.child_environment(self.env)
-            if self.check.command is None:
-                with budget.exported(settings):
-                    yield
-            else:
-                self.env = {**self.env, **settings}
-                yield
+        if self.check.kind != "dynamic" or self.edited is not None:
+            self._admitted = True
+            return
+        if self._lease is None:
+            raise RuntimeError("verification admission needs an active check lease")
+        waited = self._lease.enter_context(
+            budget.verification_slot(self.check.id, self.on_queue, predicted_s=predicted_s)
+        )
+        self._admitted = True
+        self.queue_s = waited
+        self.started += waited
+        settings = budget.child_environment(self.env)
+        self.env = {**self.env, **settings}
+        if self.check.command is None:
+            self._lease.enter_context(budget.exported(settings))
 
     def _outcome(
         self,
@@ -260,6 +326,10 @@ class _CheckExecution:
             attempts=len(self.tried) if self.check.retries and self.tried else None,
             flaky=status == PASS and len(self.tried) > 1,
             owner="code" if self.attribute and status in (FAIL, TIMEOUT) else None,
+            runner=self._attempt.runner,
+            predicted_queue_s=self._attempt.predicted_queue_s,
+            predicted_run_s=self._attempt.predicted_run_s,
+            run_s=self._attempt.run_s,
         )
 
     def _resolve_scope(self) -> CheckOutcome | None:
@@ -286,6 +356,19 @@ class _CheckExecution:
             return self._outcome(PASS, 0, digests=digests, reused_from=original)
         return None
 
+    def _plugin_uses_runner(self) -> bool:
+        if self._runner_steps is None:
+            self._runner_steps = bool(
+                self.check.plugin and plugin_has_runner_steps(self.check.plugin)
+            )
+        return self._runner_steps
+
+    def _routing(self) -> CheckRouting:
+        if self.plugins is not None and self.plugins.routing is not None:
+            return self.plugins.routing
+        primary = Git(self.root).find_primary_checkout() or self.root
+        return load_check_routing(self.root, primary)
+
     def _plugin_attempt(self) -> CheckOutcome:
         if self.check.plugin is None or self.plugins is None:
             return self._outcome(FAIL, None)
@@ -308,10 +391,14 @@ class _CheckExecution:
             )
             reason = f"plugin {self.check.plugin} failed: {cause}"
             return self._outcome(FAIL, None, reason=reason)
+        return self._technique_outcome(technique)
+
+    def _technique_outcome(self, technique: TechniqueResult) -> CheckOutcome:
+        plugin_id = self.check.plugin or ""
         summary = technique.output.get("summary")
-        detail = summary if isinstance(summary, str) and summary else f"plugin {self.check.plugin}"
+        detail = summary if isinstance(summary, str) and summary else f"plugin {plugin_id}"
         reason = f"error: {detail}" if technique.verdict == "error" else detail
-        if self.attribute and self.check.plugin == "test-impacted":
+        if self.attribute and plugin_id == "test-impacted":
             self._record_impacted_failures(technique.output)
         return self._outcome(
             _PLUGIN_STATUS[technique.verdict],
@@ -319,6 +406,160 @@ class _CheckExecution:
             reason=reason,
             output=dump_json(technique.output),
         )
+
+    def _split_plugin_attempt(self) -> CheckOutcome:
+        if self.check.plugin is None or self.plugins is None:
+            return self._outcome(FAIL, None)
+        plugin_id = self.check.plugin
+        try:
+            routing = self._routing()
+        except Exception as error:
+            cause = f"{type(error).__name__}: {error}"
+            return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
+        spec = routing.runner
+        runner_name = spec.name
+        self._attempt.runner = runner_name
+        self._attempt_predicted_run_s = None
+        selection_started = time.monotonic()
+        try:
+            work = run_plugin_select(
+                self.root,
+                self.check,
+                plugin_id,
+                self.revision,
+                self.plugins,
+                self.check.timeout,
+            )
+        except PluginTimeout:
+            return self._outcome(
+                TIMEOUT,
+                TIMEOUT_EXIT_CODE,
+                timed_out=True,
+                reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
+            )
+        except Exception as error:
+            cause = (
+                str(error)
+                if isinstance(error, PluginProcessError)
+                else f"{type(error).__name__}: {error}"
+            )
+            return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
+        selection_elapsed = time.monotonic() - selection_started
+        remaining = max(0.0, self.check.timeout - selection_elapsed)
+        if not work.groups:
+            try:
+                technique = invoke_conclude(
+                    self.root,
+                    self.check,
+                    plugin_id,
+                    self.revision,
+                    self.plugins,
+                    work,
+                    RunnerReport(),
+                )
+            except Exception as error:
+                cause = f"{type(error).__name__}: {error}"
+                return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
+            return self._technique_outcome(technique)
+        try:
+            adapter = _load_runner(spec)
+        except RunnerFault as fault:
+            return self._outcome(FAIL, None, reason=str(fault))
+        try:
+            settings = budget.child_environment(self.env)
+        except Exception as error:
+            return self._outcome(
+                FAIL,
+                None,
+                reason=f"verification admission failed: {error}",
+            )
+        child_env = {**self.env, **settings}
+        workers = int(settings[budget.WORKERS])
+        times_path = Path(work.times_path) if work.times_path is not None else None
+        context = RunnerContext(
+            root=self.root,
+            work=work,
+            config=dict(spec.config),
+            env=child_env,
+            workers=workers,
+            live_output=self.plugins.live_output,
+            times_path=times_path,
+            timeout_s=remaining,
+        )
+        estimate_reason = ""
+        try:
+            estimate = adapter.estimate(context)
+        except Exception as error:
+            return self._outcome(FAIL, None, reason=str(RunnerFault(runner_name, error)))
+        if estimate.reason:
+            estimate_reason = estimate.reason
+        elif (
+            estimate.queue_s is None
+            or estimate.run_s is None
+            or not _valid_seconds(estimate.queue_s)
+            or not _valid_seconds(estimate.run_s)
+        ):
+            return self._outcome(
+                FAIL,
+                None,
+                reason=str(RunnerFault(runner_name, "estimate is incomplete")),
+            )
+        else:
+            self._attempt.predicted_queue_s = float(estimate.queue_s)
+            self._attempt.predicted_run_s = float(estimate.run_s)
+            self._attempt_predicted_run_s = float(estimate.run_s)
+
+        def admit() -> None:
+            try:
+                self._ensure_admission(predicted_s=self._attempt_predicted_run_s)
+            except RunnerAdmissionError:
+                raise
+            except Exception as error:
+                raise RunnerAdmissionError(str(error)) from error
+
+        try:
+            driven = run_runner(
+                adapter,
+                context,
+                admit,
+                runner_name=runner_name,
+                timeout_s=remaining,
+                queue_s=lambda: self.queue_s,
+            )
+        except RunnerAdmissionError as error:
+            return self._outcome(
+                FAIL,
+                None,
+                reason=f"verification admission failed: {error}",
+            )
+        except RunnerFault as fault:
+            return self._outcome(FAIL, None, reason=str(fault))
+        self._attempt.run_s = driven.run_s
+        if driven.timed_out or driven.report is None:
+            return self._outcome(
+                TIMEOUT,
+                TIMEOUT_EXIT_CODE,
+                timed_out=True,
+                reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
+            )
+        try:
+            technique = invoke_conclude(
+                self.root,
+                self.check,
+                plugin_id,
+                self.revision,
+                self.plugins,
+                work,
+                driven.report,
+            )
+        except Exception as error:
+            cause = f"{type(error).__name__}: {error}"
+            return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
+        if estimate_reason:
+            output = dict(technique.output)
+            output["estimate_error"] = estimate_reason
+            technique = TechniqueResult(technique.verdict, output)
+        return self._technique_outcome(technique)
 
     def _record_impacted_failures(self, technique_output: JsonObject) -> None:
         reported_root = technique_output.get("pytest_rootdir")
@@ -367,11 +608,15 @@ class _CheckExecution:
         return PASS if verdict.passed else FAIL, verdict.exit_code, ""
 
     def _judged(self, lease: ExitStack) -> CheckOutcome:
+        del lease
         try:
-            if not self.tried:
-                lease.enter_context(self._admission())
+            split = self.check.command is None and self._plugin_uses_runner()
+            if not self.tried and not split:
+                self._ensure_admission()
             self.tried.append(len(self.tried) + 1)
             if self.check.command is None:
+                if split:
+                    return self._split_plugin_attempt()
                 return self._plugin_attempt()
             status, exit_code, output = self._command_attempt(self.check.command)
         except RunTimeout:
@@ -404,6 +649,19 @@ class _CheckExecution:
         return ""
 
     def _attribute_failure(self, result: CheckOutcome) -> CheckOutcome:
+        if self._attempt.node_ids:
+            try:
+                self._ensure_admission(predicted_s=self._attempt_predicted_run_s)
+            except Exception as error:
+                reason = "; ".join(
+                    filter(None, (result.reason, f"verification admission failed: {error}"))
+                )
+                return replace(
+                    result,
+                    owner="code",
+                    reason=reason,
+                    failing_node_ids=tuple(dict.fromkeys(self._attempt.node_ids)),
+                )
         attribution = base_run.classify(
             self.root,
             self.cwd,
@@ -438,27 +696,37 @@ class _CheckExecution:
             return reused
 
         with ExitStack() as lease:
-            first = result = self._next_attempt(lease)
-            first_attempt = self._attempt
-            while (
-                self.tried
-                and result.status in (FAIL, TIMEOUT)
-                and len(self.tried) <= self.check.retries
-            ):
-                result = self._next_attempt(lease)
-            if self.tried and result.status in (FAIL, TIMEOUT) and self.check.refresh is not None:
-                failure = self._refresh(self.check.refresh)
-                if failure:
-                    output = f"{first.output_tail}\n{failure}".lstrip("\n")
-                    result = replace(
-                        first, output_tail=output[-OUTPUT_TAIL_LIMIT:], attempts=result.attempts
-                    )
-                    self._attempt = first_attempt
-                else:
-                    result = replace(self._next_attempt(lease), refreshed=True, flaky=False)
-            if self.attribute and result.status in (FAIL, TIMEOUT):
-                result = self._attribute_failure(result)
-            return replace(result, duration_s=time.monotonic() - self.started)
+            self._lease = lease
+            try:
+                first = result = self._next_attempt(lease)
+                first_attempt = self._attempt
+                while (
+                    self.tried
+                    and result.status in (FAIL, TIMEOUT)
+                    and len(self.tried) <= self.check.retries
+                ):
+                    result = self._next_attempt(lease)
+                if (
+                    self.tried
+                    and result.status in (FAIL, TIMEOUT)
+                    and self.check.refresh is not None
+                ):
+                    failure = self._refresh(self.check.refresh)
+                    if failure:
+                        output = f"{first.output_tail}\n{failure}".lstrip("\n")
+                        result = replace(
+                            first,
+                            output_tail=output[-OUTPUT_TAIL_LIMIT:],
+                            attempts=result.attempts,
+                        )
+                        self._attempt = first_attempt
+                    else:
+                        result = replace(self._next_attempt(lease), refreshed=True, flaky=False)
+                if self.attribute and result.status in (FAIL, TIMEOUT):
+                    result = self._attribute_failure(result)
+                return replace(result, duration_s=time.monotonic() - self.started)
+            finally:
+                self._lease = None
 
 
 def run_check(
@@ -653,8 +921,6 @@ def run_trigger(
         env["UV_PYTHON"] = config.ci.python
     source = _path_source(root, trigger, changed_paths, base)
 
-    invocation = PluginRun(config, kind=kind, domain=domain, base=base, phase=phase or "")
-
     def queued(name: str | None) -> None:
         if watch is not None:
             watch.queued(name)
@@ -738,6 +1004,13 @@ def run_trigger(
     if only_checks is not None:
         allowed = set(only_checks)
         selection = tuple(item for item in selection if item.check.id in allowed)
+    routing = None
+    if any(_uses_check_runner(item.check) for item in selection):
+        primary = Git(root).find_primary_checkout() or root
+        routing = load_check_routing(root, primary)
+    invocation = PluginRun(
+        config, kind=kind, domain=domain, base=base, phase=phase or "", routing=routing
+    )
     if watch is None:
         outcomes = tuple(_collect(settle(s), on_outcome) for s in selection)
     else:
@@ -770,11 +1043,17 @@ def run_single(
     if config.ci.python:
         env["UV_PYTHON"] = config.ci.python
     selected = SelectedCheck(check, DEFAULT_GATE, ())
+    routing = None
+    if _uses_check_runner(check):
+        primary = Git(root).find_primary_checkout() or root
+        routing = load_check_routing(root, primary)
     return run_check(
         root,
         selected,
         env,
         runner if runner is not None else _shell,
         revision=revision,
-        plugins=PluginRun(config, kind=kind, domain=domain, base=base, phase=phase),
+        plugins=PluginRun(
+            config, kind=kind, domain=domain, base=base, phase=phase, routing=routing
+        ),
     )

@@ -40,5 +40,8 @@ tests/tuner/fixtures/verdict-repo/.git/
 .claude/worktrees/
 .claude/settings.local.json
 
+# Hypothesis example database.
+.hypothesis/
+
 # Machine-local runner settings.
 orchestra.local.toml

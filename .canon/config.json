@@ -3,7 +3,7 @@
   "schemas": {
     "score": "2.15.0",
     "conductor": "1.11.0",
-    "tuner": "1.5.0",
+    "tuner": "1.6.0",
     "composer": "1.11.0"
   },
   "backend": "sqlite"

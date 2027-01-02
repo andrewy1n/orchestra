@@ -17,7 +17,15 @@ sys.path.insert(0, str(REPO_ROOT))
 from dashboard.backend.server.app import create_app
 from orchestra.canon.project import open_store
 
-HUB_KEYS = {"work_next", "needs_you", "active_phases", "generated_at", "sync_error"}
+HUB_KEYS = {
+    "work_next",
+    "needs_you",
+    "active_phases",
+    "milestone_deliveries",
+    "planned_milestones",
+    "generated_at",
+    "sync_error",
+}
 
 
 def _create(cli, record_type: str, subject: str, payload: dict, body: str | None = None) -> dict:
@@ -103,3 +111,51 @@ def test_r11_get_hub_leaves_store_records_unchanged(store, cli):
     assert response.status_code == 200, response.text
     assert _digest(store) == before
     assert target.change_token() == token
+
+
+def test_hub_fails_when_a_milestone_run_file_cannot_be_read(store: Path) -> None:
+    root = store / ".git" / "orchestra" / "milestone" / "launch"
+    run = root / "runs" / "r1"
+    run.mkdir(parents=True)
+    (root / "latest.json").write_text('{"run_id": "r1"}', encoding="utf-8")
+    (run / "result.json").write_text("{", encoding="utf-8")
+
+    response = _client(store).get("/api/hub")
+
+    assert response.status_code == 500, response.text
+    assert "result.json" in response.json()["error"]
+
+
+def test_token_moves_when_a_milestone_run_starts_and_ends(store: Path, cli) -> None:
+    import fcntl
+    import os
+
+    _create(cli, "score:effort", "alpha", {"goal": "ship alpha", "kind": "deliver"})
+    _create(
+        cli,
+        "score:milestone",
+        "launch",
+        {"title": "Launch", "ordinal": 1, "effort": "alpha"},
+        "## Goal\n\nShip launch.\n\n## Exit criteria\n\n- It works.\n",
+    )
+    _create(
+        cli,
+        "score:phase",
+        "one",
+        {"title": "One", "ordinal": 1, "effort": "alpha", "milestone": "launch"},
+        "## Problem\n\nP.\n\n## Approach\n\nA.\n\n## Exit criteria\n\nE.\n",
+    )
+    client = _client(store)
+    before = client.get("/api/token").json()["token"]
+    lock = store / ".git" / "orchestra" / "milestone" / "launch" / "driver.lock"
+    lock.parent.mkdir(parents=True)
+    fd = os.open(lock, os.O_CREAT | os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        started = client.get("/api/token").json()["token"]
+    finally:
+        os.close(fd)
+    ended = client.get("/api/token").json()["token"]
+
+    assert started != before
+    assert ended != started

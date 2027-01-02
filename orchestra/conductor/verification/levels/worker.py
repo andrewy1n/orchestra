@@ -44,10 +44,18 @@ def outcome_to_json(outcome: CheckOutcome) -> JsonObject:
         value["new_findings"] = outcome.new_findings
         value["new_fingerprints"] = list(outcome.new_fingerprints)
         value["stale_baseline"] = list(outcome.stale_baseline)
-    if outcome.queue_s:
+    if outcome.queue_s or outcome.runner is not None:
         value["queue_s"] = outcome.queue_s
     if outcome.owner is not None:
         value["owner"] = outcome.owner
+    if outcome.runner is not None:
+        value["runner"] = outcome.runner
+    if outcome.predicted_queue_s is not None:
+        value["predicted_queue_s"] = outcome.predicted_queue_s
+    if outcome.predicted_run_s is not None:
+        value["predicted_run_s"] = outcome.predicted_run_s
+    if outcome.run_s is not None:
+        value["run_s"] = outcome.run_s
     if outcome.failing_node_ids:
         value["failing_node_ids"] = list(outcome.failing_node_ids)
     if outcome.replay_revision is not None:

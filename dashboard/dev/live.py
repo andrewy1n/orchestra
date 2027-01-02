@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import shutil
@@ -10,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from orchestra.canon.types import JsonObject
+from orchestra.conductor.agents.milestone_runs import DRIVER_LOCK, milestone_dir, milestone_root
 from orchestra.conductor.agents.telemetry import (
     DeliverEvent,
     JobEndEntry,
@@ -65,6 +67,19 @@ integration:
   conflicts: none
 ```
 """
+
+
+def write_milestone_lock(store_root: Path, slug: str) -> None:
+    directory = milestone_dir(store_root, slug)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / DRIVER_LOCK).touch()
+
+
+def hold_milestone_runs(store_root: Path) -> None:
+    """Show each seeded milestone delivery as running until this process ends."""
+    for path in milestone_root(store_root).glob(f"*/{DRIVER_LOCK}"):
+        descriptor = os.open(path, os.O_RDWR)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def end_live_run(store_root: Path, phase: str) -> None:

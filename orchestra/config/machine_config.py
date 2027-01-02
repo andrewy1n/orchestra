@@ -22,7 +22,7 @@ MACHINE_DELIVER_KEYS = ("job_timeout_s", "fix_retries", "poll_interval_s")
 MACHINE_LAND_KEYS = ("merge_timeout_s",)
 MACHINE_QUEUE_KEYS = ("shutdown_timeout_s", "parallel")
 _GLOBAL_TABLES = frozenset({"deliver", "land", "queue", "agents"})
-_LOCAL_TABLES = frozenset({"deliver", "land", "queue", "agents", "dashboard"})
+_LOCAL_TABLES = frozenset({"deliver", "land", "queue", "agents", "dashboard", "verification"})
 
 
 def global_config_path() -> Path:
@@ -80,8 +80,21 @@ def validate_machine_table(table: Mapping[str, object], path: Path, *, local: bo
                 errors.append("agents must be a TOML table")
         elif key == "dashboard":
             errors.extend(_local_dashboard_errors(value))
+        elif key == "verification":
+            errors.extend(_local_verification_errors(value))
     if errors:
         raise ProjectConfigError(f"{path}: {'; '.join(errors)}")
+
+
+def _local_verification_errors(value: object) -> list[str]:
+    if not is_string_mapping(value):
+        return ["verification must be a TOML table"]
+    return [
+        f"verification.{key} is not allowed in {LOCAL_CONFIG_PATH}; "
+        "use verification.runners or verification.routing"
+        for key in value
+        if key not in ("runners", "routing")
+    ]
 
 
 def _global_dashboard_errors(value: object) -> list[str]:

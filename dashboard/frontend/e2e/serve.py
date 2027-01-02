@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from dashboard.dev.app import create_fixture_app, install_fakes
 from dashboard.dev.clock import FixedDatetime, seed_clock
 from dashboard.dev.fakes import write_fake_gh
-from dashboard.dev.live import LiveMode, end_live_run, seed_live_run
+from dashboard.dev.live import LiveMode, end_live_run, hold_milestone_runs, seed_live_run
 from dashboard.dev.seeds import (
     BP_BUILD,
     CHAIN_PHASE,
@@ -80,6 +80,7 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
             patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
     install_fakes()
+    hold_milestone_runs(Path.cwd())
     app = create_fixture_app(target, environment_controls=True)
 
     @app.post("/__e2e__/review/{subject}")

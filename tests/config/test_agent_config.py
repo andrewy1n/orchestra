@@ -209,6 +209,13 @@ def test_an_unknown_local_table_fails_and_is_named(primary: Path, table: str) ->
         _load(primary, AGENTS, f"[{table}]\n")
 
 
+@pytest.mark.parametrize("table", ["checks.x", "levels.x", "land", "deliver"])
+def test_an_unknown_verification_local_key_fails_and_is_named(primary: Path, table: str) -> None:
+    key = table.split(".")[0]
+    with pytest.raises(ProjectConfigError, match=rf"verification\.{key}"):
+        _load(primary, AGENTS, f"[verification.{key}]\n")
+
+
 def test_a_local_file_that_git_tracks_fails_and_is_named(primary: Path) -> None:
     (primary / "orchestra.local.toml").write_text("")
     Git(primary).text("add", "orchestra.local.toml")

@@ -242,6 +242,17 @@ work. A test suite that writes a temporary store clears the variable first.
 A job that cannot run a check finishes the change and names the command in its report.
 `claude-cli`, `antigravity` and `opencode` also deny `canon` and `orchestra` to the job.
 
+## Check runners
+
+`test-impacted` runs through a check runner configured in `[verification.runners]` and
+routed by `[verification.routing]`. Both tables merge from `orchestra.toml` and the
+primary checkout's untracked `orchestra.local.toml`, and machine values win. Without
+either table the built-in `local` runner is the pool. `deliver start` validates the
+merged runner and routing tables during preflight and refuses an unknown adapter, an
+invalid adapter config, an unknown key, an undefined pool name, an invalid policy, an
+invalid duration, or a pool of more than one runner. See
+[Check runners](verification.md#check-runners).
+
 ## Sandboxing and write checks
 
 By default (`[deliver] sandbox = "required"`), each agent job runs inside an OS

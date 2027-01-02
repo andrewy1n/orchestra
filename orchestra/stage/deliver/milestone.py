@@ -18,6 +18,7 @@ from orchestra.canon.project import Project
 from orchestra.canon.types import JsonObject, Record
 from orchestra.canon.workspace import StoreNotReady, Workspace
 from orchestra.conductor.agents.ledger import Clock
+from orchestra.conductor.agents.milestone_runs import milestone_dir
 from orchestra.conductor.cli.wave_commands import BriefRenderer
 from orchestra.conductor.landing.github_pr import github_client
 from orchestra.conductor.landing.landing import (
@@ -29,6 +30,7 @@ from orchestra.conductor.landing.landing import (
 )
 from orchestra.conductor.phases.progress.close import pending_close
 from orchestra.conductor.verification.review.repair_brief import ArchitectureContext
+from orchestra.config.project_config import ProjectConfigError
 from orchestra.score.lookups import current_phases, latest_record, live_work_items, records_by_field
 from orchestra.score.planning.blueprint import current_blueprint_record
 from orchestra.score.planning.milestone import current_milestone
@@ -95,7 +97,7 @@ class Stopped(OrchestraError, RuntimeError):
 def directory(repo: Path, slug: str) -> Path:
     if not slug or slug in {".", ".."} or "/" in slug or "\\" in slug:
         raise Refused(f"invalid milestone slug {slug!r}")
-    return Git(repo).common_dir() / "orchestra" / "milestone" / slug
+    return milestone_dir(repo, slug)
 
 
 def milestone_records(records: list[Record], slug: str) -> tuple[Record, list[Phase]]:
@@ -431,7 +433,7 @@ def run(
                 sleep=sleep,
                 acquire_lock=True,
             )
-        except preflight.Refused as error:
+        except (preflight.Refused, ProjectConfigError) as error:
             raise Stopped("phase-failed", subject, str(error)) from error
         if result.blocked:
             raise Stopped("phase-failed", subject, result.blocker or result.url)

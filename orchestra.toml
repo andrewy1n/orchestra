@@ -786,8 +786,13 @@ checks = [
   "test-integration",
   "test-packaging",
   "semgrep-assertion-baseline",
-  "coverage-map",
 ]
+
+[levels.scheduled-coverage]
+trigger = "schedule"
+area = "engineering"
+budget = 3600
+checks = ["coverage-map"]
 
 [ci]
 workflow = ".github/workflows/ci.yml"

@@ -6,8 +6,8 @@ The [check catalog](../orchestra.toml) has a Python check for each subsystem,
 with shared checks for architecture guards and interface contracts. The
 `phase` level uses each check's scope to select suites for the branch diff.
 PR CI runs the full set. Land runs only static checks, because `phase-verify` and
-CI already run the suites. The scheduled level runs the split suites
-and rebuilds the coverage map. At `task-close`, the `task` level runs static
+CI already run the suites. The `scheduled` level runs the split suites. The
+`scheduled-coverage` level rebuilds the coverage map in a parallel CI job. At `task-close`, the `task` level runs static
 checks, `test-impacted`, and meta-verifiers on the task diff.
 
 The `frontend-e2e` check runs after the frontend build and Playwright Chromium
@@ -108,13 +108,75 @@ This repository sets `ci`.
 
 `orchestra coverage-map build --out <path>` writes a file-level map. Each source file names
 the test files that execute it, and the map records the commit it was built at.
-The `scheduled` level runs that build, and the scheduled CI job uploads the map.
+The `scheduled-coverage` level runs that build, and its job in the scheduled workflow
+uploads the map.
 `orchestra coverage-map fetch` uses `gh` to store the newest map from the latest
 successful run of the `schedule` workflow in `[ci.workflows]`, on the `base` branch.
 `deliver` fetches that map at the start of a phase when the stored map is missing
 or stale. A failed fetch leaves the later task-close check to fail and name the fetch. It
 stores the map as `coverage-map.json` beside the canon store. Selection reads that file.
 Fetch refuses a malformed map.
+
+`test-times.json` sits beside the coverage map and stores local and CI seconds for each
+test file separately, plus machine speed samples. A local `test-impacted` run replaces
+the local seconds of each file named by its JUnit reports. An estimate uses local seconds
+first, then CI seconds, then one second for an unknown file. A malformed times file makes
+the estimate unavailable with a reason that names the file; the check still runs locally
+and keeps its verdict. Machine speed is the median of the last 20 ratios of real time to
+unscaled time. With no sample it is 1.0. Unscaled time is the sum of the file seconds
+divided by the worker count.
+
+`orchestra test-times seed --log <path>` fills CI seconds from a saved CI log and machine
+speed from recorded check-runs. The log can be plain pytest `--durations` output or `gh run
+view --log` output. Each file in the log gets the sum of its setup, call and teardown
+seconds. Speed samples come from passed `test-impacted` check-runs that were not reused;
+the seed reads their selected files from the check-run body and their real time from
+`duration_s`. The check-run body may name its worker count; otherwise the seed uses the
+log's xdist worker count, or the automatic worker limit. A second run with the same input
+gives the same file. A missing log, or a log with no duration line, exits non-zero with
+the path and leaves the times file unchanged. A local run that no timeout or cancel
+stopped also appends its JUnit seconds and one speed sample.
+
+### Check runners
+
+`test-impacted` selects its tests before it takes the host slot. It then runs the selected
+groups through a check runner plugin in the `conductor.check_runner` scope. A runner
+implements `estimate`, `start`, `poll`, `collect`, and `cancel`. A failed test is a runner
+report. A runner fault fails the check and its reason names the runner and the cause.
+
+Configure runners and the route in `[verification.runners]` and `[verification.routing]`.
+Both tables merge from `orchestra.toml` and `orchestra.local.toml`, and the machine values
+win. Without either table the pool is the built-in `local` runner.
+
+```toml
+[verification.runners.mine]
+adapter = "local"
+config = {}
+
+[verification.routing]
+pool = ["mine"]
+policy = "fastest"
+prefer_remote_within = "5m"
+```
+
+Each runner table has the required text `adapter` and an optional `config` table that the
+adapter's plugin config shape checks. The name `local` always selects the built-in
+`local` adapter. `[verification.routing]` takes `pool`, a list of runner names with
+default `["local"]`; `policy`, `"fastest"` or `"preference"` with default
+`"preference"`; and `prefer_remote_within`, a positive integer with `s`, `m`, `h` or `d`
+and no default. Until a router exists, a pool with more than one runner is refused. An
+unknown adapter, an invalid adapter config, an unknown key, an undefined pool name, an
+invalid policy or an invalid duration raises `ProjectConfigError` with the full key name.
+`deliver start` refuses it. Each run that selects `test-impacted`, at task close, at phase
+verification, or from `orchestra levels run`, refuses it before a test runs.
+
+A routed `test-impacted` check-run stores `runner`, `predicted_queue_s`,
+`predicted_run_s`, `queue_s`, and `run_s` beside `duration_s`. The estimate uses the
+local seconds first, then CI seconds, then one second, divided by the worker count and
+multiplied by machine speed. Its queue wait is the queue forecast and zero while a parent
+process holds the slot. If the estimate is unavailable, both predicted fields are omitted
+and the check output names the reason. Any other check that waited for the slot stores
+`queue_s`.
 
 A check opts into the cache with `cache = true`. At `task-close` and
 `phase-verify`, an unchanged key skips the check. The recorded run is a pass
@@ -478,7 +540,7 @@ the evidence is blocked or unresolved. Exit status 2 means the command failed.
 ## Signing key for post-merge and scheduled levels
 
 The `post-merge` and `scheduled` workflows run `orchestra levels run --level <name>`
-and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
+for each of their levels and upload the signed bundle as the artifact `tuner-bundle-<name>`. They sign with
 the repository secret `TUNER_SIGNING_KEY`. Without the secret, the level runs and the
 job fails with an error that names the secret. A pull request never runs these workflows.
 
