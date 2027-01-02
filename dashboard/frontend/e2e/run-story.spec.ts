@@ -7,6 +7,24 @@ async function openBuild(page: Page): Promise<void> {
 	await expect(page.locator("[data-run-story]")).toBeVisible();
 }
 
+function chatEntry(id: number) {
+	return {
+		id: String(id),
+		kind: "say",
+		at: id * 1000,
+		text: `Message ${id}. ${"This is a long line of chat text that wraps. ".repeat(8)}`,
+		verb: null,
+		running: false,
+		ended_at: null,
+		output: "",
+		failed: false,
+		exit_code: null,
+		added: 0,
+		removed: 0,
+		verdict: null,
+	};
+}
+
 test.afterEach(async ({ request }) => {
 	await setLive(request);
 });
@@ -52,6 +70,53 @@ test("a check opens its live output, and a review opens its findings", async ({
 	await page.locator('[data-step="review"]').click();
 	await expect(dialog.locator("[data-verdict-finding]")).toHaveCount(2);
 	await expect(dialog).toContainText("Blocks the merge");
+});
+
+test("a scrolled chat stays in place while the run streams", async ({
+	page,
+	request,
+}) => {
+	await setLive(request, "agent");
+	const entries = Array.from({ length: 20 }, (_, index) =>
+		chatEntry(index + 1),
+	);
+	let release = false;
+	await page.route("**/api/deliver/conversation**", async (route) => {
+		const url = new URL(route.request().url());
+		const offset = Number(url.searchParams.get("offset") ?? "0");
+		if (release) entries.push(chatEntry(entries.length + 1));
+		await route.fulfill({
+			json: {
+				entries: entries.slice(offset),
+				ends: [],
+				offset: entries.length,
+			},
+		});
+	});
+	await openBuild(page);
+	await page
+		.locator('[data-live-step] button[aria-label^="Open a larger view"]')
+		.click();
+	const dialog = page.locator("[data-step-dialog]");
+	const box = dialog.locator("section.box");
+	await expect(box).toContainText("Message 20");
+	await expect
+		.poll(() => box.evaluate((element) => element.scrollTop))
+		.toBeGreaterThan(0);
+	await box.evaluate((element) => {
+		element.scrollTop = 100;
+	});
+	await expect(
+		dialog.getByRole("button", { name: "Follow live" }),
+	).toBeVisible();
+	const storyPoll = page.waitForResponse((response) =>
+		response.url().includes("/api/deliver/story"),
+	);
+	await storyPoll;
+	expect(await box.evaluate((element) => element.scrollTop)).toBe(100);
+	release = true;
+	await expect(box).toContainText("Message 21");
+	expect(await box.evaluate((element) => element.scrollTop)).toBe(100);
 });
 
 test("Work and Runs say what the live phase does", async ({
