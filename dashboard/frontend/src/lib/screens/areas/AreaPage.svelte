@@ -47,7 +47,7 @@
     <h1 data-area-title>{subject}</h1>
     <p class="empty-note">No area named {subject}.</p>
   {:else}
-    {#if areas.loaded}<SiblingMenu />{/if}
+    <SiblingMenu />
     <Loadable data={areas.loaded ? { area } : null} sample={{ area: areasSample[0] }} label="area">
       {#snippet children(view)}
         <header>

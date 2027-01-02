@@ -1,7 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { EFFORT, waitForPullRequests } from "./blueprint-support.js";
+import { waitForAll } from "./loaded.ts";
 
 async function hover(page: Page, target: Locator): Promise<Locator> {
+	await waitForAll(page);
 	await target.scrollIntoViewIfNeeded();
 	await target.hover();
 	const panel = page.locator("[data-peek]");
@@ -40,6 +42,7 @@ test("a backlog row of an effort shows the detail of the idea and links to its p
 	page,
 }) => {
 	await page.goto("/#/effort/e2e-artifacts");
+	await expect(page.locator("[data-linked-artifacts]")).toBeVisible();
 	const link = page.locator("[data-side-backlog] a").first();
 	await expect(link).toHaveAttribute("href", "#/ideas/artifact-review");
 	const panel = await hover(page, link);

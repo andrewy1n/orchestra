@@ -22,6 +22,7 @@ import type {
 } from "../../../api-types";
 import type { MilestoneGroup } from "../../../milestones";
 import type { EffortView } from "../../../types";
+import type { Siblings } from "../../state/siblings";
 import type { ListGroup } from "../itemList";
 
 const NAME = "A title of the usual length";
@@ -276,8 +277,8 @@ function runPhase(subject: string, title: string): RunPhase {
 function runRow(index: number, phase: string, startedHoursAgo: number): RunRow {
 	return {
 		cause: "",
-		detail: "",
-		ended_at: ago(startedHoursAgo - 1),
+		detail: SENTENCE,
+		ended_at: ago(startedHoursAgo - 1.5),
 		jobs: [],
 		next_run_at: null,
 		outcome: index % 2 ? "stopped" : "ready",
@@ -445,6 +446,13 @@ export const librarySample: ArtifactLibraryResponse = [
 	artifact("sample-artifact-4", SHORT),
 ];
 
+export const siblingsSample: Siblings = {
+	label: "Area name",
+	position: "Effort 1 of 3",
+	groups: [],
+	parent: null,
+};
+
 export const phaseSample: PhaseResponse = {
 	detail: {
 		awaiting_signoff: false,
@@ -467,7 +475,7 @@ export const phaseSample: PhaseResponse = {
 			})),
 			waves: [],
 		},
-		body: "",
+		body: `## Problem\n\n${SENTENCE}`,
 		constraints: [],
 		decisions: [],
 		design_body: "",
