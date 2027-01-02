@@ -7,11 +7,12 @@ import math
 import re
 import secrets
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 
 from orchestra.canon.types import JsonValue
@@ -25,6 +26,7 @@ from orchestra.tuner.selection.durations import (
     TestTimes,
     read_test_times,
     record_junit_text_reports,
+    unrecorded_times,
 )
 
 BRANCH_PREFIX = "orchestra-remote/"
@@ -286,9 +288,8 @@ class GitHubActionsRunner:
             return RunnerEstimate.unavailable(f"cannot check worktree: {error}")
         if dirty:
             return RunnerEstimate.unavailable("worktree has uncommitted or untracked changes")
-        path = _times_path(context)
         try:
-            times = read_test_times(path) if path is not None else TestTimes({}, {})
+            times = _read_times(_times_path(context))
         except ValueError as error:
             return RunnerEstimate.unavailable(str(error))
         seconds = _seconds(times, _work_files(context.work))
@@ -327,7 +328,7 @@ class GitHubActionsRunner:
             if _worktree_dirty(git()):
                 raise RuntimeError("worktree has uncommitted or untracked changes")
             task_commit = git().head()
-            times = _read_times_or_default(_times_path(context))
+            times = _read_times(_times_path(context))
             files = _work_files(context.work)
             seconds = _seconds(times, files)
             jobs = plan_remote_jobs(
@@ -450,8 +451,7 @@ class GitHubActionsRunner:
                 run_s=max(0.0, self._clock() - handle.began_at),
                 address=handle.run_url or None,
             )
-            self._record_ci(handle, report)
-            return report
+            return replace(report, warnings=self._record_ci(handle, report))
         finally:
             self._cleanup(handle)
 
@@ -489,17 +489,18 @@ class GitHubActionsRunner:
             results.append(_read_result(target, index))
         return tuple(results)
 
-    def _record_ci(self, handle: _RemoteHandle, report: RunnerReport) -> None:
+    def _record_ci(self, handle: _RemoteHandle, report: RunnerReport) -> tuple[str, ...]:
         path = _times_path(handle.context)
         if path is None:
-            return
+            return ()
         reports = [(group.junit, group.files) for group in report.groups if group.junit.strip()]
         if not reports:
-            return
+            return ()
         try:
             record_junit_text_reports(path, reports, target="ci")
-        except (OSError, ValueError):
-            return
+        except (OSError, ValueError) as error:
+            return (unrecorded_times(path, error),)
+        return ()
 
     def _cleanup_old_branches(self, git: Callable[[], Git], config: GitHubActionsConfig) -> None:
         now = self._wall_clock()
@@ -511,11 +512,7 @@ class GitHubActionsRunner:
         for name in remote_names:
             if not _branch_is_old(name, now):
                 continue
-            client = git()
-            try:
-                client.delete_remote_branch(config.remote, name)
-            except (ToolError, OSError, ValueError):
-                continue
+            _try_delete(partial(git().delete_remote_branch, config.remote, name), name)
         client = git()
         try:
             local_names = client.branches(BRANCH_PREFIX)
@@ -524,11 +521,7 @@ class GitHubActionsRunner:
         for name in local_names:
             if not _branch_is_old(name, now):
                 continue
-            client = git()
-            try:
-                client.delete_branch(name)
-            except (ToolError, OSError, ValueError):
-                continue
+            _try_delete(partial(git().delete_branch, name), name)
 
     def _cleanup_failed_start(
         self,
@@ -545,10 +538,8 @@ class GitHubActionsRunner:
             if dispatch_started:
                 self._stop_run(root, config, branch)
             if push_started:
-                with suppress(ToolError, OSError, ValueError):
-                    git.delete_remote_branch(config.remote, branch)
-            with suppress(ToolError, OSError, ValueError):
-                git.delete_branch(branch)
+                _try_delete(partial(git.delete_remote_branch, config.remote, branch), branch)
+            _try_delete(partial(git.delete_branch, branch), branch)
         shutil.rmtree(directory, ignore_errors=True)
 
     def _stop_run(
@@ -578,10 +569,10 @@ class GitHubActionsRunner:
             return
         handle.cleaned = True
         git = self._git_client(handle.context.root, timeout_s=CLEANUP_TIMEOUT_S)
-        with suppress(ToolError, OSError, ValueError):
-            git.delete_remote_branch(handle.config.remote, handle.branch)
-        with suppress(ToolError, OSError, ValueError):
-            git.delete_branch(handle.branch)
+        _try_delete(
+            partial(git.delete_remote_branch, handle.config.remote, handle.branch), handle.branch
+        )
+        _try_delete(partial(git.delete_branch, handle.branch), handle.branch)
         shutil.rmtree(handle.directory, ignore_errors=True)
 
 
@@ -597,13 +588,18 @@ def _times_path(context: RunnerContext) -> Path | None:
     return None
 
 
-def _read_times_or_default(path: Path | None) -> TestTimes:
-    if path is None:
-        return TestTimes({}, {})
+def _read_times(path: Path | None) -> TestTimes:
+    return read_test_times(path) if path is not None else TestTimes({}, {})
+
+
+def _try_delete(delete: Callable[[], object], branch: str) -> None:
     try:
-        return read_test_times(path)
-    except (OSError, ValueError):
-        return TestTimes({}, {})
+        delete()
+    except (ToolError, OSError, ValueError) as error:
+        print(
+            f"warning: github-actions runner cannot delete branch {branch}: {error}",
+            file=sys.stderr,
+        )
 
 
 def _seconds(times: TestTimes, files: Sequence[str]) -> dict[str, float]:

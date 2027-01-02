@@ -53,7 +53,7 @@ def run(directory: Path) -> int:
             answer = {"verdict": result.verdict, "output": result.output}
     except PluginTimeout:
         answer = {"timed_out": True}
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 -- written to the result for the parent
         answer = {"error": f"{type(error).__name__}: {error}"}
     (directory / "result.json").write_text(json.dumps(answer), encoding="utf-8")
     return 0

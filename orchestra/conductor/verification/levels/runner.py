@@ -424,7 +424,7 @@ class _CheckExecution:
                 timed_out=True,
                 reason=f"plugin {self.check.plugin} exceeded {self.check.timeout}s",
             )
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- recorded as a failed check
             cause = (
                 str(error)
                 if isinstance(error, PluginProcessError)
@@ -455,7 +455,7 @@ class _CheckExecution:
         plugin_id = self.check.plugin
         try:
             routing = self._routing()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- recorded as a failed check
             cause = f"{type(error).__name__}: {error}"
             return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
         self._attempt.runner = routing.pool[0]
@@ -477,7 +477,7 @@ class _CheckExecution:
                 timed_out=True,
                 reason=f"plugin {plugin_id} exceeded {self.check.timeout}s",
             )
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- recorded as a failed check
             cause = (
                 str(error)
                 if isinstance(error, PluginProcessError)
@@ -497,13 +497,13 @@ class _CheckExecution:
                     work,
                     RunnerReport(),
                 )
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 -- recorded as a failed check
                 cause = f"{type(error).__name__}: {error}"
                 return self._outcome(FAIL, None, reason=f"plugin {plugin_id} failed: {cause}")
             return self._technique_outcome(technique)
         try:
             settings = budget.child_environment(self.env)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- recorded as a failed check
             return self._outcome(
                 FAIL,
                 None,
@@ -583,7 +583,7 @@ class _CheckExecution:
                 )
                 try:
                     estimate = adapter.estimate(context)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 -- recorded as a runner fault
                     fault = RunnerFault(name, error)
                     self._record_fault(entry, fault)
                     excluded.add(name)
@@ -686,7 +686,7 @@ class _CheckExecution:
                     work,
                     driven.report,
                 )
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 -- recorded as a failed check
                 cause = f"{type(error).__name__}: {error}"
                 return self._outcome(
                     FAIL,
@@ -695,6 +695,8 @@ class _CheckExecution:
                     output=self._routing_output(estimate_reason=estimate_reason),
                 )
             output = dict(technique.output)
+            if driven.report.warnings:
+                output["warnings"] = list(driven.report.warnings)
             if self._attempt.routing:
                 output["routing"] = [item.to_json() for item in self._attempt.routing]
             if estimate_reason:
@@ -797,7 +799,7 @@ class _CheckExecution:
             status, exit_code, output = self._command_attempt(self.check.command)
         except RunTimeout:
             return self._outcome(TIMEOUT, TIMEOUT_EXIT_CODE, timed_out=True, digests=self.digests)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 -- recorded as a failed check
             reason = (
                 f"sarif check failed: {type(error).__name__}: {error}" if self.check.sarif else ""
             )
@@ -828,7 +830,7 @@ class _CheckExecution:
         if self._attempt.node_ids:
             try:
                 self._ensure_admission(predicted_s=self._attempt_predicted_run_s)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 -- recorded as a failed check
                 reason = "; ".join(
                     filter(None, (result.reason, f"verification admission failed: {error}"))
                 )

@@ -547,6 +547,7 @@ def phase_head_of(records: list[Record], root: Path) -> HeadOf:
             return None
         try:
             place = phase_place(model, root)
+        # nosemgrep: orchestra.fail-loud-except -- a phase with no landing section has no head
         except LandingPlaceError:
             return None
         if not place.repo.is_dir():

@@ -18,13 +18,16 @@ from deliver_support import BLUEPRINT_BODY, add_blueprint, git, make_world
 from orchestra.canon.project import Project
 from orchestra.conductor.agents import AgentResult
 from orchestra.conductor.verification.review.tour_evidence import (
+    TourEvidenceError,
     read_tour_media,
     record_reviewed_tour,
     reviewed_tour,
 )
+from orchestra.score.planning.blueprint import TourSpec
 from orchestra.stage.deliver.build_loop import build
 from orchestra.stage.deliver.context import JobFailed, Run
 from orchestra.stage.deliver.guard import UnsafeJob
+from orchestra.stage.deliver.tour import reported_defects, script_ready
 from orchestra.stage.deliver.verify_loop import verify
 from orchestra.tools.pinned_code import PIN_ENV
 
@@ -583,3 +586,27 @@ def test_a_recorded_pass_with_another_tour_digest_does_not_count(tmp_path: Path)
     manifest = read_tour_media(run.progress.directory, head)
     assert manifest is not None
     assert reviewed_tour(run.progress.directory, head) == manifest.digest
+
+
+@pytest.mark.parametrize("content", ["{", "[]", '{"head": []}', '{"head": {"sample": 1}}'])
+def test_a_corrupt_tour_defects_file_is_an_error_that_names_it(
+    tmp_path: Path, content: str
+) -> None:
+    (tmp_path / "tour-defects.json").write_text(content, encoding="utf-8")
+
+    with pytest.raises(TourEvidenceError, match=r"tour-defects\.json"):
+        reported_defects(tmp_path, "head")
+
+
+def test_a_corrupt_tour_script_record_is_an_error_that_names_it(tmp_path: Path) -> None:
+    script = tmp_path / SCRIPT_PATH
+    script.parent.mkdir(parents=True)
+    script.write_text("pass\n", encoding="utf-8")
+    (tmp_path / "tour-script.json").write_text("{", encoding="utf-8")
+
+    with pytest.raises(TourEvidenceError, match=r"tour-script\.json"):
+        script_ready(tmp_path, tmp_path, TourSpec(scenarios=()))
+
+
+def test_absent_tour_state_files_are_empty(tmp_path: Path) -> None:
+    assert reported_defects(tmp_path, "head") == {}

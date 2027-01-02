@@ -70,6 +70,7 @@ def _open_project(root: Path, access: Access) -> Project | None:
         return Workspace.resolve(
             root, access=access, allow_missing_replica=access is Access.WRITE
         ).open()
+    # nosemgrep: orchestra.fail-loud-except -- a hook does nothing where there is no usable store
     except StoreNotReady:
         return None
 
@@ -96,6 +97,7 @@ def _write_json(path: Path, value: JsonObject) -> None:
 def _read_json(path: Path) -> JsonValue:
     try:
         value: JsonValue = json.loads(path.read_text())
+    # nosemgrep: orchestra.fail-loud-except -- an unreadable file reads as no baseline, so the check runs in full
     except (OSError, ValueError):
         return None
     return value
@@ -199,7 +201,7 @@ def _save_baseline(project: Project, root: Path, data: JsonObject) -> None:
                 "errors": rows,
             },
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- a hook prints the failure and goes on
         print(f"{warning}: {exc}", file=sys.stderr)
 
 
@@ -303,7 +305,7 @@ def _close_sweep(project: Project, root: Path) -> list[str]:
             return []
         repo = Git(root).primary_checkout()
         results = close.close_all(project, repo, github_client(repo), root)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the failure is returned as a sweep line
         return [f"Close sweep failed: {exc}"]
     lines: list[str] = []
     for item in results:
@@ -357,7 +359,7 @@ def cmd_start(fmt: str, data: JsonObject) -> JsonObject | None:
             return None
         sweep = _upkeep(project, root)
         ctx = _start_context(project, root, data, sweep)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the failure is returned as session context
         ctx = f"orchestra session-start failed: {exc}\n"
     return _wrap_context(fmt, "SessionStart", ctx)
 
@@ -379,7 +381,7 @@ def cmd_stop(fmt: str, data: JsonObject) -> JsonObject | None:
     root = _root_from_hook(data, fmt)
     try:
         project = _open_project(root, Access.READ)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the failure blocks the stop
         return _block(fmt, f"Session-end store check failed:\n\n{exc}")
     if project is None:
         return None
@@ -396,7 +398,7 @@ def cmd_stop(fmt: str, data: JsonObject) -> JsonObject | None:
             if changes is None
             else [error for bucket in changes.errors.values() for error in bucket]
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the failure blocks the stop
         return _block(fmt, f"Session-end store check failed:\n\n{exc}")
     if not errors:
         return {}
@@ -502,7 +504,7 @@ def run_edit_hook(fmt: str, stdin: TextIO | None = None) -> int:
         return 0
     try:
         text = _edit_feedback(fmt, stdin if stdin is not None else sys.stdin)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- the failure is returned as hook context
         text = f"orchestra edit checks did not pass: hook-edit failed: {type(exc).__name__}: {exc}"
     if text is None:
         return 0

@@ -184,7 +184,7 @@ def test_concurrent_apply_lets_one_writer_succeed(tmp_path: Path) -> None:
             os._exit(0)
         except SettingsStaleError:
             os._exit(3)
-        except Exception:
+        except Exception:  # noqa: BLE001 -- a child process reports through its exit code
             os._exit(4)
     os.close(start_r)
     os.write(start_w, b"x")

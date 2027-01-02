@@ -77,6 +77,7 @@ def test_phase_level_runs_unit_suites_and_review_at_phase_verify() -> None:
         "frontend-e2e",
         "frontend-capture",
         "python-policy",
+        "suppression-reasons",
         "canon-validate",
         "meta-trust-surface",
         "meta-test-churn",
@@ -166,6 +167,14 @@ def test_python_policy_runs_at_phase_verify_and_land() -> None:
     config = load_project_config(ROOT)
     check = config.checks["python-policy"]
     assert check.command == "uv run python scripts/check_lint_config.py"
+    assert check.id in config.levels["phase"].checks
+    assert check.id in config.levels["land"].checks
+
+
+def test_suppression_reasons_runs_at_phase_verify_and_land() -> None:
+    config = load_project_config(ROOT)
+    check = config.checks["suppression-reasons"]
+    assert check.command == "uv run python scripts/check_suppression_reasons.py"
     assert check.id in config.levels["phase"].checks
     assert check.id in config.levels["land"].checks
 
@@ -262,6 +271,7 @@ def test_skills_and_docs_diffs_skip_unrelated_checks() -> None:
 def test_installer_package_diff_selects_its_consumers() -> None:
     assert _scoped_checks("phase-verify", "installer/agents.py") == {
         "python-policy",
+        "suppression-reasons",
         "import-boundaries",
         "installer-agents",
         "frontend-install",

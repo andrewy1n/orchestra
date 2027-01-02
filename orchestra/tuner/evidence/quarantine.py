@@ -24,6 +24,7 @@ def expiry_date(text: str) -> date | None:
         return None
     try:
         return date.fromisoformat(text)
+    # nosemgrep: orchestra.fail-loud-except -- None marks an invalid date, which is reported
     except ValueError:
         return None
 

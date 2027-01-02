@@ -448,6 +448,7 @@ def migrate_record_refs(connection: DbConnection) -> None:
         )
         connection.commit()
     except BaseException:
+        # nosemgrep: orchestra.fail-loud-suppress -- a failed rollback must not replace the first error
         with contextlib.suppress(StoreError):
             connection.rollback()
         raise

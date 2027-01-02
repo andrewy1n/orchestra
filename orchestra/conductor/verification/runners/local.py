@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from orchestra.canon.types import JsonObject, JsonValue
@@ -23,6 +23,7 @@ from orchestra.tuner.selection.durations import (
     TestTimes,
     read_test_times,
     record_junit_reports,
+    unrecorded_times,
     update_test_times,
 )
 
@@ -119,8 +120,7 @@ class LocalRunner:
                 run_s=_number(answer.get("run_s", 0.0)),
                 cancelled=answer.get("cancelled") is True,
             )
-            self._record(handle, report)
-            return report
+            return replace(report, warnings=self._record(handle, report))
         finally:
             shutil.rmtree(handle.directory, ignore_errors=True)
 
@@ -130,6 +130,7 @@ class LocalRunner:
         try:
             if handle.process.returncode is None:
                 handle.process.terminate_group()
+                # nosemgrep: orchestra.fail-loud-suppress -- kill_tree follows and ends a process that ignores the signal
                 with suppress(ToolTimeoutError):
                     handle.process.wait(timeout=_CANCEL_GRACE_S)
         finally:
@@ -139,33 +140,33 @@ class LocalRunner:
             finally:
                 shutil.rmtree(handle.directory, ignore_errors=True)
 
-    def _record(self, handle: _LocalHandle, report: RunnerReport) -> None:
+    def _record(self, handle: _LocalHandle, report: RunnerReport) -> tuple[str, ...]:
         if report.timed_out or report.cancelled:
-            return
+            return ()
         path = _times_path(handle.context)
         if path is None or not report.groups:
-            return
+            return ()
         reports: list[tuple[Path, tuple[str, ...]]] = []
         for index, group in enumerate(report.groups):
             report_path = handle.directory / f"report-{index}.xml"
             if report_path.is_file():
                 reports.append((report_path, group.files))
         if not reports:
-            return
+            return ()
         try:
             updated = record_junit_reports(path, reports)
-        except (OSError, ValueError):
-            return
+        except (OSError, ValueError) as error:
+            return (unrecorded_times(path, error),)
         if not math.isfinite(report.run_s) or report.run_s <= 0:
-            return
+            return ()
         ran_files = tuple(dict.fromkeys(file for group in report.groups for file in group.files))
         workers = max(1, handle.context.workers)
         unscaled = updated.seconds_for(ran_files) / workers
         if not math.isfinite(unscaled) or unscaled <= 0:
-            return
+            return ()
         sample = report.run_s / unscaled
         if not math.isfinite(sample) or sample <= 0:
-            return
+            return ()
         try:
             update_test_times(
                 path,
@@ -175,8 +176,9 @@ class LocalRunner:
                     (*current.speed_samples, sample)[-MAX_SPEED_SAMPLES:],
                 ),
             )
-        except (OSError, ValueError):
-            return
+        except (OSError, ValueError) as error:
+            return (unrecorded_times(path, error),)
+        return ()
 
 
 def _times_path(context: RunnerContext) -> Path | None:

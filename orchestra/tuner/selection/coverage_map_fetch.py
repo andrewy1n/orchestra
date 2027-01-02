@@ -42,6 +42,7 @@ def _download(client: GitHubGh, run: int, directory: Path) -> Path:
 def _stored_is_newer(root: Path, stored: Path, fetched_commit: str) -> bool:
     try:
         commit = read_coverage_map(stored).commit
+    # nosemgrep: orchestra.fail-loud-except -- an unreadable stored map is not newer, so replace it
     except CoverageMapError:
         return False
     git = Git(root)

@@ -124,7 +124,7 @@ def _discover_one(
         if not callable(factory):
             raise TypeError(f"provider {plugin_id!r} is not constructible")
         instance = factory()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- one bad plugin is listed as unavailable
         return _unavailable_provider(plugin_id, enabled, f"provider load failed: {exc}")
     if not isinstance(instance, ProviderDiscoverer) or not callable(instance.discover):
         return _unavailable_provider(plugin_id, enabled, "provider does not support discovery")
@@ -139,7 +139,7 @@ def _discover_one(
             models=discovery.models,
             sign_in_reason=discovery.sign_in_reason,
         )
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 -- one bad plugin is listed as unavailable
         return _unavailable_provider(plugin_id, enabled, f"discovery failed: {exc}")
 
 

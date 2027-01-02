@@ -318,6 +318,7 @@ class SqliteBackend:
             try:
                 yield
             except BaseException:
+                # nosemgrep: orchestra.fail-loud-suppress -- a failed rollback must not replace the first error
                 with contextlib.suppress(StoreError):
                     try:
                         connection.execute(f"ROLLBACK TO {name}")
@@ -339,6 +340,7 @@ class SqliteBackend:
                     yield
                     connection.commit()
                 except BaseException:
+                    # nosemgrep: orchestra.fail-loud-suppress -- a failed rollback must not replace the first error
                     with contextlib.suppress(StoreError):
                         connection.rollback()
                     raise

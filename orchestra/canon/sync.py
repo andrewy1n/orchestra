@@ -86,6 +86,7 @@ def _run_sync(
     store: Backend, installed: dict[str, InstalledModule], namespace: str | None = None
 ) -> JsonObject:
     result: JsonObject | None = None
+    # nosemgrep: orchestra.fail-loud-suppress -- _RollbackSync only rolls back; the result is returned
     with suppress(_RollbackSync), store.transaction():
         result = _sync_locked(store, installed, namespace)
         if result["status"] == "invalid":

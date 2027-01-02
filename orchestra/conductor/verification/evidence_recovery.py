@@ -38,6 +38,7 @@ def _finished(state: str) -> bool:
 def _valid_freeze(payload: JsonObject) -> bool:
     try:
         parse_freeze(payload)
+    # nosemgrep: orchestra.fail-loud-except -- a predicate: an invalid freeze is not used
     except ValueError:
         return False
     return True

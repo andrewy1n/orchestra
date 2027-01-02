@@ -75,7 +75,7 @@ def _defined_output_hashers(path: Path) -> list[str]:
             continue
         try:
             digest = fn(SAMPLE_OUTPUT)
-        except Exception:
+        except Exception:  # noqa: BLE001, S112 -- probing unknown callables with a sample
             continue
         if digest == expected or digest == f"sha256:{expected}":
             found.append(node.name)
@@ -203,7 +203,7 @@ def _returns_record_payload(fn: object) -> bool:
     )
     try:
         results = [fn(sample) for sample in samples]
-    except (Exception, SystemExit):
+    except (Exception, SystemExit):  # noqa: BLE001 -- probing an unknown callable
         return False
     return results == [{"a": 1}, {}, {}, {}, {}, {}]
 

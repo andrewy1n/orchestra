@@ -102,7 +102,7 @@ def _read_all(
             failures.append(f"{cwd}: {type(cause).__name__}: {cause}")
             failed_cwds.add(cwd)
             continue
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- listed in the failures
             failures.append(f"{cwd}: {type(exc).__name__}: {exc}")
             failed_cwds.add(cwd)
             continue
@@ -184,7 +184,7 @@ def main(argv: list[str]) -> int:
     for path in sorted(root.glob("*/*.jsonl")):
         try:
             summary = summarize(path)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 -- listed as an error row
             error_row: SessionError = {
                 "project": path.parent.name,
                 "file": path.name,

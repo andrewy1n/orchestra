@@ -1258,7 +1258,7 @@ path = "orchestra/tuner/selection/impacted.py"
 function = "_record_local_times"
 catches = ["OSError", "TestTimesError"]
 index = 0
-reason = "keeps the local check verdict when the times file cannot be read or written"
+reason = "keeps the local check verdict and reports unrecorded test times as a warning"
 
 [[suppress]]
 path = "orchestra/canon/sqlite_schema.py"
@@ -1617,7 +1617,7 @@ path = "orchestra/conductor/landing/proof_summary.py"
 function = "_trust_diff"
 catches = ["OSError", "ToolError", "ValueError"]
 index = 0
-reason = "omits trust-surface diff lines when Git cannot read the range"
+reason = "puts the cause in the trust-surface details when Git cannot read the range"
 contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
 
 [[handler]]
@@ -1625,7 +1625,7 @@ path = "orchestra/conductor/landing/proof_summary.py"
 function = "_git_paths"
 catches = ["OSError", "ToolError", "ValueError"]
 index = 0
-reason = "uses an empty path list when Git cannot list the changed files"
+reason = "returns a Notice text with the cause when Git cannot list the changed files"
 contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
 
 [[handler]]
@@ -1673,7 +1673,7 @@ path = "dashboard/backend/review.py"
 function = "_proof_fields"
 catches = ["OSError", "ToolError", "ValueError"]
 index = 0
-reason = "returns empty structured proof fields when summary derivation fails"
+reason = "returns one Notice with the cause when summary derivation fails"
 contract = "docs/guides/failure-contracts.md#Proof summary degrades when evidence is unreadable"
 
 [[handler]]
@@ -1741,7 +1741,7 @@ path = "orchestra/conductor/verification/runners/github_actions.py"
 function = "GitHubActionsRunner._record_ci"
 catches = ["OSError", "ValueError"]
 index = 0
-reason = "keeps the remote verdict when CI test times cannot be stored"
+reason = "keeps the remote verdict and reports unrecorded CI test times as a warning"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
@@ -1755,21 +1755,7 @@ path = "orchestra/conductor/verification/runners/github_actions.py"
 function = "GitHubActionsRunner._cleanup_old_branches"
 catches = ["OSError", "ToolError", "ValueError"]
 index = 1
-reason = "a failed deletion of an old remote branch does not stop cleanup or the check"
-
-[[handler]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup_old_branches"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 2
 reason = "continues cleanup when the local branch listing fails"
-
-[[handler]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup_old_branches"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 3
-reason = "a failed deletion of an old local branch does not stop cleanup or the check"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
@@ -1780,10 +1766,10 @@ reason = "tries a failed run lookup or cancellation again until the lookup limit
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "_read_times_or_default"
-catches = ["OSError", "ValueError"]
+function = "_try_delete"
+catches = ["OSError", "ToolError", "ValueError"]
 index = 0
-reason = "uses default test times for grouping when the times file cannot be read"
+reason = "warns with the cause when a temporary branch cannot be deleted and keeps the check result"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/github_actions.py"
@@ -1792,34 +1778,6 @@ catches = ["ToolError"]
 index = 0
 reason = "still reports the failed run conclusion when job details cannot be read"
 
-[[suppress]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup_failed_start"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 0
-reason = "a failed deletion of the remote branch during cleanup leaves the original fault"
-
-[[suppress]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup_failed_start"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 1
-reason = "a failed deletion of the local branch during cleanup leaves the original fault"
-
-[[suppress]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 0
-reason = "a remote branch that cannot be deleted does not change the check result"
-
-[[suppress]]
-path = "orchestra/conductor/verification/runners/github_actions.py"
-function = "GitHubActionsRunner._cleanup"
-catches = ["OSError", "ToolError", "ValueError"]
-index = 1
-reason = "a local branch that cannot be deleted does not change the check result"
-
 [[handler]]
 path = "orchestra/stage/deliver/finish.py"
 function = "_tour_seal_blocker"
@@ -1827,14 +1785,6 @@ catches = ["TourEvidenceError"]
 index = 0
 reason = "returns the failed tour seal as a blocker so deliver lands a Draft pull request"
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the tour seal fails"
-
-[[handler]]
-path = "orchestra/stage/deliver/tour.py"
-function = "_read_object"
-catches = ["OSError", "ValueError"]
-index = 0
-reason = "returns empty optional tour script and defect metadata when the file is absent or unreadable"
-contract = "docs/guides/failure-contracts.md#Missing tour job metadata is absent"
 
 [[handler]]
 path = "orchestra/stage/deliver/tour.py"
@@ -2053,14 +2003,14 @@ path = "orchestra/conductor/verification/runners/local.py"
 function = "LocalRunner._record"
 catches = ["OSError", "ValueError"]
 index = 0
-reason = "skips local duration recording when the times file or junit report cannot be read or updated"
+reason = "reports unrecorded test times as a warning on the check result"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/local.py"
 function = "LocalRunner._record"
 catches = ["OSError", "ValueError"]
 index = 1
-reason = "skips the speed sample when the times file cannot be read or updated"
+reason = "reports the unrecorded speed sample as a warning on the check result"
 
 [[handler]]
 path = "orchestra/conductor/verification/runners/local_worker.py"

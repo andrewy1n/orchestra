@@ -205,6 +205,7 @@ def _probe_replay(base: str, head: str, probe: JsonObject, probe_id: str) -> str
 def _claim_ids(root: Path, head_commit: str) -> set[str]:
     try:
         manifest = load_manifest(root, head_commit)
+    # nosemgrep: orchestra.fail-loud-except -- a revision with no manifest has no claims
     except ManifestMissing:
         return set()
     return {claim.id for claim in manifest.claims}
@@ -330,6 +331,7 @@ def _claim_tests_and_runner(
             for test_id in claim.tests:
                 if test_id not in tests:
                     tests.append(test_id)
+    # nosemgrep: orchestra.fail-loud-except -- a revision with no manifest uses the default runner
     except ManifestMissing:
         pass
     for test_id in extra_tests:

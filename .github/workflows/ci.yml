@@ -32,6 +32,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BASE: ${{ github.event.before }}
         run: uv run python scripts/check_lint_config.py
+      - run: uv run python scripts/check_suppression_reasons.py
       - run: uvx ruff@0.13.1 check .
       - run: uvx ruff@0.13.1 format --check .
       - name: Check import boundaries

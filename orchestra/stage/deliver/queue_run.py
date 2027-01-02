@@ -419,7 +419,7 @@ def _item_thread(
         )
         result = local.item(root, kind, slug, may_start, gate, claims.stopped.is_set)
         outcome = local.outcome(result, run_id, started)
-    except BaseException as error:
+    except BaseException as error:  # noqa: BLE001 -- handed to the main thread, which raises it
         report(error)
     else:
         report(outcome)

@@ -89,6 +89,12 @@ output_dir = ".suite/capture"
 runner_tag = "vision"
 dashboard_url = "http://localhost:8765"
 
+[review.tour]
+command = "npm run tour"
+guide = "dashboard/frontend/e2e/tour/guide.md"
+cwd = "dashboard/frontend"
+timeout = 900
+
 [base_capture]
 setup = 'ORCHESTRA_DEV_WORKTREE="$ORCHESTRA_BASE_CHECKOUT" uv run python -m dashboard.dev prepare-e2e'
 
@@ -114,6 +120,7 @@ paths = [
   "orchestra/conductor/verification/path_match.py",
   "tests/foreign_payload_allowlist.txt",
   "scripts/check_lint_config.py",
+  "scripts/check_suppression_reasons.py",
   "tests/guards/**",
   "tests/deliver/test_deliver_guard.py",
   "tests/component_layout_pins.txt",
@@ -198,6 +205,14 @@ scope = [
   "**/*.py", "**/*.pyi", "**/pyproject.toml", "**/*pyright*", "**/.basedpyright/baseline.json",
   "**/ruff.toml", "**/.ruff.toml", "uv.lock",
 ]
+
+[checks.suppression-reasons]
+kind = "static"
+dimension = "architecture"
+fidelity = "static"
+disposition = "block"
+command = "uv run python scripts/check_suppression_reasons.py"
+scope = ["**/*.py", "**/*.pyi", "scripts/check_suppression_reasons.py"]
 
 [checks.import-boundaries]
 kind = "static"
@@ -721,6 +736,7 @@ checks = [
   "frontend-e2e",
   "frontend-capture",
   "python-policy",
+  "suppression-reasons",
   "canon-validate",
   "test-guards",
   "test-conductor",
@@ -753,6 +769,7 @@ checks = [
   "ruff-format",
   "import-boundaries",
   "python-policy",
+  "suppression-reasons",
   "semgrep-test-blocking",
   "semgrep-test-secrets",
   "semgrep-test-assertions",

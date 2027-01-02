@@ -861,7 +861,7 @@ def run(
                 )
             except Stopped as stop:
                 outcome = stop.result
-            except BaseException as error:
+            except BaseException as error:  # noqa: BLE001 -- handed to the scheduler, which raises it
                 outcome = error
             finally:
                 phase_gate.release()

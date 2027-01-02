@@ -249,6 +249,7 @@ the run raises that exception.
 ## Proof summary degrades when evidence is unreadable
 
 `proof_summary` returns a records-only audit, a change map from the given paths, and a Notice when the worktree is missing, the verification plan cannot load, or Git cannot read the diff.
+When Git cannot list the changed files or read the trust-surface diff, the summary states the cause.
 `GET /api/phase/review` keeps the rest of the response when the worktree is missing or the demo manifest is corrupt, and sets `demo_state` to `unavailable` for a corrupt manifest.
 
 ## Queue reports a failure and preserves pending work
@@ -319,7 +320,7 @@ A Ready landing checks that the retained tour digest matches the reviewed digest
 
 ## Missing tour job metadata is absent
 
-The optional tour script signature and reported defect files are read as empty metadata when absent or unreadable. A missing script signature still asks the tour job to write the script.
+An absent tour script signature or reported defect file is empty metadata. An existing file that is unreadable or malformed raises `TourEvidenceError` with the path. A missing script signature still asks the tour job to write the script.
 
 ## Tour failure goes back to the tour job
 
