@@ -5,6 +5,7 @@ import os
 import shutil
 import signal
 import socket
+import sqlite3
 import sys
 import tempfile
 from contextlib import nullcontext
@@ -79,6 +80,9 @@ def serve_seeded(port: int, fixed_clock: bool) -> None:
         for module in ("dashboard.backend.server.service", "orchestra.views.read.snapshot"):
             patch(f"{module}.datetime", FixedDatetime).start()
     target = Workspace.resolve(Path.cwd(), access=Access.WRITE).open()
+    # A sandboxed preview cannot create the WAL files that SQLite removes with the last connection.
+    connection = sqlite3.connect(target.store_path / "canon.db")
+    connection.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
     install_fakes()
     hold_milestone_runs(Path.cwd())
     app = create_fixture_app(target, environment_controls=True)
