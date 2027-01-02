@@ -556,7 +556,9 @@ def _parallel_loop(
         try:
             key, outcome = results.get_nowait()
         except Empty:
-            break
+            if stop_deadline is not None and time.monotonic() >= stop_deadline:
+                break
+            continue
         running = active.pop(key)
         if running.holds_place:
             places.release()

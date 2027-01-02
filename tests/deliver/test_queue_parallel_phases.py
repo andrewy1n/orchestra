@@ -3,24 +3,26 @@ from __future__ import annotations
 import io
 import itertools
 from pathlib import Path
-from threading import Barrier, Lock
+from threading import Barrier, Event, Lock, current_thread
 
 import pytest
 from deliver_run_support import Call, FakeClock, FakeRunner
 from deliver_support import EFFORT, LANDING, PHASE, PHASE_BODY, git
 
+from orchestra.canon.types import JsonObject
 from orchestra.canon.workspace import Workspace
 from orchestra.conductor.agents import AgentResult
 from orchestra.stage.deliver import milestone, queue_run, queue_store
 from orchestra.views.cli import architecture_context, render_brief
 from tests.deliver.test_milestone_loop import (
+    SECOND,
     SLUG,
     MilestonePulls,
     install_evidence,
     runner,
     world,
 )
-from tests.deliver.test_queue_run import run_directory
+from tests.deliver.test_queue_run import run_directory, standalone
 from tests.stage.test_plan_write import reply
 
 TARGETS = {PHASE: "base.txt", "p2": "module.py", "single": "third.txt"}
@@ -162,6 +164,74 @@ def test_queue_runs_two_milestones_and_a_standalone_phase_under_one_limit(
     for slug in (PHASE, "p2"):
         assert project.resolve("score:phase", slug)["lifecycle_state"] == "done"
     assert project.resolve("score:phase", "single")["lifecycle_state"] == "in_progress"
+
+
+def test_queue_wakes_a_place_waiter_when_a_milestone_phase_frees_a_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, repo, origin = world(tmp_path, second=True)
+    (repo / "third.txt").write_text("third\n")
+    git(repo, "add", "third.txt")
+    git(repo, "commit", "-qm", "Add third file")
+    git(repo, "push", "-q", "origin", "main")
+    standalone(project, "single")
+    workspace = Workspace(repo)
+    queue_store.add(workspace, repo, SLUG)
+    queue_store.add(workspace, repo, "single", phase=True)
+    root = queue_store.directory(repo)
+    client = QueuePulls(repo, origin)
+    install_evidence(monkeypatch, client)
+    both_active = Event()
+    second_go = Event()
+    started = 0
+    started_lock = Lock()
+    base = custom_runner()
+    normal = base.behave
+
+    def answer(call: Call) -> str | AgentResult | None:
+        nonlocal started
+        if call.role == "plan":
+            slug = call.prompt.splitlines()[0].split()[3]
+            if slug in {PHASE, SECOND}:
+                with started_lock:
+                    started += 1
+                    if started == 2:
+                        both_active.set()
+            if slug == SECOND:
+                assert second_go.wait(10)
+            if slug == "single":
+                second_go.set()
+        return normal(call)
+
+    base.behave = answer
+    original_items = queue_store.items
+    main_thread = current_thread()
+    calls = 0
+
+    def gated_items(directory: Path) -> list[JsonObject]:
+        nonlocal calls
+        rows = original_items(directory)
+        if current_thread() is main_thread:
+            calls += 1
+            if calls == 2:
+                assert both_active.wait(10)
+        return rows
+
+    monkeypatch.setattr(queue_store, "items", gated_items)
+    try:
+        result = queue_run.run(
+            root,
+            run_directory(root),
+            2000,
+            queue_driver(repo, base, client),
+            parallel=2,
+        )
+    finally:
+        second_go.set()
+    assert result["reason"] == "complete", result
+    assert [item["status"] for item in queue_store.items(root)] == ["done", "done"]
+    for slug in (PHASE, SECOND):
+        assert project.resolve("score:phase", slug)["lifecycle_state"] == "done"
 
 
 def test_claims_cover_a_milestone_phase_and_a_standalone_item(
