@@ -28,6 +28,7 @@ from orchestra.conductor.landing.landing import (
     task_branch,
     task_worktree,
 )
+from orchestra.conductor.phases.progress.measures import collect_measures, insert_measures
 from orchestra.conductor.phases.progress.repair_settle import settle_merged_phase
 from orchestra.score.planning.blueprint import current_blueprint
 from orchestra.score.planning.milestone import MilestoneReport, milestone_report
@@ -132,7 +133,7 @@ def close_phase(
         return CloseResult(phase, number, url, state, head_sha, False, refusals, message)
     report = milestone_report(project.records(), current)
     refuse_job_write(project.store_path)
-    actions = _apply(project, place, current, repo)
+    actions = _apply(project, place, current, repo, head_sha)
     repairs = _settle_repairs(project, repo, current, states, number, head_sha)
     if actions:
         message = f"pull request {number} is MERGED; phase {phase} closed"
@@ -357,13 +358,23 @@ class _PlannedWrite:
 
 
 def _apply(
-    project: Project, place: LandingPlace, phase_model: Phase, repo: Path
+    project: Project,
+    place: LandingPlace,
+    phase_model: Phase,
+    repo: Path,
+    merged_head: str,
 ) -> tuple[str, ...]:
     phase = phase_model.subject
     planned = _plan_architecture_updates(project, phase)
     record = phase_model.record
-    git = Git(place.repo)
+    steps = _TRANSITIONS.get(record["lifecycle_state"], ())
     actions: list[str] = []
+    measures_body: str | None = None
+    if "done" in steps:
+        measures = collect_measures(phase_model, project.records(), place.repo, merged_head)
+        actions.extend(measures.not_measured_actions())
+        measures_body = insert_measures(record.get("body") or phase_model.body, measures.section())
+    git = Git(place.repo)
     trees = [*task_worktrees(place, phase), *repair_worktrees(place, phase), place.worktree]
     for tree in trees:
         if tree.is_dir():
@@ -379,9 +390,11 @@ def _apply(
         git.delete_branch(place.branch)
         actions.append(f"deleted branch {place.branch}")
     actions.extend(_apply_architecture_writes(project, planned))
-    steps = _TRANSITIONS.get(record["lifecycle_state"], ())
     for step in steps:
-        record = project.update(record["id"], transition=step)
+        if step == "done" and measures_body is not None:
+            record = project.update(record["id"], transition=step, body=measures_body)
+        else:
+            record = project.update(record["id"], transition=step)
     if steps:
         actions.append(f"closed phase {phase}")
     return tuple(actions)

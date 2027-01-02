@@ -31,6 +31,7 @@ from orchestra.score.planning.idea_origin import (
     origin_ideas,
 )
 from orchestra.score.planning.phase import current_phase_model, landing_base_ref
+from orchestra.score.planning.phase_shape import shape_warnings
 from orchestra.score.planning.templates import (
     ARCHITECTURE_SECTION,
     WORK_ITEM_APPROACH,
@@ -136,13 +137,21 @@ def _origin_findings(
 
 
 def _version_2_problems(
-    records: Sequence[Record], phase: str, root: Path, body: str, base_revision: str | None
+    records: Sequence[Record],
+    phase: str,
+    root: Path,
+    body: str,
+    base_revision: str | None,
+    version: int,
 ) -> tuple[list[str], ProjectConfig | None]:
     result = build_repo_facts_result(records, phase, root, base_revision=base_revision)
     items = live_work_items(phase, records)
     if isinstance(result.facts, str):
-        return [result.facts, *contract_rule_problems(body, None, items)], result.config
-    return contract_rule_problems(body, result.facts, items), result.config
+        return [
+            result.facts,
+            *contract_rule_problems(body, None, items, version=version),
+        ], result.config
+    return contract_rule_problems(body, result.facts, items, version=version), result.config
 
 
 def _has_tour_reason(contract: str) -> bool:
@@ -208,7 +217,7 @@ def blueprint_problems(
         config: ProjectConfig | None = None
         if version >= 2:
             version_2_problems, config = _version_2_problems(
-                records, phase, root, body, base_revision
+                records, phase, root, body, base_revision, version
             )
             problems.extend(version_2_problems)
         if version >= 3 and config is not None:
@@ -258,6 +267,11 @@ def blueprint_notices(records: Sequence[Record], phase: str, root: Path) -> tupl
                 path = quoted if closing else ""
             if path and is_protected(path, patterns):
                 notices.append(f"trust-surface touchpoint: {path}")
+    for warning in shape_warnings(records, phase):
+        detail = (
+            f"reason: {warning.reason}" if warning.reason else "no reason in ### Local decisions"
+        )
+        notices.append(f"shape warning {warning.id}: {warning.message}; {detail}")
     try:
         notices.extend(
             f"{finding.code}: {finding.subject}: {finding.message}"

@@ -34,12 +34,22 @@ request merges.
    - `guard-security`
    - `refactor`
 
-   Ask for a prototype or a diagram when the change is visual.
+   Ask for a prototype or a diagram when the change is visual. Ask which
+   callers see a new error and whether the phase adds an entry to a
+   protected guard list.
 4. End with one readiness message: settled decisions, artifacts, and
-   assumptions. Stop there until the user says go.
+   assumptions. Before the user says go, show the phase graph and the
+   longest chain of phases. Stop there until the user says go.
 5. On go, write `score:milestone` when phases share an outcome, then
-   thin `score:phase` outlines. Skip milestones when every phase stands
-   alone. Do not write `score:specification`, `score:design`,
+   thin `score:phase` outlines. A milestone is one outcome, a phase is
+   one proof and a work item is the context of one agent. Give each
+   phase one major risk and a `## Shape` section with one `- Risk:`
+   line, a `- Size:` target of 1,000 to 3,000 changed lines, and a
+   `- Files:` line. Split a phase only for more than one major risk or
+   more than 3,000 changed lines. Start a milestone with a foundation
+   phase when later phases need shared types, configuration or API.
+   Skip milestones when every phase stands alone. Do not write
+   `score:specification`, `score:design`,
    `score:acceptance`, `score:step-review`, `score:decision`,
    `score:continuity-question`, `score:position`, or `score:run`.
 

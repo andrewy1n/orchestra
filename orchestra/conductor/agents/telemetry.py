@@ -12,6 +12,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, TypeVar, get_args
 
@@ -76,6 +77,12 @@ class RunState:
     waiting_until: str | None = None
     waiting_reason: str | None = None
     blocker: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunTime:
+    started_at: str
+    ended_at: str
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -193,6 +200,10 @@ def jobs_path(repo: Path, phase: str) -> Path:
     return phase_deliver_dir(repo, phase) / "jobs.jsonl"
 
 
+def run_times_path(repo: Path, phase: str) -> Path:
+    return phase_deliver_dir(repo, phase) / "run-times.jsonl"
+
+
 def write_run_state(repo: Path, state: RunState) -> None:
     if state.status == "stopped":
         raise TelemetryError("stopped is reported when the driver pid is gone; it is not stored")
@@ -231,6 +242,17 @@ def append_job(repo: Path, phase: str, entry: JobLogEntry) -> None:
 
 def read_jobs(repo: Path, phase: str) -> list[JobRecord]:
     return _read_jsonl(jobs_path(repo, phase), parse_job)
+
+
+def append_run_time(repo: Path, phase: str, run_time: RunTime) -> None:
+    path = run_times_path(repo, phase)
+    if path.is_file():
+        _read_jsonl(path, parse_run_time)
+    _append_jsonl(path, run_time_to_json(run_time))
+
+
+def read_run_times(repo: Path, phase: str) -> list[RunTime]:
+    return _read_jsonl(run_times_path(repo, phase), parse_run_time)
 
 
 def read_deliver_transcript(repo: Path, phase: str, name: str) -> str:
@@ -319,6 +341,29 @@ def parse_run_state(entry: JsonObject) -> RunState:
         waiting_reason=_optional_text(entry, "waiting_reason"),
         blocker=_optional_text(entry, "blocker"),
     )
+
+
+def run_time_to_json(run_time: RunTime) -> JsonObject:
+    return {"started_at": run_time.started_at, "ended_at": run_time.ended_at}
+
+
+def parse_run_time(entry: JsonObject) -> RunTime:
+    started = _required_text(entry, "started_at")
+    ended = _required_text(entry, "ended_at")
+    parse_timestamp(started)
+    parse_timestamp(ended)
+    return RunTime(started_at=started, ended_at=ended)
+
+
+def parse_timestamp(text: str) -> datetime:
+    candidate = f"{text[:-1]}+00:00" if text.endswith("Z") else text
+    try:
+        value = datetime.fromisoformat(candidate)
+    except ValueError as exc:
+        raise TelemetryError(f"timestamp {text!r} is not ISO 8601") from exc
+    if value.tzinfo is None or value.utcoffset() != timedelta(0):
+        raise TelemetryError(f"timestamp {text!r} is not UTC")
+    return value.astimezone(UTC)
 
 
 def event_to_json(event: DeliverEvent) -> JsonObject:

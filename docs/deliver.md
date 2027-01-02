@@ -43,7 +43,10 @@ pass. The command fails when the phase has no active contradiction. Then run
 Progress goes to stderr and `run.log`. The same directory,
 `<git-common-dir>/orchestra/deliver/<phase>/`, also holds `run.json` (pid, stage,
 status, CLI flags, and any quota wait), `events.jsonl` (structured events),
-`jobs.jsonl` and `settings.json`. Each attempt appends a start line before the
+`jobs.jsonl`, `run-times.jsonl` and `settings.json`. Each finished, blocked or
+failed run of the phase appends one JSON line with `started_at` and `ended_at`
+in UTC to `run-times.jsonl`. When a run opens after a crashed run, it first
+appends the crashed run using its last update as the end time. Each attempt appends a start line before the
 runner and an end line after it. The end line has the role, status, runner, model,
 tokens, cost, duration, pick, and the bare prompt and transcript filenames.
 `checks/<run-id>/` holds `progress.json` and one `<check>.log` for each check run
@@ -425,6 +428,14 @@ A change to a phase file after the sign-off makes it invalid.
 After the merge, `close` sets `fixed` on each repair whose proof or sign-off holds for the merged
 head. A merged phase without a valid proof closes and leaves the repair open. `close` reports the
 reason.
+
+`close` writes `### Measures` inside the phase `## Outcome` in the same store
+update that moves the phase to done. The measures are `Estimated lines` from
+`## Shape`, `Changed lines` from the merge base to the merged head, `Delivery
+time` from `run-times.jsonl` plus any open run at close, and `Repair rounds`
+from repair pass records. A value that cannot be read is written as
+`not measured: <reason>`, and the close action list names it. A second close
+adds nothing.
 
 ## Stop events
 

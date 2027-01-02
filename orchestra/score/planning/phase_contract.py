@@ -97,6 +97,9 @@ def outline_problems(slug: str, records: Sequence[Record]) -> tuple[str, ...]:
     for entry in section_entries(sections.get("Requires", "")):
         if problem := _requirement_problem(entry, phase, records):
             problems.append(problem)
+    from orchestra.score.planning.phase_shape import parse_shape
+
+    problems.extend(parse_shape(phase.body, slug).problems)
     return tuple(problems)
 
 

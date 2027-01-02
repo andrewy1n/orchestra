@@ -76,6 +76,11 @@ With `--records`, any other store failure is listed in the failures, printed to 
 The command continues with the next landed phase.
 It does not hide the failure.
 
+## Close measures report an unreadable value as not measured
+
+`orchestra close` writes `not measured: <reason>` for a measure whose source cannot be read.
+The close still succeeds and its action list names the value and the reason.
+
 ## Dashboard close sweep reports a failed project
 
 The dashboard server closes merged phases for each project on a timer.

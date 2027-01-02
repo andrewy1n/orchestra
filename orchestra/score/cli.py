@@ -168,16 +168,21 @@ def _check_outline(args: argparse.Namespace) -> int:
     from orchestra.canon.errors import StoreError
     from orchestra.canon.workspace import Access, open_for_command
     from orchestra.score.planning.phase_contract import outline_problems
+    from orchestra.score.planning.phase_shape import shape_warnings
 
     start = Path(args.cwd).expanduser() if args.cwd else Path.cwd()
     pinned = Path(args.store).expanduser() if args.store else None
     project = open_for_command(start, Access.READ, store=pinned)
     try:
-        problems = outline_problems(args.phase, project.records())
+        records = project.records()
+        problems = outline_problems(args.phase, records)
+        warnings = shape_warnings(records, args.phase)
     except StoreError as exc:
         raise CommandError(str(exc)) from exc
     for problem in problems:
         print(problem, file=sys.stderr)
+    for warning in warnings:
+        print(f"warning: {warning.id}: {warning.message}", file=sys.stderr)
     return 1 if problems else 0
 
 

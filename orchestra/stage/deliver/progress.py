@@ -25,13 +25,16 @@ from orchestra.conductor.agents.telemetry import (
     JobStartEntry,
     RunFlags,
     RunState,
+    RunTime,
     StoredRunStatus,
     TelemetryError,
     append_event,
     append_job,
+    append_run_time,
     event_to_json,
     job_to_json,
     phase_deliver_dir,
+    read_run_state,
     write_run_state,
 )
 from orchestra.stage.deliver.evidence import StopReason, stop_owner
@@ -96,6 +99,7 @@ class Progress:
         self._stream: TextIO = stream
         self._lock: threading.Lock = threading.Lock()
         self._state: RunState | None = None
+        self._recorded: bool = False
 
     def open_run(self, flags: RunFlags, *, stage: str = "start", pid: int | None = None) -> None:
         now = now_text()
@@ -109,7 +113,15 @@ class Progress:
             flags=flags,
         )
         with self._lock:
+            previous = read_run_state(self.repo, self.phase)
+            if previous is not None and previous.status == "stopped":
+                append_run_time(
+                    self.repo,
+                    self.phase,
+                    RunTime(started_at=previous.started_at, ended_at=previous.updated_at),
+                )
             self._state = state
+            self._recorded = False
             write_run_state(self.repo, state)
 
     def update_run(
@@ -153,6 +165,13 @@ class Progress:
             )
             self._state = updated
             write_run_state(self.repo, updated)
+            if updated.status in ("done", "blocked", "failed") and not self._recorded:
+                append_run_time(
+                    self.repo,
+                    self.phase,
+                    RunTime(started_at=updated.started_at, ended_at=updated.updated_at),
+                )
+                self._recorded = True
 
     def finish_run(self, status: StoredRunStatus, blocker: str | None = None) -> None:
         self.update_run(

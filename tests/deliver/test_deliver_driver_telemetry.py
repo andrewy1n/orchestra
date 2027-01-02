@@ -39,7 +39,9 @@ from orchestra.conductor.agents.telemetry import (
     read_events,
     read_jobs,
     read_run_state,
+    read_run_times,
     run_state_path,
+    write_run_state,
 )
 from orchestra.stage.deliver import deliver
 from orchestra.stage.deliver.build_loop import build
@@ -101,6 +103,84 @@ def test_a_run_records_pid_flags_and_moves_through_the_stages(tmp_path: Path) ->
     assert building.status == "running"
     assert building.stage == "build"
     assert building.waiting_until is None
+
+
+def _dead_pid() -> int:
+    pid = 1 << 30
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return pid
+    except PermissionError:
+        pass
+    raise AssertionError("expected a pid that is not running")
+
+
+def test_a_finished_run_appends_one_run_time_line(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+
+    assert _run(repo, FakeRunner(_behave)) == Delivered("", False)
+
+    times = read_run_times(repo, PHASE)
+    state = read_run_state(repo, PHASE)
+    assert state is not None
+    assert len(times) == 1
+    assert times[0].started_at == state.started_at
+    assert times[0].ended_at == state.updated_at
+
+
+def test_a_blocked_run_and_a_failed_run_each_append_one_run_time_line(tmp_path: Path) -> None:
+    _, blocked_repo = make_world(tmp_path / "blocked", config=CONFIG)
+
+    def blocked(call: Call) -> str | AgentResult | None:
+        if call.role == "build":
+            return "BLOCKED a: R1 is impossible"
+        return _behave(call)
+
+    _run(blocked_repo, FakeRunner(blocked))
+    assert len(read_run_times(blocked_repo, PHASE)) == 1
+
+    _, failed_repo = make_world(tmp_path / "failed", config=CONFIG)
+
+    def explode(call: Call) -> str | AgentResult | None:
+        raise RuntimeError("adapter failed")
+
+    with pytest.raises(RuntimeError, match="adapter failed"):
+        _run(failed_repo, FakeRunner(explode))
+    assert len(read_run_times(failed_repo, PHASE)) == 1
+
+
+def test_opening_after_a_killed_run_appends_the_killed_run_first(tmp_path: Path) -> None:
+    _, repo = make_world(tmp_path, config=CONFIG)
+    started = "2026-12-13T07:00:00Z"
+    updated = "2026-12-13T07:05:00Z"
+    write_run_state(
+        repo,
+        RunState(
+            pid=_dead_pid(),
+            phase=PHASE,
+            status="running",
+            stage="build",
+            started_at=started,
+            updated_at=updated,
+            flags=RunFlags(),
+        ),
+    )
+    progress = Progress(
+        repo / ".git" / "orchestra" / "deliver" / PHASE,
+        io.StringIO(),
+        repo=repo,
+        phase=PHASE,
+    )
+
+    progress.open_run(RunFlags())
+
+    times = read_run_times(repo, PHASE)
+    assert len(times) == 1
+    assert times[0].started_at == started
+    assert times[0].ended_at == updated
+    progress.finish_run("done")
+    assert len(read_run_times(repo, PHASE)) == 2
 
 
 def test_deliver_run_writes_the_log_the_events_and_tagged_job_starts(tmp_path: Path) -> None:

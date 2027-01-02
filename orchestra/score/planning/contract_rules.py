@@ -125,9 +125,13 @@ def _command_program(command: str) -> str | None:
 
 
 def contract_rule_problems(
-    body: str, facts: RepoFacts | None, work_items: Sequence[Record] = ()
+    body: str,
+    facts: RepoFacts | None,
+    work_items: Sequence[Record] = (),
+    *,
+    version: int = 2,
 ) -> list[str]:
-    """Problems for a blueprint body at version 2. Without `facts`, no path is looked up."""
+    """Problems for a blueprint body at version 2 or later. Without `facts`, no path is looked up."""
     sections = body_sections(body)
     contract = sections.get("Contract", "")
     parts = body_subsections(contract)
@@ -149,6 +153,10 @@ def contract_rule_problems(
         _check_touchpoint_paths(touchpoints, facts, touchpoint_problems)
     problems.extend(touchpoint_problems)
     problems.extend(_demonstration_problems(contract, touchpoints, facts))
+    if version >= 4:
+        states = parts.get("States and failures")
+        if states:
+            problems.extend(_states_problems(states, touchpoints, facts))
     if "Dependents" in plan:
         problems.extend(_dependents_problems(plan["Dependents"], facts))
     problems.extend(_touches_problems(work_items))
@@ -581,6 +589,257 @@ def _touches_problems(work_items: Sequence[Record]) -> list[str]:
                 f"work items {left.subject} and {right.subject}: touches overlap at "
                 f"{witness!r} with no depends_on path between them"
             )
+    return problems
+
+
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_LIST_START = re.compile(r"^(?:[-*+]|\d+[.)])(?:[ \t]+|$)")
+_SEPARATOR_CELL = re.compile(r"^:?-+:?$")
+_RISK_PREFIX = "[risk]"
+
+
+@dataclass(frozen=True)
+class _VisibleLine:
+    number: int
+    text: str | None
+
+
+def _visible_lines(text: str) -> list[_VisibleLine]:
+    lines = text.splitlines()
+    visible: list[_VisibleLine] = []
+    index = 0
+    while index < len(lines):
+        raw = lines[index]
+        fence = _FENCE.match(raw)
+        if fence is not None:
+            marker = fence.group(1)
+            visible.append(_VisibleLine(index + 1, None))
+            index += 1
+            while index < len(lines):
+                close = _FENCE.match(lines[index])
+                visible.append(_VisibleLine(index + 1, None))
+                index += 1
+                if (
+                    close is not None
+                    and close.group(1)[0] == marker[0]
+                    and len(close.group(1)) >= len(marker)
+                    and not close.group(2).strip()
+                ):
+                    break
+            continue
+        if not raw.strip():
+            visible.append(_VisibleLine(index + 1, None))
+        else:
+            visible.append(_VisibleLine(index + 1, raw))
+        index += 1
+    return visible
+
+
+def _has_unescaped_pipe(text: str) -> bool:
+    index = 0
+    while index < len(text):
+        if text[index] == "\\" and index + 1 < len(text) and text[index + 1] == "|":
+            index += 2
+            continue
+        if text[index] == "|":
+            return True
+        index += 1
+    return False
+
+
+def _ends_with_unescaped_pipe(text: str) -> bool:
+    if not text.endswith("|"):
+        return False
+    backslashes = 0
+    index = len(text) - 2
+    while index >= 0 and text[index] == "\\":
+        backslashes += 1
+        index -= 1
+    return backslashes % 2 == 0
+
+
+def _split_row(raw: str) -> list[str]:
+    text = raw.strip()
+    if text.startswith("|"):
+        text = text[1:]
+    if _ends_with_unescaped_pipe(text):
+        text = text[:-1]
+    cells: list[str] = []
+    current: list[str] = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and index + 1 < len(text) and text[index + 1] == "|":
+            current.append("|")
+            index += 2
+            continue
+        if char == "|":
+            cells.append("".join(current).strip())
+            current = []
+            index += 1
+            continue
+        current.append(char)
+        index += 1
+    cells.append("".join(current).strip())
+    return cells
+
+
+def _is_table_row(raw: str) -> bool:
+    stripped = raw.strip()
+    if _LIST_START.match(stripped) is not None:
+        return False
+    return _has_unescaped_pipe(stripped)
+
+
+def _states_problems(
+    text: str, touchpoints: Sequence[tuple[str, str, str]], facts: RepoFacts | None
+) -> list[str]:
+    visible = _visible_lines(text)
+    nonempty = [line for line in visible if line.text is not None and line.text.strip()]
+    if not nonempty:
+        return [
+            "blueprint: ### States and failures holds no content outside fenced blocks; "
+            "write none, a list of failures, or a Markdown table"
+        ]
+    if not any(_is_table_row(line.text or "") for line in nonempty):
+        joined = " ".join((line.text or "").strip() for line in nonempty)
+        if joined.strip().strip(".").lower() == _NONE:
+            return []
+    problems: list[str] = []
+    tables: list[list[_VisibleLine]] = []
+    list_found = False
+    index = 0
+    while index < len(visible):
+        line = visible[index]
+        raw = line.text
+        if raw is None or not raw.strip():
+            index += 1
+            continue
+        stripped = raw.strip()
+        if _LIST_START.match(stripped) is not None:
+            list_found = True
+            index += 1
+            continue
+        if raw[0] in " \t" and list_found:
+            index += 1
+            continue
+        if _is_table_row(raw):
+            table: list[_VisibleLine] = [line]
+            index += 1
+            while index < len(visible):
+                following = visible[index]
+                following_text = following.text
+                if (
+                    following_text is None
+                    or not following_text.strip()
+                    or following.number != table[-1].number + 1
+                    or not _is_table_row(following_text)
+                ):
+                    break
+                table.append(following)
+                index += 1
+            tables.append(table)
+            continue
+        problems.append(
+            "blueprint: ### States and failures must be none, a list of failures, or a "
+            f'Markdown table; bad line "{stripped}"'
+        )
+        index += 1
+    if not tables and not list_found and not problems:
+        problems.append(
+            "blueprint: ### States and failures must be none, a list of failures, or a "
+            "Markdown table"
+        )
+    if not tables:
+        return problems
+    new_paths: set[str] = set()
+    new_directories: tuple[str, ...] = ()
+    if facts is not None:
+        new_paths = set(_valid_new_paths(touchpoints, facts))
+        new_directories = tuple(path for path in new_paths if path.endswith("/"))
+    for table in tables:
+        problems.extend(_table_problems(table, facts, new_paths, new_directories))
+    return problems
+
+
+def _row_label(line: _VisibleLine) -> str:
+    return f'row {line.number} "{(line.text or "").strip()}"'
+
+
+def _table_problems(
+    rows: Sequence[_VisibleLine],
+    facts: RepoFacts | None,
+    new_paths: frozenset[str] | set[str],
+    new_directories: tuple[str, ...],
+) -> list[str]:
+    problems: list[str] = []
+    prefix = "blueprint: ### States and failures"
+    header = _split_row(rows[0].text or "")
+    if len(header) < 2:
+        problems.append(f"{prefix} {_row_label(rows[0])}: table needs at least two columns")
+    if len(rows) < 2 or not all(
+        _SEPARATOR_CELL.fullmatch(cell) for cell in _split_row(rows[1].text or "")
+    ):
+        bad = rows[1] if len(rows) > 1 else rows[0]
+        problems.append(f"{prefix} {_row_label(bad)}: table needs a separator row after the header")
+    expected = len(header)
+    cells_by_row: list[tuple[_VisibleLine, list[str]]] = []
+    for row in rows:
+        cells = _split_row(row.text or "")
+        cells_by_row.append((row, cells))
+        if len(cells) != expected:
+            problems.append(
+                f"{prefix} {_row_label(row)}: has {len(cells)} cells, expected {expected}"
+            )
+        if any(not cell for cell in cells):
+            problems.append(f"{prefix} {_row_label(row)}: has an empty cell")
+    data_rows = cells_by_row[2:] if len(cells_by_row) >= 2 else []
+    if not data_rows:
+        problems.append(f"{prefix} {_row_label(rows[0])}: table needs at least one state row")
+    forms = None if facts is None else facts.proof_forms
+    has_risk = False
+    for row, cells in data_rows:
+        if len(cells) != expected:
+            continue
+        if not any(cell.startswith(_RISK_PREFIX) for cell in cells):
+            continue
+        has_risk = True
+        if forms is None:
+            continue
+        spans = _code_spans(" ".join(cells))
+        accepted = False
+        tests: list[tuple[str, str]] = []
+        for _, _, code in spans:
+            if code in forms.check_ids:
+                accepted = True
+                continue
+            if (test := _proof_test_file(code, forms)) is not None:
+                accepted = True
+                tests.append(test)
+                continue
+            program = _command_program(code)
+            if program is not None and program in forms.programs:
+                accepted = True
+        if not accepted:
+            problems.append(
+                f"{prefix} {_row_label(row)}: risky cell has no proof in a Proof intent form"
+            )
+        for code, path in tests:
+            if (
+                facts is not None
+                and path not in facts.files
+                and path not in new_paths
+                and not _under_new_directory(path, new_directories)
+            ):
+                problems.append(
+                    f"{prefix} {_row_label(row)}: risky cell test file {code} "
+                    f"is not at merge base {facts.merge_base[:12]} and is not a new touchpoint"
+                )
+    if not has_risk:
+        row = data_rows[0][0] if data_rows else rows[0]
+        problems.append(
+            f"{prefix} {_row_label(row)}: table has no risky cell that starts with {_RISK_PREFIX}"
+        )
     return problems
 
 
