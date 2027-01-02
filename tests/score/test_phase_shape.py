@@ -139,7 +139,7 @@ def test_the_phase_outline_brief_states_the_shape_rules() -> None:
         "A milestone is one outcome, a phase is one proof and a work item is the context of one agent"
         in brief
     )
-    assert "two reasons to split" in brief
+    assert "can run in parallel, or a risky part must be proven first" in brief
     assert "one major risk" in brief
     assert "1,000 to 3,000 changed lines" in brief
     assert "foundation phase" in brief

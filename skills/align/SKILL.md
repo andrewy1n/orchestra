@@ -45,8 +45,9 @@ request merges.
    one proof and a work item is the context of one agent. Give each
    phase one major risk and a `## Shape` section with one `- Risk:`
    line, a `- Size:` target of 1,000 to 3,000 changed lines, and a
-   `- Files:` line. Split a phase only for more than one major risk or
-   more than 3,000 changed lines. Start a milestone with a foundation
+   `- Files:` line. Split work into phases only when the parts can run in
+   parallel, or when a risky part must be proven first. A size outside the
+   target is not a reason to split. Start a milestone with a foundation
    phase when later phases need shared types, configuration or API.
    Skip milestones when every phase stands alone. Do not write
    `score:specification`, `score:design`,

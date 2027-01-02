@@ -50,10 +50,12 @@ after writing it. Earlier phases are done or live in the same effort with a
 lower ordinal.
 
 A milestone is one outcome, a phase is one proof and a work item is the context
-of one agent. A phase has one major risk and targets 1,000 to 3,000 changed
-lines. Start a milestone with a foundation phase when later phases need shared
-types, configuration or API. Split a phase only for more than one major risk or
-more than 3,000 changed lines.
+of one agent. Split work into phases only when the parts can run in parallel, or
+when a risky part must be proven first. Parts can run in parallel when they share
+no files and no undecided design. Give each phase one major risk and target 1,000
+to 3,000 changed lines. A size outside the target is a sign to check the split,
+not a reason to split. Start a milestone with a foundation phase when later phases
+need shared types, configuration or API.
 
 The optional `## Shape` section of a phase outline records one or more
 `- Risk: <text>` lines, one `- Size: <changed lines>` line with a positive whole
@@ -69,7 +71,7 @@ Blueprint template version 4 adds `### States and failures` inside
 `## Contract`. It holds `none`, a list of failures, or Markdown state tables.
 A table has at least two columns, a separator row, at least one state row, the
 same cell count in each row and no empty cell. Each risky cell starts with
-`[risk]` and names a proof that `### Proof intent` accepts. A risky cell is for
+`[risk]` and names its own proof, inside that cell, that `### Proof intent` accepts. A risky cell is for
 an interrupted, cancelled, retried, resumed, stale or invalid state that the
 phase must handle. Ask which callers see a new error and whether the phase adds
 an entry to a protected guard list.

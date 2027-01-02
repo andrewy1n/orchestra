@@ -1238,7 +1238,7 @@ def test_version_4_accepts_a_table_with_a_risk_and_an_escaped_pipe(repo: Project
             "",
             "| State | Handling | Proof |",
             "| --- | --- | --- |",
-            "| [risk] Interrupted | Resume from the saved point \\| keep the lock | `tests/old/test_module.py` |",
+            "| Interrupted | [risk] Resume from the saved point \\| keep the lock: `tests/old/test_module.py` | none |",
             "| Retried | Use the same attempt key | `tests/old/test_module.py` |",
         ]
     )
@@ -1252,7 +1252,7 @@ def test_version_4_accepts_a_new_touchpoint_as_a_risk_proof(repo: Project) -> No
         [
             "| State | Proof |",
             "| --- | --- |",
-            "| [risk] Invalid | `tests/old/test_new.py` |",
+            "| Invalid | [risk] `tests/old/test_new.py` |",
         ]
     )
     _v4(repo, _states(table))
@@ -1314,8 +1314,8 @@ def test_version_4_names_a_missing_empty_or_prose_section(
             "[risk] Invalid",
         ),
         (
-            "| State | Proof |\n| --- | --- |\n| [risk] Invalid | `tests/old/test_gone.py` |",
-            "[risk] Invalid",
+            "| State | Proof |\n| --- | --- |\n| Invalid | [risk] `tests/old/test_gone.py` |",
+            "Invalid",
         ),
     ],
 )
@@ -1334,7 +1334,7 @@ def test_version_4_reports_a_test_file_absent_at_the_merge_base(repo: Project) -
         [
             "| State | Proof |",
             "| --- | --- |",
-            "| [risk] Invalid | `tests/old/test_gone.py` |",
+            "| Invalid | [risk] `tests/old/test_gone.py` |",
         ]
     )
     _v4(repo, _states(table))
@@ -1342,6 +1342,37 @@ def test_version_4_reports_a_test_file_absent_at_the_merge_base(repo: Project) -
     problems = _problems(repo)
 
     assert any("tests/old/test_gone.py" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("proof", ["`tests/old/test_module.py`", "`unit`", "`uv run pytest -q`"])
+def test_version_4_accepts_each_proof_form_in_every_risky_cell(repo: Project, proof: str) -> None:
+    _v4(
+        repo,
+        _states(
+            "| State | Cancel | Crash |\n| --- | --- | --- |\n"
+            f"| Running | [risk] Stops: {proof} | [risk] Resumes: {proof} |"
+        ),
+    )
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "| Running | [risk] Stops: `tests/old/test_module.py` | [risk] Resumes |",
+        "| `tests/old/test_module.py` | [risk] Resumes | Cannot happen |",
+    ],
+)
+def test_version_4_refuses_a_risky_cell_whose_proof_is_in_another_cell(
+    repo: Project, row: str
+) -> None:
+    _v4(repo, _states(f"| State | Cancel | Crash |\n| --- | --- | --- |\n{row}"))
+
+    (problem,) = _problems(repo)
+
+    assert "### States and failures" in problem
+    assert 'risky cell "[risk] Resumes" has no proof' in problem
 
 
 @pytest.mark.parametrize(("version", "body"), [(2, V2_BODY), (3, V3_BODY)])

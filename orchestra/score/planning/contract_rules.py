@@ -766,6 +766,40 @@ def _row_label(line: _VisibleLine) -> str:
     return f'row {line.number} "{(line.text or "").strip()}"'
 
 
+def _risky_cell_problems(
+    cell: str,
+    forms: ProofForms,
+    facts: RepoFacts,
+    new_paths: frozenset[str] | set[str],
+    new_directories: tuple[str, ...],
+) -> list[str]:
+    accepted = False
+    problems: list[str] = []
+    for _, _, code in _code_spans(cell):
+        if code in forms.check_ids:
+            accepted = True
+            continue
+        if (test := _proof_test_file(code, forms)) is not None:
+            accepted = True
+            _, path = test
+            if (
+                path not in facts.files
+                and path not in new_paths
+                and not _under_new_directory(path, new_directories)
+            ):
+                problems.append(
+                    f"risky cell test file {code} is not at merge base "
+                    f"{facts.merge_base[:12]} and is not a new touchpoint"
+                )
+            continue
+        program = _command_program(code)
+        if program is not None and program in forms.programs:
+            accepted = True
+    if not accepted:
+        problems.append(f'risky cell "{cell}" has no proof in a Proof intent form')
+    return problems
+
+
 def _table_problems(
     rows: Sequence[_VisibleLine],
     facts: RepoFacts | None,
@@ -801,39 +835,16 @@ def _table_problems(
     for row, cells in data_rows:
         if len(cells) != expected:
             continue
-        if not any(cell.startswith(_RISK_PREFIX) for cell in cells):
-            continue
-        has_risk = True
-        if forms is None:
-            continue
-        spans = _code_spans(" ".join(cells))
-        accepted = False
-        tests: list[tuple[str, str]] = []
-        for _, _, code in spans:
-            if code in forms.check_ids:
-                accepted = True
+        for cell in cells:
+            if not cell.startswith(_RISK_PREFIX):
                 continue
-            if (test := _proof_test_file(code, forms)) is not None:
-                accepted = True
-                tests.append(test)
-                continue
-            program = _command_program(code)
-            if program is not None and program in forms.programs:
-                accepted = True
-        if not accepted:
-            problems.append(
-                f"{prefix} {_row_label(row)}: risky cell has no proof in a Proof intent form"
-            )
-        for code, path in tests:
-            if (
-                facts is not None
-                and path not in facts.files
-                and path not in new_paths
-                and not _under_new_directory(path, new_directories)
-            ):
-                problems.append(
-                    f"{prefix} {_row_label(row)}: risky cell test file {code} "
-                    f"is not at merge base {facts.merge_base[:12]} and is not a new touchpoint"
+            has_risk = True
+            if forms is not None and facts is not None:
+                problems.extend(
+                    f"{prefix} {_row_label(row)}: {problem}"
+                    for problem in _risky_cell_problems(
+                        cell, forms, facts, new_paths, new_directories
+                    )
                 )
     if not has_risk:
         row = data_rows[0][0] if data_rows else rows[0]

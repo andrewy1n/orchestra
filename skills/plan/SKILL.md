@@ -54,7 +54,7 @@ canon supersede --type score:phase --id <phase-id> \
    Version 4 requires `### States and failures` inside `## Contract`: `none`, a
    list of failures, or state tables. A risky cell starts `[risk]`, is a cell for
    an interrupted, cancelled, retried, resumed, stale or invalid state, and names
-   a proof. Ask which callers see a new error and whether the phase adds an entry
+   its own proof. Ask which callers see a new error and whether the phase adds an entry
    to a protected guard list. Keep a reason as ``- Keep `<id>`: <reason>``.
    Version 3 needs `### Demonstrations`; version 2 needs nested contract and
    proof lines, `edit`/`new` touchpoints and `### Dependents`. Each proof names

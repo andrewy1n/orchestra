@@ -246,7 +246,7 @@ BLUEPRINT_V4 = Template(
                     "States and failures",
                     placeholder=(
                         "none, a list of failures, or Markdown tables whose risky cells start"
-                        " with [risk] and name a proof"
+                        " with [risk] and each name their own proof"
                     ),
                 ),
                 Heading("Non-goals", placeholder="- <what the phase does not do>"),
@@ -352,9 +352,12 @@ def phase_outline_brief() -> str:
         "Phase `## Outcome` stays the delivery result that `close` reads. "
         "It is not an outline heading.\n\n"
         "A milestone is one outcome, a phase is one proof and a work item is the "
-        "context of one agent. A phase has one major risk. There are two reasons "
-        "to split a phase: it carries more than one major risk, or it would exceed "
-        "3,000 changed lines. Target 1,000 to 3,000 changed lines per phase. Start "
+        "context of one agent. Split work into phases only for two reasons: the parts "
+        "can run in parallel, or a risky part must be proven first. Parts can run in "
+        "parallel when they share no files and no undecided design. Keep other work in "
+        "one phase, because each extra phase in a row repeats the verification cost. "
+        "Give each phase one major risk. Target 1,000 to 3,000 changed lines per phase. "
+        "A size outside the target is a sign to check the split, not a reason to split. Start "
         "a milestone with a foundation phase when later phases need shared types, "
         "config and API.\n\n"
         "Write the optional `## Shape` section after `## Approach` with one or more "
@@ -412,8 +415,8 @@ def blueprint_brief() -> str:
         "a list of failures, or one or more Markdown tables with an optional list. Each "
         "table has at least two columns, a separator row, at least one state row, the "
         "same number of cells in every row and no empty cell. A risky cell starts with "
-        "`[risk]`. Each risky cell names at least one proof accepted by `### Proof "
-        "intent`, and each table has at least one risky cell. A fenced block is "
+        "`[risk]`. Each risky cell names its own proof, inside that cell, in a form "
+        "that `### Proof intent` accepts. Each table has at least one risky cell. A fenced block is "
         "ignored. Write a state table when the phase must handle a state that changes "
         "more than once or a failure path. A risky cell is a cell for an interrupted, "
         "cancelled, retried, resumed, stale or invalid state that the phase must "

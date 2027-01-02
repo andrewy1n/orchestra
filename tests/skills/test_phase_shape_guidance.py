@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+
+import pytest
 from conftest import REPO_ROOT
 
 from orchestra.conductor.briefs.render import render_skill_brief
@@ -17,12 +20,31 @@ def test_phase_outline_brief_states_the_shape_rules() -> None:
         "A milestone is one outcome, a phase is one proof and a work item is the context of one agent"
         in brief
     )
-    assert "two reasons to split" in brief
     assert "one major risk" in brief
     assert "1,000 to 3,000 changed lines" in brief
     assert "foundation phase" in brief
     assert "shared types, config and API" in brief
     assert "## Shape" in brief
+
+
+def _split_texts() -> list[tuple[str, str]]:
+    return [
+        ("outline brief", phase_outline_brief()),
+        ("align brief", render_skill_brief("align")),
+        ("plan brief", render_skill_brief("plan")),
+        ("align skill", _skill("align")),
+        ("workflow doc", (REPO_ROOT / "docs/workflow.md").read_text(encoding="utf-8")),
+    ]
+
+
+@pytest.mark.parametrize(("name", "text"), _split_texts())
+def test_work_splits_only_for_parallel_parts_or_a_risky_part_first(name: str, text: str) -> None:
+    flat = re.sub(r"\s+", " ", text)
+
+    assert "can run in parallel, or" in flat, name
+    assert "a risky part must be proven first" in flat, name
+    assert "not a reason to split" in flat, name
+    assert "Split a phase only for more than one major risk" not in flat, name
 
 
 def test_align_brief_and_skill_show_the_graph_and_longest_chain() -> None:
