@@ -144,7 +144,7 @@ describe("Shipped page", () => {
 			{ state: "loading", changes: [] },
 			available(phaseChange),
 		);
-		expect(all('[data-loading-skeleton="shipped"]')).toHaveLength(1);
+		expect(all('[data-loading="shipped"]')).toHaveLength(1);
 		await vi.advanceTimersByTimeAsync(2_100);
 		flushSync();
 		expect(all("[data-shipped-phase]")).toHaveLength(1);

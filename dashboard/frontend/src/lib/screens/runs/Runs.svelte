@@ -1,9 +1,11 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import LoadingSkeleton from "$lib/parts/LoadingSkeleton.svelte";
+  import Loadable from "$lib/parts/loading/Loadable.svelte";
+  import { runsSample } from "$lib/parts/loading/samples";
   import { live } from "$lib/state/live.svelte";
   import { polling } from "$lib/state/polling.svelte";
   import { runs } from "$lib/state/runs.svelte";
+  import type { RunsResponse } from "../../../api-types";
   import LiveLine from "../story/LiveLine.svelte";
   import RunCard from "./RunCard.svelte";
   import RunFigure from "./RunFigure.svelte";
@@ -13,11 +15,18 @@
 
   let log = $state<RunLog>();
 
-  const entries = $derived(runs.data ? runEntries(runs.data, runs.now) : []);
-  const active = $derived((runs.data?.phases ?? []).filter(({ state }) => state === "running" || state === "stopped"));
   const titles = $derived(new Map((polling.snapshot?.efforts ?? []).flatMap((effort) => effort.phases.map((phase) => [phase.subject, phase.title]))));
-  const unlisted = $derived(live.runs.filter((run) => !active.some(({ subject }) => subject === run.phase)));
-  const older = $derived(runs.data?.older ?? 0);
+
+  function board(data: RunsResponse) {
+    const entries = runEntries(data, runs.now);
+    const active = data.phases.filter(({ state }) => state === "running" || state === "stopped");
+    return {
+      entries,
+      active,
+      unlisted: live.runs.filter((run) => !active.some(({ subject }) => subject === run.phase)),
+      older: data.older ?? 0,
+    };
+  }
 
   async function openRun(id: string): Promise<void> {
     log?.open(id);
@@ -34,39 +43,44 @@
   <h1>Runs</h1>
   {#if runs.error}
     <p class="error-note" role="alert">Runs unavailable. {runs.error}</p>
-  {:else if !runs.data}
-    <LoadingSkeleton screen="runs" />
   {:else}
-    {#if entries.length}
-      <RunFigure {entries} counts={countTones(entries)} onopen={openRun} />
-    {/if}
-    <div class="board">
-      <div class="active" data-runs-active>
-        {#each unlisted as run (run.phase)}
-          <article class="surface unlisted" data-run-card={run.phase} data-run-state="running">
-            <b>{titles.get(run.phase) ?? run.phase}</b>
-            <LiveLine {run} />
-          </article>
-        {/each}
-        {#each active as phase (phase.subject)}
-          <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
-        {/each}
-        {#if !active.length && !unlisted.length}
-          <p class="quiet">{quietText(entries[0], runs.now)}</p>
+    <Loadable data={runs.data} sample={runsSample} label="runs">
+      {#snippet children(data)}
+        {@const { entries, active, unlisted, older } = board(data)}
+        <div>
+        {#if entries.length}
+          <RunFigure {entries} counts={countTones(entries)} onopen={openRun} />
         {/if}
-      </div>
-      {#if entries.length}
-        <div class="log">
-          <RunLog bind:this={log} {entries} now={runs.now} />
+        <div class="board">
+          <div class="active" data-runs-active>
+            {#each unlisted as run (run.phase)}
+              <article class="surface unlisted" data-run-card={run.phase} data-run-state="running">
+                <b>{titles.get(run.phase) ?? run.phase}</b>
+                <LiveLine {run} />
+              </article>
+            {/each}
+            {#each active as phase (phase.subject)}
+              <RunCard {phase} latest={entries.find(({ run }) => run.phase === phase.subject)} now={runs.now} />
+            {/each}
+            {#if !active.length && !unlisted.length}
+              <p class="quiet">{quietText(entries[0], runs.now)}</p>
+            {/if}
+          </div>
+          {#if entries.length}
+            <div class="log">
+              <RunLog bind:this={log} {entries} now={runs.now} />
+            </div>
+            <div class="aside">
+              <RunSummary {entries} phases={data.phases} runners={runs.runners} runnersError={runs.runnersError} />
+            </div>
+          {/if}
         </div>
-        <div class="aside">
-          <RunSummary {entries} phases={runs.data.phases} runners={runs.runners} runnersError={runs.runnersError} />
+        {#if older}
+          <p class="older" data-runs-older>{plural(older, "older run")} not shown.</p>
+        {/if}
         </div>
-      {/if}
-    </div>
-    {#if older}
-      <p class="older" data-runs-older>{plural(older, "older run")} not shown.</p>
-    {/if}
+      {/snippet}
+    </Loadable>
   {/if}
 </section>
 

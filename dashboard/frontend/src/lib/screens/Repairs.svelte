@@ -5,6 +5,7 @@
   import Search from "@lucide/svelte/icons/search";
   import UserRound from "@lucide/svelte/icons/user-round";
   import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
+  import { listSample } from "$lib/parts/loading/samples";
   import { polling } from "$lib/state/polling.svelte";
   import { getJson } from "../../api";
   import type { RepairDetail, RepairsResponse } from "../../api-types";
@@ -70,11 +71,6 @@
     <h1>Repairs</h1>
     <p class="error-note" role="alert">Repairs unavailable. {error}</p>
   </section>
-{:else if !data}
-  <section class="page" data-repairs-index>
-    <h1>Repairs</h1>
-    <p class="empty-note" role="status">Loading repairs…</p>
-  </section>
 {:else}
-  <ItemList title="Repairs" noun="repairs" {groups} data-repairs-index />
+  <ItemList title="Repairs" noun="repairs" groups={data ? groups : null} sample={listSample} data-repairs-index />
 {/if}

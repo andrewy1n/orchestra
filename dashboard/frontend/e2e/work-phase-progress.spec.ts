@@ -7,6 +7,7 @@ import type {
 	Progress,
 } from "../src/api-types.js";
 import { expectNoHorizontalScroll } from "./blueprint-support.ts";
+import { waitForPage } from "./loaded.ts";
 
 const progress: Progress = {
 	weight: "light",
@@ -476,6 +477,7 @@ test("@r10 phase page shows the stepper, PR badge, Next line, and tabs", async (
 	page,
 }) => {
 	await page.goto("/#/phase/e2e-alpha/e2e-phase");
+	await waitForPage(page, "phase");
 	const stages = page.locator("[data-phase-page] [data-stage]");
 	await expect(stages).toHaveCount(6);
 	await expect(stages.nth(1)).toHaveAttribute("data-state", "current");
@@ -493,6 +495,7 @@ test("@r8 a phase without a blueprint shows three sections and no tabs", async (
 	page,
 }) => {
 	await page.goto("/#/phase/e2e-alpha/e2e-chain");
+	await waitForPage(page, "phase");
 	const sections = page.locator("[data-phase-page] [data-phase-section]");
 	await expect(sections).toHaveCount(3);
 	await expect(page.locator("[data-phase-tabs]")).toHaveCount(0);
@@ -521,6 +524,7 @@ for (const width of [390, 1280]) {
 			);
 			for (const phase of ["e2e-phase", "e2e-chain"]) {
 				await page.goto(`/#/phase/e2e-alpha/${phase}`);
+				await waitForPage(page, "phase");
 				await expect(page.locator("[data-phase-title]")).toBeVisible();
 				const sizes = await page.evaluate(() => ({
 					scroll: document.documentElement.scrollWidth,
