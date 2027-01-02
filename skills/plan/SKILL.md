@@ -47,11 +47,10 @@ canon supersede --type score:phase --id <phase-id> \
 
 3. Write the blueprint body with `orchestra plan scaffold <phase-slug>`.
    For a first plan, use the latest `template_version` in the template.
-   For a narrow replan, keep the active blueprint's version and change only
-   the affected parts. When the user
-   asks for a full replan to move versions, pass `--full-replan` to scaffold
-   and set `template_version` to the latest in the supersede. Follow the generated
-   blueprint template in `orchestra workflow brief --skill plan`.
+   For a narrow replan, keep the active blueprint's version and change only the
+   affected parts. To move versions with a full replan, pass `--full-replan` to
+   scaffold and set `template_version` to the latest in the supersede. Follow the
+   generated blueprint template in `orchestra workflow brief --skill plan`.
    Version 4 requires `### States and failures` inside `## Contract`: `none`, a
    list of failures, or state tables. A risky cell starts `[risk]`, is a cell for
    an interrupted, cancelled, retried, resumed, stale or invalid state, and names
@@ -59,9 +58,10 @@ canon supersede --type score:phase --id <phase-id> \
    to a protected guard list. Keep a reason as ``- Keep `<id>`: <reason>``.
    Version 3 needs `### Demonstrations`; version 2 needs nested contract and
    proof lines, `edit`/`new` touchpoints and `### Dependents`. Each proof names
-   a test file matching `[verification] test_paths`, a check ID or configured
-   check program; `On-violation` is optional for none. Shape rules are in the
-   brief: one major risk, 1,000 to 3,000 lines, a foundation phase for shared types, config and API.
+   a test file matching `[verification] test_paths`, a check ID from `[checks]`,
+   or a backticked command whose program a configured check uses; `On-violation`
+   is optional for none. Shape rules are in the brief: one major risk, 1,000 to 3,000
+   lines, a foundation phase for shared types, config and API.
    Decide the work items before you create the blueprint. Start with one for the
    whole phase. Split it only for a reason that the template allows, and write
    that reason in `### Local decisions`.
