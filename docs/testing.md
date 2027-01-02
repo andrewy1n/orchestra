@@ -265,8 +265,8 @@ that names the path or cause, or record the failure where the operator sees it.
 | Biome plugin [`fail-loud.grit`](../dashboard/frontend/lint/fail-loud.grit) | a frontend `catch` that is empty or only returns a placeholder |
 
 A placeholder is `None`, `False`, `0`, an empty value, an empty constructor or a
-name that says default, fallback or empty. Ruff reports `SIM105`, which would
-rewrite `try`/`except`/`pass` into `contextlib.suppress`.
+name that says default, fallback or empty. Ruff ignores `SIM105`, which rewrites
+`try`/`except`/`pass` into `contextlib.suppress`.
 
 When the product contract defines the substitute, suppress the rule and give the
 reason. A suppression without a reason fails.

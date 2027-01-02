@@ -198,7 +198,8 @@ select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "ERA"]
 extend-select = [
     "TID251", "BLE001", "S110", "S112", "TRY002", "TRY201", "TRY203", "TRY400", "TRY401",
 ]
-ignore = ["E501"]
+# SIM105 rewrites try/except/pass into contextlib.suppress, which hides the failure.
+ignore = ["E501", "SIM105"]
 allowed-confusables = ["–", "×"]
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
