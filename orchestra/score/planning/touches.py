@@ -8,6 +8,7 @@ from itertools import product
 
 from orchestra.canon.types import Record
 from orchestra.score.planning.work_item import read_work_item
+from orchestra.tools.path_pattern import invalid_pattern
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ def validate_touches(item: Record) -> TouchValidation:
     patterns: list[TouchPattern] = []
     issues: list[TouchIssue] = []
     for declaration in task.touches:
-        message = _invalid_declaration(declaration)
+        message = invalid_pattern(declaration)
         if message is not None:
             issues.append(TouchIssue(subject, declaration, message))
             continue
@@ -91,29 +92,6 @@ def overlap(left: TouchPattern, right: TouchPattern) -> str | None:
             next_left = left_position if left_segment.globstar else left_position + 1
             next_right = right_position if right_segment.globstar else right_position + 1
             pending.append((next_left, next_right, (*path, witness), True))
-    return None
-
-
-def _invalid_declaration(value: str) -> str | None:
-    if not value:
-        return "path must not be empty"
-    if value.startswith("/"):
-        return "path must be repository-relative"
-    if len(value) >= 2 and value[0] in string.ascii_letters and value[1] == ":":
-        return "path must not have a drive prefix"
-    if "\\" in value:
-        return "backslashes are not supported"
-    if "\x00" in value:
-        return "NUL is not supported"
-    for part in value.split("/"):
-        if not part:
-            return "path must not contain empty segments"
-        if part in {".", ".."}:
-            return "path must not contain '.' or '..' segments"
-        if any(char in part for char in "[]{}"):
-            return "brackets and braces are not supported"
-        if "**" in part and part != "**":
-            return "'**' must occupy a whole path segment"
     return None
 
 

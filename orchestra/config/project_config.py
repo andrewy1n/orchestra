@@ -14,6 +14,7 @@ from orchestra.canon.extensions import PluginCatalogError, resolve_plugin
 from orchestra.canon.types import JsonObject, JsonValue
 from orchestra.tools.errors import OrchestraError, ToolError, ToolNotFoundError
 from orchestra.tools.git import Git
+from orchestra.tools.path_pattern import DEFAULT_TEST_PATHS, invalid_pattern
 
 CONFIG_PATH = "orchestra.toml"
 BEFORE_IMAGES = ".suite/capture-base"
@@ -394,6 +395,7 @@ class VerificationConfig:
     domains: Mapping[str, tuple[Dimension, ...]] = field(
         default_factory=lambda: dict(DEFAULT_DOMAIN_PROFILES)
     )
+    test_paths: tuple[str, ...] = DEFAULT_TEST_PATHS
     full_suite: Literal["ci", "local"] | None = None
     suites: tuple[str, ...] = ()
 
@@ -1165,16 +1167,38 @@ def _parse_verification(value: object) -> VerificationConfig:
         return VerificationConfig()
     raw = toml_table(value, "verification")
     for key in raw:
-        if key not in {"trust_surface", "domains", "full_suite", "runners", "routing"}:
+        if key not in {
+            "trust_surface",
+            "domains",
+            "test_paths",
+            "full_suite",
+            "runners",
+            "routing",
+        }:
             raise ProjectConfigError(
                 f"verification.{key} is an unknown key; "
-                "use trust_surface, domains, full_suite, runners or routing"
+                "use trust_surface, domains, test_paths, full_suite, runners or routing"
             )
     return VerificationConfig(
         trust_surface=_parse_trust_surface(raw.get("trust_surface")),
         domains=_parse_domains(raw.get("domains")),
+        test_paths=_parse_test_paths(raw.get("test_paths")),
         full_suite=_parse_full_suite_mode(raw.get("full_suite")),
     )
+
+
+def _parse_test_paths(value: object) -> tuple[str, ...]:
+    if value is None:
+        return DEFAULT_TEST_PATHS
+    label = "verification.test_paths"
+    paths = string_list(value, label)
+    if not paths:
+        raise ProjectConfigError(f"{label} must not be empty")
+    for pattern in paths:
+        message = invalid_pattern(pattern)
+        if message is not None:
+            raise ProjectConfigError(f"{label} pattern {pattern!r}: {message}")
+    return tuple(paths)
 
 
 def _parse_full_suite_mode(value: object) -> Literal["ci", "local"] | None:

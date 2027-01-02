@@ -23,6 +23,15 @@ so coverage never records the link. Selected files run in separate `pytest -n au
 calls, one per coverage-map batch `--confcutdir` and per `conftest.py` directory
 that would collide in one process.
 
+### Blueprint proofs
+
+For a blueprint at `template_version` 2 or later, each `### Proof intent` line names
+a test file, a check ID from `[checks]`, or a command whose program a configured
+check uses. `[verification].test_paths` holds the repository-relative patterns that
+match a test file proof. Its default is `["tests/**/*.py"]`. The patterns use the
+same language as work-item `touches`. A value that is not a non-empty list of valid
+patterns raises `ProjectConfigError` that names `verification.test_paths`.
+
 ### Selection rules
 
 `test-impacted` never runs the full suite. A test path in the map that no longer

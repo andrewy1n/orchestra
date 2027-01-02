@@ -226,12 +226,26 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True)
 
 
+CHECK_CONFIG = (
+    '\n[checks.unit]\nkind = "dynamic"\ncommand = "uv run pytest"\n'
+    '\n[checks.web]\nkind = "static"\ncommand = "npm test"\n'
+    '\n[checks.review]\nkind = "review"\nplugin = "review"\n'
+)
+REPO_CONFIG = PROJECT_CONFIG + CHECK_CONFIG + '[verify.test-impacted]\nbatches = [["tests/old"]]\n'
+
+
+def _proof_refusal(span: str, name: str = "Post") -> str:
+    return (
+        f"blueprint: R1 Proof intent {name}: code spans `{span}` match no proof form; "
+        "test path patterns: tests/**/*.py; allowed programs: npm, uv; "
+        "a check ID from [checks] is also allowed"
+    )
+
+
 @pytest.fixture
 def repo(project: Project) -> Project:
     root = project.project_root
-    (root / "orchestra.toml").write_text(
-        PROJECT_CONFIG + '[verify.test-impacted]\nbatches = [["tests/old"]]\n', encoding="utf-8"
-    )
+    (root / "orchestra.toml").write_text(REPO_CONFIG, encoding="utf-8")
     (root / "tests" / "old").mkdir(parents=True)
     (root / "tests" / "old" / "test_module.py").write_text("", encoding="utf-8")
     (root / "module.py").write_text("", encoding="utf-8")
@@ -286,9 +300,43 @@ def test_a_proof_that_names_an_absent_test_file_is_named(repo: Project) -> None:
     assert problem.startswith("blueprint: R1 Proof intent Post: test file tests/old/test_gone.py ")
 
 
-@pytest.mark.parametrize("word", ["uv", "uvx", "pytest", "orchestra", "canon", "npm"])
+@pytest.mark.parametrize("word", ["uv", "npm"])
 def test_a_proof_that_names_a_command_passes(repo: Project, word: str) -> None:
     _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", f"`{word} --help`"))
+
+    assert _problems(repo) == ()
+
+
+@pytest.mark.parametrize("check_id", ["unit", "review"])
+def test_a_proof_that_names_a_check_id_passes(repo: Project, check_id: str) -> None:
+    _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes", f"`{check_id}` passes"))
+
+    assert _problems(repo) == ()
+
+
+def test_each_configured_program_is_a_proof_command(repo: Project) -> None:
+    body = (
+        V2_BODY.replace("`tests/old/test_module.py` passes", "`uv run pytest` passes")
+        .replace("`tests/old/test_new.py` checks the raise", "`npm --prefix web test` fails")
+        .replace("- new `tests/old/test_new.py`\n", "")
+    )
+    _v2(repo, body)
+
+    assert _problems(repo) == ()
+
+
+def test_this_repository_config_accepts_uv_and_npm_proof_commands(repo: Project) -> None:
+    root = repo.project_root
+    repository_config = (Path(__file__).resolve().parents[2] / "orchestra.toml").read_text(
+        encoding="utf-8"
+    )
+    (root / "orchestra.toml").write_text(repository_config, encoding="utf-8")
+    body = (
+        V2_BODY.replace("`tests/old/test_module.py` passes", "`uv run pytest` passes")
+        .replace("`tests/old/test_new.py` checks the raise", "`npm --prefix dashboard test` fails")
+        .replace("- new `tests/old/test_new.py`\n", "")
+    )
+    _v2(repo, body)
 
     assert _problems(repo) == ()
 
@@ -303,9 +351,7 @@ def test_a_proof_entry_with_no_summary_passes(repo: Project) -> None:
 def test_a_proof_without_a_reference_is_refused(repo: Project, span: str) -> None:
     _v2(repo, V2_BODY.replace("`tests/old/test_module.py` passes.", f"`{span}`"))
 
-    assert _problems(repo) == (
-        "blueprint: R1 Proof intent Post: names no test file under tests/ and no backticked command",
-    )
+    assert _problems(repo) == (_proof_refusal(span),)
 
 
 def test_each_node_of_an_absent_test_file_is_named(repo: Project) -> None:
@@ -391,6 +437,94 @@ def test_a_config_read_failure_is_one_problem_that_names_the_config_file(repo: P
     [problem] = _problems(repo)
     assert problem.startswith(f"blueprint: cannot read {repo.project_root / 'orchestra.toml'}: ")
     assert "batches" in problem
+
+
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("missing", "required project config is missing"),
+        ("bad-toml", "invalid TOML"),
+        ("invalid-test-paths", "verification.test_paths"),
+        ("invalid-test-paths-type", "verification.test_paths"),
+    ],
+)
+@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("subdirectory", [False, True])
+def test_an_unreadable_config_is_one_problem(
+    repo: Project, kind: str, expected: str, version: int, subdirectory: bool
+) -> None:
+    root = repo.project_root
+    config = root / "orchestra.toml"
+    if kind == "missing":
+        config.unlink()
+    elif kind == "bad-toml":
+        config.write_text("[verify\n", encoding="utf-8")
+    elif kind == "invalid-test-paths":
+        config.write_text(
+            REPO_CONFIG + '\n[verification]\ntest_paths = ["tests/../x.py"]\n', encoding="utf-8"
+        )
+    else:
+        config.write_text(
+            REPO_CONFIG + '\n[verification]\ntest_paths = "tests/**/*.py"\n', encoding="utf-8"
+        )
+    body = V2_BODY if version == 2 else V3_BODY
+    _blueprint(repo, body, version=version, requirements=("R1",))
+    _item(repo, requirements=("R1",))
+    search_root = root
+    if subdirectory:
+        search_root = root / "sub"
+        search_root.mkdir()
+
+    problems = blueprint_problems(repo.records(), PHASE, search_root, project=repo)
+
+    assert len(problems) == 1
+    assert problems[0].startswith(f"blueprint: cannot read {root / 'orchestra.toml'}: ")
+    assert expected in problems[0]
+
+
+def test_a_config_problem_keeps_missing_line_touchpoint_and_dependent_problems(
+    repo: Project,
+) -> None:
+    root = repo.project_root
+    (root / "orchestra.toml").unlink()
+    body = (
+        _with("### Dependents\n\n- none", "### Dependents\n\n- `docs/gone.md`")
+        .replace("  - Pre: none\n", "")
+        .replace("- edit `module.py`", "- edit `gone.py`")
+    )
+    _blueprint(repo, body, version=2, requirements=("R1",))
+    _item(repo, requirements=("R1",))
+
+    problems = _problems(repo)
+
+    config_problems = [
+        p for p in problems if p.startswith(f"blueprint: cannot read {root / 'orchestra.toml'}: ")
+    ]
+    assert len(config_problems) == 1
+    assert "blueprint: R1 is missing the Pre: line" in problems
+    assert any("edit path is not at merge" in problem for problem in problems)
+    assert any("path docs/gone.md is not at merge base" in problem for problem in problems)
+    assert not any("Proof intent" in problem for problem in problems)
+
+
+def test_a_missing_batch_table_still_refuses_a_bad_proof(repo: Project) -> None:
+    root = repo.project_root
+    (root / "orchestra.toml").write_text(PROJECT_CONFIG, encoding="utf-8")
+    body = V2_BODY.replace("`tests/old/test_module.py` passes", "`README.md` passes")
+    _v2(repo, body)
+
+    problems = _problems(repo)
+
+    assert any(
+        "R1 Proof intent Post: code spans `README.md` match no proof form" in problem
+        and "no check runs a command" in problem
+        for problem in problems
+    )
+    assert any(
+        problem.startswith(f"blueprint: cannot read {root / 'orchestra.toml'}: ")
+        and "batches" in problem
+        for problem in problems
+    )
 
 
 def test_a_blueprint_with_no_new_test_file_needs_no_batches(repo: Project) -> None:
