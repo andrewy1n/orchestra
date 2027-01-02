@@ -251,7 +251,11 @@ either table the built-in `local` runner is the pool. A pool names one or more r
 `deliver start` validates the merged runner and routing tables during preflight and
 refuses an unknown adapter, an invalid adapter config, an unknown key, an undefined pool
 name, a runner named twice in the pool, an invalid policy, an invalid duration, or
-`prefer_remote_within` with the policy `preference`. See
+`prefer_remote_within` with the policy `preference`. The built-in `github-actions` adapter
+runs selected tests on GitHub Actions through `.github/workflows/remote-checks.yml`. It
+pushes a temporary branch and commit that become public to repository readers, then
+deletes the branch after the run. Reinstall Orchestra after an update because plugin ids
+and config shapes come from installed metadata. See
 [Check runners](verification.md#check-runners).
 
 ## Sandboxing and write checks

@@ -1,0 +1,106 @@
+name: remote-checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      groups:
+        description: JSON list of group numbers to run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(inputs.groups) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare request
+        id: prepare
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          REQUEST_DIR="$RUNNER_TEMP/remote-check"
+          mkdir -p "$REQUEST_DIR"
+          MESSAGE="$(git log -1 --format=%B)"
+          MESSAGE="$MESSAGE" GROUP="$GROUP" REQUEST_DIR="$REQUEST_DIR" WORKSPACE="$GITHUB_WORKSPACE" python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          commit = json.loads(os.environ["MESSAGE"])
+          groups = commit["groups"]
+          index = int(os.environ["GROUP"])
+          parts = groups[index]
+          request = {
+              "root": os.environ["WORKSPACE"],
+              "groups": parts,
+              "live_output": None,
+              "continue_after_failure": True,
+          }
+          Path(os.environ["REQUEST_DIR"], "request.json").write_text(
+              json.dumps(request, sort_keys=True), encoding="utf-8"
+          )
+          files = [name for part in parts for name in part["files"]]
+          needs_node = any(
+              name.startswith(("tests/packaging/", "tests/integration/", "tests/dashboard/"))
+              for name in files
+          )
+          needs_go = any(name.startswith("tests/integration/") for name in files)
+          needs_frontend = any(name.startswith("tests/packaging/") for name in files)
+          output = Path(os.environ["GITHUB_OUTPUT"])
+          with output.open("a", encoding="utf-8") as stream:
+              stream.write(f"needs_node={'true' if needs_node else 'false'}\n")
+              stream.write(f"needs_go={'true' if needs_go else 'false'}\n")
+              stream.write(f"needs_frontend={'true' if needs_frontend else 'false'}\n")
+          PY
+      - name: Check out task commit
+        run: git checkout -q --detach HEAD^
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          python-version: "3.11"
+          enable-cache: false
+      - run: uv sync --locked --group dev
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        if: steps.prepare.outputs.needs_node == 'true'
+        with:
+          node-version: 22
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.prepare.outputs.needs_go == 'true'
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Install frontend dependencies
+        if: steps.prepare.outputs.needs_frontend == 'true'
+        run: npm ci
+        working-directory: dashboard/frontend
+      - name: Build frontend
+        if: steps.prepare.outputs.needs_frontend == 'true'
+        run: npm run build
+        working-directory: dashboard/frontend
+      - name: Run selected tests
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          unset CI
+          uv run python -m orchestra.conductor.verification.runners.local_worker "$RUNNER_TEMP/remote-check"
+      - name: Upload result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: result-${{ matrix.group }}
+          path: ${{ runner.temp }}/remote-check/result.json
+          if-no-files-found: ignore
+          retention-days: 1

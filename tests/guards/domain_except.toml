@@ -1183,7 +1183,7 @@ reason = "treats an absent test-times file as no recorded times or speed samples
 
 [[handler]]
 path = "orchestra/tuner/selection/durations.py"
-function = "parse_junit_durations"
+function = "parse_junit_text_durations"
 catches = ["ValueError"]
 index = 0
 reason = "skips a JUnit case whose time attribute is not a number"
@@ -1534,6 +1534,139 @@ catches = ["DemoEvidenceError"]
 index = 0
 reason = "returns the failed demonstration seal as a blocker so deliver lands a Draft pull request"
 contract = "docs/guides/failure-contracts.md#Deliver lands a Draft when the demonstration seal fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["TypeError", "ValueError"]
+index = 0
+reason = "returns an unavailable estimate when the adapter config is invalid"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["OSError", "ToolError"]
+index = 0
+reason = "returns an unavailable estimate when git cannot read the worktree status"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.estimate"
+catches = ["ValueError"]
+index = 0
+reason = "returns an unavailable estimate that names a malformed test-times file"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.poll"
+catches = ["ToolError"]
+index = 0
+reason = "counts a failed GitHub request, returns not done for a few, and raises after the limit"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.cancel"
+catches = ["ToolError"]
+index = 0
+reason = "still removes the branch when the run lookup fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._record_ci"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "keeps the remote verdict when CI test times cannot be stored"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "continues cleanup when the remote branch listing fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a failed deletion of an old remote branch does not stop cleanup or the check"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 2
+reason = "continues cleanup when the local branch listing fails"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_old_branches"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 3
+reason = "a failed deletion of an old local branch does not stop cleanup or the check"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cancel_branch_run_best_effort"
+catches = ["ToolError"]
+index = 0
+reason = "cleanup cannot look up a run and still removes the branch"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cancel_branch_run_best_effort"
+catches = ["ToolError"]
+index = 1
+reason = "a refused run cancellation does not hide the start fault or cleanup"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "_read_times_or_default"
+catches = ["OSError", "ValueError"]
+index = 0
+reason = "uses default test times for grouping when the times file cannot be read"
+
+[[handler]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "_run_failure_cause"
+catches = ["ToolError"]
+index = 0
+reason = "still reports the failed run conclusion when job details cannot be read"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner.cancel"
+catches = ["ToolError"]
+index = 0
+reason = "best-effort run cancellation does not change the check result when GitHub refuses it"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_failed_start"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "a failed deletion of the remote branch during cleanup leaves the original fault"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup_failed_start"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a failed deletion of the local branch during cleanup leaves the original fault"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 0
+reason = "a remote branch that cannot be deleted does not change the check result"
+
+[[suppress]]
+path = "orchestra/conductor/verification/runners/github_actions.py"
+function = "GitHubActionsRunner._cleanup"
+catches = ["OSError", "ToolError", "ValueError"]
+index = 1
+reason = "a local branch that cannot be deleted does not change the check result"
 
 [[handler]]
 path = "orchestra/conductor/dev/channel.py"

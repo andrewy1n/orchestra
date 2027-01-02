@@ -256,6 +256,60 @@ class Git(CliTool):
         out = self._checked("ls-tree", "-r", "--name-only", "-z", revision).stdout
         return tuple(path for path in out.split("\0") if path)
 
+    def rev_list(self, *args: str) -> tuple[str, ...]:
+        out = self._checked("rev-list", *args).stdout
+        return tuple(line for line in out.splitlines() if line)
+
+    def rev_list_objects(self, *args: str) -> tuple[tuple[str, str], ...]:
+        out = self._checked("rev-list", "--objects", *args).stdout
+        entries: list[tuple[str, str]] = []
+        for line in out.splitlines():
+            object_id, separator, path = line.partition(" ")
+            if object_id:
+                entries.append((object_id, path if separator else ""))
+        return tuple(entries)
+
+    def log_messages(self, *args: str) -> tuple[str, ...]:
+        out = self._checked("log", "--format=%B%x00", *args).stdout
+        return tuple(part.strip("\n") for part in out.split("\0") if part.strip("\n"))
+
+    def object_types(self, object_ids: Sequence[str]) -> dict[str, str]:
+        if not object_ids:
+            return {}
+        self._check_version()
+        argv = [
+            self.executable,
+            "cat-file",
+            "--batch-check=%(objectname) %(objecttype)",
+        ]
+        try:
+            result = self._run(
+                argv,
+                cwd=self._cwd,
+                input="\n".join(object_ids) + "\n",
+                timeout=self._timeout,
+                capture_output=True,
+                text=True,
+                check=False,
+                env=self._env,
+            )
+        except OSError as error:
+            raise ToolNotFoundError(f"cannot run {argv[0]}: {error}", argv, None, "") from error
+        except subprocess.TimeoutExpired as error:
+            raise ToolError(
+                f"{argv[0]} timed out after {self._timeout}s", argv, None, ""
+            ) from error
+        if result.returncode != 0:
+            raise self._failure(
+                tuple(argv[1:]), GitResult(result.returncode, result.stdout, result.stderr)
+            )
+        types: dict[str, str] = {}
+        for line in result.stdout.splitlines():
+            object_id, _, object_type = line.partition(" ")
+            if object_id and object_type:
+                types[object_id] = object_type
+        return types
+
     def status_porcelain(self) -> str:
         return self._checked("status", "--porcelain").stdout.removesuffix("\n")
 
@@ -306,8 +360,41 @@ class Git(CliTool):
     def push(self, remote: str, branch: str) -> None:
         self._checked("push", "--set-upstream", remote, branch)
 
+    def delete_remote_branch(self, remote: str, branch: str) -> None:
+        self._checked("push", remote, "--delete", branch)
+
+    def remote_branches(self, remote: str, prefix: str) -> tuple[str, ...]:
+        pattern = f"refs/heads/{prefix}*"
+        result = self.run("ls-remote", "--heads", remote, pattern)
+        if result.returncode != 0:
+            raise self._failure(("ls-remote", "--heads", remote, pattern), result)
+        names: list[str] = []
+        for line in result.stdout.splitlines():
+            _object, _, ref = line.partition("\t")
+            if ref.startswith("refs/heads/"):
+                names.append(ref.removeprefix("refs/heads/"))
+        return tuple(names)
+
     def create_branch(self, name: str, start: str) -> None:
         self._checked("branch", name, start)
+
+    def commit_tree(self, tree: str, parent: str, message: str) -> str:
+        args = (
+            "-c",
+            "user.name=Orchestra",
+            "-c",
+            "user.email=orchestra@example.invalid",
+            "commit-tree",
+            tree,
+            "-p",
+            parent,
+            "-m",
+            message,
+        )
+        result = self.run(*args)
+        if result.returncode != 0:
+            raise self._failure(args, result)
+        return result.stdout.strip()
 
     def add_worktree(self, path: Path | str, branch: str) -> None:
         self._checked("worktree", "add", str(path), branch)

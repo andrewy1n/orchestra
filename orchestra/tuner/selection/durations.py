@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from orchestra.canon.check_run import CheckRun
 from orchestra.canon.types import JsonObject, JsonValue
@@ -22,6 +23,7 @@ TIMES_FILENAME = "test-times.json"
 SCHEMA_VERSION = 1
 DEFAULT_SECONDS = 1.0
 DEFAULT_SPEED = 1.0
+REMOTE_FACTOR = 2.5
 MAX_SPEED_SAMPLES = 20
 _DURATION_LINE = re.compile(r"(?:^|\s)(\d+(?:\.\d+)?)s\s+(setup|call|teardown)\s+(\S.*?)\s*$")
 _WORKERS_LINE = re.compile(r"(?:^|\s)(\d+)\s+workers?\s+\[\d+\s+items?\]")
@@ -56,6 +58,21 @@ class TestTimes:
 
     def seconds_for(self, files: Sequence[str]) -> float:
         return sum(self.seconds_of(file) for file in files)
+
+    def remote_seconds_of(self, file: str) -> float:
+        local = self.local.get(file)
+        ci = self.ci.get(file)
+        if ci is not None and (local is None or ci >= local):
+            return ci
+        if local is not None:
+            return REMOTE_FACTOR * local
+        return DEFAULT_SECONDS
+
+    def remote_seconds_for(self, files: Sequence[str]) -> float:
+        return sum(self.remote_seconds_of(file) for file in files)
+
+    def remote_seconds(self, file: str) -> float:
+        return self.remote_seconds_of(file)
 
 
 @dataclass(frozen=True)
@@ -171,15 +188,15 @@ def _junit_file(case: ElementTree.Element, files: Sequence[str]) -> str | None:
     return None
 
 
-def parse_junit_durations(report: Path, files: Sequence[str] = ()) -> dict[str, float]:
-    if not report.is_file() or report.stat().st_size == 0:
+def parse_junit_text_durations(text: str, files: Sequence[str] = ()) -> dict[str, float]:
+    if not text:
         return {}
     try:
-        document = ElementTree.parse(report)
+        root = ElementTree.fromstring(text)
     except ElementTree.ParseError as error:
-        raise ValueError(f"pytest junit report {report} is not valid XML: {error}") from error
+        raise ValueError(f"pytest junit report is not valid XML: {error}") from error
     totals: dict[str, float] = {}
-    for case in document.getroot().iter("testcase"):
+    for case in root.iter("testcase"):
         raw_time = case.get("time")
         if raw_time is None:
             continue
@@ -196,21 +213,70 @@ def parse_junit_durations(report: Path, files: Sequence[str] = ()) -> dict[str, 
     return totals
 
 
-def record_junit_reports(path: Path, reports: Sequence[tuple[Path, Sequence[str]]]) -> TestTimes:
-    """Replace the local seconds of each file named by the given JUnit reports."""
+def parse_junit_durations(report: Path, files: Sequence[str] = ()) -> dict[str, float]:
+    if not report.is_file() or report.stat().st_size == 0:
+        return {}
+    return parse_junit_text_durations(report.read_text(encoding="utf-8", errors="replace"), files)
+
+
+def record_junit_reports(
+    path: Path,
+    reports: Sequence[tuple[Path, Sequence[str]]],
+    *,
+    target: Literal["local", "ci"] = "local",
+    ci: bool = False,
+) -> TestTimes:
+    """Replace the local or CI seconds of each file named by the given JUnit reports."""
     totals: dict[str, float] = {}
     for report, files in reports:
         for file, seconds in parse_junit_durations(report, files).items():
             totals[file] = totals.get(file, 0.0) + seconds
+    return _record_totals(path, totals, target="ci" if ci else target)
+
+
+def record_junit_text_reports(
+    path: Path,
+    reports: Sequence[tuple[str, Sequence[str]]],
+    *,
+    target: Literal["local", "ci"] = "local",
+) -> TestTimes:
+    totals: dict[str, float] = {}
+    for text, files in reports:
+        for file, seconds in parse_junit_text_durations(text, files).items():
+            totals[file] = totals.get(file, 0.0) + seconds
+    return _record_totals(path, totals, target=target)
+
+
+def _record_totals(
+    path: Path, totals: dict[str, float], *, target: Literal["local", "ci"]
+) -> TestTimes:
     if not totals:
         return read_test_times(path)
 
     def apply(current: TestTimes) -> TestTimes:
+        if target == "ci":
+            ci = dict(current.ci)
+            ci.update(totals)
+            return TestTimes(dict(current.local), ci, current.speed_samples)
         local = dict(current.local)
         local.update(totals)
         return TestTimes(local, dict(current.ci), current.speed_samples)
 
     return update_test_times(path, apply)
+
+
+def record_ci_junit_reports(path: Path, reports: Sequence[tuple[Path, Sequence[str]]]) -> TestTimes:
+    return record_junit_reports(path, reports, target="ci")
+
+
+def record_ci_junit_text_reports(
+    path: Path, reports: Sequence[tuple[str, Sequence[str]]]
+) -> TestTimes:
+    return record_junit_text_reports(path, reports, target="ci")
+
+
+record_remote_junit_reports = record_ci_junit_reports
+record_remote_junit_text_reports = record_ci_junit_text_reports
 
 
 def parse_duration_log(text: str) -> DurationLog:

@@ -74,6 +74,7 @@ def run_sync(
     context: RunnerContext,
     *,
     timeout_s: float = 30.0,
+    expect_slot: bool = True,
 ) -> RunnerReport:
     admitted: list[bool] = []
 
@@ -89,7 +90,7 @@ def run_sync(
     )
     assert driven.timed_out is False
     assert driven.report is not None
-    assert admitted == [True]
+    assert admitted == ([True] if expect_slot else [])
     return driven.report
 
 
@@ -110,21 +111,51 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def run_contract(adapter: CheckRunner, root: Path) -> None:
+def run_contract(
+    adapter: CheckRunner,
+    root: Path,
+    *,
+    setup: Callable[[Path], None] | None = None,
+    prepare: Callable[[Path], None] | None = None,
+    config: JsonObject | None = None,
+    expect_slot: bool = True,
+    expect_admission: bool | None = None,
+    expects_slot: bool | None = None,
+) -> None:
     """Run every contract case with `adapter` against real small pytest files."""
+    if setup is None:
+        setup = prepare
+    if expect_admission is not None:
+        expect_slot = expect_admission
+    if expects_slot is not None:
+        expect_slot = expects_slot
     root.mkdir(parents=True, exist_ok=True)
+
+    def case_context(case_root: Path, work: TestWork) -> RunnerContext:
+        return context_for(case_root, work, config=config)
+
+    def prepare_case(case_root: Path) -> None:
+        case_root.mkdir(parents=True, exist_ok=True)
+        if setup is not None:
+            setup(case_root)
+
     passing = make_work(
         root / "pass",
         {"test_pass_one.py": "def test_one():\n    assert True\n"},
     )
-    estimate = adapter.estimate(context_for(root / "pass", passing))
+    prepare_case(root / "pass")
+    estimate = adapter.estimate(case_context(root / "pass", passing))
     assert isinstance(estimate, RunnerEstimate)
     if estimate.reason:
         assert estimate.queue_s is None and estimate.run_s is None
     else:
         assert estimate.queue_s is not None and not math.isnan(estimate.queue_s)
         assert estimate.run_s is not None and not math.isnan(estimate.run_s)
-    report = run_sync(adapter, context_for(root / "pass", passing))
+    report = run_sync(
+        adapter,
+        case_context(root / "pass", passing),
+        expect_slot=expect_slot,
+    )
     assert len(report.groups) == 1
     group = report.groups[0]
     assert group.files == ("test_pass_one.py",)
@@ -136,7 +167,12 @@ def run_contract(adapter: CheckRunner, root: Path) -> None:
         root / "fail",
         {"test_fail_one.py": "def test_one():\n    assert False\n"},
     )
-    report = run_sync(adapter, context_for(root / "fail", failing))
+    prepare_case(root / "fail")
+    report = run_sync(
+        adapter,
+        case_context(root / "fail", failing),
+        expect_slot=expect_slot,
+    )
     assert len(report.groups) == 1
     group = report.groups[0]
     assert group.exit_code == 1
@@ -150,7 +186,12 @@ def run_contract(adapter: CheckRunner, root: Path) -> None:
             "test_second.py": "def test_second():\n    assert True\n",
         },
     )
-    report = run_sync(adapter, context_for(root / "several", several))
+    prepare_case(root / "several")
+    report = run_sync(
+        adapter,
+        case_context(root / "several", several),
+        expect_slot=expect_slot,
+    )
     assert [group.files for group in report.groups] == [
         ("test_first.py",),
         ("test_second.py",),
@@ -158,26 +199,27 @@ def run_contract(adapter: CheckRunner, root: Path) -> None:
     assert all(group.exit_code == 0 for group in report.groups)
     assert all("<testcase" in group.junit for group in report.groups)
 
+    sleep_root = root / "cancel"
+    pid_file = sleep_root / "child.pid"
     sleeping = make_work(
-        root / "cancel",
+        sleep_root,
         {
             "test_sleep.py": (
                 "import os, time\nfrom pathlib import Path\n"
                 "def test_sleep():\n"
-                "    Path('child.pid').write_text(str(os.getpid()))\n"
+                f"    Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
                 "    time.sleep(30)\n"
             )
         },
     )
-    sleep_root = root / "cancel"
-    handle = adapter.start(context_for(sleep_root, sleeping), lambda: None)
+    prepare_case(sleep_root)
+    handle = adapter.start(case_context(sleep_root, sleeping), lambda: None)
     try:
-        _wait_until(lambda: (sleep_root / "child.pid").is_file())
-        pid = int((sleep_root / "child.pid").read_text())
+        _wait_until(pid_file.is_file)
+        pid = int(pid_file.read_text())
         adapter.cancel(handle)
         _wait_until(lambda: not _pid_alive(pid), timeout=10.0)
     finally:
-        pid_file = sleep_root / "child.pid"
         if pid_file.is_file():
             pid_file.unlink()
 
@@ -190,8 +232,14 @@ def run_contract(adapter: CheckRunner, root: Path) -> None:
             ),
         ),
     )
+    prepare_case(root / "broken")
     with pytest.raises(RunnerFault, match=r"runner contract failed: .*"):
-        run_sync(adapter, context_for(root / "broken", broken), timeout_s=10.0)
+        run_sync(
+            adapter,
+            case_context(root / "broken", broken),
+            timeout_s=10.0,
+            expect_slot=expect_slot,
+        )
 
 
 @dataclass
