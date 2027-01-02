@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import { linkContext, md } from "$lib/state/refs";
   import { getJson } from "../../../api";
   import type { PhaseResponse } from "../../../api-types";
@@ -13,7 +14,7 @@
 
 <div class="peek-body" data-phase-peek={phase}>
   {#await loading}
-    <p class="peek-label" role="status">Loading…</p>
+    <LoadingLines label="phase" />
   {:then chrome}
     {#if chrome.lead}<div class="md">{@html md(chrome.lead, linkContext(effort, phase, null))}</div>{/if}
     <p class="peek-label">

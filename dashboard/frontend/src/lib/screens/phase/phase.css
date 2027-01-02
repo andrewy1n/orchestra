@@ -1,10 +1,12 @@
 .phase-page,
+.phase-body,
 .phase-tab-root {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 }
 
-.phase-page {
+.phase-page,
+.phase-body {
 	gap: 24px;
 }
 

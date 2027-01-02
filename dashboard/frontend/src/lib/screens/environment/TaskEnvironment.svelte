@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { environments, loadEnvironmentLogs } from "$lib/state/environments.svelte";
   import { phase } from "$lib/state/phase.svelte";
@@ -37,7 +38,7 @@
 
 <div class="task-environment" data-task-environment>
   {#if environments.status === "loading" && !row}
-    <p class="empty-note" role="status">Loading environment…</p>
+    <LoadingLines label="environment" lines={3} />
   {:else if environments.status === "error" && !row}
     <p class="error-note" role="alert">{environments.error}</p>
   {:else if !row}

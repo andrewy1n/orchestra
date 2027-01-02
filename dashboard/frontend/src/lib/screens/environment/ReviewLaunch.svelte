@@ -1,6 +1,7 @@
 <script lang="ts">
   import Play from "@lucide/svelte/icons/play";
   import { Button } from "$lib/components/ui/button/index.js";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import {
     environments,
     runEnvironmentAction,
@@ -23,7 +24,6 @@
         : "dim",
   );
   const explanation = $derived.by(() => {
-    if (environments.status === "loading" && !row) return "Loading environment…";
     if (!row) return "Environment data is missing.";
     if (row.availability === "removed") return "Worktree removed.";
     if (row.availability === "replaced") return "Worktree replaced.";
@@ -40,6 +40,7 @@
     }
     return healthSummary(row);
   });
+  const pending = $derived(environments.status === "loading" && !row);
   const showHealth = $derived(
     !!row && health.replace(/\.$/, "") !== explanation.replace(/\.$/, ""),
   );
@@ -60,7 +61,11 @@
   <span class="state"><Play size={20} aria-hidden="true" /></span>
   <span class="name">Phase app</span>
   <div class="outcome review-launch-copy">
-    <p>{explanation}</p>
+    {#if pending}
+      <LoadingLines label="environment" lines={1} />
+    {:else}
+      <p>{explanation}</p>
+    {/if}
     {#if showHealth}
       <span class="env-health" data-tone={tone === "dim" ? "dim" : tone}>{health}</span>
     {/if}

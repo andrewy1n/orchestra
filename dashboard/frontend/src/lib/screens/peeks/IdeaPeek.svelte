@@ -1,4 +1,5 @@
 <script lang="ts">
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import { getJson } from "../../../api";
   import type { IdeaDetail } from "../../../api-types";
   import { renderMarkdown } from "../../../markdown";
@@ -12,7 +13,7 @@
 
 <div class="peek-body" data-idea-peek={subject}>
   {#await loading}
-    <p class="peek-label" role="status">Loading…</p>
+    <LoadingLines label="idea" />
   {:then detail}
     {#if detail}
       <div class="md is-clamped">{@html renderMarkdown(detail, null)}</div>

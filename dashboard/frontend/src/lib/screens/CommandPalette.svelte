@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import * as Dialog from "$lib/components/ui/dialog/index.js";
   import { Input } from "$lib/components/ui/input/index.js";
+  import LoadingLines from "$lib/parts/loading/LoadingLines.svelte";
   import Status from "$lib/parts/Status.svelte";
   import { areas } from "$lib/state/areas.svelte";
   import { ideas } from "$lib/state/ideas.svelte";
@@ -228,7 +229,7 @@
         </div>
       {/if}
       {#if loading && results.length === 0}
-        <p class="px-3 py-4 text-xs text-muted-foreground">Loading index…</p>
+        <div class="px-3 py-3"><LoadingLines label="index" lines={4} /></div>
       {:else if results.length === 0 && fetchErrors.length === 0}
         <p class="px-3 py-4 text-xs text-muted-foreground">No matching items.</p>
       {:else if results.length > 0}

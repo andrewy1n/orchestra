@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { expect, type Page, test } from "@playwright/test";
+import { waitForPage } from "./loaded.ts";
 
 const PHASE_URL = "/#/phase/e2e-alpha/e2e-phase/tab/contract";
 const PHASE_TAB = "[data-phase-tab]";
@@ -7,6 +8,7 @@ const MIN_TOUCH_HEIGHT = 44;
 
 async function openPhase(page: Page) {
 	await page.goto(PHASE_URL);
+	await waitForPage(page, "phase");
 	await expect(page.locator(PHASE_TAB).first()).toBeVisible();
 }
 
@@ -35,6 +37,7 @@ test.describe("coarse pointer", () => {
 		page,
 	}) => {
 		await page.goto("/#/milestone/e2e-bp/bp-m1");
+		await expect(page.locator("[data-loading]")).toHaveCount(0);
 		const arrow = page.locator("[data-outcome-toggle]").first();
 		await expect(arrow).toBeVisible();
 		const reached = await arrow.evaluate((button, min) => {
