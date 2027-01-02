@@ -381,6 +381,9 @@ earlier rounds. When a review reply has an invalid format, the driver runs one m
 When a repair job changes no code, the driver runs the failed checks once more at
 the same head. A second failure stops the repair.
 
+For a review finding, the repair brief asks the job to name the broken rule, fix every instance in
+its lane and report the places it checked.
+
 Only the failure of a blocking check enters a repair round. A `surface` or `advise`
 failure is reported.
 
