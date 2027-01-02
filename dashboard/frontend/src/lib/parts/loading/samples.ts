@@ -22,7 +22,7 @@ import type {
 } from "../../../api-types";
 import type { MilestoneGroup } from "../../../milestones";
 import type { EffortView } from "../../../types";
-import type { ListGroup } from "../ItemList.svelte";
+import type { ListGroup } from "../itemList";
 
 const NAME = "A title of the usual length";
 const SHORT = "A shorter title";

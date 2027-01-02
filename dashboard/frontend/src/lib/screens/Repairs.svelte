@@ -4,7 +4,8 @@
   import Play from "@lucide/svelte/icons/play";
   import Search from "@lucide/svelte/icons/search";
   import UserRound from "@lucide/svelte/icons/user-round";
-  import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
+  import ItemList from "$lib/parts/ItemList.svelte";
+  import type { ListGroup } from "$lib/parts/itemList";
   import { listSample } from "$lib/parts/loading/samples";
   import { polling } from "$lib/state/polling.svelte";
   import { getJson } from "../../api";

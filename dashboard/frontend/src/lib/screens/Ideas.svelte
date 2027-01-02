@@ -5,7 +5,8 @@
   import Microscope from "@lucide/svelte/icons/microscope";
   import PencilLine from "@lucide/svelte/icons/pencil-line";
   import X from "@lucide/svelte/icons/x";
-  import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
+  import ItemList from "$lib/parts/ItemList.svelte";
+  import type { ListGroup } from "$lib/parts/itemList";
   import { listSample } from "$lib/parts/loading/samples";
   import type { IdeaDetail } from "../../api-types";
   import { ideaHref, readIdeaFilters } from "../../ideas";

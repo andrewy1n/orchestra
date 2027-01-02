@@ -1,33 +1,10 @@
-<script lang="ts" module>
-  import type Check from "@lucide/svelte/icons/check";
-
-  export interface ListRow {
-    key: string;
-    href: string;
-    title: string;
-    line: string;
-    link: { href: string; title: string } | null;
-    area: string;
-    areaTitle: string;
-    recordedAt: string;
-  }
-
-  export interface ListGroup {
-    id: string;
-    title: string;
-    open: boolean;
-    tone: "now" | "done" | "dim";
-    icon: typeof Check;
-    rows: ListRow[];
-  }
-</script>
-
 <script lang="ts">
   import SearchIcon from "@lucide/svelte/icons/search";
   import type { Snippet } from "svelte";
   import * as Tabs from "$lib/components/ui/tabs/index.js";
   import { relativeTime } from "../../hubText";
   import AreaMenu, { type AreaOption } from "./AreaMenu.svelte";
+  import type { ListGroup } from "./itemList";
   import Label from "./Label.svelte";
   import Loadable from "./loading/Loadable.svelte";
   import SectionHeading from "./SectionHeading.svelte";

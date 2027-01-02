@@ -1,7 +1,7 @@
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type MountedApp, mountApp } from "../../../testing/mountApp";
-import { bones } from "./bones";
+import { type Bone, bones } from "./bones";
 import LoadableFixture from "./LoadableFixture.svelte";
 
 let app: MountedApp | undefined;
@@ -51,11 +51,12 @@ describe("bones", () => {
 		const graph = root.querySelector("[data-graph]") as Element;
 		graph.getBoundingClientRect = () => new DOMRect(0, 0, 300, 40);
 
-		const stop = bones(root);
+		let found: Bone[] = [];
+		const stop = bones((next) => (found = next))(root);
 		await new Promise((resolve) => requestAnimationFrame(resolve));
 
-		expect(root.querySelectorAll(".bone")).toHaveLength(2);
-		expect(graph.hasAttribute("data-drawing")).toBe(true);
+		expect(found).toHaveLength(2);
+		expect(graph.classList.contains("drawing")).toBe(true);
 		stop();
 		Reflect.deleteProperty(Element.prototype, "checkVisibility");
 		Reflect.deleteProperty(Range.prototype, "getClientRects");

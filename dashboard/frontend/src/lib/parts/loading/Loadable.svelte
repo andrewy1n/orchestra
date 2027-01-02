@@ -1,6 +1,6 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
-  import { bones } from "./bones";
+  import { type Bone, bones } from "./bones";
   import SampleScope from "./SampleScope.svelte";
 
   let {
@@ -16,15 +16,29 @@
     layout?: string;
     children: Snippet<[T]>;
   } = $props();
+
+  let found = $state.raw<Bone[]>([]);
+  const measured = bones((next) => (found = next));
 </script>
 
 {#if data === null || data === undefined}
   <p class="sr-only" role="status">Loading {label}…</p>
-  <div class="loading" data-loading={label} {@attach bones}>
+  <div class="loading" data-loading={label} {@attach measured}>
     <div class={["loading-content", layout]} inert aria-hidden="true">
       <SampleScope>{@render children(sample)}</SampleScope>
     </div>
-    <div class="bone-layer" aria-hidden="true"></div>
+    <div class="bone-layer" aria-hidden="true">
+      {#each found as bone, index (index)}
+        <i
+          class="bone"
+          style:left="{bone.x}px"
+          style:top="{bone.y}px"
+          style:width="{bone.width}px"
+          style:height="{bone.height}px"
+          style:border-radius={bone.radius || null}
+        ></i>
+      {/each}
+    </div>
   </div>
 {:else}
   {@render children(data)}
@@ -59,11 +73,11 @@
     opacity: 0.3;
   }
 
-  .loading-content :global(svg[data-drawing]) {
+  .loading-content :global(svg.drawing) {
     opacity: 0.3 !important;
   }
 
-  .loading-content :global(svg[data-drawing] text) {
+  .loading-content :global(svg.drawing text) {
     fill: transparent !important;
   }
 
@@ -73,7 +87,7 @@
     pointer-events: none;
   }
 
-  .bone-layer :global(.bone) {
+  .bone {
     position: absolute;
     border-radius: var(--corner-small);
     background-color: color-mix(in oklab, var(--foreground) 11%, transparent);
@@ -88,7 +102,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .bone-layer :global(.bone) {
+    .bone {
       animation: bone-sweep 1.6s linear infinite;
     }
   }

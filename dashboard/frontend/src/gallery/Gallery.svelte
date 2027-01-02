@@ -10,8 +10,9 @@
   import DiffSize from "$lib/parts/DiffSize.svelte";
   import Fact from "$lib/parts/Fact.svelte";
   import FilterChips from "$lib/parts/FilterChips.svelte";
-  import ItemList, { type ListGroup } from "$lib/parts/ItemList.svelte";
+  import ItemList from "$lib/parts/ItemList.svelte";
   import ItemPage from "$lib/parts/ItemPage.svelte";
+  import type { ListGroup } from "$lib/parts/itemList";
   import KindBadge from "$lib/parts/KindBadge.svelte";
   import Label from "$lib/parts/Label.svelte";
   import LinkPeek from "$lib/parts/LinkPeek.svelte";
